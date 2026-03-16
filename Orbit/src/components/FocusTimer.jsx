@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Play, Pause, RotateCcw, Maximize2, Minimize2, X, Plus, Shield, Settings as SettingsIcon, Check, Globe, AlertCircle, Palette, Info, ChevronDown, Square, Clock, Edit2, AlertTriangle } from 'lucide-react';
+import { Play, Pause, RotateCcw, Maximize2, Minimize2, X, Plus, Shield, Settings as SettingsIcon, Check, Globe, AlertCircle, Palette, Info, ChevronDown, Square, Clock, Edit2, AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
 import StudyIcon from './StudyIcon';
 import BreathingCircle from './BreathingCircle';
 import { addStudySession, getTimerSettings, setTimerSettings, getFocusSessionColor, setFocusSessionColor, getSyllabusConfig, getFocusSelectorConfig, setFocusSelectorConfig, refreshSyllabusData, getSyllabus, startAnalyticsSession, logAnalyticsEvent, updateActiveSessionMinute, finalizeAnalyticsSession, getHonestyCheck, setHonestyCheck, getBlockWarningDismissed, setBlockWarningDismissed } from '../utils/store';
@@ -400,6 +400,14 @@ const FocusTimer = () => {
     const settingsRef = useRef(null);
     const chapterMenuRef = useRef(null);
     const chapterButtonRef = useRef(null);
+    const presetsScrollRef = useRef(null);
+
+    const scrollPresets = (direction) => {
+        if (presetsScrollRef.current) {
+            const scrollAmount = direction === 'left' ? -200 : 200;
+            presetsScrollRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+        }
+    };
 
     // Close settings when clicking outside
     useEffect(() => {
@@ -430,6 +438,7 @@ const FocusTimer = () => {
     // Settings (Loaded from store but UI hidden)
     const [workDuration, setWorkDuration] = useState(25);
     const [breakDuration, setBreakDuration] = useState(5);
+
 
     // Duration Picker State
     const [showDurationPicker, setShowDurationPicker] = useState(false);
@@ -1878,7 +1887,12 @@ const FocusTimer = () => {
 
                         <button
                             onClick={() => setShowProperties(!showProperties)}
-                            className={`px-6 py-4 rounded-lg transition-all duration-300 flex items-center gap-3 text-lg font-medium ${showProperties ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/30' : 'bg-indigo-500/10 border border-indigo-500/20 hover:bg-indigo-500/20 text-indigo-400'} `}
+                            style={{ 
+                                backgroundColor: !showProperties ? '#59239B' : '#3f3f46',
+                                borderColor: !showProperties ? '#59239B33' : '#52525b',
+                                color: '#fff'
+                            }}
+                            className={`px-6 py-4 rounded-lg transition-all duration-300 flex items-center gap-3 text-lg font-medium border ${showProperties ? 'shadow-inner' : 'hover:scale-105 shadow-lg shadow-purple-900/20'}`}
                             title="Session Properties"
                         >
                             <SettingsIcon size={24} />
@@ -1887,8 +1901,8 @@ const FocusTimer = () => {
 
                     {/* Session Properties Configuration Box */}
                     {showProperties && (
-                        <div className="mt-8 mx-auto max-w-xl text-left animate-in slide-in-from-top-2">
-                            <div className={`bg-indigo-950/10 border border-indigo-900/30 rounded-2xl p-6 relative transition-all duration-300 shadow-xl shadow-indigo-900/5 ${isActive || isRemoteSessionActive ? 'opacity-40 pointer-events-none select-none grayscale-[0.5]' : ''}`}>
+                        <div className="mt-8 mx-auto max-w-3xl text-left animate-in slide-in-from-top-2">
+                            <div className={`bg-zinc-900/60 backdrop-blur-xl border border-zinc-800/80 rounded-2xl p-8 relative transition-all duration-300 shadow-[0_20px_50px_rgba(0,0,0,0.5)] ${isActive || isRemoteSessionActive ? 'opacity-40 pointer-events-none select-none grayscale-[0.5]' : ''}`}>
                                 {(isActive || isRemoteSessionActive) && (
                                     <div className="absolute inset-0 z-20 flex items-center justify-center">
                                         <div className="bg-zinc-900/90 text-zinc-200 px-4 py-2.5 rounded-xl text-sm font-medium border border-zinc-700/50 shadow-2xl backdrop-blur-md flex items-center gap-2">
@@ -1897,59 +1911,83 @@ const FocusTimer = () => {
                                         </div>
                                     </div>
                                 )}
-                                <h3 className="text-lg font-semibold mb-6 flex items-center gap-2 text-indigo-100">
-                                    <Shield size={18} className="text-indigo-400" />
+                                <h3 className="text-lg font-semibold mb-6 flex items-center gap-2 text-zinc-100">
+                                    <Shield size={18} style={{ color: '#59239B' }} />
                                     Session Properties
                                 </h3>
 
                                 <div className="space-y-4">
                                     {/* Website Blocker Section */}
-                                    <div className="bg-sky-950/20 border border-sky-900/30 rounded-xl p-5 relative overflow-hidden">
-                                        <div className="absolute top-0 right-0 w-32 h-32 bg-sky-500/5 rounded-full blur-3xl -mr-10 -mt-10 pointer-events-none"></div>
-                                        <label className="text-sm font-medium text-sky-200 mb-2 flex items-center gap-2">
+                                    <div 
+                                        style={{ backgroundColor: '#00FF400d', borderColor: '#00FF4033' }}
+                                        className="border rounded-xl p-5 relative overflow-hidden"
+                                    >
+                                        <div style={{ backgroundColor: '#00FF400d' }} className="absolute top-0 right-0 w-32 h-32 rounded-full blur-3xl -mr-10 -mt-10 pointer-events-none"></div>
+                                        <label className="text-sm font-medium mb-2 flex items-center gap-2 text-white">
                                             <span>Website Blocker</span>
-                                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${isBlocking ? 'bg-green-500/20 text-green-400' : 'bg-sky-900/50 text-sky-400'}`}>
+                                            <span 
+                                                style={{ backgroundColor: isBlocking ? '#22c55e33' : '#00FF404d', color: isBlocking ? '#4ade80' : '#00FF40' }}
+                                                className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider"
+                                            >
                                                 {isBlocking ? 'Active' : 'Inactive'}
                                             </span>
-                                            <span className="text-sky-500/60 font-normal ml-auto text-xs whitespace-nowrap">
+                                            <span className="text-white/60 font-normal ml-auto text-xs whitespace-nowrap">
                                                 ({isBlocking ? `Currently Blocking ${blockedSites.length} Sites` : `${blockedSites.length} Sites to be Blocked`})
                                             </span>
                                         </label>
-                                        <p className="text-xs text-sky-400/60 mb-4 relative z-10">These sites will be inaccessible during the Study Session.</p>
+                                        <p className="text-xs mb-4 relative z-10 text-white/40">These sites will be inaccessible during the Study Session.</p>
 
-                                        <div className="flex items-start gap-3 mb-1">
+                                        <div className="flex items-center gap-2 mb-1">
                                             {/* Presets Row (Left) - Scrollable */}
-                                            <div className="flex-1 overflow-hidden relative z-10">
-                                                <div className="flex gap-2 overflow-x-auto pb-2 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-sky-800/50 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-sky-700">
+                                            <div className="relative flex-1 group/presets overflow-hidden">
+                                                {/* Left Arrow */}
+                                                <button 
+                                                    onClick={() => scrollPresets('left')}
+                                                    className="absolute left-0 top-0 bottom-0 z-20 w-8 bg-gradient-to-r from-zinc-900 to-transparent flex items-center justify-start text-white/40 hover:text-white transition-all opacity-0 group-hover/presets:opacity-100"
+                                                >
+                                                    <ChevronLeft size={20} />
+                                                </button>
+
+                                                <div 
+                                                    ref={presetsScrollRef}
+                                                    className="flex gap-2 overflow-x-auto scroll-smooth no-scrollbar [&::-webkit-scrollbar]:h-0"
+                                                >
                                                     {PRESETS.map(site => (
                                                         <button
                                                             key={site}
                                                             onClick={() => addSiteToBlocklist(site)}
-                                                            className="h-10 flex items-center px-3 text-xs bg-sky-950/40 hover:bg-sky-900/60 border border-sky-800/50 hover:border-sky-700 rounded-lg text-sky-200 transition-all active:scale-95 whitespace-nowrap shrink-0"
+                                                            className="h-10 flex items-center px-4 text-xs bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700/50 rounded-lg text-zinc-100 transition-all active:scale-95 whitespace-nowrap shrink-0 border"
                                                         >
                                                             {site}
                                                         </button>
                                                     ))}
                                                 </div>
+
+                                                {/* Right Arrow */}
+                                                <button 
+                                                    onClick={() => scrollPresets('right')}
+                                                    className="absolute right-0 top-0 bottom-0 z-20 w-8 bg-gradient-to-l from-zinc-900 to-transparent flex items-center justify-end text-white/40 hover:text-white transition-all opacity-0 group-hover/presets:opacity-100"
+                                                >
+                                                    <ChevronRight size={20} />
+                                                </button>
                                             </div>
 
-                                            {/* Input Column (Right) */}
                                             <div className="relative w-64 shrink-0 z-10">
                                                 <div className="flex gap-2 h-10">
-                                                    <div className="relative flex-1 h-full">
-                                                        <Globe size={16} className={`absolute left-3 top-1/2 -translate-y-1/2 ${isValidUrl ? 'text-green-500' : 'text-sky-500/60'} transition-colors`} />
+                                                    <div className="relative flex-1 h-full flex items-center">
+                                                        <Globe size={16} className={`absolute left-3 top-1/2 -translate-y-1/2 ${isValidUrl ? 'text-green-500' : 'text-zinc-500'}`} />
                                                         <input
                                                             type="text"
                                                             value={newSiteInput}
                                                             onChange={handleInputChange}
                                                             onKeyDown={(e) => e.key === 'Enter' && handleAddInputSite()}
                                                             placeholder="example.com"
-                                                            className={`w-full h-full pl-10 pr-4 bg-sky-950/30 border rounded-lg focus:outline-none focus:border-sky-500 text-sm text-sky-100 placeholder:text-sky-500/40 transition-colors ${urlError ? 'border-red-500 focus:border-red-500' : 'border-sky-800/50'} `}
+                                                            className="w-full h-full pl-10 pr-4 bg-zinc-900 border border-zinc-700/50 rounded-lg focus:outline-none focus:border-zinc-500 text-sm text-zinc-100 placeholder:opacity-30 transition-colors leading-none"
                                                         />
                                                     </div>
                                                     <button
                                                         onClick={handleAddInputSite}
-                                                        className={`h-full aspect-square flex items-center justify-center rounded-lg transition-colors border ${isValidUrl ? 'bg-green-600 hover:bg-green-500 border-green-500 text-white shadow-[0_0_10px_rgba(22,163,74,0.3)]' : 'bg-sky-900/50 hover:bg-sky-800/80 border-sky-800/50 text-sky-200'} `}
+                                                        className={`h-full aspect-square flex items-center justify-center rounded-lg transition-colors border ${isValidUrl ? 'bg-green-600 hover:bg-green-500 border-green-500 text-white' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-400'} `}
                                                     >
                                                         <Plus size={18} />
                                                     </button>
@@ -1964,13 +2002,17 @@ const FocusTimer = () => {
                                         </div>
 
                                         {blockedSites.length > 0 && (
-                                            <div className={`flex flex-wrap gap-2 min-h-[40px] p-2 bg-sky-950/40 rounded-lg border border-sky-900/50 mt-4 relative z-10`}>
+                                            <div 
+                                                className="flex flex-wrap gap-2 min-h-[40px] p-2 bg-zinc-900 border border-zinc-800 rounded-lg mt-4 relative z-10"
+                                            >
                                                 {blockedSites.map((site) => (
-                                                    <div key={site} className="px-3 py-1 bg-sky-900/50 rounded-full flex items-center gap-2 border border-sky-800/60 group">
-                                                        <span className="text-xs text-sky-200">{site}</span>
+                                                    <div key={site} 
+                                                        className="px-3 py-1 bg-zinc-800 border border-zinc-700 rounded-full flex items-center gap-2 group"
+                                                    >
+                                                        <span className="text-xs text-zinc-100">{site}</span>
                                                         <button
                                                             onClick={() => handleRemoveSite(site)}
-                                                            className="text-sky-400 hover:text-red-400 transition-colors"
+                                                            className="text-zinc-500 hover:text-red-400 transition-colors"
                                                         >
                                                             <X size={12} />
                                                         </button>
@@ -1981,39 +2023,51 @@ const FocusTimer = () => {
                                     </div>
 
                                     {/* Honesty Check Section */}
-                                    <div className="bg-purple-950/20 border border-purple-900/30 rounded-xl p-5 relative overflow-hidden">
-                                        <div className="absolute top-0 right-0 w-32 h-32 bg-purple-500/5 rounded-full blur-3xl -mr-10 -mt-10 pointer-events-none"></div>
+                                    <div 
+                                        style={{ backgroundColor: '#EAFF000d', borderColor: '#EAFF0033' }}
+                                        className="border rounded-xl p-5 relative overflow-hidden"
+                                    >
+                                        <div style={{ backgroundColor: '#EAFF000d' }} className="absolute top-0 right-0 w-32 h-32 rounded-full blur-3xl -mr-10 -mt-10 pointer-events-none"></div>
                                         <div className="flex items-center justify-between mb-2 relative z-10">
-                                            <label className="text-sm font-medium text-purple-200">Honesty Check</label>
+                                            <label className="text-sm font-medium text-white">Honesty Check</label>
                                             <button
                                                 onClick={() => updateHonestyConfig({ enabled: !honestyCheck })}
-                                                className={`w-10 h-5 rounded-full transition-colors relative ${honestyCheck ? 'bg-purple-600' : 'bg-purple-900/50'}`}
+                                                style={{ backgroundColor: honestyCheck ? '#EAFF00' : '#EAFF0033' }}
+                                                className="w-10 h-5 rounded-full transition-colors relative"
                                             >
-                                                <div className={`absolute top-1 left-1 w-3 h-3 bg-white rounded-full transition-transform ${honestyCheck ? 'translate-x-5' : ''}`} />
+                                                <div className={`absolute top-1 left-1 w-3 h-3 bg-black rounded-full transition-transform ${honestyCheck ? 'translate-x-5' : ''}`} />
                                             </button>
                                         </div>
-                                        <p className="text-xs text-purple-400/60 mb-4 relative z-10">
+                                        <p className="text-xs mb-4 relative z-10 text-white/40">
                                             Require approving a statement: 'Did I Study Honestly?' at the end of the Session.
                                         </p>
 
                                         {honestyCheck && (
-                                            <div className="animate-in fade-in slide-in-from-top-2 relative z-10">
-                                                <div className="flex items-center gap-2 bg-purple-950/40 rounded-full border border-purple-800/50 px-4 py-2 flex-wrap max-w-fit">
-                                                    <span className="text-sm text-purple-200/80">If no,</span>
+                                            <div className="animate-in fade-in slide-in-from-top-2 relative z-10 flex justify-center">
+                                                <div 
+                                                    className="flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-full px-4 py-2 flex-wrap max-w-fit"
+                                                >
+                                                    <span className="text-sm text-zinc-400">If not Studied Honestly,</span>
                                                     <select
                                                         value={honestyPenalty}
                                                         onChange={(e) => updateHonestyConfig({ penaltyPercentage: Number(e.target.value) })}
-                                                        className="bg-purple-900/50 border border-purple-700/50 rounded-full px-3 py-1 text-sm text-purple-200 font-bold focus:outline-none focus:border-purple-500/80 hover:bg-purple-800/50 transition-colors"
+                                                        style={{ 
+                                                            color: '#EAFF00',
+                                                            borderColor: '#EAFF0033'
+                                                        }}
+                                                        className="bg-zinc-800 rounded-full px-3 py-1 text-sm font-bold focus:outline-none transition-colors border"
                                                     >
                                                         {[10, 20, 30, 40, 50, 60].map(val => (
-                                                            <option key={val} value={val} className="bg-zinc-900 text-purple-200">{val}%</option>
+                                                            <option key={val} value={val} className="bg-zinc-900 text-white">{val}%</option>
                                                         ))}
                                                     </select>
-                                                    <span className="text-sm text-purple-200/80">of the Session's Study Time will be Discarded</span>
+                                                    <span className="text-sm text-zinc-400">of the Session's Study Time will be Discarded</span>
                                                 </div>
                                             </div>
                                         )}
                                     </div>
+
+
                                 </div>
                             </div>
                         </div>
