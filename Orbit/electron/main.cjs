@@ -1,0 +1,3269 @@
+const { app, BrowserWindow, ipcMain, dialog, globalShortcut } = require('electron');
+const path = require('path');
+
+
+// Ensure Taskbar Grouping
+app.setAppUserModelId('com.tijil.orbit');
+if (process.defaultApp) {
+    if (process.argv.length >= 2) {
+        app.setAsDefaultProtocolClient('orbit', process.execPath, [path.resolve(process.argv[1])]);
+    }
+} else {
+    app.setAsDefaultProtocolClient('orbit');
+}
+
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+    app.quit();
+} else {
+    app.on('second-instance', (event, commandLine, workingDirectory) => {
+        // Someone tried to run a second instance, we should focus our window.
+        if (mainWindow) {
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.focus();
+        }
+    });
+}
+
+const fs = require('fs');
+const Store = require('electron-store');
+let FocusManager = require('./focusManager.cjs');
+
+let focusManager = new FocusManager();
+
+const { setupGeminiChat, init: initGeminiChat, clearChatContext: clearChatContextFn } = require('./geminiChat.cjs');
+const keyManager = require('./keyManager.cjs');
+const googleAuth = require('./googleAuth.cjs');
+const dbModule = require('./db.cjs');
+const accPwd = require('./accountPassword.cjs');
+const crossAccountChat = require('./crossAccountChat.cjs');
+
+const isDev = process.env.NODE_ENV === 'development';
+
+
+// Global Store instance pointing to Data/global.json
+let globalStore = new Store({
+    name: 'global',
+    cwd: 'Data'
+});
+
+
+// ============================================
+// STARTUP ACTION HANDLER (Robust File Operations)
+// ============================================
+
+// This function handles pending actions (account rename/delete) after app is ready
+async function processPendingActions() {
+    const pendingAction = globalStore.get('pendingAction');
+    if (!pendingAction) return;
+
+    console.log('[Main] Processing pending action at startup:', pendingAction);
+    const { type, accountName, newName } = pendingAction;
+    await executeAccountAction(type, accountName, newName);
+    globalStore.delete('pendingAction');
+}
+
+/**
+ * Executes a file-system account action (DELETE, RESET, RENAME)
+ * Returns true if successful, false if a lock prevents it.
+ */
+/**
+ * Returns (and lazily creates) a permanent UUID for the given account name.
+ * The map is stored in global.json as { accountIds: { "Account 1": "uuid", ... } }.
+ * The ID never changes even if the account is renamed; only the map key changes.
+ */
+function getOrCreateAccountId(name) {
+    const ids = globalStore.get('accountIds') || {};
+    if (ids[name]) return ids[name];
+    const { randomUUID } = require('crypto');
+    const id = randomUUID();
+    ids[name] = id;
+    globalStore.set('accountIds', ids);
+    console.log(`[Main] Created new account ID for "${name}": ${id}`);
+    return id;
+}
+
+async function executeAccountAction(type, accountName, newName = null) {
+    const userDataPath = app.getPath('userData');
+    console.log(`[Main] Executing Account Action: ${type} for ${accountName}`);
+
+    try {
+        if (type === 'DELETE' || type === 'RESET') {
+            const targetDir = path.join(userDataPath, 'Data', accountName);
+            if (fs.existsSync(targetDir)) {
+                try {
+                    fs.rmSync(targetDir, { recursive: true, force: true, maxRetries: 3 });
+                    console.log(`[Main] ${type}: Deleted/Reset account folder: ${accountName}`);
+                } catch (e) {
+                    console.error(`[Main] Failed to delete/reset ${accountName}:`, e);
+                    return false;
+                }
+            }
+
+            // ── Clear keytar credentials keyed by account ID (the permanent slot) ─
+            const accountId = getOrCreateAccountId(accountName);
+            try {
+                const keytar = require('keytar');
+                let d = true;
+                while (d) { try { d = await keytar.deletePassword('OrbitPassword', `password::${accountId}`); } catch (e) { d = false; } }
+                console.log(`[Main] ${type}: Cleared keytar password for "${accountName}" (id: ${accountId})`);
+            } catch (e) {
+                console.warn(`[Main] ${type}: Failed to clear keytar password:`, e.message);
+            }
+
+            try {
+                const keytar = require('keytar');
+                let d = true;
+                while (d) { try { d = await keytar.deletePassword('OrbitStudyAI', `gemini-api-key::${accountId}`); } catch (e) { d = false; } }
+                console.log(`[Main] ${type}: Cleared keytar API key for "${accountName}" (id: ${accountId})`);
+            } catch (e) {
+                console.warn(`[Main] ${type}: Failed to clear keytar API key:`, e.message);
+            }
+
+            if (type === 'DELETE') {
+                // Remove account from known list and remove its ID mapping
+                let known = globalStore.get('knownAccounts') || [];
+                known = known.filter(n => n !== accountName);
+                globalStore.set('knownAccounts', known);
+                if (globalStore.get('currentAccount') === accountName) {
+                    globalStore.set('currentAccount', known[0] || 'Account 1');
+                }
+                const ids = globalStore.get('accountIds') || {};
+                delete ids[accountName];
+                globalStore.set('accountIds', ids);
+            }
+        }
+        else if (type === 'RENAME') {
+            const oldPath = path.join(userDataPath, 'Data', accountName);
+            const newPath = path.join(userDataPath, 'Data', newName);
+
+            const known = globalStore.get('knownAccounts') || [];
+            if (fs.existsSync(newPath) && !known.includes(newName)) {
+                console.log('[Main] Deleting orphaned target folder for rename:', newName);
+                fs.rmSync(newPath, { recursive: true, force: true });
+            }
+
+            if (fs.existsSync(oldPath) && !fs.existsSync(newPath)) {
+                fs.renameSync(oldPath, newPath);
+                console.log(`[Main] Renamed ${accountName} to ${newName}`);
+
+                const updatedKnown = known.map(n => n === accountName ? newName : n);
+                globalStore.set('knownAccounts', updatedKnown);
+
+                if (globalStore.get('currentAccount') === accountName) {
+                    globalStore.set('currentAccount', newName);
+                }
+
+                // ── Remap the account ID to the new name (ID itself is unchanged) ─
+                const ids = globalStore.get('accountIds') || {};
+                if (ids[accountName]) {
+                    ids[newName] = ids[accountName];
+                    delete ids[accountName];
+                    globalStore.set('accountIds', ids);
+                    console.log(`[Main] Remapped account ID ${ids[newName]} from "${accountName}" to "${newName}"`);
+                }
+            }
+        }
+        return true;
+    } catch (err) {
+        console.error('[Main] Critical error executing account action:', err);
+        return false;
+    }
+}
+
+// Track current account
+let currentAccount = globalStore.get('currentAccount') || 'Account 1';
+
+let mainWindow = null;
+let pdfWindowsByBookId = new Map(); // Track PDF windows by book ID for single window focus
+
+function createWindow() {
+    // Load saved state
+    const savedState = globalStore.get('windowState');
+    const savedMaximized = globalStore.get('windowMaximized'); // true, false, or undefined (first run)
+
+    // Default to maximized on first run (if savedMaximized is undefined)
+    const shouldStartMaximized = savedMaximized === undefined ? true : savedMaximized;
+
+    const windowOptions = {
+        width: savedState?.width || 1200,
+        height: savedState?.height || 800,
+        x: savedState?.x,
+        y: savedState?.y,
+        minWidth: 800,
+        minHeight: 600,
+        webPreferences: {
+            nodeIntegration: true,
+            contextIsolation: false,
+            preload: path.join(__dirname, 'preload.cjs'),
+            webSecurity: false
+        },
+        frame: true,
+        titleBarStyle: 'hidden',
+        titleBarOverlay: {
+            color: '#000000',
+            symbolColor: '#ffffff',
+            height: 32
+        },
+        backgroundColor: '#000000',
+        show: false,
+        title: 'Orbit',
+    };
+
+    mainWindow = new BrowserWindow(windowOptions);
+
+    // IPC listener for dynamic title bar styling
+    ipcMain.on('update-title-bar-overlay', (event, { color, symbolColor }) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.setTitleBarOverlay({ color, symbolColor });
+        }
+    });
+
+    if (isDev) {
+        mainWindow.loadURL('http://localhost:5174');
+    } else {
+        mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+    }
+
+    // FORCE QUIT on main window close (Standard behavior for this app)
+    // FORCE QUIT on main window close (Standard behavior for this app)
+    mainWindow.on('close', async (e) => {
+        // Safety Check: If blocking is active, we MUST stop it first.
+        if (focusManager && focusManager.getIsBlocking()) {
+            e.preventDefault(); // Pause close
+
+            // If we are already Force Closing (e.g. from File Menu Exit), we might skip?
+            // But actually, we need to restore DNS even then.
+
+            try {
+                await focusManager.stopFocusMode();
+                // If successful, proceed to close
+                mainWindow.destroy(); // Bypass further checks
+                app.quit();
+            } catch (err) {
+                console.error('[Main] Failed to stop blocking on close:', err);
+                dialog.showErrorBox(
+                    'Cannot Close Application',
+                    'You must grant Admin Permission to restore your internet connection before closing.\n\nChanges cannot be reverted without approval.'
+                );
+                // We do NOT destroy/quit, keeping app alive
+            }
+            return;
+        }
+    });
+
+    mainWindow.on('closed', () => {
+        console.log('[Main] MainWindow closed event. Forcing app.quit()...');
+        mainWindow = null;
+        app.quit();
+    });
+
+    mainWindow.once('ready-to-show', () => {
+        if (shouldStartMaximized) {
+            mainWindow.maximize();
+        }
+        mainWindow.show();
+    });
+
+    // Save Window State Logic
+    let saveTimeout;
+    const saveState = () => {
+        if (!mainWindow.isDestroyed()) {
+            const isMax = mainWindow.isMaximized();
+            globalStore.set('windowMaximized', isMax);
+
+            if (!isMax && !mainWindow.isMinimized()) {
+                const bounds = mainWindow.getBounds();
+                globalStore.set('windowState', bounds);
+            }
+        }
+    };
+
+    const debouncedSave = () => {
+        clearTimeout(saveTimeout);
+        saveTimeout = setTimeout(saveState, 500);
+    };
+
+    mainWindow.on('resize', debouncedSave);
+    mainWindow.on('move', debouncedSave);
+    mainWindow.on('maximize', saveState);
+    mainWindow.on('unmaximize', saveState);
+}
+
+// Global Exit Handlers
+app.on('window-all-closed', () => {
+    console.log('[Main] window-all-closed event.');
+    if (process.platform !== 'darwin') {
+        console.log('[Main] Quitting app...');
+        app.quit();
+    }
+});
+
+app.on('before-quit', () => console.log('[Main] before-quit event'));
+app.on('will-quit', () => console.log('[Main] will-quit event'));
+
+// --- Separate Focus Session Window ---
+let focusWindow = null;
+let isForceClosing = false; // Flag to bypass warning dialog
+
+function createFocusWindow() {
+    if (focusWindow && !focusWindow.isDestroyed()) {
+        focusWindow.focus();
+        return;
+    }
+
+    focusWindow = new BrowserWindow({
+        width: 1200,
+        height: 800,
+        webPreferences: {
+            nodeIntegration: true,
+            contextIsolation: false,
+            preload: path.join(__dirname, 'preload.cjs'),
+            webSecurity: false
+        },
+        frame: true,
+        titleBarStyle: 'hidden',
+        titleBarOverlay: {
+            color: '#000000',
+            symbolColor: '#ffffff',
+            height: 32
+        },
+        backgroundColor: '#000000',
+        show: false,
+        title: 'Orbit - Focus Mode'
+    });
+
+    if (isDev) {
+        focusWindow.loadURL('http://localhost:5174?mode=focus');
+    } else {
+        focusWindow.loadFile(path.join(__dirname, '../dist/index.html'), {
+            query: { mode: 'focus' }
+        });
+    }
+
+    focusWindow.once('ready-to-show', () => {
+        focusWindow.maximize();
+        focusWindow.show();
+        // Broadcast Active Status
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('session-status-changed', true);
+        }
+    });
+
+    // Intercept Close: "The Study Session will be Stopped Here"
+    focusWindow.on('close', async (e) => {
+        if (isForceClosing) {
+            // Bypass all checks and warnings
+            return;
+        }
+
+        if (focusManager && focusManager.getIsSessionActive()) {
+            e.preventDefault();
+
+            // Check dismissed
+            const dismissedStore = new Store({
+                name: 'dismissed-dialogs',
+                cwd: `Data/${currentAccount || 'Account 1'}`
+            });
+            const dismissedDialogs = dismissedStore.get('dismissed', {});
+
+            const doStop = async () => {
+                if (focusWindow && !focusWindow.isDestroyed()) {
+                    focusWindow.webContents.send('trigger-stop-session');
+                }
+            };
+
+            if (dismissedDialogs['stop-session-on-close']) {
+                await doStop();
+                return;
+            }
+
+            const { response, checkboxChecked } = await dialog.showMessageBox(focusWindow, {
+                type: 'warning',
+                title: 'Orbit',
+                message: 'The Study Session will be Stopped Here',
+                buttons: ['OK', 'Cancel'],
+                defaultId: 0,
+                cancelId: 1,
+                noLink: true,
+                checkboxLabel: "Don't show again",
+                checkboxChecked: false
+            });
+
+            if (response === 0) { // OK
+                if (checkboxChecked) {
+                    dismissedDialogs['stop-session-on-close'] = true;
+                    dismissedStore.set('dismissed', dismissedDialogs);
+                }
+
+                await doStop();
+            }
+        }
+    });
+
+    focusWindow.on('closed', () => {
+        focusWindow = null;
+        isForceClosing = false; // Reset flag
+
+        // Broadcast Inactive Status
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('session-status-changed', false);
+        }
+    });
+}
+
+// IPC Handlers for Focus Window
+ipcMain.handle('start-focus-session', () => {
+    createFocusWindow();
+    return true;
+});
+
+ipcMain.handle('stop-focus-session', () => {
+    if (focusWindow && !focusWindow.isDestroyed()) {
+        focusWindow.close();
+    }
+    return true;
+});
+
+ipcMain.handle('force-close-window', () => {
+    if (focusWindow && !focusWindow.isDestroyed()) {
+        // console.log('[Main] Force closing focus window...');
+        isForceClosing = true;
+        focusWindow.close();
+    }
+    return true;
+});
+
+ipcMain.handle('close-secondary-windows', () => {
+    // Close all windows except main window
+    const allWindows = BrowserWindow.getAllWindows();
+
+    // Set force flag to bypass "Study Session Stopped" dialog
+    // This allows seamless account switching/resetting
+    isForceClosing = true;
+
+    allWindows.forEach(win => {
+        if (win !== mainWindow && !win.isDestroyed()) {
+            win.close();
+        }
+    });
+    return true;
+});
+
+ipcMain.handle('start-session', () => {
+    if (focusManager) {
+        focusManager.startSession();
+        // Ensure Main Window knows
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('session-status-changed', true);
+        }
+    }
+    return true;
+});
+
+// NEW: Session Status Handler
+ipcMain.handle('get-session-status', () => {
+    // Session is active if window exists OR if focusManager says so
+    // Actually, relying on window existence is safer for "Stop Button" visibility
+    const isWindowOpen = focusWindow && !focusWindow.isDestroyed();
+    return isWindowOpen;
+});
+
+// NEW: Request Stop Handler (Bridge)
+ipcMain.handle('request-stop-session', () => {
+    if (focusWindow && !focusWindow.isDestroyed()) {
+        focusWindow.webContents.send('trigger-stop-session');
+        return true;
+    }
+    return false;
+});
+
+// NEW: Submit Honesty Logic (Dashboard -> FocusWindow)
+ipcMain.handle('submit-honesty-result', (event, { isHonest }) => {
+    if (focusWindow && !focusWindow.isDestroyed()) {
+        focusWindow.webContents.send('trigger-honesty-completion', { isHonest });
+        return true;
+    }
+    return false;
+});
+
+
+
+// NEW: Focus Mode / DNS Handlers (Correcting Missing Bridge)
+ipcMain.handle('start-focus-mode', async () => {
+    try {
+        if (focusManager) {
+            await focusManager.startFocusMode();
+            return { success: true };
+        }
+    } catch (e) {
+        console.error('[Main] Start Focus Mode Failed:', e);
+        // Propagate error to renderer so it can show UI alerts
+        throw e;
+    }
+    return { success: false };
+});
+
+ipcMain.handle('stop-focus-mode', async () => {
+    try {
+        if (focusManager) {
+            await focusManager.stopFocusMode();
+            return { success: true };
+        }
+    } catch (e) {
+        console.error('[Main] Stop Focus Mode Failed:', e);
+        // Propagate error (e.g. UAC rejected)
+        throw e;
+    }
+    return { success: false };
+});
+
+ipcMain.handle('update-blocklist', async (event, sites) => {
+    if (focusManager) {
+        focusManager.setBlocklist(sites);
+        return true;
+    }
+    return false;
+});
+
+function createPDFWindow(bookData) {
+    // Check if window for this book is already open
+    const existingWindow = pdfWindowsByBookId.get(bookData.id);
+    if (existingWindow && !existingWindow.isDestroyed()) {
+        // Focus the existing window instead of creating a new one
+        if (existingWindow.isMinimized()) existingWindow.restore();
+        existingWindow.focus();
+        return bookData.id; // Return the book ID as window identifier
+    }
+
+    const pdfWindow = new BrowserWindow({
+        width: 1000,
+        height: 800,
+        minWidth: 600,
+        minHeight: 500,
+        webPreferences: {
+            nodeIntegration: true,
+            contextIsolation: false,
+            preload: path.join(__dirname, 'preload.cjs'),
+            webSecurity: false
+        },
+        frame: false, // Frameless - no OS decorations
+        backgroundColor: '#18181b',
+        show: false,
+        parent: null, // Independent window
+    });
+
+    // Load the same app but with a PDF route parameter
+    const bookParam = encodeURIComponent(JSON.stringify(bookData));
+    if (isDev) {
+        pdfWindow.loadURL(`http://localhost:5174?pdfBook=${bookParam}`);
+    } else {
+        pdfWindow.loadFile(path.join(__dirname, '../dist/index.html'), {
+            query: { pdfBook: bookParam }
+        });
+    }
+
+    pdfWindow.once('ready-to-show', () => {
+        pdfWindow.show();
+    });
+
+    // Track by book ID for single window functionality
+    pdfWindowsByBookId.set(bookData.id, pdfWindow);
+
+    pdfWindow.on('closed', () => {
+        pdfWindowsByBookId.delete(bookData.id);
+    });
+
+    return bookData.id;
+}
+
+// Track note windows by note ID
+let noteWindowsByNoteId = new Map();
+
+function createNoteWindow(noteData) {
+    const noteKey = `${noteData.notebookId}/${noteData.chapterId}/${noteData.noteId}`;
+
+    // Check if window for this note is already open
+    const existingWindow = noteWindowsByNoteId.get(noteKey);
+    if (existingWindow && !existingWindow.isDestroyed()) {
+        if (existingWindow.isMinimized()) existingWindow.restore();
+        existingWindow.focus();
+        return noteKey;
+    }
+
+    // Read user's preferred open mode from electron-store
+    const savedOpenMode = globalStore.get('jee_study_manager_open_mode', 'windowed');
+    const shouldMaximize = savedOpenMode === 'fullscreen';
+
+    // Calculate default windowed size: full vertical height, 65% horizontal width
+    const { screen } = require('electron');
+    const primaryDisplay = screen.getPrimaryDisplay();
+    const { width: screenWidth, height: screenHeight } = primaryDisplay.workAreaSize;
+    const defaultWidth = Math.round(screenWidth * 0.85);
+    const defaultHeight = screenHeight;
+    const centerX = Math.round((screenWidth - defaultWidth) / 2); // Center horizontally
+
+    let noteWindow = new BrowserWindow({
+        width: shouldMaximize ? screenWidth : defaultWidth,
+        height: shouldMaximize ? screenHeight : defaultHeight,
+        x: shouldMaximize ? 0 : centerX,
+        y: 0, // Position at top
+        minWidth: 600,
+        minHeight: 500,
+        webPreferences: {
+            nodeIntegration: true,
+            contextIsolation: false,
+            preload: path.join(__dirname, 'preload.cjs'),
+            webSecurity: false
+        },
+        frame: false,
+        backgroundColor: '#000000',
+        show: true, // INSTANT SHOW: Window appears immediately with loading screen
+        parent: null,
+    });
+
+    // If user prefers fullscreen, maximize the window after creation
+    if (shouldMaximize) {
+        noteWindow.maximize();
+    }
+
+    const noteParam = encodeURIComponent(JSON.stringify(noteData));
+
+    // ANIMATION ENGINE: Randomize which animation to show (0-9)
+    const TOTAL_ANIMATIONS = 10;
+    const currentAnimIndex = Math.floor(Math.random() * TOTAL_ANIMATIONS);
+
+    // Load the app directly with animation index in query param
+    if (isDev) {
+        noteWindow.loadURL(`http://localhost:5174?noteData=${noteParam}&anim=${currentAnimIndex}`);
+    } else {
+        noteWindow.loadFile(path.join(__dirname, '../dist/index.html'), {
+            query: { noteData: noteParam, anim: currentAnimIndex.toString() }
+        });
+    }
+
+    // No ready-to-show wait - window is already visible with HTML loading screen
+
+
+    noteWindowsByNoteId.set(noteKey, noteWindow);
+
+    // LOG BRIDGE: Allow renderer to print to main terminal
+    ipcMain.on('log-to-main', (event, msg) => {
+        console.log(msg);
+    });
+
+    noteWindow.on('close', () => {
+        noteWindowsByNoteId.delete(noteKey);
+        noteWindow = null;
+    });
+
+    return noteKey;
+}
+
+
+app.whenReady().then(async () => {
+    // Enforce 'Orbit' capitalization for AppData folder
+    const appData = app.getPath('appData');
+    if (appData.includes('\\roaming') || appData.includes('\\Roaming')) {
+        app.setPath('userData', path.join(appData, 'Orbit'));
+    }
+
+    // Initialize global store now that app is ready
+    globalStore = new Store({
+        name: 'global',
+        cwd: 'Data'
+    });
+
+    // ── Initialise per-account modules ────────────────────────────────────────
+    const getAccount = () => globalStore.get('currentAccount') || 'Account 1';
+    const getKnownAccounts = () => globalStore.get('knownAccounts') || [getAccount()];
+    // Assign IDs to all existing accounts on startup (migration for accounts created before ID system)
+    getKnownAccounts().forEach(name => getOrCreateAccountId(name));
+    const getAccountId = () => getOrCreateAccountId(getAccount());
+    keyManager.init(getAccountId);
+    googleAuth.init(getAccount);
+    dbModule.init(getAccount);
+    initGeminiChat(getAccount);
+    crossAccountChat.init(getAccount, getOrCreateAccountId, accPwd);
+    // Migrate any legacy global data to the current account's folder (once)
+    keyManager.migrateLegacyKey().catch(() => { });
+    googleAuth.migrateLegacyTokens();
+
+    Store.initRenderer();
+    setupGeminiChat();
+
+    // \u2500\u2500 Account password IPC \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+    ipcMain.handle('account-has-password', async (_, { accountName }) => {
+        const id = getOrCreateAccountId(accountName ?? getAccount());
+        return accPwd.hasPassword(id);
+    });
+
+    ipcMain.handle('account-verify-password', async (_, { accountName, password }) => {
+        const id = getOrCreateAccountId(accountName || getAccount());
+        return accPwd.verifyPassword(id, password);
+    });
+
+    ipcMain.handle('account-set-password', async (_, { accountName, newPassword, currentPassword }) => {
+        const id = getOrCreateAccountId(accountName || getAccount());
+        return accPwd.setPassword(id, newPassword, currentPassword || null);
+    });
+
+    ipcMain.handle('account-remove-password', async (_, { accountName, password }) => {
+        const id = getOrCreateAccountId(accountName || getAccount());
+        return accPwd.removePassword(id, password);
+    });
+
+    // ── Emergency: clear a stuck/orphaned password without verification ────────
+    ipcMain.handle('account-clear-password', async (_, { accountName }) => {
+        try {
+            const keytar = require('keytar');
+            const id = getOrCreateAccountId(accountName || getAccount());
+            let d = true;
+            while (d) { try { d = await keytar.deletePassword('OrbitPassword', `password::${id}`); } catch (e) { d = false; } }
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    // ── Cross-account API key detection ────────────────────────────────────────────────
+    // Returns other accounts that have a key for the SAME provider, and whether the key matches `currentKey`.
+    ipcMain.handle('detect-api-key-accounts', async (_, { currentKey, provider }) => {
+        const known = getKnownAccounts().filter(n => n !== getAccount());
+        const pairs = known.map(n => ({ name: n, id: getOrCreateAccountId(n) }));
+        const currentSuffix = (currentKey || '').slice(-4);
+        const results = [];
+
+        for (const pair of pairs) {
+            let key = null;
+            if (!provider || provider === 'gemini') {
+                // Gemini uses the original slot format
+                key = await keyManager.getApiKeyForAccount(pair.id);
+            } else {
+                // Non-Gemini providers use the provider-specific slot
+                key = await keyManager.getProviderKeyForAccount(provider, pair.id);
+            }
+            if (key) {
+                results.push({
+                    accountName: pair.name,
+                    sameKey: key.slice(-4) === currentSuffix && currentSuffix.length === 4,
+                    hasPassword: await accPwd.hasPassword(pair.id)
+                });
+            }
+        }
+        return results;
+    });
+
+    // Retrieve another account's Gemini key (existing, unchanged behaviour).
+    ipcMain.handle('get-api-key-for-account', async (_, { accountName, password }) => {
+        const id = getOrCreateAccountId(accountName);
+        const hasPwd = await accPwd.hasPassword(id);
+        if (hasPwd) {
+            const ok = await accPwd.verifyPassword(id, password);
+            if (!ok) return { success: false, error: 'Incorrect password' };
+        }
+        const key = await keyManager.getApiKeyForAccount(id);
+        if (!key) return { success: false, error: 'No key found' };
+        return { success: true, key };
+    });
+
+    // Retrieve another account's provider-specific key (for non-Gemini providers).
+    ipcMain.handle('get-provider-key-for-account', async (_, { accountName, provider, password }) => {
+        const id = getOrCreateAccountId(accountName);
+        const hasPwd = await accPwd.hasPassword(id);
+        if (hasPwd) {
+            const ok = await accPwd.verifyPassword(id, password);
+            if (!ok) return { success: false, error: 'Incorrect password' };
+        }
+        let key = null;
+        if (!provider || provider === 'gemini') {
+            key = await keyManager.getApiKeyForAccount(id);
+        } else {
+            key = await keyManager.getProviderKeyForAccount(provider, id);
+        }
+        if (!key) return { success: false, error: 'No key found' };
+        return { success: true, key };
+    });
+
+    // ── Cross-account Google account detection ──────────────────────────────────
+    ipcMain.handle('detect-google-accounts', async () => {
+        const known = getKnownAccounts().filter(n => n !== getAccount());
+        const accounts = await googleAuth.listLinkedAccounts(known);
+        const results = [];
+        for (const acc of accounts) {
+            const id = getOrCreateAccountId(acc.accountName);
+            results.push({
+                ...acc,
+                hasPassword: await accPwd.hasPassword(id)
+            });
+        }
+        return results;
+    });
+
+    // ── Cross-account chat inclusion ──────────────────────────────────────────────
+
+    /** List other accounts that have chat history, with password status */
+    ipcMain.handle('list-accounts-for-chat-history', async () => {
+        const known = getKnownAccounts();
+        const current = getAccount();
+        return crossAccountChat.listAccountsWithChats(known, current);
+    });
+
+    /** Get current account's cross-account chat preferences, enriched with live unlock status */
+    ipcMain.handle('get-cross-account-chat-prefs', async () => {
+        const current = getAccount();
+        const prefs = crossAccountChat.getPrefs(current);
+
+        // Enrich each included account with current unlock status
+        const enriched = [];
+        for (const entry of (prefs.includedAccounts || [])) {
+            const status = await crossAccountChat.checkUnlockStatus(entry.accountName);
+            enriched.push({ ...entry, unlockStatus: status });
+        }
+
+        return { ...prefs, includedAccounts: enriched };
+    });
+
+    /** Save current account's cross-account chat preferences */
+    ipcMain.handle('set-cross-account-chat-prefs', async (_, { includedAccounts }) => {
+        const current = getAccount();
+        return crossAccountChat.setPrefs(current, { includedAccounts: includedAccounts || [] });
+    });
+
+    /** Verify password and unlock a target account for cross-account chat access */
+    ipcMain.handle('unlock-account-for-chat', async (_, { accountName, password }) => {
+        return crossAccountChat.unlockAccount(accountName, password || null);
+    });
+
+    /** List sessions from another account's DB (requires that account to be unlocked) */
+    ipcMain.handle('list-sessions-for-account', async (_, { accountName }) => {
+        const status = await crossAccountChat.checkUnlockStatus(accountName);
+        if (status === 'locked') return { success: false, error: 'locked', passwordChanged: false };
+        if (status === 'password_changed') return { success: false, error: 'locked', passwordChanged: true };
+
+        const sessions = crossAccountChat.listSessionsForAccount(accountName);
+        if (!sessions) return { success: false, error: 'No chat history found for this account' };
+        return { success: true, sessions };
+    });
+
+    /** Load a specific session from another account's DB */
+    ipcMain.handle('load-session-for-account', async (_, { accountName, sessionId }) => {
+        const status = await crossAccountChat.checkUnlockStatus(accountName);
+        if (status === 'locked') return { success: false, error: 'locked', passwordChanged: false };
+        if (status === 'password_changed') return { success: false, error: 'locked', passwordChanged: true };
+
+        const loaded = crossAccountChat.loadSessionForAccount(accountName, sessionId);
+        if (!loaded) return { success: false, error: 'Session not found' };
+
+        const { session, history } = loaded;
+        return {
+            success: true,
+            history: history.map(msg => ({
+                role: msg.role,
+                parts: msg.parts.map(p => {
+                    if (p.text !== undefined) return { text: p.text };
+                    if (p.inline_data) return { inline_data: { mime_type: p.inline_data.mime_type, data: p.inline_data.data } };
+                    return p;
+                })
+            })),
+            model: session.model,
+            title: session.title,
+            tokenCount: session.token_count || 0,
+            ownerAccount: accountName,
+        };
+    });
+
+    /** Save a session back to another account's DB (used when continuing a cross-account chat) */
+    ipcMain.handle('save-session-for-account', async (_, { accountName, sessionMeta, history }) => {
+        const status = await crossAccountChat.checkUnlockStatus(accountName);
+        if (status !== 'unlocked') return { success: false, error: 'Account is locked' };
+
+        const ok = crossAccountChat.saveSessionForAccount(accountName, sessionMeta, history);
+        return { success: ok };
+    });
+
+    /** Delete a session from another account's DB */
+    ipcMain.handle('delete-session-for-account', async (_, { accountName, sessionId }) => {
+        const status = await crossAccountChat.checkUnlockStatus(accountName);
+        if (status !== 'unlocked') return { success: false, error: 'Account is locked' };
+
+        const ok = crossAccountChat.deleteSessionForAccount(accountName, sessionId);
+        return { success: ok };
+    });
+
+    ipcMain.handle('copy-google-auth-to-current', async (_, { fromAccount, password }) => {
+        const id = getOrCreateAccountId(fromAccount);
+        const hasPwd = await accPwd.hasPassword(id);
+        if (hasPwd) {
+            const ok = await accPwd.verifyPassword(id, password);
+            if (!ok) return { success: false, error: 'Incorrect password' };
+        }
+        const copied = googleAuth.copyTokensToCurrentAccount(fromAccount);
+        return { success: copied };
+    });
+
+    // \u2500\u2500 Clear in-memory chat context (called before account switch) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+    // Prevents old account's conversation from leaking into new session.
+    const { clearChatContext } = require('./geminiChat.cjs');
+    ipcMain.handle('clear-chat-context', async () => {
+        if (typeof clearChatContext === 'function') clearChatContext();
+        return { success: true };
+    });
+
+    // Process any pending account operations (rename/delete) that require restart
+    await processPendingActions();
+    // Refresh currentAccount after potential changes
+    currentAccount = globalStore.get('currentAccount') || 'Account 1';
+
+    // Purge any orphaned password entries from the OS credential vault.
+    // This cleans up hashes left behind when the app data folder is deleted
+    // or accounts are removed outside the normal flow.
+    const knownAccounts = globalStore.get('knownAccounts') || [];
+    // Purge using IDs — the permanent keytar slot identifiers
+    const knownIds = knownAccounts.map(n => getOrCreateAccountId(n));
+    await accPwd.purgeOrphanedPasswords(knownIds);
+    await keyManager.purgeOrphanedApiKeys(knownIds);
+
+    // AUTO-SCAN FOR ABANDONED DATA: Run every 20 app opens
+    const appOpenCount = globalStore.get('appOpenCount') || 0;
+    const newCount = appOpenCount + 1;
+    globalStore.set('appOpenCount', newCount);
+
+    if (newCount % 20 === 0) {
+        // Run scan and cleanup silently in background
+        setTimeout(async () => {
+            try {
+                const scanResult = await performAbandonedDataScan();
+                if (scanResult.success && scanResult.items && scanResult.items.length > 0) {
+                    // Auto-delete all abandoned items
+                    await performAbandonedDataCleanup(scanResult.items);
+                }
+            } catch (e) {
+                console.error('[Auto-Scan] Failed:', e);
+            }
+        }, 3000); // Wait 3 seconds after app startup to avoid blocking
+    }
+
+
+    // Initialize Focus Manager (Crash Recovery + State Load)
+    FocusManager = require('./focusManager.cjs');
+    focusManager = new FocusManager();
+    try {
+        await focusManager.init(currentAccount);
+    } catch (error) {
+        if (error.message === 'DNS_CORRUPTION_DETECTED') {
+            // Show interactive "Fix it" dialog
+            let fixed = false;
+            while (!fixed) {
+                const { response } = await dialog.showMessageBox({
+                    type: 'error',
+                    title: 'Orbit found an Error',
+                    message: 'Bad/Corrupted Network Configuration Detected',
+                    detail: "Websites may stop loading and the internet may seem broken. You can't start the app with a Corrupted Network Configuration. Click on 'Fix it' and Approve the Admin Permission.",
+                    buttons: ['Fix it'],
+                    defaultId: 0,
+                    cancelId: -1, // No cancel button, only close (X) button
+                    noLink: true
+                });
+
+                if (response === 0) {
+                    // User clicked "Fix it", try to restore DNS
+                    try {
+                        await focusManager.stopFocusMode(true);
+                        fixed = true; // Success, exit loop
+                    } catch (fixError) {
+                        // UAC rejected, show error and loop back
+                        dialog.showErrorBox(
+                            'Bad Network Configuration',
+                            "Bad Network Configuration found. Please Approve the Admin Permission UAC prompt by clicking 'Yes' to fix it. You can't start the app with a Corrupted Network Configuration."
+                        );
+                    }
+                } else {
+                    // User closed the dialog (X button), exit app
+                    console.log('[Main] User closed DNS corruption dialog, exiting...');
+                    app.exit(1);
+                    return;
+                }
+            }
+        } else if (error.message === 'DNS_RESTORATION_FAILED') {
+            dialog.showErrorBox(
+                'Bad Network Configuration',
+                "Bad Network Configuration found. Websites may stop loading and the internet may seem broken. You can't start the app with a Corrupted Network Configuration. Please try starting the app again and Approve the Admin Permission UAC prompt by clicking 'Yes' to fix it."
+            );
+            console.error('[Main] DNS restoration failed, exiting app...');
+            app.exit(1);
+            return;
+        } else {
+            throw error;
+        }
+    }
+
+    // Create main window
+    createWindow();
+
+    // Register media keys (global shortcuts)
+    if (typeof registerMediaKeys === 'function') {
+        registerMediaKeys();
+    }
+
+    ipcMain.handle('get-user-data-path', () => app.getPath('userData'));
+
+    // Note open mode handlers (explicit main process sync)
+    ipcMain.handle('get-note-open-mode', () => {
+        return globalStore.get('jee_study_manager_open_mode', 'windowed');
+    });
+
+    ipcMain.handle('set-note-open-mode', (event, mode) => {
+        globalStore.set('jee_study_manager_open_mode', mode);
+        return true;
+    });
+
+    // Custom confirmation dialog with proper 'Orbit' title and "Don't show again" option
+    // Preferences stored per-user in their account folder
+    ipcMain.handle('show-confirm-dialog', async (event, message, dialogId = null, type = 'warning') => {
+        const win = BrowserWindow.fromWebContents(event.sender);
+
+        // If dialogId provided, check if user dismissed this dialog before
+        if (dialogId) {
+            const dismissedStore = new Store({
+                name: 'dismissed-dialogs',
+                cwd: `Data/${currentAccount || 'Account 1'}`
+            });
+            const dismissedDialogs = dismissedStore.get('dismissed', {});
+            if (dismissedDialogs[dialogId]) {
+                console.log(`[Dialog] Skipping dismissed dialog: ${dialogId}`);
+                return true; // Auto-confirm
+            }
+        }
+
+        const result = await dialog.showMessageBox(win, {
+            type: type,
+            title: 'Orbit',
+            message: message,
+            buttons: ['OK', 'Cancel'],
+            defaultId: 0,
+            cancelId: 1,
+            noLink: true,
+            checkboxLabel: dialogId ? "Don't show this warning again" : undefined,
+            checkboxChecked: false
+        });
+
+        // If OK clicked and checkbox checked, save preference
+        if (result.response === 0 && result.checkboxChecked && dialogId) {
+            const dismissedStore = new Store({
+                name: 'dismissed-dialogs',
+                cwd: `Data/${currentAccount || 'Account 1'}`
+            });
+            const dismissedDialogs = dismissedStore.get('dismissed', {});
+            dismissedDialogs[dialogId] = true;
+            dismissedStore.set('dismissed', dismissedDialogs);
+            console.log(`[Dialog] Dismissed permanently: ${dialogId}`);
+        }
+
+        return result.response === 0; // Returns true if OK clicked
+    });
+
+    // Reset all dismissed dialog preferences for current user
+    ipcMain.handle('reset-dialog-preferences', async () => {
+        const dismissedStore = new Store({
+            name: 'dismissed-dialogs',
+            cwd: `Data/${currentAccount || 'Account 1'}`
+        });
+        dismissedStore.set('dismissed', {});
+        console.log('[Dialog] Reset all dismissed dialog preferences');
+        return true;
+    });
+});
+
+// Account switching handler
+ipcMain.handle('account-switched', async (event, accountName) => {
+    console.log('[Main] Switched account to:', accountName);
+
+    // 1. TEARDOWN
+    await closeAuxiliaryWindows();
+    await focusManager.stopFocusMode();
+
+    // 2. SWITCH
+    currentAccount = accountName;
+    await focusManager.setAccount(accountName);
+    return true;
+});
+
+// Delete account folder handler (SOFT RESTART)
+ipcMain.handle('delete-account-folder', async (event, accountName) => {
+    console.log('[Main IPC] delete-account-folder called for:', accountName);
+    if (!accountName) return false;
+
+    // 1. TEARDOWN
+    await closeAuxiliaryWindows();
+    await focusManager.stopFocusMode();
+
+    // 2. Try Soft Action first
+    const success = await executeAccountAction('DELETE', accountName);
+    if (success) {
+        console.log('[Main IPC] Soft Delete successful. Reloading...');
+        currentAccount = globalStore.get('currentAccount') || 'Account 1';
+        await focusManager.setAccount(currentAccount);
+        if (mainWindow) {
+            if (isDev) mainWindow.loadURL('http://localhost:5174');
+            else mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+        }
+        return true;
+    }
+
+    // 3. Fallback to Hard Restart if locked
+    console.log('[Main IPC] Soft Delete failed (likely locked). Falling back to Hard Restart...');
+    globalStore.set('pendingAction', { type: 'DELETE', accountName });
+    app.relaunch();
+    app.quit();
+    return true;
+});
+
+// Hard Reset account (SOFT RESTART)
+ipcMain.handle('hard-reset-account', async (event, accountName) => {
+    console.log('[Main IPC] hard-reset-account called for:', accountName);
+    if (!accountName) return false;
+
+    // 1. TEARDOWN
+    await closeAuxiliaryWindows();
+    await focusManager.stopFocusMode();
+
+    // 2. Try Soft Action first
+    const success = await executeAccountAction('RESET', accountName);
+    if (success) {
+        console.log('[Main IPC] Soft Reset successful. Reloading...');
+        currentAccount = globalStore.get('currentAccount') || 'Account 1';
+        await focusManager.setAccount(currentAccount);
+        if (mainWindow) {
+            if (isDev) mainWindow.loadURL('http://localhost:5174');
+            else mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+        }
+        return true;
+    }
+
+    // 3. Fallback to Hard Restart
+    console.log('[Main IPC] Soft Reset failed. Falling back to Hard Restart...');
+    globalStore.set('pendingAction', { type: 'RESET', accountName });
+    app.relaunch();
+    app.quit();
+    return true;
+});
+
+// Rename account folder handler (SOFT RESTART)
+ipcMain.handle('rename-account-folder', async (event, oldName, newName) => {
+    console.log('[Main IPC] rename-account-folder called:', oldName, '->', newName);
+    if (!oldName || !newName) return { success: false, error: 'Invalid names' };
+
+    // 1. TEARDOWN
+    await closeAuxiliaryWindows();
+    await focusManager.stopFocusMode();
+
+    // 2. Try Soft Action first
+    const success = await executeAccountAction('RENAME', oldName, newName);
+    if (success) {
+        console.log('[Main IPC] Soft Rename successful. Reloading...');
+        currentAccount = globalStore.get('currentAccount') || 'Account 1';
+        await focusManager.setAccount(currentAccount);
+        if (mainWindow) {
+            if (isDev) mainWindow.loadURL('http://localhost:5174');
+            else mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+        }
+        return { success: true };
+    }
+
+    // 3. Fallback
+    console.log('[Main IPC] Soft Rename failed. Falling back to Hard Restart...');
+    globalStore.set('pendingAction', { type: 'RENAME', accountName: oldName, newName });
+    app.relaunch();
+    app.quit();
+    return { success: true };
+});
+
+// Server-side password gate for rename — ensures the frontend can't be bypassed
+ipcMain.handle('check-rename-password', async (event, { accountName, password }) => {
+    const id = getOrCreateAccountId(accountName);
+    const hasPwd = await accPwd.hasPassword(id);
+    if (!hasPwd) return { allowed: true };
+    const ok = await accPwd.verifyPassword(id, password);
+    return { allowed: ok, requiresPassword: true };
+});
+
+// Tool preferences handlers (global sync)
+ipcMain.handle('get-tool-preferences', () => {
+    return globalStore.get('jee_study_manager_tool_preferences') || {};
+});
+
+// ============================================
+// CLEANUP HANDLER (Background Process)
+// ============================================
+// ============================================
+// CLEANUP HANDLER (Background Process)
+// ============================================
+ipcMain.handle('cleanup-orphaned-assets', async (event, { noteDir, usedAssets }) => {
+    console.log('[Main Cleanup] Starting cleanup for:', noteDir);
+    if (!fs.existsSync(noteDir)) return { success: false, error: 'Directory not found' };
+
+    try {
+        const keepSet = new Set(['content.json', 'snapshots', 'cleanup_debug.log', ...usedAssets]);
+
+        // Use async readdir to allow main loop to breathe
+        const files = await fs.promises.readdir(noteDir);
+        let deletedCount = 0;
+
+        for (const file of files) {
+            const filePath = path.join(noteDir, file);
+            let stat;
+            try { stat = await fs.promises.stat(filePath); } catch (e) { continue; }
+
+            // Skip directories
+            if (stat.isDirectory()) continue;
+
+            if (!keepSet.has(file)) {
+                try {
+                    await fs.promises.unlink(filePath);
+                    console.log('[Main Cleanup] Deleted:', file);
+                    deletedCount++;
+                } catch (err) {
+                    console.error('[Main Cleanup] Failed to delete:', file, err.message);
+                }
+            }
+        }
+        return { success: true, deletedCount };
+    } catch (e) {
+        console.error('[Main Cleanup] Error:', e);
+        return { success: false, error: e.message };
+    }
+});
+
+// ============================================
+// FOCUS MODE HANDLERS
+// ============================================
+
+ipcMain.handle('get-focus-status', async () => {
+    return {
+        success: true,
+        urls: focusManager.getBlocklist(),
+        isActive: focusManager.getIsBlocking()
+    };
+});
+
+// Update list without changing active state (unless active, then server updates dynamically)
+
+
+
+ipcMain.handle('set-tool-preferences', (event, prefs) => {
+    // console.log('[Main] Setting tool preferences:', prefs);
+    globalStore.set('jee_study_manager_tool_preferences', prefs);
+    return true;
+});
+
+ipcMain.on('sync-tool-preferences', (event, prefs) => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    // Broadcast to all windows except the sender
+    BrowserWindow.getAllWindows().forEach(win => {
+        if (win !== senderWindow && win.webContents) {
+            win.webContents.send('tool-preferences-changed', prefs);
+        }
+    });
+});
+
+// Window control handlers for main window
+ipcMain.on('window-minimize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    win?.minimize();
+});
+// Legacy alias
+ipcMain.on('minimize-window', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    win?.minimize();
+});
+ipcMain.on('window-maximize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win) return;
+
+    const { screen } = require('electron');
+    const currentDisplay = screen.getDisplayMatching(win.getBounds());
+    const { x: workAreaX, y: workAreaY, width: workAreaWidth, height: workAreaHeight } = currentDisplay.workArea;
+
+    const windowWidth = Math.round(workAreaWidth * 0.85);
+    const windowHeight = workAreaHeight;
+    const centerX = Math.round((workAreaWidth - windowWidth) / 2);
+
+    // Check if window is at or near fullscreen size (not just isMaximized flag)
+    const bounds = win.getBounds();
+    const isAtFullSize = bounds.width >= workAreaWidth * 0.95; // If width is 95%+ of screen
+
+    if (win.isMaximized() || isAtFullSize) {
+        // Unmaximize to windowed mode
+        if (win.isFullScreen()) win.setFullScreen(false);
+        if (win.isSimpleFullScreen()) win.setSimpleFullScreen(false);
+        win.setResizable(true);
+        if (win.isMaximized()) win.unmaximize();
+        win.setBounds({ x: workAreaX + centerX, y: workAreaY, width: windowWidth, height: windowHeight }, false);
+    } else {
+        win.maximize();
+    }
+});
+ipcMain.on('window-close', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win) {
+        if (win === mainWindow) {
+            console.log('[Main] Main window closed, quitting app...');
+            await closeAuxiliaryWindows();
+            app.quit();
+        } else {
+            win.close();
+        }
+    }
+});
+// Legacy alias
+ipcMain.on('close-window', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win) {
+        if (win === mainWindow) {
+            await closeAuxiliaryWindows();
+            app.quit();
+        } else {
+            win.close();
+        }
+    }
+});
+ipcMain.handle('window-is-maximized', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    return win?.isMaximized();
+});
+
+// Explicit set handlers (not toggle) for fullscreen/windowed mode buttons
+ipcMain.on('window-set-maximized', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win && !win.isMaximized()) {
+        win.maximize();
+    }
+});
+
+ipcMain.on('window-set-unmaximized', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win) {
+        const { screen } = require('electron');
+        const currentDisplay = screen.getDisplayMatching(win.getBounds());
+        const { x: workAreaX, y: workAreaY, width: workAreaWidth, height: workAreaHeight } = currentDisplay.workArea;
+
+        const windowWidth = Math.round(workAreaWidth * 0.85);
+        const windowHeight = workAreaHeight;
+        const centerX = Math.round((workAreaWidth - windowWidth) / 2);
+
+        if (win.isFullScreen()) win.setFullScreen(false);
+        if (win.isSimpleFullScreen()) win.setSimpleFullScreen(false);
+        win.setResizable(true);
+        if (win.isMaximized()) win.unmaximize();
+        win.setBounds({ x: workAreaX + centerX, y: workAreaY, width: windowWidth, height: windowHeight }, false);
+    }
+});
+
+// Sync note open mode preference across all open note windows
+ipcMain.on('sync-note-open-mode', (event, mode) => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    // Broadcast to all windows except the sender
+    BrowserWindow.getAllWindows().forEach(win => {
+        if (win !== senderWindow && win.webContents) {
+            win.webContents.send('note-open-mode-changed', mode);
+        }
+    });
+});
+
+// PDF window handlers
+ipcMain.handle('open-pdf-window', (event, bookData) => {
+    return createPDFWindow(bookData);
+});
+
+ipcMain.on('close-pdf-window', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    win?.close();
+});
+
+ipcMain.handle('delete-library-item', async (event, { path: filePath, bookId }) => {
+    try {
+        if (filePath && fs.existsSync(filePath)) {
+            fs.unlinkSync(filePath);
+            console.log(`[Main] Deleted PDF: ${filePath}`);
+        }
+
+        const userDataPath = app.getPath('userData');
+        const annotationsPath = path.join(userDataPath, 'Data', currentAccount || 'Account 1', 'annotations', `${bookId}.json`);
+        if (fs.existsSync(annotationsPath)) {
+            fs.unlinkSync(annotationsPath);
+            console.log(`[Main] Deleted annotations: ${annotationsPath}`);
+        }
+        return { success: true };
+    } catch (error) {
+        console.error('[Main] Error deleting library item:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+
+// Note window handlers
+ipcMain.handle('open-note-window', (event, noteData) => {
+    return createNoteWindow(noteData);
+});
+
+ipcMain.on('close-note-window', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    win?.close();
+});
+
+// Game window handler
+let gameWindow = null;
+
+function createGameWindow() {
+    // Check if game window already exists
+    if (gameWindow && !gameWindow.isDestroyed()) {
+        if (gameWindow.isMinimized()) gameWindow.restore();
+        gameWindow.focus();
+        return;
+    }
+
+    const { screen } = require('electron');
+    const primaryDisplay = screen.getPrimaryDisplay();
+    const { width: screenWidth, height: screenHeight } = primaryDisplay.workAreaSize;
+
+    gameWindow = new BrowserWindow({
+        width: screenWidth,
+        height: screenHeight,
+        x: 0,
+        y: 0,
+        webPreferences: {
+            nodeIntegration: true,
+            contextIsolation: false,
+            preload: path.join(__dirname, 'preload.cjs'),
+            webSecurity: false
+        },
+        frame: false,
+        backgroundColor: '#000000',
+        show: false,
+        parent: null,
+        fullscreen: true
+    });
+
+    // ANIMATION ENGINE: Randomize which animation to show (0-9)
+    const TOTAL_ANIMATIONS = 10;
+    const currentAnimIndex = Math.floor(Math.random() * TOTAL_ANIMATIONS);
+
+    if (isDev) {
+        gameWindow.loadURL(`http://localhost:5173?game=true&anim=${currentAnimIndex}`);
+    } else {
+        gameWindow.loadFile(path.join(__dirname, '../dist/index.html'), {
+            query: { game: 'true', anim: currentAnimIndex.toString() }
+        });
+    }
+
+    gameWindow.once('ready-to-show', () => {
+        gameWindow.show();
+    });
+
+    gameWindow.on('closed', () => {
+        gameWindow = null;
+    });
+}
+
+ipcMain.on('close-game-window', () => {
+    if (gameWindow && !gameWindow.isDestroyed()) {
+        gameWindow.close();
+    }
+});
+
+// Redirect main window to study section and close game window
+ipcMain.on('go-to-study', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('navigate-to-view', 'study');
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.focus();
+    }
+    if (gameWindow && !gameWindow.isDestroyed()) {
+        gameWindow.close();
+    }
+});
+
+ipcMain.on('minimize-game-window', () => {
+    if (gameWindow && !gameWindow.isDestroyed()) {
+        gameWindow.minimize();
+    }
+});
+
+ipcMain.handle('open-game-window', () => {
+    createGameWindow();
+    return true;
+});
+
+ipcMain.on('close-game-window', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    win?.close();
+});
+
+// Minimize PDF window
+ipcMain.on('minimize-window', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    win?.minimize();
+});
+
+/**
+ * Closes all open auxiliary windows (PDFs, Notes, Games, Focus)
+ * This is used during account reset/delete/rename to ensure a clean state
+ */
+async function closeAuxiliaryWindows() {
+    console.log('[Main] Closing all auxiliary windows...');
+    isForceClosing = true; // Suppress study session confirmation prompt
+
+    // Close PDF Windows
+    for (const [id, win] of pdfWindowsByBookId) {
+        if (win && !win.isDestroyed()) win.close();
+    }
+    pdfWindowsByBookId.clear();
+
+    // Close Note Windows
+    for (const [id, win] of noteWindowsByNoteId) {
+        if (win && !win.isDestroyed()) win.close();
+    }
+    noteWindowsByNoteId.clear();
+
+    // Close Game Window
+    if (gameWindow && !gameWindow.isDestroyed()) {
+        gameWindow.close();
+        gameWindow = null;
+    }
+
+    // Close Focus Window
+    if (focusWindow && !focusWindow.isDestroyed()) {
+        const fw = focusWindow; // Capture ref
+        // Use close() instead of destroy() to allow beforeunload events (for logging) to fire.
+        // isForceClosing = true at the start of this function ensures prompts are bypassed.
+        fw.close();
+        focusWindow = null;
+
+        // Robust wait for window to finalize its I/O and close
+        await Promise.race([
+            new Promise(resolve => {
+                if (fw.isDestroyed()) resolve();
+                else fw.once('closed', resolve);
+            }),
+            new Promise(resolve => setTimeout(resolve, 2000)) // 2s safety timeout
+        ]);
+        console.log('[Main] Focus window closed/finalized.');
+    }
+
+    // Tiny delay to ensure other windows have initiated closure
+    await new Promise(resolve => setTimeout(resolve, 300));
+}
+
+// Request all PDF windows to return their current annotations directly via IPC
+// This BYPASSES disk I/O entirely - 100% reliable
+ipcMain.handle('get-open-pdf-annotations', async () => {
+    const annotationsMap = {}; // { bookId: annotations }
+
+    const promises = [];
+    for (const [bookId, window] of pdfWindowsByBookId) {
+        if (window && !window.isDestroyed()) {
+            const promise = new Promise((resolve) => {
+                const channel = `annotations-data-${bookId}`;
+                const timeout = setTimeout(() => {
+                    ipcMain.removeHandler(channel);
+                    resolve({ bookId, annotations: null }); // Timeout - no data
+                }, 3000);
+
+                // One-time handler for this book's annotation data
+                ipcMain.handleOnce(channel, (event, annotations) => {
+                    clearTimeout(timeout);
+                    resolve({ bookId, annotations });
+                    return true;
+                });
+
+                // Request annotations from PDF window
+                window.webContents.send('get-annotations-request', bookId);
+            });
+            promises.push(promise);
+        }
+    }
+
+    // Wait for all PDF windows to send their annotations
+    const results = await Promise.all(promises);
+    for (const { bookId, annotations } of results) {
+        if (annotations) {
+            annotationsMap[bookId] = annotations;
+        }
+    }
+
+    return annotationsMap;
+});
+
+// Legacy flush handler (kept for compatibility, but now also writes to disk)
+ipcMain.handle('request-pdf-windows-flush', async () => {
+    for (const [bookId, window] of pdfWindowsByBookId) {
+        if (window && !window.isDestroyed()) {
+            window.webContents.send('flush-annotations', bookId);
+        }
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
+    return true;
+});
+
+// Folder selection dialog for PDF export
+ipcMain.handle('select-folder', async () => {
+    const result = await dialog.showOpenDialog({
+        properties: ['openDirectory']
+    });
+    return result.canceled ? null : result.filePaths[0];
+});
+
+// Write PDF file to disk
+ipcMain.handle('save-pdf-file', async (event, filePath, buffer) => {
+    try {
+        if (!filePath) return { success: false, error: 'No path provided' };
+        fs.writeFileSync(filePath, Buffer.from(buffer));
+        return { success: true, path: filePath };
+    } catch (error) {
+        console.error('Error saving PDF:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+// Show save dialog for PDF
+ipcMain.handle('show-save-dialog', async (event, defaultName) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showSaveDialog(win, {
+        title: 'Save PDF',
+        defaultPath: defaultName || 'Note.pdf',
+        filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
+    });
+    return result.canceled ? null : result.filePath;
+});
+
+// ============================================
+// NOTE EDITOR FILE HANDLERS
+// ============================================
+
+// Select image file for note editor
+ipcMain.handle('select-image-file', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showOpenDialog(win, {
+        properties: ['openFile'],
+        filters: [
+            { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] }
+        ]
+    });
+    return result.canceled ? [] : result.filePaths;
+});
+
+// Select audio file for note editor
+ipcMain.handle('select-audio-file', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showOpenDialog(win, {
+        properties: ['openFile'],
+        filters: [
+            { name: 'Audio Files', extensions: ['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'webm'] }
+        ]
+    });
+    return result.canceled ? [] : result.filePaths;
+});
+
+// ============================================
+// MUSIC IPC HANDLERS
+// ============================================
+
+// Select music files via dialog
+ipcMain.handle('select-music-files', async () => {
+    const result = await dialog.showOpenDialog({
+        properties: ['openFile', 'multiSelections'],
+        filters: [
+            { name: 'Audio Files', extensions: ['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac'] }
+        ]
+    });
+    return result.canceled ? [] : result.filePaths;
+});
+
+// Copy music file to userData, extract and cache thumbnail
+ipcMain.handle('copy-music-file', async (event, sourcePath) => {
+    try {
+        const userDataPath = app.getPath('userData');
+        // Use account-specific path
+        const musicDir = path.join(userDataPath, 'Data', currentAccount, 'music');
+        const thumbnailsDir = path.join(musicDir, 'thumbnails');
+
+        if (!fs.existsSync(musicDir)) {
+            fs.mkdirSync(musicDir, { recursive: true });
+        }
+        if (!fs.existsSync(thumbnailsDir)) {
+            fs.mkdirSync(thumbnailsDir, { recursive: true });
+        }
+
+        const timestamp = Date.now();
+        const originalName = path.basename(sourcePath);
+        const safeFileName = originalName.replace(/[^a-z0-9._-]/gi, '_');
+        const destFileName = `${timestamp}_${safeFileName}`;
+        const destPath = path.join(musicDir, destFileName);
+
+        fs.copyFileSync(sourcePath, destPath);
+
+        // Extract and cache album art thumbnail
+        let thumbnailPath = null;
+        try {
+            const mm = await import('music-metadata');
+            const metadata = await mm.parseFile(destPath);
+
+            if (metadata.common.picture && metadata.common.picture.length > 0) {
+                const picture = metadata.common.picture[0];
+                // Determine extension from format (e.g., image/jpeg -> jpg)
+                let ext = 'jpg';
+
+                if (picture.format) {
+                    if (picture.format.includes('png')) ext = 'png';
+                    else if (picture.format.includes('gif')) ext = 'gif';
+                    else if (picture.format.includes('webp')) ext = 'webp';
+                }
+
+                const thumbnailFileName = `${timestamp}_${safeFileName.replace(/\.[^.]+$/, '')}.${ext}`;
+                thumbnailPath = path.join(thumbnailsDir, thumbnailFileName);
+                fs.writeFileSync(thumbnailPath, picture.data);
+            }
+        } catch (thumbErr) {
+            console.warn('Failed to extract thumbnail:', thumbErr.message);
+        }
+
+        return { success: true, path: destPath, thumbnailPath, originalFileName: path.basename(originalName, path.extname(originalName)) };
+    } catch (error) {
+        console.error('Error copying music file:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+// Extract thumbnail from source path without copying file (for linked defaults)
+ipcMain.handle('extract-music-thumbnail', async (event, sourcePath) => {
+    try {
+        const userDataPath = app.getPath('userData');
+        const thumbnailsDir = path.join(userDataPath, 'Data', currentAccount, 'music', 'thumbnails');
+
+        if (!fs.existsSync(thumbnailsDir)) {
+            fs.mkdirSync(thumbnailsDir, { recursive: true });
+        }
+
+        const originalName = path.basename(sourcePath);
+        const safeFileName = originalName.replace(/[^a-z0-9._-]/gi, '_');
+
+        // Check for existing thumbnail to prevent duplicates on reset/reload
+        try {
+            const files = fs.readdirSync(thumbnailsDir);
+            const baseNameNoExt = safeFileName.replace(/\.[^.]+$/, '');
+
+            // Look for a file that follows the pattern: {timestamp}_{safeFileNameNoExt}.{ext}
+            // We use a regex to ensure exact match of the filename part after the timestamp
+            const existing = files.find(f => {
+                const match = f.match(/^\d+_(.+)\.[^.]+$/);
+                return match && match[1] === baseNameNoExt;
+            });
+
+            if (existing) {
+                console.log(`[Main] Found existing thumbnail for ${originalName}: ${existing}`);
+                return { success: true, thumbnailPath: path.join(thumbnailsDir, existing) };
+            }
+        } catch (e) {
+            // ignore readdir error
+        }
+
+        const timestamp = Date.now();
+
+        // Extract and cache album art thumbnail
+        let thumbnailPath = null;
+        try {
+            const mm = await import('music-metadata');
+            const metadata = await mm.parseFile(sourcePath);
+
+            if (metadata.common.picture && metadata.common.picture.length > 0) {
+                const picture = metadata.common.picture[0];
+                let ext = 'jpg';
+                if (picture.format) {
+                    if (picture.format.includes('png')) ext = 'png';
+                    else if (picture.format.includes('gif')) ext = 'gif';
+                    else if (picture.format.includes('webp')) ext = 'webp';
+                }
+
+                const thumbnailFileName = `${timestamp}_${safeFileName.replace(/\.[^.]+$/, '')}.${ext}`;
+                thumbnailPath = path.join(thumbnailsDir, thumbnailFileName);
+                fs.writeFileSync(thumbnailPath, picture.data);
+            }
+        } catch (thumbErr) {
+            console.warn('Failed to extract thumbnail:', thumbErr.message);
+        }
+
+        return { success: true, thumbnailPath };
+    } catch (error) {
+        console.error('Error extracting thumbnail:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+// Read music metadata using music-metadata
+ipcMain.handle('read-music-metadata', async (event, filePath) => {
+    try {
+        const mm = await import('music-metadata');
+        const metadata = await mm.parseFile(filePath);
+
+        // No need to extract base64 here anymore - thumbnail is cached on copy
+        return {
+            success: true,
+            metadata: {
+                title: (metadata.common.title && metadata.common.title.trim()) ? metadata.common.title : '', // Return empty if no title - frontend will use originalFileName
+                artist: '', // Artist detection disabled per user request
+                album: metadata.common.album || 'Unknown Album',
+                duration: metadata.format.duration || 0,
+                albumArt: null // Thumbnail path is returned by copy-music-file
+            }
+        };
+    } catch (error) {
+        console.error('Error reading music metadata:', error);
+        return {
+            success: false,
+            metadata: {
+                title: '', // Return empty - frontend will use originalFileName fallback
+                artist: 'Unknown Artist',
+                album: 'Unknown Album',
+                duration: 0,
+                albumArt: null
+            }
+        };
+    }
+});
+
+// Delete music file and its thumbnail from userData
+ipcMain.handle('delete-music-file', async (event, filePath, thumbnailPath) => {
+    try {
+        // Delete music file - SAFETY CHECK
+        // Only delete if it's inside our Data directory
+        const userDataPath = app.getPath('userData');
+        const dataDir = path.join(userDataPath, 'Data');
+
+        // Normalize paths for comparison
+        const normalizedFilePath = path.normalize(filePath);
+        const normalizedDataDir = path.normalize(dataDir);
+
+        if (normalizedFilePath.startsWith(normalizedDataDir)) {
+            if (fs.existsSync(filePath)) {
+                fs.unlinkSync(filePath);
+            }
+        } else {
+            console.log('Skipping deletion of external file:', filePath);
+        }
+
+        // Delete thumbnail if path provided
+        if (thumbnailPath && fs.existsSync(thumbnailPath)) {
+            fs.unlinkSync(thumbnailPath);
+        }
+
+        return { success: true };
+    } catch (error) {
+        console.error('Error deleting music file:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+
+
+
+// Compute SHA-256 hash of a music file using streams (never loads whole file)
+ipcMain.handle('hash-music-file', async (event, filePath) => {
+    try {
+        const crypto = require('crypto');
+        const hash = crypto.createHash('sha256');
+
+        let fileSize = 0;
+        try { fileSize = fs.statSync(filePath).size; } catch (e) { /* ignore */ }
+
+        let bytesRead = 0;
+
+        return await new Promise((resolve) => {
+            const stream = fs.createReadStream(filePath, { highWaterMark: 256 * 1024 }); // 256KB chunks
+            stream.on('data', (chunk) => {
+                hash.update(chunk);
+                bytesRead += chunk.length;
+                // Send real-time progress to renderer
+                if (!event.sender.isDestroyed()) {
+                    const progress = fileSize > 0 ? Math.round((bytesRead / fileSize) * 100) : 0;
+                    event.sender.send('hash-progress', { bytesRead, fileSize, progress });
+                }
+            });
+            stream.on('end', () => {
+                resolve({ success: true, hash: hash.digest('hex') });
+            });
+            stream.on('error', (err) => {
+                console.error('[Main] hash-music-file error:', err.message);
+                resolve({ success: false, error: err.message });
+            });
+        });
+    } catch (error) {
+        console.error('[Main] hash-music-file exception:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+// ============================================
+// NOTE ASSETS HANDLERS (Images/Audio)
+// ============================================
+
+// Helper to get note assets directory (Account Aware)
+const getNoteAssetsDir = (userDataPath, noteData) => {
+    return path.join(userDataPath, 'Data', currentAccount, 'notes', noteData.notebookId, noteData.chapterId, noteData.noteId, 'assets');
+};
+
+// Ensure assets directory exists
+ipcMain.handle('ensure-note-assets-dir', async (event, noteData) => {
+    try {
+        const userDataPath = app.getPath('userData');
+        const assetsDir = getNoteAssetsDir(userDataPath, noteData);
+        if (!fs.existsSync(assetsDir)) {
+            fs.mkdirSync(assetsDir, { recursive: true });
+        }
+        return { success: true, path: assetsDir };
+    } catch (error) {
+        console.error('Error creating assets dir:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+// Copy asset file to note assets folder
+ipcMain.handle('copy-asset-to-note', async (event, sourcePath, noteData) => {
+    try {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (win && (win.isCleanedUp || win.isCleaningUp || win.isDestroyed())) {
+            console.log('[Assets] Blocked late copy request during cleanup/close');
+            return { success: false, error: 'Window closing' };
+        }
+
+        const userDataPath = app.getPath('userData');
+        const assetsDir = getNoteAssetsDir(userDataPath, noteData);
+
+        if (!fs.existsSync(assetsDir)) {
+            fs.mkdirSync(assetsDir, { recursive: true });
+        }
+
+        const ext = path.extname(sourcePath);
+        const originalBasename = path.basename(sourcePath); // Exact filename from system
+        const timestamp = Date.now();
+        const safeName = path.basename(sourcePath, ext).replace(/[^a-z0-9]/gi, '_').substring(0, 50);
+        const destFileName = `${timestamp}_${safeName}${ext}`;
+        const destPath = path.join(assetsDir, destFileName);
+
+        fs.copyFileSync(sourcePath, destPath);
+        return { success: true, path: destPath, fileName: destFileName, originalName: originalBasename };
+    } catch (error) {
+        console.error('Error copying asset:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+// Save audio buffer (from recording)
+ipcMain.handle('save-audio-buffer', async (event, arrayBuffer, noteData) => {
+    try {
+        const userDataPath = app.getPath('userData');
+        const assetsDir = getNoteAssetsDir(userDataPath, noteData);
+
+        if (!fs.existsSync(assetsDir)) {
+            fs.mkdirSync(assetsDir, { recursive: true });
+        }
+
+        const timestamp = Date.now();
+        const destFileName = `recording_${timestamp}.webm`;
+        const destPath = path.join(assetsDir, destFileName);
+
+        const buffer = Buffer.from(arrayBuffer);
+        fs.writeFileSync(destPath, buffer);
+
+        return { success: true, path: destPath, fileName: destFileName };
+    } catch (error) {
+        console.error('Error saving audio buffer:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+// ============================================
+// FOCUS MODE URL BLOCKLIST (Admin Relaunch Approach)
+// When blocking is enabled, app relaunches as admin to write registry
+// ============================================
+
+const { exec } = require('child_process');
+const util = require('util');
+const execPromise = util.promisify(exec);
+
+// Registry paths for different browsers (using reg.exe format)
+const BROWSER_REG_PATHS = {
+    chrome: 'HKCU\\Software\\Policies\\Google\\Chrome\\URLBlocklist',
+    edge: 'HKCU\\Software\\Policies\\Microsoft\\Edge\\URLBlocklist',
+    brave: 'HKCU\\Software\\Policies\\BraveSoftware\\Brave\\URLBlocklist'
+};
+
+// Check if running as admin
+const isRunningAsAdmin = () => {
+    try {
+        // Try to access a protected registry key - if it works, we're admin
+        require('child_process').execSync(
+            'reg query "HKCU\\Software\\Policies\\Google\\Chrome\\URLBlocklist" 2>nul || reg add "HKCU\\Software\\Policies\\Google\\Chrome\\URLBlocklist" /f',
+            { stdio: 'pipe' }
+        );
+        return true;
+    } catch (e) {
+        return false;
+    }
+};
+
+// Process pending blocklist action on startup (if running as admin)
+const processPendingBlocklistAction = () => {
+    const pendingBlocklist = globalStore.get('pendingBlocklistAction');
+    if (!pendingBlocklist) return;
+
+    console.log('[Focus] Processing pending blocklist action:', pendingBlocklist.type);
+
+    try {
+        if (pendingBlocklist.type === 'SET') {
+            const urls = pendingBlocklist.urls || [];
+
+            for (const [browser, regPath] of Object.entries(BROWSER_REG_PATHS)) {
+                try {
+                    // Delete existing key
+                    require('child_process').execSync(`reg delete "${regPath}" /f 2>nul`, { stdio: 'pipe' });
+                } catch (e) { }
+
+                // Create new entries
+                urls.forEach((url, i) => {
+                    try {
+                        require('child_process').execSync(
+                            `reg add "${regPath}" /v ${i + 1} /t REG_SZ /d "${url}" /f`,
+                            { stdio: 'pipe' }
+                        );
+                    } catch (e) {
+                        console.error(`[Focus] Failed to add ${url} to ${browser}:`, e.message);
+                    }
+                });
+            }
+
+            // Save active blocklist
+            globalStore.set('activeBlocklist', urls);
+            console.log('[Focus] Blocklist set successfully:', urls);
+
+        } else if (pendingBlocklist.type === 'CLEAR') {
+            for (const [browser, regPath] of Object.entries(BROWSER_REG_PATHS)) {
+                try {
+                    require('child_process').execSync(`reg delete "${regPath}" /f 2>nul`, { stdio: 'pipe' });
+                } catch (e) { }
+            }
+            globalStore.delete('activeBlocklist');
+            console.log('[Focus] Blocklist cleared successfully');
+        }
+    } catch (err) {
+        console.error('[Focus] Error processing blocklist action:', err);
+    } finally {
+        globalStore.delete('pendingBlocklistAction');
+    }
+};
+
+// Call this at startup
+processPendingBlocklistAction();
+
+// Set URL Blocklist - saves pending action and relaunches as admin
+ipcMain.handle('set-url-blocklist', async (event, urls) => {
+    try {
+        if (!urls || urls.length === 0) {
+            return { success: false, error: 'No URLs provided' };
+        }
+
+        console.log('[Focus] Saving blocklist and preparing to relaunch as admin...');
+        console.log('[Focus] URLs to block:', urls);
+
+        // Save pending action
+        globalStore.set('pendingBlocklistAction', { type: 'SET', urls });
+
+        // Relaunch as admin using VBScript (most reliable UAC trigger)
+        const exePath = process.execPath;
+        const appDir = process.cwd();
+        console.log('[Focus] Executable path:', exePath);
+        console.log('[Focus] App directory:', appDir);
+
+        // Create a VBScript to launch with elevation
+        const os = require('os');
+        const tempDir = os.tmpdir();
+        const vbsPath = path.join(tempDir, `elevate_${Date.now()}.vbs`);
+
+        const isDev = !app.isPackaged;
+
+        // VBScript that triggers UAC properly
+        // In VBScript, we use Chr(34) for quotes in paths to avoid escaping issues
+        let vbsContent;
+        if (isDev) {
+            vbsContent = `Set objShell = CreateObject("Shell.Application")
+objShell.ShellExecute "${exePath}", Chr(34) & "${appDir}" & Chr(34), "", "runas", 1`;
+        } else {
+            vbsContent = `Set objShell = CreateObject("Shell.Application")
+objShell.ShellExecute "${exePath}", "", "", "runas", 1`;
+        }
+
+        fs.writeFileSync(vbsPath, vbsContent, 'utf8');
+        console.log('[Focus] VBScript path:', vbsPath);
+        console.log('[Focus] VBScript content:', vbsContent);
+
+        // First show the dialog, then launch VBS when user is ready
+        dialog.showMessageBox(mainWindow, {
+            type: 'info',
+            title: 'Admin Permission Required',
+            message: 'Click OK to trigger the Windows security prompt.\n\nThen click "Yes" on the UAC Prompt dialog that appears.',
+            detail: 'After approving, the app will restart with admin privileges.',
+            buttons: ['OK - Launch UAC Prompt']
+        }).then(async () => {
+            console.log('[Focus] User ready, launching VBS...');
+
+            // Use shell.openExternal with file:// URL
+            const { shell } = require('electron');
+            const fileUrl = `file:///${vbsPath.replace(/\\/g, '/')}`;
+            console.log('[Focus] Opening:', fileUrl);
+
+            try {
+                await shell.openExternal(fileUrl);
+                console.log('[Focus] VBS launched successfully');
+
+                // Give time for UAC to appear and user to click
+                setTimeout(() => {
+                    console.log('[Focus] Quitting...');
+                    app.quit();
+                }, 5000);
+            } catch (err) {
+                console.error('[Focus] Launch failed:', err);
+            }
+        });
+
+        return { success: true, message: 'Relaunching with admin privileges...' };
+    } catch (error) {
+        console.error('[Focus] Error setting URL blocklist:', error.message);
+        return { success: false, error: error.message };
+    }
+});
+
+// Get current blocklist from store
+ipcMain.handle('get-url-blocklist', async () => {
+    try {
+        const urls = globalStore.get('activeBlocklist') || [];
+        return { success: true, urls, isActive: urls.length > 0 };
+    } catch (error) {
+        return { success: true, urls: [], isActive: false };
+    }
+});
+
+// Clear blocklist - saves pending action and relaunches as admin
+ipcMain.handle('clear-url-blocklist', async () => {
+    try {
+        console.log('[Focus] Clearing blocklist and preparing to relaunch as admin...');
+
+        // Save pending action
+        globalStore.set('pendingBlocklistAction', { type: 'CLEAR' });
+
+        // Relaunch as admin using VBScript
+        const exePath = process.execPath;
+        const appDir = process.cwd();
+
+        const os = require('os');
+        const tempDir = os.tmpdir();
+        const vbsPath = path.join(tempDir, `elevate_${Date.now()}.vbs`);
+
+        const isDev = !app.isPackaged;
+
+        // VBScript with proper quoting using Chr(34)
+        let vbsContent;
+        if (isDev) {
+            vbsContent = `Set objShell = CreateObject("Shell.Application")
+objShell.ShellExecute "${exePath}", Chr(34) & "${appDir}" & Chr(34), "", "runas", 1`;
+        } else {
+            vbsContent = `Set objShell = CreateObject("Shell.Application")
+objShell.ShellExecute "${exePath}", "", "", "runas", 1`;
+        }
+
+        fs.writeFileSync(vbsPath, vbsContent, 'utf8');
+        console.log('[Focus] VBScript path:', vbsPath);
+
+        // First show the dialog, then launch VBS when user is ready
+        dialog.showMessageBox(mainWindow, {
+            type: 'info',
+            title: 'Admin Permission Required',
+            message: 'Click OK to trigger the Windows security prompt.\n\nThen click "Yes" on the UAC Prompt dialog that appears.',
+            detail: 'After approving, the app will restart with admin privileges.',
+            buttons: ['OK - Launch UAC Prompt']
+        }).then(async () => {
+            console.log('[Focus] User ready, launching VBS...');
+
+            const { shell } = require('electron');
+            const fileUrl = `file:///${vbsPath.replace(/\\/g, '/')}`;
+            console.log('[Focus] Opening:', fileUrl);
+
+            try {
+                await shell.openExternal(fileUrl);
+                console.log('[Focus] VBS launched successfully');
+
+                setTimeout(() => {
+                    console.log('[Focus] Quitting...');
+                    app.quit();
+                }, 5000);
+            } catch (err) {
+                console.error('[Focus] Launch failed:', err);
+            }
+        });
+
+        return { success: true, message: 'Relaunching with admin privileges...' };
+    } catch (error) {
+        console.error('[Focus] Error clearing blocklist:', error.message);
+        return { success: false, error: error.message };
+    }
+});
+
+// ============================================
+// PROFILE PICTURE HANDLERS
+// ============================================
+
+ipcMain.handle('select-profile-picture', async () => {
+    const { filePaths } = await dialog.showOpenDialog({
+        properties: ['openFile'],
+        filters: [{ name: 'Images', extensions: ['jpg', 'png', 'jpeg', 'webp'] }]
+    });
+    if (filePaths && filePaths.length > 0) {
+        return filePaths[0];
+    }
+    return null;
+});
+
+ipcMain.handle('save-profile-picture', async (event, { accountName, base64Data }) => {
+    if (!accountName || !base64Data) return { success: false, error: 'Invalid args' };
+    try {
+        const userDataPath = app.getPath('userData');
+        const accountDir = path.join(userDataPath, 'Data', accountName);
+        if (!fs.existsSync(accountDir)) {
+            fs.mkdirSync(accountDir, { recursive: true });
+        }
+
+        // Remove header if present
+        const base64Image = base64Data.split(';base64,').pop();
+        const filePath = path.join(accountDir, 'profile.png');
+
+        fs.writeFileSync(filePath, base64Image, { encoding: 'base64' });
+
+        // Notify all windows
+        BrowserWindow.getAllWindows().forEach(win => {
+            if (win.webContents) {
+                win.webContents.send('profile-picture-updated', { accountName, timestamp: Date.now() });
+            }
+        });
+
+        return { success: true, filePath };
+    } catch (e) {
+        console.error('Failed to save profile picture:', e);
+        return { success: false, error: e.message };
+    }
+});
+
+ipcMain.handle('get-profile-picture', async (event, accountName) => {
+    if (!accountName) return null;
+    try {
+        const userDataPath = app.getPath('userData');
+        const filePath = path.join(userDataPath, 'Data', accountName, 'profile.png');
+        if (fs.existsSync(filePath)) {
+            const data = fs.readFileSync(filePath, 'base64');
+            return `data:image/png;base64,${data}`;
+        }
+    } catch (e) {
+        // console.error('Failed to get profile picture:', e);
+    }
+
+    // Fallback: Explicitly read the source file from public folder to ensure freshness
+    try {
+        const defaultPath = path.join(app.getAppPath(), 'public', 'Student.png');
+        // If in dev/scratch, getting to public might need adjustment:
+        const devPath = "C:\\Users\\tijil\\.gemini\\antigravity\\scratch\\Orbit\\public\\Student.png";
+
+        let finalPath = defaultPath;
+        if (fs.existsSync(devPath)) {
+            finalPath = devPath;
+        }
+
+        if (fs.existsSync(finalPath)) {
+            const data = fs.readFileSync(finalPath, 'base64');
+            // Add a timestamp to the data URI is not possible, but the content IS the new data.
+            return `data:image/png;base64,${data}`;
+        }
+    } catch (dErr) {
+        console.error('Failed to load default profile picture:', dErr);
+    }
+
+    return null;
+});
+
+// Register global media key shortcuts
+const registerMediaKeys = () => {
+    // These will be handled by renderer via IPC
+    globalShortcut.register('MediaPlayPause', () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('media-key-playpause');
+        }
+    });
+    globalShortcut.register('MediaNextTrack', () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('media-key-next');
+        }
+    });
+    globalShortcut.register('MediaPreviousTrack', () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('media-key-prev');
+        }
+    });
+};
+
+// Helper for async folder size calculation
+const getFolderSize = async (folderPath) => {
+    let size = 0;
+    try {
+        const fsPromises = require('fs').promises;
+        // Check if folder exists first
+        try {
+            await fsPromises.access(folderPath);
+        } catch {
+            return 0;
+        }
+
+        const files = await fsPromises.readdir(folderPath);
+        for (const file of files) {
+            const filePath = path.join(folderPath, file);
+            const stats = await fsPromises.stat(filePath);
+            if (stats.isDirectory()) {
+                size += await getFolderSize(filePath);
+            } else {
+                size += stats.size;
+            }
+        }
+    } catch (error) {
+        // console.warn('Error measuring folder:', error);
+    }
+    return size;
+};
+
+ipcMain.handle('get-cache-size', async () => {
+    try {
+        const userDataPath = app.getPath('userData');
+        // DEEP MODE: Measure all temporary/cache-like folders
+        const cacheDirs = [
+            'Cache',
+            'Code Cache',
+            'GPUCache',
+            'Local Storage',
+            'Session Storage',
+            'blob_storage'
+        ];
+        let totalSize = 0;
+
+        for (const dir of cacheDirs) {
+            totalSize += await getFolderSize(path.join(userDataPath, dir));
+        }
+        return totalSize;
+    } catch (error) {
+        console.error('Error calculating cache size:', error);
+        return 0;
+    }
+});
+
+ipcMain.handle('clear-cache', async () => {
+    try {
+        const { session } = require('electron');
+        const fs = require('fs').promises;
+
+        // 1. Standard Web Clear (Await for actual completion)
+        try {
+            await session.defaultSession.clearCache();
+            await session.defaultSession.clearStorageData();
+        } catch (e) {
+            console.error('Session clear failed:', e);
+        }
+
+        const userDataPath = app.getPath('userData');
+
+        // Legacy Cleanup: Find any left-over _TRASH_ folders from previous runs
+        let trashRemnants = [];
+        try {
+            const files = await fs.readdir(userDataPath);
+            trashRemnants = files.filter(f => f.includes('_TRASH_'));
+        } catch (e) {
+            console.warn('Failed to scan for trash remnants:', e);
+        }
+
+        // Only delete folders that aren't locked by the process
+        const foldersToRemove = [
+            'Code Cache',
+            'GPUCache',
+            'blob_storage',
+            ...trashRemnants // Add remnants to the destruction list
+        ];
+
+        // 2. Direct Parallel Deletion (No Renaming/Masking)
+        // We await this so the UI knows exactly when it's done.
+        await Promise.allSettled(foldersToRemove.map(folder => {
+            const folderPath = path.join(userDataPath, folder);
+            return fs.rm(folderPath, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+        }));
+
+        return { success: true };
+
+    } catch (error) {
+        console.error('Error in clear-cache handler:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+
+
+// ============================================
+// ABANDONED DATA SCANNER
+// ============================================
+
+// Internal wrapper functions to call the handlers without IPC
+async function performAbandonedDataScan() {
+    try {
+        const userDataPath = app.getPath('userData');
+        const dataPath = path.join(userDataPath, 'Data');
+
+        if (!fs.existsSync(dataPath)) return { success: true, items: [], totalSize: 0 };
+
+        // Call the actual scan logic (will be defined below in the IPC handler)
+        // We'll extract the logic to avoid duplication
+        return await scanAbandonedDataLogic();
+    } catch (error) {
+        console.error('[Auto-Scan] Scan failed:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+async function performAbandonedDataCleanup(items) {
+    try {
+        let clearedSize = 0;
+        let successCount = 0;
+
+        for (const item of items) {
+            try {
+                if (fs.existsSync(item.path)) {
+                    const stat = fs.statSync(item.path);
+                    if (stat.isDirectory()) {
+                        fs.rmSync(item.path, { recursive: true, force: true });
+                    } else {
+                        fs.unlinkSync(item.path);
+                    }
+                    clearedSize += item.size || 0;
+                    successCount++;
+                }
+            } catch (e) {
+                console.error(`[Auto-Cleanup] Failed to delete ${item.path}:`, e);
+            }
+        }
+
+        return { success: true, clearedSize, successCount };
+    } catch (error) {
+        console.error('[Auto-Cleanup] Cleanup failed:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Extracted scan logic for reuse by both IPC handler and auto-scan
+async function scanAbandonedDataLogic() {
+    const userDataPath = app.getPath('userData');
+    const dataPath = path.join(userDataPath, 'Data');
+
+    if (!fs.existsSync(dataPath)) return { success: true, items: [], totalSize: 0 };
+
+    let abandonedItems = [];
+    let totalSize = 0;
+
+    // Helper: Safe JSON Read
+    const readJsonSafe = (p) => {
+        try { return JSON.parse(fs.readFileSync(p, 'utf-8')); } catch { return null; }
+    };
+
+    // 1. GHOST ACCOUNT SCAN
+    const allAccountFolders = fs.readdirSync(dataPath).filter(f => {
+        try { return fs.statSync(path.join(dataPath, f)).isDirectory(); } catch { return false; }
+    });
+
+    const knownAccounts = globalStore.get('knownAccounts') || [];
+    const currentAcct = globalStore.get('currentAccount');
+    const validAccountSet = new Set(knownAccounts);
+    if (currentAcct) validAccountSet.add(currentAcct);
+
+    const validAccountsToScan = [];
+
+    for (const accountFolder of allAccountFolders) {
+        if (accountFolder === 'global') continue;
+
+        if (!validAccountSet.has(accountFolder)) {
+            const fullPath = path.join(dataPath, accountFolder);
+            const size = await getFolderSize(fullPath);
+            abandonedItems.push({
+                path: fullPath,
+                type: 'Ghost Account',
+                account: 'System',
+                size: size,
+                name: `Account (${accountFolder})`
+            });
+            totalSize += size;
+        } else {
+            validAccountsToScan.push(accountFolder);
+        }
+    }
+
+    // 2. SCAN INSIDE VALID ACCOUNTS
+    for (const account of validAccountsToScan) {
+        const accountDir = path.join(dataPath, account);
+
+        // A. MUSIC SCAN
+        const musicDir = path.join(accountDir, 'music');
+        const musicStorePath = path.join(accountDir, 'music.json');
+        const musicStore = readJsonSafe(musicStorePath);
+        const validTracks = new Set(musicStore?.library?.map(t => t.path && path.basename(t.path)) || []);
+        const validThumbnails = new Set(musicStore?.library?.map(t => t.thumbnailPath && path.basename(t.thumbnailPath)) || []);
+
+        if (fs.existsSync(musicDir)) {
+            try {
+                const files = fs.readdirSync(musicDir);
+                for (const file of files) {
+                    const filePath = path.join(musicDir, file);
+                    const stats = fs.statSync(filePath);
+                    if (stats.isDirectory()) continue;
+
+                    if (!validTracks.has(file)) {
+                        abandonedItems.push({
+                            path: filePath,
+                            type: 'Music File',
+                            account,
+                            size: stats.size,
+                            name: file
+                        });
+                        totalSize += stats.size;
+                    }
+                }
+            } catch (e) { console.error(`[Scan] Error scanning music for ${account}:`, e); }
+
+            const thumbDir = path.join(musicDir, 'thumbnails');
+            if (fs.existsSync(thumbDir)) {
+                try {
+                    const thumbs = fs.readdirSync(thumbDir);
+                    for (const thumb of thumbs) {
+                        const thumbPath = path.join(thumbDir, thumb);
+                        const stats = fs.statSync(thumbPath);
+
+                        if (!validThumbnails.has(thumb)) {
+                            abandonedItems.push({
+                                path: thumbPath,
+                                type: 'Music Thumbnail',
+                                account,
+                                size: stats.size,
+                                name: thumb
+                            });
+                            totalSize += stats.size;
+                        }
+                    }
+                } catch (e) { console.error(`[Scan] Error scanning thumbnails for ${account}:`, e); }
+            }
+        }
+
+        // B. ANNOTATIONS SCAN
+        const annotationsDir = path.join(accountDir, 'annotations');
+        if (fs.existsSync(annotationsDir)) {
+            try {
+                const libraryStorePath = path.join(accountDir, 'library.json');
+                const libraryStore = readJsonSafe(libraryStorePath);
+                const validBookIds = new Set(libraryStore?.books?.map(b => b.id) || []);
+
+                const annotationFiles = fs.readdirSync(annotationsDir);
+                for (const file of annotationFiles) {
+                    if (!file.endsWith('.json')) continue;
+                    const bookId = file.replace('.json', '');
+
+                    if (!validBookIds.has(bookId)) {
+                        const filePath = path.join(annotationsDir, file);
+                        const stats = fs.statSync(filePath);
+                        abandonedItems.push({
+                            path: filePath,
+                            type: 'Ghost Annotation',
+                            account,
+                            size: stats.size,
+                            name: file
+                        });
+                        totalSize += stats.size;
+                    }
+                }
+            } catch (e) { console.error(`[Scan] Error scanning annotations for ${account}:`, e); }
+        }
+
+        // C. NOTE SCAN
+        const notesDir = path.join(accountDir, 'notes');
+        const notebookStorePath = path.join(accountDir, 'notebooks.json');
+        const notebookStore = readJsonSafe(notebookStorePath);
+
+        const validStructure = new Map();
+        const validNotes = new Map();
+
+        if (notebookStore?.structure) {
+            notebookStore.structure.forEach(nb => {
+                validStructure.set(nb.id, new Set(nb.chapters?.map(c => c.id) || []));
+                nb.chapters?.forEach(ch => {
+                    validNotes.set(ch.id, new Set(ch.notes?.map(n => n.id) || []));
+                });
+            });
+        }
+
+        if (fs.existsSync(notesDir)) {
+            try {
+                const notebooks = fs.readdirSync(notesDir);
+                for (const nid of notebooks) {
+                    const nbPath = path.join(notesDir, nid);
+                    if (!fs.statSync(nbPath).isDirectory()) continue;
+
+                    if (!validStructure.has(nid)) {
+                        const size = await getFolderSize(nbPath);
+                        abandonedItems.push({
+                            path: nbPath,
+                            type: 'Ghost Notebook',
+                            account,
+                            size,
+                            name: `Notebook (${nid})`
+                        });
+                        totalSize += size;
+                        continue;
+                    }
+
+                    const chapters = fs.readdirSync(nbPath);
+                    for (const cid of chapters) {
+                        const chPath = path.join(nbPath, cid);
+                        if (!fs.statSync(chPath).isDirectory()) continue;
+
+                        if (!validStructure.get(nid)?.has(cid)) {
+                            const size = await getFolderSize(chPath);
+                            abandonedItems.push({
+                                path: chPath,
+                                type: 'Ghost Chapter',
+                                account,
+                                size,
+                                name: `Chapter (${cid})`
+                            });
+                            totalSize += size;
+                            continue;
+                        }
+
+                        const notes = fs.readdirSync(chPath);
+                        for (const noteId of notes) {
+                            const notePath = path.join(chPath, noteId);
+                            if (!fs.statSync(notePath).isDirectory()) continue;
+
+                            if (!validNotes.get(cid)?.has(noteId)) {
+                                const size = await getFolderSize(notePath);
+                                abandonedItems.push({
+                                    path: notePath,
+                                    type: 'Ghost Note',
+                                    account,
+                                    size,
+                                    name: `Note (${noteId})`
+                                });
+                                totalSize += size;
+                                continue;
+                            }
+
+                            // VALID NOTE: SCAN ASSETS
+                            const noteKey = `${nid}/${cid}/${noteId}`;
+                            if (noteWindowsByNoteId.has(noteKey)) continue;
+
+                            const contentPath = path.join(notePath, 'content.json');
+                            const assetsDir = path.join(notePath, 'assets');
+
+                            if (fs.existsSync(assetsDir)) {
+                                const assets = fs.readdirSync(assetsDir);
+                                if (assets.length === 0) {
+                                    abandonedItems.push({
+                                        path: assetsDir,
+                                        type: 'Empty Assets Folder',
+                                        account,
+                                        size: 0,
+                                        name: `Empty Assets (${noteId})`
+                                    });
+                                    continue;
+                                }
+
+                                if (fs.existsSync(contentPath)) {
+                                    const content = readJsonSafe(contentPath);
+                                    const validAssets = new Set();
+                                    if (content?.content?.objects) {
+                                        content.content.objects.forEach(o => {
+                                            if ((o.type === 'image' || o.type === 'audio') && o.src) {
+                                                const parts = o.src.split(/[/\\]/);
+                                                validAssets.add(decodeURIComponent(parts[parts.length - 1]));
+                                            }
+                                        });
+                                    }
+
+                                    for (const asset of assets) {
+                                        if (!validAssets.has(asset)) {
+                                            const assetPath = path.join(assetsDir, asset);
+                                            const size = fs.statSync(assetPath).size;
+                                            abandonedItems.push({
+                                                path: assetPath,
+                                                type: 'Abandoned Asset',
+                                                account,
+                                                size,
+                                                name: `${asset}`
+                                            });
+                                            totalSize += size;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (e) { console.error(`[Scan] Error scanning notes for ${account}:`, e); }
+        }
+    }
+
+    // D. BACKUP / RESTORE TEMP FILES SCANNER
+    // Covers: userData/Backup Temp/session_*/
+    // Possible abandoned items in every scenario:
+    //   - Backup cancelled/crashed: snapshot dir + partial .zip
+    //   - Restore cancelled/crashed: partial restore.zip + extracted dir
+    //   - Session completed but cleanup failed: entire session folder
+    //   - Session state missing (app crash mid-session): entire session folder is orphaned
+    //   - Partial .zip where session state is 'cancelled' or 'completed'
+    try {
+        const { BACKUP_TEMP_DIR } = (() => {
+            try { return require('./transferSession.cjs'); } catch { return {}; }
+        })();
+        const backupTempDir = BACKUP_TEMP_DIR || path.join(app.getPath('userData'), 'Backup Temp');
+
+        const tempDirExists = await fs.promises.access(backupTempDir).then(() => true).catch(() => false);
+        if (tempDirExists) {
+            const entries = await fs.promises.readdir(backupTempDir, { withFileTypes: true });
+
+            for (const entry of entries) {
+                if (!entry.isDirectory() || !entry.name.startsWith('session_')) continue;
+
+                const sessionFolder = path.join(backupTempDir, entry.name);
+                const sessionId = entry.name.replace('session_', '');
+                const sessionStatePath = path.join(sessionFolder, 'session.json');
+
+                // Read session state
+                let sessionState = null;
+                try {
+                    const raw = await fs.promises.readFile(sessionStatePath, 'utf-8');
+                    sessionState = JSON.parse(raw);
+                } catch { /* no session.json — orphaned */ }
+
+                // Skip ACTIVE sessions (paused or in-progress) — the user may resume these
+                const activeStatuses = new Set(['paused', 'active', 'downloading', 'uploading', 'compressing', 'extracting']);
+                if (sessionState && activeStatuses.has(sessionState.status)) {
+                    console.log(`[Scan] Skipping active session: ${sessionId} (${sessionState.status})`);
+                    continue;
+                }
+
+                // Anything else is abandoned: no state file, completed, cancelled, or unknown status
+                const sessionSize = await getFolderSize(sessionFolder);
+                const sessionType = sessionState?.type || 'unknown';
+                const sessionLabel = sessionState?.name
+                    ? `"${sessionState.name}"`
+                    : (sessionType === 'restore' ? 'Restore' : sessionType === 'backup' ? 'Backup' : 'Unknown');
+                const statusLabel = sessionState?.status || 'orphaned';
+
+                // Add the whole session folder as one item
+                if (sessionSize > 0) {
+                    abandonedItems.push({
+                        path: sessionFolder,
+                        type: 'Backup Temp Files',
+                        account: 'System',
+                        size: sessionSize,
+                        name: `${sessionLabel} session (${statusLabel})`
+                    });
+                    totalSize += sessionSize;
+                } else {
+                    // Empty folder — still worth cleaning up
+                    abandonedItems.push({
+                        path: sessionFolder,
+                        type: 'Backup Temp Files',
+                        account: 'System',
+                        size: 0,
+                        name: `Empty ${sessionLabel} session folder`
+                    });
+                }
+            }
+        }
+    } catch (e) {
+        console.error('[Scan] Error scanning backup temp dir:', e);
+    }
+
+    // E. JUNK FILE SCANNER (.jnk files anywhere under Data dir)
+    const findJnkFiles = async (dir) => {
+        let results = [];
+        try {
+            const list = await fs.promises.readdir(dir, { withFileTypes: true });
+            for (const entry of list) {
+                const fullPath = path.join(dir, entry.name);
+                if (entry.isDirectory()) {
+                    results = results.concat(await findJnkFiles(fullPath));
+                } else if (entry.name.endsWith('.jnk')) {
+                    const stat = await fs.promises.stat(fullPath).catch(() => null);
+                    results.push({
+                        path: fullPath,
+                        type: 'Junk File',
+                        account: 'System',
+                        size: stat?.size || 0,
+                        name: entry.name
+                    });
+                }
+            }
+        } catch (err) { }
+        return results;
+    };
+
+    const jnkFiles = await findJnkFiles(dataPath);
+    for (const jnk of jnkFiles) {
+        if (!abandonedItems.some(item => item.path === jnk.path)) {
+            abandonedItems.push(jnk);
+            totalSize += jnk.size;
+        }
+    }
+
+    return { success: true, items: abandonedItems, totalSize };
+}
+
+
+
+
+ipcMain.handle('scan-abandoned-data', async () => {
+    try {
+        return await scanAbandonedDataLogic();
+    } catch (error) {
+        console.error('[Scan] Critical Error:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('clear-abandoned-data', async (event, items) => {
+    try {
+        let clearedSize = 0;
+        let successCount = 0;
+
+        for (const item of items) {
+            try {
+                if (fs.existsSync(item.path)) {
+                    // Safety check for folders vs files
+                    const stat = fs.statSync(item.path);
+                    if (stat.isDirectory()) {
+                        fs.rmSync(item.path, { recursive: true, force: true });
+                    } else {
+                        fs.unlinkSync(item.path);
+                    }
+                    clearedSize += item.size;
+                    successCount++;
+                }
+            } catch (e) {
+                console.error(`[Clear] Failed to delete ${item.path}:`, e);
+            }
+        }
+
+        return { success: true, clearedSize, count: successCount };
+    } catch (error) {
+        return { success: false, error: error.message };
+    }
+});
+
+// --- Google Drive Backup Modules ---
+const { authenticateUser, cancelAuthentication, getUserProfile, logout } = require('./googleAuth.cjs');
+const { listOrbitBackups } = require('./drive.cjs');
+const { createBackup, restoreBackup, deleteBackup } = require('./backupManager.cjs');
+
+// --- Window Control Handlers ---
+ipcMain.on('maximize-window', () => {
+    if (mainWindow && !mainWindow.isMaximized()) {
+        mainWindow.maximize();
+    }
+});
+
+ipcMain.on('unmaximize-window', () => {
+    if (mainWindow && mainWindow.isMaximized()) {
+        mainWindow.unmaximize();
+    }
+});
+
+ipcMain.on('minimize-window', () => {
+    if (mainWindow) {
+        mainWindow.minimize();
+    }
+});
+
+// --- Google Drive IPC Handlers ---
+
+ipcMain.handle('google-login', async () => {
+    try {
+        const tokens = await authenticateUser();
+        return { success: true };
+    } catch (error) {
+        console.error('Login Error:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('google-login-cancel', async () => {
+    try {
+        cancelAuthentication();
+        return { success: true };
+    } catch (error) {
+        console.error('Login Cancel Error:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('google-logout', async () => {
+    try {
+        await logout();
+        return { success: true };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
+ipcMain.handle('get-google-user', async () => {
+    try {
+        const profile = await getUserProfile();
+        return { success: true, profile };
+    } catch (error) {
+        console.error('Get User Error:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('get-backups', async () => {
+    try {
+        const backups = await listOrbitBackups();
+        return { success: true, backups };
+    } catch (error) {
+        console.error('List Backups Error:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('create-backup', async (event, { name, description }) => {
+    try {
+        const account = globalStore.get('currentAccount') || 'Account 1';
+
+        // Collect bcrypt password hashes for all known accounts (NOT API keys)
+        const getPasswordHashes = async () => {
+            const known = globalStore.get('knownAccounts') || [account];
+            const hashes = {};
+            for (const acc of known) {
+                try {
+                    const keytar = require('keytar');
+                    const hash = await keytar.getPassword('OrbitPassword', `password::${acc}`);
+                    if (hash) hashes[acc] = hash;
+                } catch { }
+            }
+            return hashes;
+        };
+
+        const result = await createBackup(name, description, (status, progress, canPause) => {
+            if (!event.sender.isDestroyed()) {
+                event.sender.send('backup-progress', { status, progress, canPause: canPause || false });
+            }
+        }, null, account, getPasswordHashes); // ← pass source account + password helper
+
+        if (result.paused) {
+            return { success: false, paused: true, sessionId: result.sessionId };
+        }
+        if (result.cancelled) {
+            return { success: false, cancelled: true };
+        }
+        return { success: result.success, result };
+    } catch (error) {
+        console.error('Backup Error:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('restore-backup', async (event, { fileId }) => {
+    try {
+        // Helper to re-apply bcrypt hashes after restore (never overwrites existing)
+        const restorePasswordHashes = async (hashMap) => {
+            const keytar = require('keytar');
+            for (const [acc, hash] of Object.entries(hashMap)) {
+                try {
+                    const existing = await keytar.getPassword('OrbitPassword', `password::${acc}`);
+                    if (!existing) {
+                        // Only restore if account doesn't already have a password
+                        try { await keytar.deletePassword('OrbitPassword', `password::${acc}`); } catch (e) {}
+                        await keytar.setPassword('OrbitPassword', `password::${acc}`, hash);
+                        console.log('[Restore] Restored password hash for account:', acc);
+                    } else {
+                        console.log('[Restore] Skipped password restore for account (already set):', acc);
+                    }
+                } catch (e) {
+                    console.warn('[Restore] Failed to restore hash for', acc, e.message);
+                }
+            }
+        };
+
+        const result = await restoreBackup(fileId, (status, progress, canPause) => {
+            if (!event.sender.isDestroyed()) {
+                event.sender.send('restore-progress', { status, progress, canPause: canPause || false });
+            }
+        }, null, restorePasswordHashes);
+
+        if (result.paused) {
+            return { success: false, paused: true, sessionId: result.sessionId };
+        }
+
+        if (result.cancelled) {
+            return { success: false, cancelled: true };
+        }
+
+        if (result.success) {
+            // Switch to the account from which the backup was originally taken
+            if (result.sourceAccount) {
+                globalStore.set('currentAccount', result.sourceAccount);
+                // Ensure the account exists in knownAccounts list
+                const known = globalStore.get('knownAccounts') || [];
+                if (!known.includes(result.sourceAccount)) {
+                    globalStore.set('knownAccounts', [...known, result.sourceAccount]);
+                }
+                console.log('[Restore] Switching to source account:', result.sourceAccount);
+            }
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.reload();
+            }
+            return { success: true, restoredAccount: result.sourceAccount || null };
+        } else {
+            throw new Error(result.error);
+        }
+    } catch (error) {
+        console.error('Restore Error:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('cancel-transfer', async () => {
+    try {
+        const { cancelTransfer } = require('./backupManager.cjs');
+        const success = cancelTransfer();
+        return { success };
+    } catch (error) {
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('pause-transfer', async () => {
+    try {
+        const { pauseTransfer } = require('./backupManager.cjs');
+        const success = pauseTransfer();
+        return { success };
+    } catch (error) {
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('resume-transfer', async () => {
+    try {
+        const { resumeTransfer } = require('./backupManager.cjs');
+        const success = resumeTransfer();
+        return { success };
+    } catch (error) {
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('delete-backup', async (event, { fileId }) => {
+    try {
+        const result = await deleteBackup(fileId);
+        return result;
+    } catch (error) {
+        console.error('Delete Backup Error:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('get-data-size', async () => {
+    try {
+        const { getDataSize } = require('./backupManager.cjs');
+        return getDataSize();
+    } catch (error) {
+        console.error('Get Data Size Error:', error);
+        return "Unknown";
+    }
+});
+
+
+
+// === NEW SESSION-BASED IPC HANDLERS ===
+
+ipcMain.handle('get-pending-session', async () => {
+    try {
+        const { getPendingSession } = require('./backupManager.cjs');
+        const session = getPendingSession();
+        return { success: true, session };
+    } catch (error) {
+        console.error('Get Pending Session Error:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('resume-session', async (event, { sessionId }) => {
+    try {
+        const { resumeSession } = require('./backupManager.cjs');
+        const { loadSessionState } = require('./transferSession.cjs');
+
+        // Read session type BEFORE resuming (session may be cleaned up after)
+        const sessionInfo = loadSessionState(sessionId);
+        const sessionType = sessionInfo?.type;
+
+        const result = await resumeSession(sessionId, (status, progress, canPause) => {
+            if (!event.sender.isDestroyed()) {
+                const eventName = sessionType === 'backup' ? 'backup-progress' : 'restore-progress';
+                event.sender.send(eventName, { status, progress, canPause: canPause || false });
+            }
+        });
+
+        if (result.paused) {
+            return { success: false, paused: true, sessionId: result.sessionId };
+        }
+
+        if (result.cancelled) {
+            return { success: false, cancelled: true };
+        }
+
+        // Reload the window for completed restores
+        if (result.success && sessionType === 'restore') {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.reload();
+            }
+        }
+
+        return { success: result.success };
+    } catch (error) {
+        console.error('Resume Session Error:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('force-cancel-session', async (event, { sessionId }) => {
+    try {
+        const { forceCancelSession } = require('./backupManager.cjs');
+        const success = forceCancelSession(sessionId);
+        return { success };
+    } catch (error) {
+        console.error('Force Cancel Session Error:', error);
+        return { success: false, error: error.message };
+    }
+});
+
+// === GRACEFUL SHUTDOWN ===
+
+// Redirect to Study Session (Focus Window) or Study Section (Main Window)
+ipcMain.on('go-to-study', () => {
+    const allWindows = BrowserWindow.getAllWindows();
+    const focusWindow = allWindows.find(w => {
+        const url = w.webContents.getURL();
+        return url.includes('mode=focus');
+    });
+
+    if (focusWindow) {
+        if (focusWindow.isMinimized()) focusWindow.restore();
+        focusWindow.show();
+        focusWindow.focus();
+    } else if (mainWindow) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+        // Optional: Send event to main window to switch tab if needed
+        // mainWindow.webContents.send('switch-to-study-tab'); 
+    }
+});
+
+// Quit when all windows are closed, except on macOS. There, it's common
+// for applications and their menu bar to stay active until the user quits
+// explicitly with Cmd + Q.
+app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+        app.quit();
+    }
+});
+
+// Robust Exit Handling to restore DNS
+// Robust Exit Handling to restore DNS
+async function performExitCleanup() {
+    console.log('[Main] Performing Exit/DNS cleanup...');
+    // disableFocusLock(); // Removed feature
+
+    if (focusManager && focusManager.getIsBlocking()) {
+        console.log('[Main] Focus Mode active on exit. Restoring DNS...');
+        try {
+            await focusManager.stopFocusMode(true);
+            console.log('[Main] DNS restored.');
+        } catch (e) {
+            console.error('[Main] Failed to restore DNS on exit:', e);
+        }
+    }
+}
+
+// UNIFIED before-quit handler: DNS cleanup FIRST, then graceful shutdown
+app.on('before-quit', async (event) => {
+    event.preventDefault();
+
+    // 1. ALWAYS perform DNS cleanup first and wait for it
+    await performExitCleanup();
+
+    // 2. Handle backup transfer graceful shutdown
+    try {
+        const { pauseTransfer } = require('./backupManager.cjs');
+        const { getActiveSession, pauseSession: pauseSessionState } = require('./transferSession.cjs');
+
+        const activeSession = getActiveSession();
+        if (activeSession && activeSession.status === 'active') {
+            console.log('[GracefulShutdown] Pausing active transfer before quit...');
+
+            // Trigger pause
+            pauseTransfer();
+            pauseSessionState(activeSession.sessionId);
+
+            // Wait a moment for state to save, then quit
+            setTimeout(() => {
+                console.log('[GracefulShutdown] State saved, quitting...');
+                app.exit(0);
+            }, 2500);
+            return; // Don't exit immediately, wait for timeout
+        }
+    } catch (error) {
+        console.error('[GracefulShutdown] Error:', error);
+    }
+
+    // 3. No active transfer - exit now
+    console.log('[GracefulShutdown] No active transfer, quitting immediately.');
+    app.exit(0);
+});
+
+// --- NOTIFICATIONS ---
+ipcMain.handle('show-notification', (event, { title, body }) => {
+    const { Notification } = require('electron');
+    if (Notification.isSupported()) {
+        new Notification({
+            title,
+            body,
+            icon: path.join(__dirname, 'icon.png'),
+            silent: false
+        }).show();
+        return true;
+    }
+    return false;
+});
+
+// End of file cleanup
+app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+    }
+});

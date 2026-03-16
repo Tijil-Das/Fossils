@@ -1,0 +1,351 @@
+const { google } = require('googleapis');
+const http = require('http');
+const url = require('url');
+const path = require('path');
+const { shell, app } = require('electron');
+const Store = require('electron-store');
+
+// One oAuth2Client per account (keyed by accountName)
+const _clients = {};
+let _getAccount = () => 'Account 1';
+
+/** Called from main.cjs → app.whenReady before any auth ops. */
+function init(getAccountFn) { _getAccount = getAccountFn; }
+
+/** Per-account electron-store for OAuth tokens. */
+function _getStore(accountName) {
+    const acct = accountName || _getAccount();
+    return new Store({
+        name: 'google-auth',
+        cwd: path.join(app.getPath('userData'), 'Data', acct),
+    });
+}
+
+/** Migrate the old global google-auth.json into the current account's folder (once). */
+function _migrateLegacyTokens() {
+    try {
+        const oldStore = new Store({ name: 'google-auth', cwd: app.getPath('userData') });
+        const tokens = oldStore.get('tokens');
+        if (!tokens) return;
+        const acct = _getAccount();
+        const newStore = _getStore(acct);
+        if (!newStore.get('tokens')) {
+            newStore.set('tokens', tokens);
+            console.log('[GoogleAuth] Migrated legacy tokens to account:', acct);
+        }
+        oldStore.delete('tokens');
+    } catch { }
+}
+
+const CLIENT_ID = '98128318148-ehfbeo2seudlg5b2cg9dv72o407991tf.apps.googleusercontent.com';
+const CLIENT_SECRET = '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';
+const REDIRECT_URI = 'http://localhost:10001'; // We will append port dynamically if needed, but Google accepts localhost with any port
+
+function getOAuthClient(accountName) {
+    const acct = accountName || _getAccount();
+    if (_clients[acct]) return _clients[acct];
+    const client = new google.auth.OAuth2(
+        CLIENT_ID, CLIENT_SECRET, REDIRECT_URI
+    );
+    const savedTokens = _getStore(acct).get('tokens');
+    if (savedTokens) client.setCredentials(savedTokens);
+    _clients[acct] = client;
+    return client;
+}
+
+let server = null;
+let currentRejectDialog = null;
+
+function authenticateUser() {
+    const acct = _getAccount();
+    return new Promise((resolve, reject) => {
+        currentRejectDialog = reject;
+        const client = getOAuthClient(acct);
+        server = http.createServer(async (req, res) => {
+            try {
+                const port = server.address().port;
+                const dynamicRedirectUri = `http://127.0.0.1:${port}`;
+                const parsedUrl = new url.URL(req.url, dynamicRedirectUri);
+                const code = parsedUrl.searchParams.get('code');
+                const error = parsedUrl.searchParams.get('error');
+
+                if (code) {
+                    const { tokens } = await client.getToken({ code, redirect_uri: dynamicRedirectUri });
+                    client.setCredentials(tokens);
+                    _getStore(acct).set('tokens', tokens);
+
+                    res.writeHead(200, { 'Content-Type': 'text/html' });
+                    res.end(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Orbit – Authentication Complete</title>
+
+<style>
+:root {
+    --bg-primary: #0f1117;
+    --bg-secondary: #151922;
+    --accent: #5b8cff;
+    --text-primary: #ffffff;
+    --text-secondary: #a0a8b8;
+    --success: #22c55e;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
+}
+
+body {
+    height: 100vh;
+    background: radial-gradient(circle at 20% 20%, #1b2230 0%, var(--bg-primary) 60%);
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.container {
+    background: var(--bg-secondary);
+    padding: 60px 50px;
+    border-radius: 16px;
+    width: 90%;
+    max-width: 520px;
+    text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+    animation: fadeIn 0.6s ease-out;
+}
+
+.success-icon {
+    font-size: 48px;
+    margin-bottom: 20px;
+    color: var(--success);
+}
+
+h1 {
+    font-size: 28px;
+    font-weight: 600;
+    margin-bottom: 15px;
+}
+
+.subtitle {
+    color: var(--text-secondary);
+    font-size: 15px;
+    margin-bottom: 35px;
+}
+
+.countdown {
+    font-size: 14px;
+    color: var(--text-secondary);
+    margin-bottom: 30px;
+}
+
+.countdown span {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.button {
+    display: inline-block;
+    background: var(--accent);
+    color: white;
+    text-decoration: none;
+    padding: 12px 28px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 15px;
+    font-weight: 500;
+    transition: all 0.2s ease;
+}
+
+.button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(91,140,255,0.3);
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(15px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+    <div class="success-icon">✔</div>
+    <h1>You’re Successfully Connected</h1>
+    <p class="subtitle">
+        Your Google account has been securely linked to Orbit.
+    </p>
+
+    <p class="instructions" style="color: var(--text-secondary); font-size: 15px; margin-bottom: 35px;">
+        You may close this window and return to the app.
+    </p>
+
+    <a href="orbit://auth-complete" class="button" id="returnBtn">
+        Return to Orbit
+    </a>
+</div>
+
+<script>
+document.getElementById("returnBtn").addEventListener("click", function(e) {
+    // Navigate via href, then attempt to close
+    setTimeout(() => window.close(), 500);
+});
+</script>
+
+</body>
+</html>`);
+
+                    if (server) {
+                        server.close();
+                        server = null;
+                    }
+                    currentRejectDialog = null;
+                    resolve(tokens);
+                } else if (error) {
+                    res.writeHead(400, { 'Content-Type': 'text/html' });
+                    res.end(`<h1>Authentication failed</h1><p>Error: ${error}</p><p>You can close this window.</p><script>window.close()</script>`);
+
+                    if (server) {
+                        server.close();
+                        server = null;
+                    }
+                    currentRejectDialog = null;
+                    reject(new Error(`Google OAuth Error: ${error}`));
+                } else {
+                    // Ignore other requests (like /favicon.ico) without closing server
+                    res.writeHead(404);
+                    res.end();
+                }
+            } catch (e) {
+                try {
+                    res.writeHead(500, { 'Content-Type': 'text/html' });
+                    res.end(`<h1>Authentication failed</h1><p>Server error: ${e.message}</p><p>You can close this window.</p>`);
+                } catch (resErr) {
+                    // Ignore if headers already sent
+                }
+
+                if (server) {
+                    server.close();
+                    server = null;
+                }
+                currentRejectDialog = null;
+                reject(e);
+            }
+        });
+
+        server.on('error', (e) => {
+            currentRejectDialog = null;
+            reject(e);
+        });
+
+        server.listen(0, '127.0.0.1', () => {
+            const port = server.address().port;
+            const dynamicRedirectUri = `http://127.0.0.1:${port}`;
+
+            const authUrl = client.generateAuthUrl({
+                access_type: 'offline', // Get refresh token
+                scope: [
+                    'https://www.googleapis.com/auth/drive.file',
+                    'https://www.googleapis.com/auth/userinfo.email',
+                ],
+                redirect_uri: dynamicRedirectUri
+            });
+            shell.openExternal(authUrl);
+        });
+
+        // Timeout backup (2 minutes)
+        setTimeout(() => {
+            if (server) {
+                server.close();
+                server = null;
+                if (currentRejectDialog) {
+                    currentRejectDialog(new Error("Timeout waiting for Google Auth"));
+                    currentRejectDialog = null;
+                }
+            }
+        }, 120000);
+    });
+}
+
+function cancelAuthentication() {
+    if (server) {
+        server.close();
+        server = null;
+    }
+    if (currentRejectDialog) {
+        currentRejectDialog(new Error("CANCELLED"));
+        currentRejectDialog = null;
+    }
+}
+
+async function getUserProfile(accountName) {
+    const client = getOAuthClient(accountName);
+    if (!client.credentials || !client.credentials.access_token) return null;
+    try {
+        const oauth2 = google.oauth2({ version: 'v2', auth: client });
+        const { data } = await oauth2.userinfo.get();
+        return data;
+    } catch { return null; }
+}
+
+async function logout(accountName) {
+    const acct = accountName || _getAccount();
+    const client = _clients[acct];
+    if (client) client.setCredentials({});
+    delete _clients[acct];
+    _getStore(acct).delete('tokens');
+    return true;
+}
+
+/**
+ * Returns accounts (from knownAccounts) that have Google tokens stored,
+ * with their email for cross-account detection UI.
+ * knownAccounts: string[]
+ */
+async function listLinkedAccounts(knownAccounts) {
+    const results = [];
+    for (const name of (knownAccounts || [])) {
+        const tokens = _getStore(name).get('tokens');
+        if (!tokens) continue;
+        // Try to get cached email without a network call
+        let email = null;
+        try {
+            const c = getOAuthClient(name);
+            if (c.credentials?.access_token || c.credentials?.refresh_token) {
+                const oauth2 = google.oauth2({ version: 'v2', auth: c });
+                const { data } = await oauth2.userinfo.get();
+                email = data?.email || null;
+            }
+        } catch { }
+        results.push({ accountName: name, email });
+    }
+    return results;
+}
+
+/**
+ * Copy Google tokens from fromAccount to the active (current) account.
+ * No password check here — caller must verify password before calling.
+ */
+function copyTokensToCurrentAccount(fromAccount) {
+    const tokens = _getStore(fromAccount).get('tokens');
+    if (!tokens) return false;
+    const acct = _getAccount();
+    _getStore(acct).set('tokens', tokens);
+    // Invalidate cached client so it reloads with new tokens
+    delete _clients[acct];
+    return true;
+}
+
+module.exports = {
+    init, migrateLegacyTokens: _migrateLegacyTokens,
+    getOAuthClient,
+    authenticateUser, cancelAuthentication,
+    getUserProfile, logout,
+    listLinkedAccounts, copyTokensToCurrentAccount,
+};

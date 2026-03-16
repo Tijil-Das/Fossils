@@ -1,0 +1,2773 @@
+import { useState, useRef, useEffect } from 'react';
+import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot } from 'lucide-react';
+import ProfilePictureCropper from './ProfilePictureCropper';
+
+import {
+    getUserProfile, setUserProfile as saveUserProfile,
+
+    resetAllData,
+    getTheme, setTheme,
+    getCurrentAccount, switchAccount, createAccount, getAccountList, getAccountCount, deleteAccount, renameAccount,
+    getNavbarMode, setNavbarMode,
+    getTimeRules, setTimeRules,
+    getStreakSettings, setStreakSettings,
+    getCustomModels, setCustomModels
+} from '../utils/store';
+import { useUIStore } from '../utils/uiStore';
+import { useTransferStore } from '../store/transferStore';
+// DEV TOOLS - SAFELY REMOVABLE
+import { generateRandomTestData, clearTestData, getTestDataStats } from '../utils/testDataGenerator';
+
+const Settings = () => {
+    const [activeTab, setActiveTab] = useState('account');
+    const [userProfile, setUserProfile] = useState(() => getUserProfile() || {
+        name: 'Student',
+        targetExam: 'JEE Advanced 2026',
+    });
+    // Track original profile to show Save button only when changes exist
+    const [savedUserProfile, setSavedUserProfile] = useState(userProfile);
+    const hasChanges = JSON.stringify(userProfile) !== JSON.stringify(savedUserProfile);
+
+
+
+    const [themeConfig, setThemeConfig] = useState(getTheme);
+
+    const [navbarMode, setNavbarModeState] = useState(getNavbarMode);
+    const [streakSettings, setStreakSettingsState] = useState(getStreakSettings);
+
+    // ─ Orbit AI — multi-provider state (one key per provider simultaneously) ───────────
+    const [aiProviderList, setAiProviderList] = useState([]);
+    // Per-provider key status map
+    const [providerHasKey, setProviderHasKey]     = useState({});
+    const [providerMasked, setProviderMasked]     = useState({});
+    const [providerStatuses, setProviderStatuses]         = useState({}); // 'idle'|'checking'|'connected'|'invalid_key'|'rate_limited'|'no_credits'|'provider_down'|'unreachable'
+    const [providerStatusMsgs, setProviderStatusMsgs]     = useState({});
+    const [providerInputs, setProviderInputs]     = useState({}); // raw key input per provider
+    const [providerShowKey, setProviderShowKey]   = useState({});
+    const [expandedProvider, setExpandedProvider] = useState(null); // which card is open
+    const [validatingProvider, setValidatingProvider] = useState(null);
+    const [customModels, setCustomModelsState] = useState(() => getCustomModels());
+    const [showModelManager, setShowModelManager] = useState(null); // provider id when open
+
+    // Legacy aliases — preserve cross-account detection logic that references these names
+    const selectedProvider = expandedProvider || 'gemini';
+    const hasExistingKey   = providerHasKey[selectedProvider] || false;
+    const hasProviderKey   = hasExistingKey;
+    const isEditingKey     = !!expandedProvider;
+    const geminiApiKey     = providerInputs['gemini'] || '';
+    const providerApiKey   = providerInputs[selectedProvider] || '';
+    const providerKeyMasked = providerMasked[selectedProvider] || '';
+
+    // Key borrow state: track which account the user is attempting to borrow from, and the password they entered
+    const [borrowingFrom, setBorrowingFrom] = useState(null); // accountName string or null
+    const [borrowPwd, setBorrowPwd] = useState('');
+    const [borrowError, setBorrowError] = useState('');
+    // Per-provider edit mode: when a connected provider chip is opened, default to view (saved) mode.
+    // Only when 'Edit Key' is clicked does this become true.
+    const [editingProviders, setEditingProviders] = useState({}); // { [providerId]: boolean }
+
+    // Set status for one provider
+    const _setStatus = (id, status, msg = '') => {
+        setProviderStatuses(s => ({ ...s, [id]: status }));
+        setProviderStatusMsgs(s => ({ ...s, [id]: msg }));
+    };
+
+    // Cross-account Google detection (hoisted)
+    const [googleDetection, setGoogleDetection] = useState(null);
+
+    // Load ALL providers and their key statuses on mount
+    useEffect(() => {
+        if (!window.electron?.aiProvider) return;
+        window.electron.aiProvider.list().then(async (list) => {
+            if (!list?.length) return;
+            setAiProviderList(list);
+            // Check each provider's key status in parallel
+            await Promise.allSettled(list.map(async (p) => {
+                const result = await window.electron.aiProvider.hasKey(p.id).catch(() => ({ hasKey: false }));
+                if (result?.hasKey) {
+                    setProviderHasKey(s => ({ ...s, [p.id]: true }));
+                    const keyRes = await window.electron.aiProvider.getKey(p.id).catch(() => null);
+                    const masked = keyRes?.key || null;
+                    if (masked) setProviderMasked(s => ({ ...s, [p.id]: masked }));
+                    _setStatus(p.id, 'connected', `${p.name} key configured`);
+                }
+            }));
+        });
+        // Load cross-account Google detection
+        window.electron.invoke('detect-google-accounts').then(list => {
+            if (list?.length) setGoogleDetection(list);
+        }).catch(() => {});
+    }, []);
+
+    // Toggle a provider card open/closed
+    const handleToggleProvider = (providerId) => {
+        setExpandedProvider(prev => prev === providerId ? null : providerId);
+        setProviderShowKey(s => ({ ...s, [providerId]: false }));
+    };
+
+    // Validate key + auto-save on success
+    const handleValidateKey = async (providerId) => {
+        const key = (providerInputs[providerId] || '').trim();
+        if (!key) return;
+        if (!window.electron?.aiProvider) return;
+        setValidatingProvider(providerId);
+        _setStatus(providerId, 'checking', 'Checking key…');
+        const result = await window.electron.aiProvider.validate(providerId, key).catch(() => ({
+            valid: false, status: 'unreachable', friendly: 'Validation failed — check your connection.'
+        }));
+        setValidatingProvider(null);
+        _setStatus(providerId, result.status, result.friendly);
+        if (result.valid) {
+            // Auto-save when key is confirmed valid
+            const saveRes = await window.electron.aiProvider.setKey(providerId, key).catch(() => null);
+            if (saveRes?.success) {
+                setProviderHasKey(s => ({ ...s, [providerId]: true }));
+                setProviderMasked(s => ({ ...s, [providerId]: `${key.slice(0, 8)}••••••••${key.slice(-4)}` }));
+                setProviderInputs(s => ({ ...s, [providerId]: '' }));
+                setExpandedProvider(null);
+                showStatus(`✅ ${aiProviderList.find(p => p.id === providerId)?.name || providerId} key saved!`);
+            }
+        }
+    };
+
+    // Remove a provider's key
+    const handleRemoveProviderKey = async (providerId) => {
+        if (!window.electron?.aiProvider) return;
+        await window.electron.aiProvider.deleteKey(providerId);
+        setProviderHasKey(s => ({ ...s, [providerId]: false }));
+        setProviderMasked(s => ({ ...s, [providerId]: '' }));
+        setProviderInputs(s => ({ ...s, [providerId]: '' }));
+        setEditingProviders(s => ({ ...s, [providerId]: false }));
+        _setStatus(providerId, 'idle', '');
+        setExpandedProvider(null);
+        showStatus('API key removed');
+    };
+
+    // Legacy: handleSaveProviderKey (called from cross-account borrow flow)
+    const handleSaveProviderKey = () => handleValidateKey(selectedProvider);
+
+    // Status message state
+    const [, setStatusMsg] = useState('');
+    const showStatus = (msg) => {
+        setStatusMsg(msg);
+        setTimeout(() => setStatusMsg(''), 3000);
+    };
+
+    const [accounts, setAccounts] = useState(getAccountList);
+    const [currentAccountName, setCurrentAccountName] = useState(getCurrentAccount);
+
+    // Navigation injection from FloatingProfileIcon
+    const { settingsNavigation, setSettingsNavigation } = useUIStore();
+    const [expandedAccount, setExpandedAccount] = useState(null);
+
+    useEffect(() => {
+        if (settingsNavigation) {
+            const { tab, expandAccount } = settingsNavigation;
+            if (tab) setActiveTab(tab);
+            if (expandAccount) setExpandedAccount(expandAccount);
+
+            // Clear navigation after applying to prevent re-expansion on manual navigation
+            setSettingsNavigation(null);
+        }
+    }, [settingsNavigation, setSettingsNavigation]);
+
+    const [newAccountName, setNewAccountName] = useState('');
+    const [isCreatingAccount, setIsCreatingAccount] = useState(false);
+    const [showResetConfirm, setShowResetConfirm] = useState(false);
+    const [saveStatus, setSaveStatus] = useState(null);
+    const [accountToDelete, setAccountToDelete] = useState(null);
+    const [deleteNoAsk, setDeleteNoAsk] = useState(false);
+    const [editingAccountName, setEditingAccountName] = useState(null);
+    const [editedAccountName, setEditedAccountName] = useState('');
+    const [resetConfirmText, setResetConfirmText] = useState('');
+    const resetInputRef = useRef(null);
+    const [imgVersion] = useState(() => Date.now());
+
+    // Password gate state
+    const [pwdModal, setPwdModal] = useState(null); // { purpose, accountName, onVerify, label }
+    const [pwdInput, setPwdInput] = useState('');
+    const [pwdError, setPwdError] = useState('');
+    const [pwdLoading, setPwdLoading] = useState(false);
+
+    // Password management (per-account)
+    const [showPwdMgmt, setShowPwdMgmt] = useState(null); // accountName
+    const [newPwdInput, setNewPwdInput] = useState('');
+    const [curPwdInput, setCurPwdInput] = useState('');
+    const [confirmPwdInput, setConfirmPwdInput] = useState('');
+    const [pwdMgmtError, setPwdMgmtError] = useState('');
+    const [pwdMgmtTab, setPwdMgmtTab] = useState('set'); // 'set' | 'remove'
+
+    // Cross-account API key detection
+    const [keyDetection, setKeyDetection] = useState(null); // [{ accountName, sameKey }]
+
+    const [showCropper, setShowCropper] = useState(false);
+    const [accountImages, setAccountImages] = useState({});
+    const [accountPasswords, setAccountPasswords] = useState({});
+
+    // Load images and lock status for all accounts
+    useEffect(() => {
+        const loadAccountData = async () => {
+            if (!window.electron) return;
+            const images = {};
+            const pwds = {};
+            for (const acc of accounts) {
+                const pic = await window.electron.invoke('get-profile-picture', acc);
+                if (pic) images[acc] = pic;
+                const hasPwd = await window.electron.invoke('account-has-password', { accountName: acc });
+                pwds[acc] = hasPwd;
+            }
+            setAccountImages(images);
+            setAccountPasswords(pwds);
+        };
+        if (accounts.length > 0) loadAccountData();
+    }, [accounts]);
+
+    const handleSaveProfilePic = async (base64) => {
+        if (!window.electron) return;
+        const result = await window.electron.invoke('save-profile-picture', {
+            accountName: currentAccountName,
+            base64Data: base64
+        });
+        if (result.success) {
+            setAccountImages(prev => ({ ...prev, [currentAccountName]: base64 }));
+            showStatus('Profile picture updated');
+        }
+    };
+
+    // Global Store for Cache (Persistence across tabs)
+    const { cacheSize, isClearingCache, cacheStatus, fetchCacheSize, triggerClearCache } = useUIStore();
+
+    useEffect(() => {
+        let interval;
+        if (activeTab === 'data') {
+            fetchCacheSize();
+            interval = setInterval(fetchCacheSize, 20000);
+        }
+        if (activeTab === 'ai' && window.electron && expandedProvider) {
+            // Pass the currently selected provider so only accounts with a key for THAT provider appear
+            window.electron.invoke('detect-api-key-accounts', { currentKey: '', provider: expandedProvider }).then(result => {
+                if (result?.length) setKeyDetection(result);
+                else setKeyDetection(null);
+            }).catch(() => {});
+        } else if (activeTab === 'ai' && !expandedProvider) {
+            setKeyDetection(null);
+        }
+        return () => clearInterval(interval);
+    }, [activeTab, fetchCacheSize, expandedProvider]);
+
+    const handleClearCache = async () => {
+        triggerClearCache();
+    };
+
+    const loadAllData = () => {
+
+        const storedProfile = getUserProfile();
+        if (storedProfile) {
+            setUserProfile(storedProfile);
+            setSavedUserProfile(storedProfile);
+        }
+        setThemeConfig(getTheme());
+        setAccounts(getAccountList());
+        setCurrentAccountName(getCurrentAccount());
+    };
+
+
+
+
+    const handleSaveProfile = () => {
+        saveUserProfile(userProfile);
+        setSavedUserProfile(userProfile);
+        showStatus('Profile saved successfully!');
+    };
+
+
+
+    // Live preview of theme changes
+    useEffect(() => {
+        const root = document.documentElement;
+        if (themeConfig.musicBarBg) {
+            root.style.setProperty('--music-bar-bg', themeConfig.musicBarBg);
+        }
+        // We could add others here for full live preview, but focusing on user request
+
+        return () => {
+            // Revert to saved theme on unmount or cleanup
+            const savedTheme = getTheme();
+            root.style.setProperty('--music-bar-bg', savedTheme.musicBarBg || 'rgba(9, 9, 9, 1)');
+        };
+    }, [themeConfig.musicBarBg]);
+
+    const handleSaveTheme = () => {
+        setTheme(themeConfig);
+        showStatus('Theme saved! Reloading...');
+        setTimeout(() => window.location.reload(), 500);
+    };
+
+
+
+    const handleCreateAccount = () => {
+        let nameToCreate = newAccountName.trim();
+
+        if (!nameToCreate) {
+            // Find the highest existing 'Student x' number
+            const studentNumbers = accounts
+                .map(name => {
+                    const match = name.match(/^Student (\d+)$/);
+                    return match ? parseInt(match[1], 10) : null;
+                })
+                .filter(num => num !== null);
+
+            const nextNum = studentNumbers.length > 0 ? Math.max(...studentNumbers) + 1 : 1;
+            nameToCreate = `Student ${nextNum}`;
+        }
+
+        if (!accounts.includes(nameToCreate)) {
+            createAccount(nameToCreate);
+            setAccounts(getAccountList());
+            setNewAccountName('');
+            setIsCreatingAccount(false);
+            showStatus(`Account "${nameToCreate}" created!`);
+        } else {
+            showStatus(`Account "${nameToCreate}" already exists!`);
+        }
+    };
+
+    /** Show a password-gate modal; resolves to true/false. */
+    const requirePassword = (accountName, label = 'Enter password to continue') =>
+        new Promise(resolve => {
+            setPwdInput(''); setPwdError('');
+            setPwdModal({ accountName, label, onVerify: resolve });
+        });
+
+    const handleSwitchAccount = async (name) => {
+        const hasPwd = await window.electron.invoke('account-has-password', { accountName: name });
+        if (hasPwd) {
+            const ok = await requirePassword(name, `Enter password for "${name}"`);
+            if (!ok) return;
+        }
+        if (window.electron) {
+            await window.electron.invoke('close-secondary-windows');
+            await window.electron.invoke('clear-chat-context'); // clear old session from memory
+        }
+        switchAccount(name);
+        setCurrentAccountName(name);
+        loadAllData();
+        showStatus(`Switched to "${name}"`);
+        setTimeout(() => window.location.reload(), 500);
+    };
+
+    const handleDeleteAccount = async (name) => {
+        // Password gate first (if the account being deleted has a password)
+        const hasPwd = await window.electron.invoke('account-has-password', { accountName: name });
+        if (hasPwd) {
+            const ok = await requirePassword(name, `Enter password for "${name}" to confirm deletion`);
+            if (!ok) { setAccountToDelete(null); return; }
+        }
+        if (accounts.length > 1) {
+            if (window.electron) await window.electron.invoke('close-secondary-windows');
+            await deleteAccount(name);
+        }
+        setAccountToDelete(null);
+    };
+
+    const handleRenameAccount = async (oldName, newName) => {
+        console.log('[Settings] handleRenameAccount called:', oldName, '->', newName);
+        if (!newName.trim() || newName === oldName) {
+            setEditingAccountName(null);
+            return;
+        }
+
+        // Password gate: if the account being renamed has a password, require it first
+        const hasPwd = await window.electron.invoke('account-has-password', { accountName: oldName });
+        if (hasPwd) {
+            const ok = await requirePassword(oldName, `Enter password for "${oldName}" to rename it`);
+            if (!ok) {
+                setEditingAccountName(null);
+                return;
+            }
+        }
+
+        console.log('[Settings] Calling renameAccount...');
+        const success = await renameAccount(oldName, newName);
+        console.log('[Settings] renameAccount result:', success);
+        if (!success) {
+            showStatus('Rename failed (name exists?)');
+        }
+        // If success, app will restart
+        setEditingAccountName(null);
+    };
+
+
+
+    const handleReset = async () => {
+        // resetAllData now handles clearing AND re-initializing with defaults
+        await resetAllData();
+
+        setShowResetConfirm(false);
+        setResetConfirmText('');
+        showStatus('Account reset to defaults! Reloading...');
+
+        // Simply reload the page. This will:
+        // 1. Clear any transient state
+        // 2. Re-initialize the app (defaults to Dashboard)
+        setTimeout(() => {
+            window.location.reload();
+        }, 1000);
+    };
+
+    return (
+        <div className="p-6 max-w-5xl mx-auto mt-4">
+            <h1 className="text-3xl font-bold mb-8">Settings</h1>
+
+            <div className="flex gap-6">
+                {/* Sidebar */}
+                <div className="w-48 flex-shrink-0">
+                    <div className="bg-surface border border-zinc-800 rounded-xl overflow-hidden">
+                        <button
+                            onClick={() => setActiveTab('account')}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${activeTab === 'account' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                        >
+                            <Users size={18} />
+                            Student Account
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('ai')}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${activeTab === 'ai' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                        >
+                            <img src="/brain.svg" alt="" className={`w-[18px] h-[18px] object-contain brightness-0 invert ${activeTab === 'ai' ? 'opacity-100' : 'opacity-70'}`} />
+                            AI Centre
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('general')}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${activeTab === 'general' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                        >
+                            <SettingsIcon size={18} />
+                            General
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('theme')}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${activeTab === 'theme' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                        >
+                            <Palette size={18} />
+                            Theme
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('data')}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${activeTab === 'data' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                        >
+                            <Database size={18} />
+                            Data Management
+                        </button>
+                        {/* DEV TOOLS - SAFELY REMOVABLE */}
+                        <button
+                            onClick={() => setActiveTab('devtools')}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${activeTab === 'devtools' ? 'bg-orange-500/10 text-orange-400 border-l-2 border-orange-500' : 'text-zinc-500 hover:bg-zinc-800'}`}
+                        >
+                            <AlertTriangle size={18} />
+                            Dev Tools
+                        </button>
+                    </div>
+                </div>
+
+                {/* Content */}
+                <div className="flex-1">
+                    {saveStatus && (
+                        <div className="mb-4 p-3 bg-green-500/10 border border-green-500/20 text-green-400 rounded-lg flex items-center gap-2">
+                            <Save size={16} />
+                            {saveStatus}
+                        </div>
+                    )}
+
+                    {activeTab === 'account' && (
+                        <div className="space-y-6">
+                            {/* Unified Accounts Section */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <div className="flex items-center justify-between mb-4">
+                                    <h2 className="text-xl font-semibold">Accounts</h2>
+                                    <span className="px-3 py-1 bg-primary/20 text-primary rounded-full text-sm">
+                                        {getAccountCount()} account{getAccountCount() > 1 ? 's' : ''}
+                                    </span>
+                                </div>
+
+                                <div className="space-y-2">
+                                    {accounts.map(acc => (
+                                        <div key={acc} className={`rounded-lg ${acc === currentAccountName ? 'bg-primary/10 border border-primary/30' : 'bg-zinc-900'}`}>
+                                            <div className="flex items-center justify-between p-3">
+                                                <div className="flex items-center gap-3 flex-1">
+                                                    <div className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center overflow-hidden border border-zinc-700">
+                                                        {accountImages[acc] ? (
+                                                            <img src={accountImages[acc]} alt={acc} className="w-full h-full object-cover" />
+                                                        ) : (
+                                                            <img src={`./Student.png?v=${imgVersion}`} alt={acc} className="w-full h-full object-cover" />
+                                                        )}
+                                                    </div>
+                                                    {editingAccountName === acc ? (
+                                                        <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+                                                            <input
+                                                                type="text"
+                                                                value={editedAccountName}
+                                                                onChange={e => setEditedAccountName(e.target.value)}
+                                                                onKeyDown={e => {
+                                                                    if (e.key === 'Enter') handleRenameAccount(acc, editedAccountName);
+                                                                    if (e.key === 'Escape') setEditingAccountName(null);
+                                                                }}
+                                                                className="px-2 py-1 bg-zinc-800 border border-zinc-600 rounded text-sm focus:outline-none focus:border-primary"
+                                                                autoFocus
+                                                            />
+                                                            <button onClick={() => handleRenameAccount(acc, editedAccountName)} className="p-1 hover:bg-green-500/20 text-green-400 rounded"><Save size={14} /></button>
+                                                            <button onClick={() => setEditingAccountName(null)} className="p-1 hover:bg-zinc-700 rounded"><X size={14} /></button>
+                                                        </div>
+                                                    ) : (
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-medium">{acc}</span>
+                                                            {accountPasswords[acc] && (
+                                                                <Lock 
+                                                                    size={13} 
+                                                                    strokeWidth={2} 
+                                                                    className="text-zinc-500 mt-0.5" 
+                                                                    title="Password Protected" 
+                                                                />
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                    {acc === currentAccountName && <span className="text-xs text-primary px-2 py-0.5 bg-primary/20 rounded-full">current</span>}
+                                                </div>
+                                                <div className="flex items-center gap-2">
+                                                    {acc !== currentAccountName && !editingAccountName && (
+                                                        <button onClick={() => handleSwitchAccount(acc)} className="px-3 py-1 bg-blue-500 hover:bg-blue-600 text-white rounded text-sm">Switch</button>
+                                                    )}
+                                                    {!editingAccountName && (
+                                                        <button onClick={() => { setEditingAccountName(acc); setEditedAccountName(acc); }} className="p-1.5 hover:bg-zinc-700 rounded" title="Rename"><Edit2 size={14} /></button>
+                                                    )}
+                                                    {acc !== currentAccountName && !editingAccountName && (
+                                                        <button onClick={() => setAccountToDelete(acc)} className="p-1.5 hover:bg-red-500/20 text-red-400 rounded" title="Delete"><Trash2 size={14} /></button>
+                                                    )}
+                                                    <button onClick={() => setExpandedAccount(expandedAccount === acc ? null : acc)} className="p-1.5 hover:bg-zinc-700 rounded">
+                                                        {expandedAccount === acc ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            {/* Expanded account details */}
+                                            {expandedAccount === acc && (
+                                                <div className="px-4 pb-4 pt-2 border-t border-zinc-700/50 space-y-3">
+                                                    {acc === currentAccountName ? (
+                                                        <>
+                                                            <div className="flex items-start gap-8">
+                                                                <div className="flex-[3]">
+                                                                    <label className="block text-xs font-medium mb-1 text-secondary">Student Name</label>
+                                                                    <input
+                                                                        type="text"
+                                                                        value={userProfile.name}
+                                                                        onChange={(e) => setUserProfile({ ...userProfile, name: e.target.value })}
+                                                                        className="w-full px-3 h-12 bg-zinc-800 border border-zinc-700/50 rounded-lg focus:outline-none focus:border-primary text-sm font-medium text-white placeholder-zinc-500"
+                                                                    />
+                                                                </div>
+
+                                                                <div className="flex-1 flex flex-col items-center justify-center">
+                                                                    <label className="block text-xs font-medium mb-1 text-secondary text-center">Profile Picture</label>
+                                                                    <div className="flex items-center gap-4">
+                                                                        <div
+                                                                            onClick={() => setShowCropper(true)}
+                                                                            className="w-12 h-12 rounded-full bg-zinc-800 border-2 border-dashed border-zinc-600 hover:border-primary cursor-pointer flex items-center justify-center overflow-hidden group transition-all"
+                                                                        >
+                                                                            {accountImages[currentAccountName] ? (
+                                                                                <img src={accountImages[currentAccountName]} alt="Profile" className="w-full h-full object-cover group-hover:opacity-80 transition-opacity" />
+                                                                            ) : (
+                                                                                <img src={`./Student.png?v=${imgVersion}`} alt="Profile" className="w-full h-full object-cover group-hover:opacity-80 transition-opacity" />
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+
+
+                                                            <div>
+                                                                <label className="block text-xs font-medium mb-1 text-secondary">Target Exam</label>
+                                                                <input
+                                                                    type="text"
+                                                                    value={userProfile.targetExam}
+                                                                    onChange={(e) => setUserProfile({ ...userProfile, targetExam: e.target.value })}
+                                                                    className="w-full px-3 py-1.5 bg-zinc-800 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-sm"
+                                                                />
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-xs font-medium mb-1 text-secondary">Exam Date</label>
+                                                                <input
+                                                                    type="date"
+                                                                    value={userProfile.examDate || ''}
+                                                                    min={new Date().toISOString().split('T')[0]} // Block past dates
+                                                                    onChange={(e) => setUserProfile({ ...userProfile, examDate: e.target.value })}
+                                                                    className="w-full px-3 py-1.5 bg-zinc-800 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-sm"
+                                                                />
+                                                            </div>
+                                                            {hasChanges && (
+                                                                <button onClick={handleSaveProfile} className="px-4 py-1.5 bg-primary hover:bg-blue-600 text-white rounded-lg text-sm flex items-center gap-2">
+                                                                    <Save size={14} /> Save Changes
+                                                                </button>
+                                                            )}
+
+                                                            {/* Password management */}
+                                                            <div className="mt-1 pt-3 border-t border-zinc-700/40">
+                                                                <div className="flex items-center justify-between mb-2">
+                                                                    <span className="text-xs font-medium text-secondary flex items-center gap-1.5"><Lock size={11} /> Password Protection</span>
+                                                                    {showPwdMgmt !== acc ? (
+                                                                        <button onClick={() => { setShowPwdMgmt(acc); setPwdMgmtError(''); setCurPwdInput(''); setNewPwdInput(''); setConfirmPwdInput(''); setPwdMgmtTab('set'); }}
+                                                                            className="text-xs px-2 py-1 bg-zinc-700 hover:bg-zinc-600 rounded transition-colors">Manage</button>
+                                                                    ) : (
+                                                                        <button onClick={() => setShowPwdMgmt(null)} className="text-xs px-2 py-1 bg-zinc-700 hover:bg-zinc-600 rounded transition-colors">Close</button>
+                                                                    )}
+                                                                </div>
+                                                                {showPwdMgmt === acc && (
+                                                                    <div className="space-y-3">
+                                                                        {/* Tabs */}
+                                                                        <div className="flex gap-1 p-1 bg-zinc-800 rounded-lg">
+                                                                            <button
+                                                                                onClick={() => { setPwdMgmtTab('set'); setPwdMgmtError(''); setCurPwdInput(''); setNewPwdInput(''); setConfirmPwdInput(''); }}
+                                                                                className={`flex-1 text-xs py-1.5 rounded-md transition-all font-medium ${
+                                                                                    pwdMgmtTab === 'set'
+                                                                                        ? 'bg-yellow-400 text-black shadow-sm'
+                                                                                        : 'text-zinc-400 hover:text-zinc-200'
+                                                                                }`}
+                                                                            >
+                                                                                {accountPasswords[acc] ? 'Change Password' : 'Set Password'}
+                                                                            </button>
+                                                                            <button
+                                                                                onClick={() => { setPwdMgmtTab('remove'); setPwdMgmtError(''); setCurPwdInput(''); setNewPwdInput(''); setConfirmPwdInput(''); }}
+                                                                                className={`flex-1 text-xs py-1.5 rounded-md transition-all font-medium ${
+                                                                                    pwdMgmtTab === 'remove'
+                                                                                        ? 'bg-orange-400 text-black shadow-sm'
+                                                                                        : 'text-zinc-400 hover:text-zinc-200'
+                                                                                }`}
+                                                                            >
+                                                                                Remove Password
+                                                                            </button>
+                                                                        </div>
+
+                                                                        {/* Set / Change Password Tab */}
+                                                                        {pwdMgmtTab === 'set' && (
+                                                                            <div className="space-y-2">
+                                                                                {/* Only show Current Password field if the account already has one */}
+                                                                                {accountPasswords[acc] && (
+                                                                                    <input type="password" value={curPwdInput} onChange={e => setCurPwdInput(e.target.value)}
+                                                                                        placeholder="Current password" className="w-full px-3 py-1.5 bg-green-500/10 border border-green-500/20 rounded-lg text-xs text-green-50 focus:outline-none focus:border-green-500/50" />
+                                                                                )}
+                                                                                <input type="password" value={newPwdInput} onChange={e => setNewPwdInput(e.target.value)}
+                                                                                    placeholder="New password" className="w-full px-3 py-1.5 bg-green-500/10 border border-green-500/20 rounded-lg text-xs text-green-50 focus:outline-none focus:border-green-500/50" />
+                                                                                <input type="password" value={confirmPwdInput} onChange={e => setConfirmPwdInput(e.target.value)}
+                                                                                    placeholder="Confirm new password" className="w-full px-3 py-1.5 bg-green-500/10 border border-green-500/20 rounded-lg text-xs text-green-50 focus:outline-none focus:border-green-500/50" />
+                                                                                {pwdMgmtError && <p className="text-red-400 text-xs">{pwdMgmtError}</p>}
+                                                                                <button onClick={async () => {
+                                                                                    setPwdMgmtError('');
+                                                                                    if (newPwdInput !== confirmPwdInput) { setPwdMgmtError('Passwords do not match'); return; }
+                                                                                    const r = await window.electron.invoke('account-set-password', { accountName: acc, newPassword: newPwdInput, currentPassword: accountPasswords[acc] ? curPwdInput : null });
+                                                                                    if (r.success) {
+                                                                                        showStatus('Password set!');
+                                                                                        setAccountPasswords(prev => ({ ...prev, [acc]: true }));
+                                                                                        setShowPwdMgmt(null);
+                                                                                    } else {
+                                                                                        setPwdMgmtError(r.error || 'Failed');
+                                                                                    }
+                                                                                }} className="w-full px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-medium">
+                                                                                    {accountPasswords[acc] ? 'Change Password' : 'Set Password'}
+                                                                                </button>
+                                                                            </div>
+                                                                        )}
+
+                                                                        {/* Remove Password Tab */}
+                                                                        {pwdMgmtTab === 'remove' && (
+                                                                            <div className={`space-y-2 ${!accountPasswords[acc] ? 'opacity-50 pointer-events-none' : ''}`}>
+                                                                                {!accountPasswords[acc] ? (
+                                                                                    <p className="text-center text-xs text-zinc-500 py-2">Set a Password first to Remove it.</p>
+                                                                                ) : (
+                                                                                    <>
+                                                                                        <p className="text-xs text-zinc-400">Enter your current password to remove it.</p>
+                                                                                        <input type="password" value={curPwdInput} onChange={e => setCurPwdInput(e.target.value)}
+                                                                                            placeholder="Current password" className="w-full px-3 py-1.5 bg-red-500/10 border border-red-500/20 rounded-lg text-xs text-red-50 focus:outline-none focus:border-red-500/50" />
+                                                                                        {pwdMgmtError && <p className="text-red-400 text-xs">{pwdMgmtError}</p>}
+                                                                                        <button onClick={async () => {
+                                                                                            setPwdMgmtError('');
+                                                                                            const r = await window.electron.invoke('account-remove-password', { accountName: acc, password: curPwdInput });
+                                                                                            if (r.success) {
+                                                                                                showStatus('Password removed');
+                                                                                                setAccountPasswords(prev => ({ ...prev, [acc]: false }));
+                                                                                                setShowPwdMgmt(null);
+                                                                                            } else {
+                                                                                                setPwdMgmtError(r.error || 'Failed');
+                                                                                            }
+                                                                                        }} className="w-full px-3 py-1.5 bg-red-600/80 hover:bg-red-600 text-white rounded text-xs font-medium">
+                                                                                            Remove Password
+                                                                                        </button>
+                                                                                    </>
+                                                                                )}
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+
+                                                        </>
+                                                    ) : (
+                                                        <div className="text-sm text-secondary">
+                                                            <p>Switch to this account to view and edit details.</p>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+
+                                {/* Create new account interactive */}
+                                <div className="mt-4 pt-4 border-t border-zinc-700 flex flex-col items-center">
+                                    {!isCreatingAccount ? (
+                                        <button
+                                            onClick={() => setIsCreatingAccount(true)}
+                                            className="px-6 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg flex items-center justify-center gap-2 text-sm transition-colors"
+                                        >
+                                            <Plus size={16} /> Create a New Account
+                                        </button>
+                                    ) : (
+                                        <div className="flex gap-2 items-center animate-in fade-in slide-in-from-top-1 w-full max-w-sm">
+                                            <input
+                                                type="text"
+                                                value={newAccountName}
+                                                onChange={(e) => setNewAccountName(e.target.value)}
+                                                placeholder="Enter account name..."
+                                                className="flex-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-sm"
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') handleCreateAccount();
+                                                    if (e.key === 'Escape') setIsCreatingAccount(false);
+                                                }}
+                                                autoFocus
+                                            />
+                                            <button
+                                                onClick={handleCreateAccount}
+                                                className="p-2 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors"
+                                                title="Create"
+                                            >
+                                                <Check size={18} />
+                                            </button>
+                                            <button
+                                                onClick={() => { setIsCreatingAccount(false); setNewAccountName(''); }}
+                                                className="p-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded-lg transition-colors"
+                                                title="Cancel"
+                                            >
+                                                <X size={18} />
+                                            </button>
+                                        </div>
+                                    )}
+                                    <p className="text-xs text-secondary mt-2 text-center">Each Account has its Separate Configuration and Data</p>
+                                </div>
+                            </div>
+
+                            {/* Delete confirmation modal — with don't-show-again */}
+                            {accountToDelete && (
+                                <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setAccountToDelete(null)}>
+                                    <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-96 shadow-2xl" onClick={e => e.stopPropagation()}>
+                                        <h3 className="text-lg font-semibold text-red-400 mb-2">Delete Account?</h3>
+                                        <p className="text-secondary text-sm mb-5">This permanently removes all data for <strong className="text-white">{accountToDelete}</strong> and cannot be undone.</p>
+                                        <label className="flex items-center gap-2 text-sm text-zinc-400 mb-5 cursor-pointer select-none">
+                                            <input type="checkbox" checked={deleteNoAsk} onChange={e => setDeleteNoAsk(e.target.checked)}
+                                                className="w-3.5 h-3.5 accent-red-400" />
+                                            Don't ask again
+                                        </label>
+                                        <div className="flex gap-3 justify-end">
+                                            <button onClick={() => setAccountToDelete(null)} className="px-4 py-2 bg-zinc-700 hover:bg-zinc-600 rounded-lg text-sm">Cancel</button>
+                                            <button onClick={() => handleDeleteAccount(accountToDelete)} className="px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-lg text-sm">Delete</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Global password gate modal */}
+                            {pwdModal && (
+                                <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[60]">
+                                    <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-80 shadow-2xl">
+                                        <div className="flex items-center gap-2 mb-4">
+                                            <Lock size={16} className="text-blue-400" />
+                                            <h3 className="text-base font-semibold">Password Required</h3>
+                                        </div>
+                                        <p className="text-zinc-400 text-sm mb-3">{pwdModal.label}</p>
+                                        <input
+                                            type="password" value={pwdInput}
+                                            onChange={e => { setPwdInput(e.target.value); setPwdError(''); }}
+                                            onKeyDown={async e => {
+                                                if (e.key === 'Enter') {
+                                                    setPwdLoading(true);
+                                                    const ok = await window.electron.invoke('account-verify-password', { accountName: pwdModal.accountName, password: pwdInput });
+                                                    setPwdLoading(false);
+                                                    if (ok) { pwdModal.onVerify(true); setPwdModal(null); }
+                                                    else setPwdError('Incorrect password');
+                                                }
+                                                if (e.key === 'Escape') { pwdModal.onVerify(false); setPwdModal(null); }
+                                            }}
+                                            placeholder="Enter password…"
+                                            className="w-full px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg focus:outline-none focus:border-blue-500 text-sm mb-1"
+                                            autoFocus
+                                        />
+                                        {pwdError && <p className="text-red-400 text-xs mb-2">{pwdError}</p>}
+                                        <div className="flex gap-2 justify-end mt-3">
+                                            <button onClick={() => { pwdModal.onVerify(false); setPwdModal(null); }} className="px-3 py-1.5 bg-zinc-700 hover:bg-zinc-600 rounded text-sm">Cancel</button>
+                                            <button disabled={pwdLoading} onClick={async () => {
+                                                setPwdLoading(true);
+                                                const ok = await window.electron.invoke('account-verify-password', { accountName: pwdModal.accountName, password: pwdInput });
+                                                setPwdLoading(false);
+                                                if (ok) { pwdModal.onVerify(true); setPwdModal(null); }
+                                                else setPwdError('Incorrect password');
+                                            }} className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded text-sm">
+                                                {pwdLoading ? '…' : 'Confirm'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {activeTab === 'ai' && (
+                        <div className="space-y-6">
+                            {/* Orbit AI — Multi-Provider API Keys */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <div className="flex items-center justify-between mb-1">
+                                    <div className="flex items-center gap-3">
+                                        <div className="p-2 bg-blue-500/10 text-blue-400 rounded-lg">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
+                                        </div>
+                                        <h2 className="text-xl font-semibold">Orbit AI</h2>
+                                    </div>
+                                    {Object.values(providerHasKey).some(Boolean) ? (
+                                        <div className="flex items-center gap-1.5 px-2.5 py-1 bg-green-500/10 border border-green-500/20 text-green-400 rounded-full text-xs font-medium">
+                                            <CheckCircle2 size={12} /> {Object.values(providerHasKey).filter(Boolean).length} provider{Object.values(providerHasKey).filter(Boolean).length !== 1 ? 's' : ''} connected
+                                        </div>
+                                    ) : (
+                                        <div className="flex items-center gap-1.5 px-2.5 py-1 bg-zinc-800 border border-zinc-700 text-zinc-400 rounded-full text-xs font-medium">
+                                            Not Configured
+                                        </div>
+                                    )}
+                                </div>
+                                <p className="text-secondary text-sm mb-4">Add keys for any providers you want to use — they're all available simultaneously in the AI chat.</p>
+
+                                {/* Connected providers chips + Add Provider panel */}
+                                {(() => {
+                                    const allProviders = aiProviderList.length > 0 ? aiProviderList : [
+                                        { id: 'gemini', name: 'Google AI Studio', icon: 'googleaistudio.png', keyPlaceholder: 'AIza…', keyHint: 'Free at aistudio.google.com/apikey', keyHintUrl: 'https://aistudio.google.com/apikey' },
+                                        { id: 'groq', name: 'Groq', icon: 'groq.png', keyPlaceholder: 'gsk_…', keyHint: 'Free at console.groq.com', keyHintUrl: 'https://console.groq.com/keys' },
+                                        { id: 'mistral', name: 'Mistral AI', icon: 'mistralai.png', keyPlaceholder: 'your-key', keyHint: 'Get your key at console.mistral.ai', keyHintUrl: 'https://console.mistral.ai/api-keys/' },
+                                        { id: 'openrouter', name: 'OpenRouter', icon: 'openrouter.png', keyPlaceholder: 'sk-or-v1-…', keyHint: 'Get your key at openrouter.ai/keys', keyHintUrl: 'https://openrouter.ai/keys' },
+                                    ];
+                                    const connectedProviders = allProviders.filter(p => providerHasKey[p.id]);
+                                    const activeP = expandedProvider ? allProviders.find(p => p.id === expandedProvider) : null;
+                                    const isValidating = activeP ? validatingProvider === activeP.id : false;
+                                    const inputVal = activeP ? (providerInputs[activeP.id] || '') : '';
+                                    const status = activeP ? (providerStatuses[activeP.id] || (providerHasKey[activeP.id] ? 'connected' : 'idle')) : 'idle';
+                                    const statusMsg = activeP ? (providerStatusMsgs[activeP.id] || '') : '';
+                                    const dot = status === 'checking' ? '🟡' : status === 'connected' ? '🟢' :
+                                                (status === 'rate_limited' || status === 'provider_down') ? '🔵' :
+                                                status === 'no_credits' ? '🟠' :
+                                                (status !== 'idle') ? '🔴' : '⚪';
+                                    return (
+                                        <div className="space-y-4">
+                                            {/* All providers chips */}
+                                            <div className="flex flex-wrap justify-center gap-2">
+                                                {allProviders.map(p => {
+                                                    const isConnected = providerHasKey[p.id];
+                                                    const isExpanded = expandedProvider === p.id;
+                                                    return (
+                                                        <button key={p.id}
+                                                            onClick={() => handleToggleProvider(p.id)}
+                                                            className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
+                                                                isExpanded
+                                                                    ? 'bg-blue-600/20 border-blue-500/50 text-blue-300'
+                                                                    : isConnected
+                                                                        ? 'bg-green-500/10 border-green-500/20 text-green-400 hover:bg-green-500/20 hover:border-green-500/40'
+                                                                        : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200 hover:border-zinc-600'
+                                                            }`}
+                                                        >
+                                                            {p.icon && <img src={`/${p.icon}`} alt="" className={`w-5 h-5 object-contain rounded-md shadow-sm ${!isConnected && !isExpanded ? 'opacity-90' : ''}`} />}
+                                                            <span>{p.name}</span>
+                                                            {isConnected && !isExpanded && <Edit2 size={11} className="ml-1 opacity-60" />}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+
+                                            {/* Provider configuration panel */}
+                                            {expandedProvider && activeP && (
+                                                <div className="rounded-xl border border-blue-600/30 bg-zinc-900/60 p-4 space-y-4 shadow-lg">
+                                                    {/* Panel header */}
+                                                    <div className="flex items-center justify-between">
+                                                        <div className="flex items-center gap-2">
+                                                            {activeP.icon && <img src={`/${activeP.icon}`} alt="" className="w-5 h-5 object-contain rounded-md shadow-sm" />}
+                                                            <h3 className="text-white font-medium text-sm">{activeP.name}</h3>
+                                                            {providerHasKey[expandedProvider] && !editingProviders[expandedProvider] && (
+                                                                <span className="flex items-center gap-1 bg-green-500/10 text-green-400 text-[10px] uppercase font-bold px-1.5 py-0.5 rounded border border-green-500/20">
+                                                                    <CheckCircle2 size={10} /> Connected
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <button onClick={() => { setExpandedProvider(null); setEditingProviders(s => ({ ...s, [expandedProvider]: false })); }} className="p-1 hover:bg-zinc-700 rounded-lg text-zinc-500 hover:text-zinc-300 transition-colors">
+                                                            <X size={16} />
+                                                        </button>
+                                                    </div>
+
+                                                    {/* SAVED STATE: show green card when key exists and not actively editing */}
+                                                     {providerHasKey[expandedProvider] && !editingProviders[expandedProvider] ? (
+                                                        <div className="space-y-3">
+                                                         <div className="flex items-center justify-between p-4 bg-zinc-900 border border-zinc-800 rounded-xl hover:bg-zinc-800/80 transition-all">
+                                                             <div className="flex items-center gap-4">
+                                                                 <div className="p-2.5 bg-green-500/10 text-green-400 rounded-lg">
+                                                                     <Key size={18} />
+                                                                 </div>
+                                                                 <div>
+                                                                     <h4 className="text-white font-medium text-sm mb-0.5">API Key Configured</h4>
+                                                                     <div className="flex items-center gap-2">
+                                                                         <p className="text-zinc-400 text-xs font-mono tracking-wider">
+                                                                             {providerMasked[expandedProvider] || `${activeP.name} key is set`}
+                                                                         </p>
+                                                                         <span className="text-[9px] font-bold uppercase tracking-wider text-green-400 bg-green-500/10 px-1.5 py-0.5 rounded-full border border-green-500/20">Active</span>
+                                                                     </div>
+                                                                 </div>
+                                                             </div>
+                                                             <div className="flex gap-2">
+                                                                 {expandedProvider === 'openrouter' && (
+                                                                     <button
+                                                                         onClick={() => setShowModelManager(s => s === expandedProvider ? null : expandedProvider)}
+                                                                         className={`px-4 py-2 rounded-lg transition-colors border text-xs font-medium ${showModelManager === expandedProvider ? 'bg-blue-600 text-white border-blue-500' : 'hover:bg-zinc-700 text-blue-400 border-zinc-700'}`}
+                                                                     >
+                                                                         {showModelManager === expandedProvider ? 'Close Models ▲' : `Manage Models (${customModels[expandedProvider]?.length || 0}/40) ▼`}
+                                                                     </button>
+                                                                 )}
+                                                                 <button
+                                                                     onClick={async () => {
+                                                                         const res = await window.electron?.aiProvider?.getRawKey?.(expandedProvider).catch(() => null);
+                                                                         if (res?.key) {
+                                                                             setProviderInputs(s => ({ ...s, [expandedProvider]: res.key }));
+                                                                         }
+                                                                         setEditingProviders(s => ({ ...s, [expandedProvider]: true }));
+                                                                     }}
+                                                                     className="px-4 py-2 hover:bg-zinc-700 text-zinc-300 rounded-lg transition-colors border border-zinc-700 text-xs font-medium"
+                                                                 >
+                                                                     Edit Key
+                                                                 </button>
+                                                             </div>
+                                                         </div>
+
+                                                         {/* INLINE MODEL MANAGER PANEL */}
+                                                         {showModelManager === expandedProvider && expandedProvider === 'openrouter' && (
+                                                             <InlineModelManager
+                                                                 provider={expandedProvider}
+                                                                 apiKey={providerInputs[expandedProvider] || ''}
+                                                                 savedModels={customModels[expandedProvider] || []}
+                                                                 onSave={(newModels) => {
+                                                                     const updated = { ...customModels, [expandedProvider]: newModels };
+                                                                     setCustomModelsState(updated);
+                                                                     setCustomModels(updated);
+                                                                 }}
+                                                             />
+                                                         )}
+                                                        </div>
+                                                     ) : (
+                                                        /* EDIT / INPUT STATE */
+                                                        <div className="space-y-3">
+                                                            {/* Key hint link */}
+                                                            {activeP?.keyHintUrl && (
+                                                                <p className="text-xs text-zinc-500">
+                                                                    <a
+                                                                        href={activeP.keyHintUrl}
+                                                                        onClick={(e) => { e.preventDefault(); window.electron?.openExternal?.(activeP.keyHintUrl); }}
+                                                                        className="text-blue-400 hover:underline flex items-center gap-1 w-fit"
+                                                                    >
+                                                                        {activeP.keyHint || activeP.keyHintUrl} <ArrowLeft size={10} className="rotate-135" />
+                                                                    </a>
+                                                                </p>
+                                                            )}
+
+                                                            {/* Key input row */}
+                                                            <div className="flex flex-col sm:flex-row gap-2">
+                                                                <div className="relative flex-1">
+                                                                    <Key className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" size={15} />
+                                                                    <input
+                                                                        type={providerShowKey[expandedProvider] ? 'text' : 'password'}
+                                                                        value={inputVal}
+                                                                        onChange={e => setProviderInputs(s => ({ ...s, [expandedProvider]: e.target.value }))}
+                                                                        placeholder={activeP?.keyPlaceholder || 'Paste your API key here'}
+                                                                        className="w-full pl-9 pr-9 py-2.5 bg-zinc-900 border border-zinc-700 rounded-xl focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-xs font-mono shadow-inner transition-all placeholder:text-zinc-600"
+                                                                        onKeyDown={e => e.key === 'Enter' && handleValidateKey(expandedProvider)}
+                                                                        autoFocus
+                                                                    />
+                                                                    <button onClick={() => setProviderShowKey(s => ({ ...s, [expandedProvider]: !s[expandedProvider] }))} className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-zinc-500 hover:text-zinc-300">
+                                                                        {providerShowKey[expandedProvider] ? <EyeOff size={14} /> : <Eye size={14} />}
+                                                                    </button>
+                                                                </div>
+                                                                <div className="flex gap-2 flex-shrink-0">
+                                                                    {providerHasKey[expandedProvider] && (
+                                                                        <>
+                                                                            <button onClick={() => handleRemoveProviderKey(expandedProvider)} className="px-3 py-2 rounded-xl text-xs font-medium bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 flex items-center gap-1">
+                                                                                <Trash2 size={13} /> Remove
+                                                                            </button>
+                                                                            <button onClick={() => setEditingProviders(s => ({ ...s, [expandedProvider]: false }))} className="px-3 py-2 rounded-xl text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-white border border-zinc-700">
+                                                                                Cancel
+                                                                            </button>
+                                                                        </>
+                                                                    )}
+                                                                    <button
+                                                                        onClick={() => handleValidateKey(expandedProvider)}
+                                                                        disabled={!inputVal.trim() || isValidating}
+                                                                        className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-md ${
+                                                                            inputVal.trim() ? 'bg-blue-600 hover:bg-blue-500 text-white border border-blue-500 shadow-blue-900/20' : 'bg-zinc-800 text-zinc-500 border border-zinc-700 cursor-not-allowed'
+                                                                        }`}
+                                                                    >
+                                                                        {isValidating ? <>Checking…</> : 'Validate & Save'}
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+
+                                                            {/* Validation Status */}
+                                                            {status && status !== 'idle' && (
+                                                                <div className={`flex items-center gap-2 text-xs rounded-lg px-3 py-2 border ${
+                                                                    status === 'checking'    ? 'bg-zinc-900 border-zinc-700 text-zinc-400' :
+                                                                    status === 'connected'   ? 'bg-green-900/20 border-green-700/30 text-green-400' :
+                                                                    (status === 'rate_limited' || status === 'provider_down') ? 'bg-blue-900/20 border-blue-700/30 text-blue-400' :
+                                                                    'bg-red-900/20 border-red-700/30 text-red-400'
+                                                                }`}>
+                                                                    <span>{dot}</span>
+                                                                    <span>{statusMsg || (status === 'connected' ? `${activeP?.name} key is configured.` : '')}</span>
+                                                                </div>
+                                                            )}
+
+                                                        {/* Cross-account key borrowing */}
+                                                        {keyDetection && keyDetection.length > 0 && (
+                                                            <div className="flex flex-col items-center pt-1 gap-2">
+                                                                <p className="text-xs text-zinc-400 uppercase tracking-wider font-medium text-center">Use Key from another Account:</p>
+                                                                <div className="flex flex-wrap justify-center gap-2">
+                                                                    {keyDetection.map(d => {
+                                                                        const isThisOne = borrowingFrom === d.accountName;
+                                                                        return (
+                                                                            <div key={d.accountName} className="flex flex-col items-center gap-1.5">
+                                                                                <button
+                                                                                    onClick={() => {
+                                                                                        if (isThisOne) {
+                                                                                            setBorrowingFrom(null);
+                                                                                            setBorrowPwd('');
+                                                                                            setBorrowError('');
+                                                                                        } else {
+                                                                                            setBorrowingFrom(d.accountName);
+                                                                                            setBorrowPwd('');
+                                                                                            setBorrowError('');
+                                                                                            // If no password needed, immediately apply
+                                                                                            if (!d.hasPassword) {
+                                                                                                (async () => {
+                                                                                                    const res = await window.electron.invoke('get-provider-key-for-account', { accountName: d.accountName, provider: expandedProvider, password: '' });
+                                                                                                    if (res?.success) {
+                                                                                                        const bk = res.key;
+                                                                                                        const sv = await window.electron.aiProvider.setKey(expandedProvider, bk);
+                                                                                                        if (sv?.success) {
+                                                                                                            setProviderHasKey(s => ({ ...s, [expandedProvider]: true }));
+                                                                                                            setProviderMasked(s => ({ ...s, [expandedProvider]: `${bk.slice(0,8)}••••••••${bk.slice(-4)}` }));
+                                                                                                            _setStatus(expandedProvider, 'connected', '');
+                                                                                                            setExpandedProvider(null);
+                                                                                                            setBorrowingFrom(null);
+                                                                                                            setKeyDetection(null);
+                                                                                                            showStatus(`Key from "${d.accountName}" applied!`);
+                                                                                                        }
+                                                                                                    } else {
+                                                                                                        setBorrowError('Failed to retrieve key.'); 
+                                                                                                        setBorrowingFrom(null);
+                                                                                                    }
+                                                                                                })();
+                                                                                            }
+                                                                                        }
+                                                                                    }}
+                                                                                    className={`px-3 py-1.5 rounded-full text-xs font-medium border flex items-center gap-1.5 transition-all ${
+                                                                                        isThisOne
+                                                                                            ? 'bg-blue-600/20 border-blue-500/50 text-blue-300'
+                                                                                            : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-200'
+                                                                                    }`}
+                                                                                >
+                                                                                    {d.accountName}
+                                                                                    {d.hasPassword && <Lock size={11} className="text-zinc-500" />}
+                                                                                    {d.sameKey && <span className="text-[9px] uppercase text-zinc-500 font-bold">(Same)</span>}
+                                                                                </button>
+                                                                                {/* Inline password prompt for locked accounts */}
+                                                                                {isThisOne && d.hasPassword && (
+                                                                                    <div className="flex gap-2 items-center">
+                                                                                        <input
+                                                                                            autoFocus
+                                                                                            type="password"
+                                                                                            value={borrowPwd}
+                                                                                            onChange={e => { setBorrowPwd(e.target.value); setBorrowError(''); }}
+                                                                                            placeholder="Enter account password"
+                                                                                            className="px-3 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500 w-44"
+                                                                                            onKeyDown={async e => {
+                                                                                                if (e.key === 'Enter') {
+                                                                                                    const res = await window.electron.invoke('get-provider-key-for-account', { accountName: d.accountName, provider: expandedProvider, password: borrowPwd });
+                                                                                                    if (res?.success) {
+                                                                                                        const bk = res.key;
+                                                                                                        const sv = await window.electron.aiProvider.setKey(expandedProvider, bk);
+                                                                                                        if (sv?.success) {
+                                                                                                            setProviderHasKey(s => ({ ...s, [expandedProvider]: true }));
+                                                                                                            setProviderMasked(s => ({ ...s, [expandedProvider]: `${bk.slice(0,8)}••••••••${bk.slice(-4)}` }));
+                                                                                                            _setStatus(expandedProvider, 'connected', '');
+                                                                                                            setExpandedProvider(null);
+                                                                                                            setBorrowingFrom(null);
+                                                                                                            setKeyDetection(null);
+                                                                                                            showStatus(`Key from "${d.accountName}" applied!`);
+                                                                                                        }
+                                                                                                    } else { setBorrowError(res?.error === 'Incorrect password' ? 'Wrong password.' : 'Failed to retrieve key.'); }
+                                                                                                }
+                                                                                            }}
+                                                                                        />
+                                                                                        <button
+                                                                                            onClick={async () => {
+                                                                                                const res = await window.electron.invoke('get-provider-key-for-account', { accountName: d.accountName, provider: expandedProvider, password: borrowPwd });
+                                                                                                if (res?.success) {
+                                                                                                    const bk = res.key;
+                                                                                                    const sv = await window.electron.aiProvider.setKey(expandedProvider, bk);
+                                                                                                    if (sv?.success) {
+                                                                                                        setProviderHasKey(s => ({ ...s, [expandedProvider]: true }));
+                                                                                                        setProviderMasked(s => ({ ...s, [expandedProvider]: `${bk.slice(0,8)}••••••••${bk.slice(-4)}` }));
+                                                                                                        _setStatus(expandedProvider, 'connected', '');
+                                                                                                        setExpandedProvider(null);
+                                                                                                        setBorrowingFrom(null);
+                                                                                                        setKeyDetection(null);
+                                                                                                        showStatus(`Key from "${d.accountName}" applied!`);
+                                                                                                    }
+                                                                                                } else { setBorrowError(res?.error === 'Incorrect password' ? 'Wrong password.' : 'Failed to retrieve key.'); }
+                                                                                            }}
+                                                                                            className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 rounded-lg text-xs text-white font-semibold"
+                                                                                        >Use</button>
+                                                                                    </div>
+                                                                                )}
+                                                                                {isThisOne && borrowError && <p className="text-xs text-red-400">{borrowError}</p>}
+                                                                            </div>
+                                                                        );
+                                                                    })}
+                                                                </div>
+                                                            </div>
+                                                        )}
+
+                                                        <p className="text-[10px] text-zinc-600 text-center pt-2">Keys are encrypted and stored locally — never sent to Orbit servers.</p>
+                                                    </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
+                            </div>{/* end Orbit AI card */}
+                        </div>
+                    )}
+
+                    {activeTab === 'general' && (
+                        <div className="space-y-6">
+                            {/* Navbar Mode */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <h2 className="text-xl font-semibold mb-6">Navigation</h2>
+                                <div className="space-y-4">
+                                    <label className="block text-sm font-medium text-secondary mb-3">Navbar Mode</label>
+                                    <div className="flex gap-4">
+                                        <button
+                                            onClick={() => {
+                                                setNavbarModeState('fixed');
+                                                setNavbarMode('fixed');
+                                                showStatus('Navbar mode set to Fixed. Reloading...');
+                                                setTimeout(() => window.location.reload(), 500);
+                                            }}
+                                            className={`flex-1 p-4 rounded-xl border-2 transition-all ${navbarMode === 'fixed'
+                                                ? 'border-primary bg-primary/10'
+                                                : 'border-zinc-700 hover:border-zinc-600'}`}
+                                        >
+                                            <div className="flex items-center gap-3 mb-2">
+                                                <div className={`w-4 h-4 rounded-full border-2 ${navbarMode === 'fixed' ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
+                                                    {navbarMode === 'fixed' && <Check size={10} className="text-white m-0.5" />}
+                                                </div>
+                                                <span className="font-medium">Fixed</span>
+                                            </div>
+                                            <p className="text-sm text-zinc-400 text-left">Always visible thin sidebar with icons. Hover to reveal section names.</p>
+                                        </button>
+                                        <button
+                                            onClick={() => {
+                                                setNavbarModeState('auto-hide');
+                                                setNavbarMode('auto-hide');
+                                                showStatus('Navbar mode set to Auto-hide. Reloading...');
+                                                setTimeout(() => window.location.reload(), 500);
+                                            }}
+                                            className={`flex-1 p-4 rounded-xl border-2 transition-all ${navbarMode === 'auto-hide'
+                                                ? 'border-primary bg-primary/10'
+                                                : 'border-zinc-700 hover:border-zinc-600'}`}
+                                        >
+                                            <div className="flex items-center gap-3 mb-2">
+                                                <div className={`w-4 h-4 rounded-full border-2 ${navbarMode === 'auto-hide' ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
+                                                    {navbarMode === 'auto-hide' && <Check size={10} className="text-white m-0.5" />}
+                                                </div>
+                                                <span className="font-medium">Auto-hide</span>
+                                            </div>
+                                            <p className="text-sm text-zinc-400 text-left">Hidden by default. Appears when you hover near the left edge.</p>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Game Rule Section */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <div className="flex items-center gap-4">
+                                    <h2 className="text-xl font-semibold whitespace-nowrap">Game Rule</h2>
+                                    <div className="flex-1 flex items-center gap-2 flex-wrap py-2 px-4 bg-zinc-900/40 rounded-full border border-zinc-800/50">
+                                        <span className="text-sm text-secondary">I can Play Game for</span>
+                                        <select
+                                            value={getTimeRules().gameSecondsPerStudyMinute}
+                                            onChange={(e) => {
+                                                setTimeRules({ gameSecondsPerStudyMinute: parseInt(e.target.value) });
+                                                showStatus('Game rules saved!');
+                                            }}
+                                            className="px-3 py-1.5 bg-zinc-800 border border-zinc-700 rounded-full focus:outline-none focus:border-primary text-primary font-bold text-sm"
+                                        >
+                                            {[4, 5, 6, 7, 8, 9, 10].map(val => (
+                                                <option key={val} value={val}>{val} seconds</option>
+                                            ))}
+                                        </select>
+                                        <span className="text-sm text-secondary">for Every Minute I Study</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Streak Customization Section */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6 relative">
+                                <div className="flex items-start gap-4">
+                                    <div className="p-3 bg-orange-500/10 rounded-lg">
+                                        <TrendingUp className="text-orange-500" size={24} />
+                                    </div>
+                                    <div className="flex-1">
+                                        <h2 className="text-xl font-semibold mb-3">Streak Customization</h2>
+
+                                        <div className="inline-flex items-center gap-2 flex-wrap py-2 px-4 bg-zinc-900/40 rounded-full border border-zinc-800/50">
+                                            <span className="text-sm text-secondary">Count a Streak If I Study for at least</span>
+
+                                            <div className="flex items-center gap-1">
+                                                <div className="relative w-16 h-7">
+                                                    <select
+                                                        value={Math.floor((streakSettings.minMinutes || 30) / 60)}
+                                                        onChange={(e) => {
+                                                            const newHours = parseInt(e.target.value);
+                                                            const currentMins = (streakSettings.minMinutes || 30) % 60;
+                                                            let newMins = currentMins;
+                                                            if (newHours === 0 && currentMins < 45) {
+                                                                newMins = 45;
+                                                            }
+                                                            const total = newHours * 60 + newMins;
+                                                            setStreakSettingsState({ minMinutes: total });
+                                                            setStreakSettings({ minMinutes: total });
+                                                            showStatus('Streak goal updated!');
+                                                            e.target.blur();
+                                                        }}
+                                                        onFocus={(e) => e.target.size = 6}
+                                                        onBlur={(e) => e.target.size = 1}
+                                                        className="absolute top-0 left-0 w-full px-2 py-0.5 bg-zinc-800 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-primary font-bold text-sm appearance-none cursor-pointer z-20 text-center"
+                                                    >
+                                                        {[...Array(16)].map((_, i) => {
+                                                            const currentMins = (streakSettings.minMinutes || 30) % 60;
+                                                            const disabled = (i === 0 && currentMins < 45);
+                                                            return <option key={i} value={i} disabled={disabled}>{i}</option>;
+                                                        })}
+                                                    </select>
+                                                    <ChevronDown size={14} className="absolute right-2 top-1.5 text-zinc-500 pointer-events-none z-30" />
+                                                </div>
+                                                <span className="text-sm text-secondary font-medium lowercase">hrs</span>
+                                            </div>
+
+                                            <div className="flex items-center gap-1">
+                                                <div className="relative w-16 h-7">
+                                                    <select
+                                                        value={(streakSettings.minMinutes || 30) % 60}
+                                                        onChange={(e) => {
+                                                            const newMins = parseInt(e.target.value);
+                                                            const currentHours = Math.floor((streakSettings.minMinutes || 30) / 60);
+                                                            const total = currentHours * 60 + newMins;
+                                                            setStreakSettingsState({ minMinutes: total });
+                                                            setStreakSettings({ minMinutes: total });
+                                                            showStatus('Streak goal updated!');
+                                                            e.target.blur();
+                                                        }}
+                                                        onFocus={(e) => e.target.size = 6}
+                                                        onBlur={(e) => e.target.size = 1}
+                                                        className="absolute top-0 left-0 w-full px-2 py-0.5 bg-zinc-800 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-primary font-bold text-sm appearance-none cursor-pointer z-20 text-center"
+                                                    >
+                                                        {[...Array(60)].map((_, i) => {
+                                                            const currentHours = Math.floor((streakSettings.minMinutes || 30) / 60);
+                                                            const disabled = (currentHours === 0 && i < 45);
+                                                            return <option key={i} value={i} disabled={disabled}>{i}</option>;
+                                                        })}
+                                                    </select>
+                                                    <ChevronDown size={14} className="absolute right-2 top-1.5 text-zinc-500 pointer-events-none z-30" />
+                                                </div>
+                                                <span className="text-sm text-secondary font-medium lowercase">mins</span>
+                                            </div>
+
+                                            <span className="text-sm text-secondary">a Day</span>
+                                        </div>
+
+                                        <p className="text-xs text-zinc-500 mt-2 ml-1 italic">(Streak resets if daily goal isn't met by 11:59 PM)</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {activeTab === 'theme' && (
+                        <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                            <h2 className="text-xl font-semibold mb-6">Theme Customization</h2>
+                            <div className="space-y-6">
+                                <ColorPickerRow label="Primary Color" color={themeConfig.primary} onChange={(hex) => setThemeConfig({ ...themeConfig, primary: hex })} />
+                                <ColorPickerRow label="Accent Color" color={themeConfig.accent} onChange={(hex) => setThemeConfig({ ...themeConfig, accent: hex })} />
+                                <ColorPickerRow label="Background Color" color={themeConfig.background} onChange={(hex) => setThemeConfig({ ...themeConfig, background: hex })} />
+                                <ColorPickerRow label="Surface Color" color={themeConfig.surface} onChange={(hex) => setThemeConfig({ ...themeConfig, surface: hex })} />
+                                <ColorPickerRow label="Navbar Color" color={themeConfig.navbarBg} onChange={(hex) => setThemeConfig({ ...themeConfig, navbarBg: hex })} />
+                                <ColorPickerRow label="Music Bar Color" color={themeConfig.musicBarBg || 'rgba(9, 9, 9, 1)'} onChange={(hex) => setThemeConfig({ ...themeConfig, musicBarBg: hex })} />
+                                <FontColorPickerRow label="Font Color" color={themeConfig.fontColor || '#ffffff'} onChange={(hex) => setThemeConfig({ ...themeConfig, fontColor: hex })} />
+                            </div>
+                            <button onClick={handleSaveTheme} className="mt-6 px-6 py-2 bg-primary hover:bg-blue-600 text-white rounded-lg transition-colors flex items-center gap-2">
+                                <Save size={18} />
+                                Save Theme
+                            </button>
+                        </div>
+                    )}
+
+                    {activeTab === 'devtools' && (
+                        <div className="space-y-6">
+                            <div className="bg-orange-500/10 border border-orange-500/30 rounded-xl p-4">
+                                <h3 className="font-semibold text-orange-400 mb-1">Test Data Generator</h3>
+                                <p className="text-sm text-zinc-400">
+                                    Generates random study sessions. "Backfill" creates past data. "Simulate Future" creates upcoming data.
+                                </p>
+                            </div>
+
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                {/* Stats */}
+                                <div className="mb-6 p-4 bg-zinc-900 rounded-lg">
+                                    {(() => {
+                                        const stats = getTestDataStats();
+                                        return (
+                                            <div className="flex gap-8 text-sm">
+                                                <div>
+                                                    <span className="text-zinc-500">Real: </span>
+                                                    <span className="font-bold text-green-400">{stats.realSessions}</span>
+                                                </div>
+                                                <div>
+                                                    <span className="text-zinc-500">Test: </span>
+                                                    <span className="font-bold text-orange-400">{stats.testSessions}</span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
+                                </div>
+
+                                {/* Buttons */}
+                                <div className="flex flex-col gap-4">
+                                    <div className="flex gap-4">
+                                        <button
+                                            onClick={() => {
+                                                const result = generateRandomTestData(60, 'past');
+                                                showStatus(`Backfilled ${result.sessionsCreated} sessions over 60 days`);
+                                            }}
+                                            className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors flex-1"
+                                        >
+                                            Backfill Past (60 Days)
+                                        </button>
+                                        <button
+                                            onClick={() => {
+                                                const result = generateRandomTestData(14, 'future');
+                                                showStatus(`Simulated ${result.sessionsCreated} sessions for next 14 days`);
+                                            }}
+                                            className="px-6 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium transition-colors flex-1"
+                                        >
+                                            Simulate Future (14 Days)
+                                        </button>
+                                    </div>
+                                    <button
+                                        onClick={() => {
+                                            const result = clearTestData();
+                                            showStatus(`Cleared ${result.removed} test sessions`);
+                                        }}
+                                        className="px-6 py-3 bg-zinc-700 hover:bg-red-600 text-white rounded-lg font-medium transition-colors flex items-center justify-center gap-2"
+                                    >
+                                        <Trash2 size={16} />
+                                        Clear Test Data
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {activeTab === 'data' && (
+                        <div className="space-y-6">
+
+
+                            {/* Google Drive Backup Section */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <div className="mb-3">
+                                    <h2 className="text-xl font-semibold mb-1">Google Drive Backup</h2>
+                                    <p className="text-secondary text-sm">Backup your data to your personal Google Drive for safe keeping.</p>
+                                    <div className="flex items-start gap-2 mt-2 p-2.5 bg-blue-500/8 border border-blue-500/20 rounded-lg">
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-blue-400 mt-0.5 shrink-0"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
+                                        <span className="text-xs text-blue-300">Backs up <strong>Every Account's Data</strong>. When restored, the app opens into the account from which the backup was taken.</span>
+                                    </div>
+                                </div>
+
+                                <CloudBackupManager showStatus={showStatus} googleDetection={googleDetection} setGoogleDetection={setGoogleDetection} requirePassword={requirePassword} currentAccountName={currentAccountName} accountPasswords={accountPasswords} />
+                            </div>
+
+
+
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <h2 className="text-xl font-semibold mb-4 text-red-400">Reset Data</h2>
+                                <p className="text-secondary mb-6">
+                                    This will reset all data for the current account to default values. This action cannot be undone.
+                                </p>
+
+                                {!showResetConfirm ? (
+                                    <button
+                                        onClick={() => {
+                                            setShowResetConfirm(true);
+                                            setResetConfirmText('');
+                                            // Auto-focus after state update
+                                            setTimeout(() => resetInputRef.current?.focus(), 50);
+                                        }}
+                                        className="px-4 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded-lg transition-colors flex items-center gap-2"
+                                    >
+                                        <AlertTriangle size={18} />
+                                        Reset Current Account's Data
+                                    </button>
+                                ) : (
+                                    <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg">
+                                        <p className="text-red-400 mb-4">Type "RESET" to confirm:</p>
+                                        <div className="flex gap-4 items-center">
+                                            <input
+                                                ref={resetInputRef}
+                                                type="text"
+                                                placeholder="Type RESET"
+                                                value={resetConfirmText}
+                                                onChange={(e) => setResetConfirmText(e.target.value)}
+                                                className="px-4 py-2 bg-zinc-900 border border-red-500/50 rounded-lg focus:outline-none focus:border-red-400 flex-1"
+                                            />
+                                            <button
+                                                onClick={handleReset}
+                                                disabled={resetConfirmText.toLowerCase() !== 'reset'}
+                                                className={`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 ${resetConfirmText.toLowerCase() === 'reset'
+                                                    ? 'bg-red-500 hover:bg-red-600 text-white cursor-pointer'
+                                                    : 'bg-zinc-600 text-zinc-400 cursor-not-allowed opacity-50'
+                                                    }`}
+                                            >
+                                                <RefreshCw size={16} />
+                                                Reset
+                                            </button>
+                                            <button onClick={() => { setShowResetConfirm(false); setResetConfirmText(''); }} className="px-4 py-2 bg-zinc-700 hover:bg-zinc-600 rounded-lg">Cancel</button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <h2 className="text-xl font-semibold mb-4">Cache Management</h2>
+                                <p className="text-secondary mb-4">
+                                    Clear temporary web files safely to free up space. This will not affect your Data.
+                                </p>
+                                <div className="flex items-center gap-6 p-4 bg-zinc-900/50 rounded-lg">
+                                    <div className="flex-1">
+                                        <div className="text-sm text-secondary mb-1">Web Cache Size</div>
+                                        <div className="text-2xl font-mono text-primary">
+                                            {cacheSize === null ? (
+                                                <span className="text-zinc-500 text-lg animate-pulse">Calculating...</span>
+                                            ) : (
+                                                `${(cacheSize / (1024 * 1024)).toFixed(2)} MB`
+                                            )}
+                                        </div>
+                                    </div>
+                                    <button
+                                        onClick={handleClearCache}
+                                        disabled={isClearingCache || (cacheSize === 0 && cacheStatus === 'idle')}
+                                        className={`px-4 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded-lg transition-all duration-300 flex items-center gap-2 
+                                            ${isClearingCache ? 'opacity-50 cursor-not-allowed' : ''}
+                                            ${cacheStatus === 'success' ? '!bg-green-700 hover:!bg-green-600 scale-105 font-bold' : ''}
+                                        `}
+                                    >
+                                        {isClearingCache ? <RefreshCw size={18} className="animate-spin" /> :
+                                            cacheStatus === 'success' ? <Check size={18} /> :
+                                                <Trash2 size={18} />}
+
+                                        {isClearingCache ? 'Clearing...' :
+                                            cacheStatus === 'success' ? 'Cleared' :
+                                                'Clear Web Cache'}
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Abandoned Data Scanner */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <h2 className="text-xl font-semibold mb-4 text-orange-400">Abandoned Data Scanner</h2>
+                                <p className="text-secondary mb-4">
+                                    Scan for unused files across the App's Database & Delete them.
+                                </p>
+                                <AbandonedDataScanner showStatus={showStatus} />
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+
+            </div>
+
+            {/* Cropper Modal */}
+            {showCropper && (
+                <ProfilePictureCropper
+                    isOpen={showCropper}
+                    onClose={() => setShowCropper(false)}
+                    onSave={handleSaveProfilePic}
+                    themeColor={themeConfig.background || '#000000'}
+                    initialImage={accountImages[currentAccountName] || `./Student.png?v=${imgVersion}`}
+                />
+            )}
+
+            {/* Password Gate Modal — used by requirePassword() */}
+            {pwdModal && (
+                <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[200] flex items-center justify-center p-4">
+                    <div className="bg-zinc-900 border border-zinc-700 rounded-xl w-full max-w-sm p-6 shadow-2xl">
+                        <h3 className="text-lg font-semibold mb-1">Password Required</h3>
+                        <p className="text-sm text-zinc-400 mb-4">{pwdModal.label}</p>
+                        <input
+                            type="password"
+                            autoFocus
+                            placeholder="Enter password"
+                            value={pwdInput}
+                            onChange={e => { setPwdInput(e.target.value); setPwdError(''); }}
+                            onKeyDown={async e => {
+                                if (e.key === 'Enter') {
+                                    setPwdLoading(true);
+                                    const ok = await window.electron.invoke('account-verify-password', { accountName: pwdModal.accountName, password: pwdInput });
+                                    setPwdLoading(false);
+                                    if (ok) { const cb = pwdModal.onVerify; setPwdModal(null); cb(true); }
+                                    else setPwdError('Incorrect password');
+                                }
+                                if (e.key === 'Escape') { const cb = pwdModal.onVerify; setPwdModal(null); cb(false); }
+                            }}
+                            className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 mb-1 focus:outline-none focus:border-blue-500 text-white"
+                        />
+                        {pwdError && <p className="text-red-400 text-xs mb-3">{pwdError}</p>}
+                        <div className="flex justify-end gap-3 mt-4">
+                            <button
+                                onClick={() => { const cb = pwdModal.onVerify; setPwdModal(null); cb(false); }}
+                                className="px-4 py-2 hover:bg-zinc-700 rounded-lg transition-colors text-sm"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                disabled={pwdLoading || !pwdInput}
+                                onClick={async () => {
+                                    setPwdLoading(true);
+                                    const ok = await window.electron.invoke('account-verify-password', { accountName: pwdModal.accountName, password: pwdInput });
+                                    setPwdLoading(false);
+                                    if (ok) { const cb = pwdModal.onVerify; setPwdModal(null); cb(true); }
+                                    else setPwdError('Incorrect password');
+                                }}
+                                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                {pwdLoading ? 'Verifying…' : 'Confirm'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div >
+    );
+};
+
+// Color Picker Row Component (with opacity)
+const ColorPickerRow = ({ label, color, onChange }) => {
+    // Parse color string - supports both hex and rgba formats
+    const parseColor = (colorStr) => {
+        if (!colorStr) return { r: 59, g: 130, b: 246, a: 100 };
+
+        // Try RGBA format first: rgba(r, g, b, a)
+        const rgbaMatch = colorStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+        if (rgbaMatch) {
+            return {
+                r: parseInt(rgbaMatch[1], 10),
+                g: parseInt(rgbaMatch[2], 10),
+                b: parseInt(rgbaMatch[3], 10),
+                a: rgbaMatch[4] !== undefined ? Math.round(parseFloat(rgbaMatch[4]) * 100) : 100
+            };
+        }
+
+        // Try HEX format: #RRGGBB or #RRGGBBAA
+        const hexMatch = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})?$/i.exec(colorStr);
+        if (hexMatch) {
+            return {
+                r: parseInt(hexMatch[1], 16),
+                g: parseInt(hexMatch[2], 16),
+                b: parseInt(hexMatch[3], 16),
+                a: hexMatch[4] ? Math.round((parseInt(hexMatch[4], 16) / 255) * 100) : 100
+            };
+        }
+
+        return { r: 59, g: 130, b: 246, a: 100 }; // Default fallback
+    };
+
+    const rgbToRgba = (r, g, b, a) => {
+        return `rgba(${r}, ${g}, ${b}, ${a / 100})`;
+    };
+
+    const rgbToHex = (r, g, b) => {
+        const toHex = (x) => Math.max(0, Math.min(255, x)).toString(16).padStart(2, '0');
+        return '#' + toHex(r) + toHex(g) + toHex(b);
+    };
+
+    const rgb = parseColor(color);
+
+    const handleRgbChange = (channel, value) => {
+        const numValue = parseInt(value) || 0;
+        const clamped = Math.max(0, Math.min(channel === 'a' ? 100 : 255, numValue));
+        const newRgb = { ...rgb, [channel]: clamped };
+        onChange(rgbToRgba(newRgb.r, newRgb.g, newRgb.b, newRgb.a));
+    };
+
+    return (
+        <div>
+            <label className="block text-sm font-medium mb-2 text-secondary">{label}</label>
+            <div className="flex gap-3 items-center">
+                <div
+                    className="w-16 h-16 rounded-lg border-2 border-zinc-600 cursor-pointer hover:border-zinc-400 transition-colors"
+                    style={{ backgroundColor: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${rgb.a / 100})` }}
+                    onClick={() => document.getElementById(`color-input-${label.replace(/\s/g, '')}`).click()}
+                >
+                    <input
+                        id={`color-input-${label.replace(/\s/g, '')}`}
+                        type="color"
+                        value={rgbToHex(rgb.r, rgb.g, rgb.b)}
+                        onChange={(e) => {
+                            const hex = e.target.value;
+                            onChange(rgbToRgba(
+                                parseInt(hex.slice(1, 3), 16),
+                                parseInt(hex.slice(3, 5), 16),
+                                parseInt(hex.slice(5, 7), 16),
+                                rgb.a
+                            ));
+                        }}
+                        className="opacity-0 w-0 h-0"
+                    />
+                </div>
+                <div className="flex gap-2 flex-1">
+                    <div className="flex-1">
+                        <label className="block text-xs text-zinc-500 mb-1">R</label>
+                        <input type="number" min="0" max="255" value={rgb.r} onChange={(e) => handleRgbChange('r', e.target.value)} className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-center" />
+                    </div>
+                    <div className="flex-1">
+                        <label className="block text-xs text-zinc-500 mb-1">G</label>
+                        <input type="number" min="0" max="255" value={rgb.g} onChange={(e) => handleRgbChange('g', e.target.value)} className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-center" />
+                    </div>
+                    <div className="flex-1">
+                        <label className="block text-xs text-zinc-500 mb-1">B</label>
+                        <input type="number" min="0" max="255" value={rgb.b} onChange={(e) => handleRgbChange('b', e.target.value)} className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-center" />
+                    </div>
+                    <div className="flex-1">
+                        <label className="block text-xs text-zinc-500 mb-1">Opacity</label>
+                        <input type="number" min="0" max="100" value={rgb.a} onChange={(e) => handleRgbChange('a', e.target.value)} className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-center" />
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// Font Color Picker (no opacity)
+const FontColorPickerRow = ({ label, color, onChange }) => {
+    const hexToRgb = (hex) => {
+        const match = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+        return match ? { r: parseInt(match[1], 16), g: parseInt(match[2], 16), b: parseInt(match[3], 16) } : { r: 255, g: 255, b: 255 };
+    };
+
+    const rgbToHex = (r, g, b) => {
+        const toHex = (x) => Math.max(0, Math.min(255, x)).toString(16).padStart(2, '0');
+        return '#' + toHex(r) + toHex(g) + toHex(b);
+    };
+
+    const rgb = hexToRgb(color);
+
+    const handleRgbChange = (channel, value) => {
+        const numValue = parseInt(value) || 0;
+        const newRgb = { ...rgb, [channel]: numValue };
+        onChange(rgbToHex(newRgb.r, newRgb.g, newRgb.b));
+    };
+
+    return (
+        <div>
+            <label className="block text-sm font-medium mb-2 text-secondary">{label}</label>
+            <div className="flex gap-3 items-center">
+                <input
+                    type="color"
+                    value={color.substring(0, 7)}
+                    onChange={(e) => onChange(e.target.value)}
+                    className="w-16 h-16 rounded-lg border-2 border-zinc-600 cursor-pointer hover:border-zinc-400 transition-colors"
+                    style={{ padding: 0 }}
+                />
+                <div className="flex gap-2 flex-1">
+                    <div className="flex-1">
+                        <label className="block text-xs text-zinc-500 mb-1">R</label>
+                        <input type="number" min="0" max="255" value={rgb.r} onChange={(e) => handleRgbChange('r', e.target.value)} className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-center" />
+                    </div>
+                    <div className="flex-1">
+                        <label className="block text-xs text-zinc-500 mb-1">G</label>
+                        <input type="number" min="0" max="255" value={rgb.g} onChange={(e) => handleRgbChange('g', e.target.value)} className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-center" />
+                    </div>
+                    <div className="flex-1">
+                        <label className="block text-xs text-zinc-500 mb-1">B</label>
+                        <input type="number" min="0" max="255" value={rgb.b} onChange={(e) => handleRgbChange('b', e.target.value)} className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-center" />
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// Cloud Backup Component
+// Progress Bar Component
+const ProgressBar = ({ progress, status, onCancel, onPauseToggle, isPaused, canPause }) => {
+    return (
+        <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 mb-4 shadow-lg text-white animate-in slide-in-from-top-2">
+            <div className="flex justify-between items-center mb-2">
+                <div className={`flex items-center gap-2 ${isPaused ? 'text-yellow-400' : 'text-blue-400'}`}>
+                    <RefreshCw className={`${isPaused ? '' : 'animate-spin'}`} size={16} />
+                    <span className="font-medium text-sm">{status}</span>
+                </div>
+                <div className="flex items-center gap-4">
+                    <span className="text-zinc-400 font-mono text-sm">{progress}%</span>
+                    <button onClick={onCancel} className="text-zinc-500 hover:text-red-400 transition-colors" title="Cancel Transfer">
+                        <X size={18} />
+                    </button>
+                    {canPause && (
+                        <button onClick={onPauseToggle} className="text-zinc-500 hover:text-white transition-colors" title={isPaused ? "Resume" : "Pause"}>
+                            {isPaused ? <Play size={18} /> : <Pause size={18} />}
+                        </button>
+                    )}
+                </div>
+            </div>
+            <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
+                <div
+                    className={`h-full transition-all duration-300 ease-out rounded-full ${isPaused ? 'bg-yellow-500 opacity-50' : 'bg-blue-500'}`}
+                    style={{ width: `${progress}%` }}
+                />
+            </div>
+        </div>
+    );
+};
+
+// Cloud Backup Component
+const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, requirePassword, accountPasswords }) => {
+    // Lazy import IPC
+    const { ipcRenderer } = window.require('electron');
+
+    // Global transfer state from Zustand store (persists across navigation)
+    const {
+        status, progress, progressStatus, isPaused, canPause,
+        pausedSessionId, pendingSession,
+        setTransferStatus, startTransfer, pauseTransfer, resumeTransfer,
+        completeTransfer, cancelTransfer: cancelTransferState,
+        setPendingSession, clearPendingSession
+    } = useTransferStore();
+
+    // Local state for connecting status (not a transfer)
+    const [isConnecting, setIsConnecting] = useState(false);
+
+    const [isLoading, setIsLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [driveConnected, setDriveConnected] = useState(false);
+    const [userEmail, setUserEmail] = useState(null);
+    const [backups, setBackups] = useState([]);
+    const [showBackupModal, setShowBackupModal] = useState(false);
+    const [showRestoreList, setShowRestoreList] = useState(false);
+    const [isDeleteMode, setIsDeleteMode] = useState(false);
+
+    // Data Size State
+    const [dataSize, setDataSize] = useState('0 B');
+
+    // Backup Form
+    const [backupName, setBackupName] = useState('');
+    const [backupDesc, setBackupDesc] = useState('');
+
+    // IPC listeners are now at App.jsx root - no need to set them up here
+    useEffect(() => {
+        checkConnection();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    const checkConnection = async () => {
+        try {
+            // Fetch Data Size immediately (independent os Drive status)
+            const size = await ipcRenderer.invoke('get-data-size');
+            setDataSize(size);
+
+            // Check for pending (paused) session first
+            const pendingRes = await ipcRenderer.invoke('get-pending-session');
+            if (pendingRes.success && pendingRes.session) {
+                setPendingSession(pendingRes.session);
+            }
+
+            // Check Google Drive connection
+            const res = await ipcRenderer.invoke('get-backups');
+            if (res.success) {
+                setDriveConnected(true);
+                setBackups(res.backups);
+
+                const userRes = await ipcRenderer.invoke('get-google-user');
+                if (userRes.success && userRes.profile) setUserEmail(userRes.profile.email);
+
+            } else {
+                setDriveConnected(false);
+            }
+        } catch {
+            setDriveConnected(false);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleConnect = async () => {
+        setIsConnecting(true);
+        setError(null);
+        try {
+            const res = await ipcRenderer.invoke('google-login');
+            if (res.success) {
+                setDriveConnected(true);
+                // Refresh list
+                const listRes = await ipcRenderer.invoke('get-backups');
+                if (listRes.success) setBackups(listRes.backups);
+
+                // Fetch user info
+                const userRes = await ipcRenderer.invoke('get-google-user');
+                if (userRes.success && userRes.profile) setUserEmail(userRes.profile.email);
+
+                // Fetch Data Size
+                const size = await ipcRenderer.invoke('get-data-size');
+                setDataSize(size);
+
+                setIsConnecting(false);
+            } else {
+                throw new Error(res.error || "Connection failed");
+            }
+        } catch (e) {
+            setIsConnecting(false);
+            if (e.message !== 'CANCELLED') {
+                setError(e.message);
+            }
+        }
+    };
+
+    const handleStartBackup = () => {
+        // Pre-fill default name
+        const date = new Date();
+        setBackupName(`Backup ${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+        setBackupDesc('');
+        setShowBackupModal(true);
+    };
+
+    const handleConfirmBackup = async () => {
+        setShowBackupModal(false);
+        startTransfer('backup');
+        setError(null);
+        try {
+            const result = await ipcRenderer.invoke('create-backup', { name: backupName, description: backupDesc });
+
+            if (result.paused) {
+                // Keep progress bar visible but mark as paused
+                pauseTransfer(result.sessionId);
+                showStatus('Backup paused. You can resume later.', 'info');
+                return; // Don't reset status - keep progress bar visible
+            }
+
+            if (result.success) {
+                completeTransfer();
+                showStatus('Backup created successfully!', 'success');
+                // Refresh list
+                const listRes = await ipcRenderer.invoke('get-backups');
+                if (listRes.success) setBackups(listRes.backups);
+                // Refresh data size too
+                const size = await ipcRenderer.invoke('get-data-size');
+                setDataSize(size);
+            } else if (result.cancelled) {
+                throw new Error('CANCELLED');
+            } else {
+                throw new Error(result.error || "Backup failed");
+            }
+        } catch (e) {
+            if (e.message !== 'CANCELLED') {
+                setTransferStatus('error');
+                setError(e.message);
+                showStatus(e.message, 'error');
+            } else {
+                completeTransfer();
+            }
+        }
+    };
+
+    const handleRestore = async (fileId) => {
+        const confirmed = await ipcRenderer.invoke('show-confirm-dialog', 'WARNING: This will PERMANENTLY DELETE all your current data and replace it with the selected backup. This action cannot be undone. Continue?', 'restore-warning');
+        if (!confirmed) return;
+
+        setShowRestoreList(false);
+        startTransfer('restore');
+        setError(null);
+        try {
+            const result = await ipcRenderer.invoke('restore-backup', { fileId });
+
+            if (result.paused) {
+                // Keep progress bar visible but mark as paused
+                pauseTransfer(result.sessionId);
+                showStatus('Restore paused. You can resume later.', 'info');
+                return; // Don't reset status - keep progress bar visible
+            }
+
+            if (result.success) {
+                completeTransfer();
+                showStatus('Restore complete! Reloading...', 'success');
+                // Main process reloads, but just in case
+                setTimeout(() => window.location.reload(), 2000);
+            } else if (result.cancelled) {
+                throw new Error('CANCELLED');
+            } else {
+                throw new Error(result.error);
+            }
+        } catch (e) {
+            if (e.message !== 'CANCELLED') {
+                setTransferStatus('error');
+                setError(e.message);
+                showStatus("Restore failed: " + e.message, 'error');
+            } else {
+                completeTransfer();
+            }
+        }
+    };
+
+    const handleCancelTransfer = async () => {
+        try {
+            await ipcRenderer.invoke('cancel-transfer');
+            // Immediately update UI via global store
+            cancelTransferState();
+            showStatus('Transfer cancelled.', 'normal');
+        } catch (e) {
+            console.error("Failed to cancel:", e);
+        }
+    };
+
+    const handlePauseToggle = async () => {
+        try {
+            if (isPaused && pausedSessionId) {
+                // Resume using the session-based system
+                resumeTransfer();
+
+                const result = await ipcRenderer.invoke('resume-session', { sessionId: pausedSessionId });
+
+                if (result.paused) {
+                    // Paused again
+                    pauseTransfer(result.sessionId);
+                } else if (result.cancelled) {
+                    throw new Error('CANCELLED');
+                } else if (result.success) {
+                    completeTransfer();
+                    showStatus('Transfer completed!', 'success');
+                    checkConnection(); // Refresh
+                } else {
+                    throw new Error(result.error || 'Resume failed');
+                }
+            } else {
+                // Pause - this will trigger the abort and return paused result
+                await ipcRenderer.invoke('pause-transfer');
+                // The paused state will be set by the callback from create-backup/restore-backup
+            }
+        } catch (e) {
+            console.error("Failed to toggle pause:", e);
+            setTransferStatus('error');
+            setError(e.message);
+            showStatus('Transfer failed: ' + e.message, 'error');
+        }
+    };
+
+
+    const handleDeleteBackup = async (fileId, e) => {
+        e.stopPropagation();
+        const confirmed = await ipcRenderer.invoke('show-confirm-dialog', 'Are you sure you want to permanently delete this backup?', 'delete-backup');
+        if (!confirmed) return;
+
+        // Optimistic UI update
+        const originalBackups = [...backups];
+        setBackups(backups.filter(b => b.id !== fileId));
+
+        try {
+            const result = await ipcRenderer.invoke('delete-backup', { fileId });
+            if (result.success) {
+                showStatus('Backup deleted successfully', 'success');
+            } else {
+                throw new Error(result.error);
+            }
+        } catch (err) {
+            setBackups(originalBackups); // Revert
+            showStatus('Failed to delete backup: ' + err.message, 'error');
+        }
+    };
+
+    // === PENDING SESSION HANDLERS ===
+
+    const handleResumePending = async () => {
+        if (!pendingSession) return;
+
+        // Use store action to start with existing progress
+        setTransferStatus(pendingSession.type === 'backup' ? 'backing_up' : 'restoring');
+        clearPendingSession();
+
+        try {
+            const result = await ipcRenderer.invoke('resume-session', { sessionId: pendingSession.sessionId });
+
+            if (result.paused) {
+                showStatus('Transfer paused', 'info');
+                completeTransfer();
+                checkConnection();
+            } else if (result.cancelled) {
+                throw new Error('CANCELLED');
+            } else if (result.success) {
+                showStatus(pendingSession.type === 'backup' ? 'Backup completed!' : 'Restore completed!', 'success');
+                completeTransfer();
+                checkConnection();
+            } else {
+                throw new Error(result.error);
+            }
+        } catch (err) {
+            if (err.message === 'CANCELLED') {
+                completeTransfer();
+                showStatus('Transfer cancelled.', 'normal');
+            } else {
+                setError(err.message);
+                setTransferStatus('error');
+                showStatus('Transfer failed: ' + err.message, 'error');
+            }
+        }
+    };
+
+    const handleCancelPending = async () => {
+        if (!pendingSession) return;
+
+        const confirmed = await ipcRenderer.invoke('show-confirm-dialog', 'Are you sure you want to cancel this pending transfer? All progress will be lost.', 'cancel-pending');
+        if (!confirmed) return;
+
+        try {
+            await ipcRenderer.invoke('force-cancel-session', { sessionId: pendingSession.sessionId });
+            clearPendingSession();
+            showStatus('Pending transfer cancelled', 'info');
+        } catch (err) {
+            showStatus('Failed to cancel: ' + err.message, 'error');
+        }
+    };
+
+    if (isLoading) {
+        return (
+            <div className="flex flex-col items-center justify-center p-8 bg-zinc-900/20 rounded-lg border border-zinc-800">
+                <RefreshCw size={24} className="animate-spin text-zinc-500 mb-3" />
+                <p className="text-zinc-500 text-sm">Loading...</p>
+            </div>
+        );
+    }
+
+    return (
+        <div className="space-y-4">
+            {/* Connection Status */}
+            {!driveConnected ? (
+                <div className={`flex flex-col ${isConnecting ? 'items-start pt-2' : 'items-center justify-center p-8 rounded-xl border border-zinc-700/50 bg-zinc-900/50'}`}>
+                    {!isConnecting && (
+                        <p className="text-zinc-400 text-sm mb-5 text-center">
+                            Connect your Google Drive Account to Enable Cloud Backups & Restores
+                        </p>
+                    )}
+
+                    {/* Primary CTA */}
+                    <div className={`flex flex-row gap-3 ${isConnecting ? 'w-auto' : 'w-full max-w-md'}`}>
+                        <button
+                            onClick={handleConnect}
+                            disabled={isConnecting}
+                            className={`px-6 py-2.5 bg-black hover:bg-zinc-900 border border-zinc-800 text-white font-medium rounded-full flex items-center justify-center gap-2 transition-colors disabled:opacity-80 ${isConnecting ? 'cursor-default' : 'w-full flex-1'}`}
+                        >
+                            {isConnecting ? (
+                                <>
+                                    <RefreshCw className="animate-spin" size={18} />
+                                    Connecting to Google Drive
+                                </>
+                            ) : (
+                                <>
+                                    <img src="/Google_Drive.svg" alt="Google Drive" className="w-5 h-5 object-contain" />
+                                    Connect Google Drive
+                                </>
+                            )}
+                        </button>
+                        {isConnecting && (
+                            <button
+                                onClick={() => {
+                                    setIsConnecting(false);
+                                    if (window.electron && window.electron.invoke) {
+                                        window.electron.invoke('google-login-cancel').catch(() => { });
+                                    } else {
+                                        window.require('electron').ipcRenderer.invoke('google-login-cancel').catch(() => { });
+                                    }
+                                }}
+                                className="px-6 py-2.5 bg-red-600 hover:bg-red-500 text-white font-medium rounded-lg flex items-center justify-center gap-2 transition-colors"
+                            >
+                                <X size={16} />
+                                Cancel
+                            </button>
+                        )}
+                    </div>
+
+                    {error && <p className="text-red-400 text-sm mt-3">{error}</p>}
+
+                    {/* Use Same Google Account as — shown when not connected */}
+                    {!isConnecting && googleDetection && googleDetection.length > 0 && (
+                        <div className="mt-6 flex flex-col items-center">
+                            <p className="text-xs text-zinc-400 mb-2 text-center">Use Same Google Account as:</p>
+                            <div className="flex flex-wrap justify-center gap-2">
+                                {googleDetection.map(d => (
+                                    <button key={d.accountName} onClick={async () => {
+                                        // Gate on the SOURCE account's password (the one we're copying Google auth FROM)
+                                        const hasPwd = await window.electron.invoke('account-has-password', { accountName: d.accountName });
+                                        if (hasPwd) {
+                                            const ok = await requirePassword(d.accountName, `Enter password for "${d.accountName}" to continue`);
+                                            if (!ok) return;
+                                        }
+                                        const res = await window.electron.invoke('copy-google-auth-to-current', { fromAccount: d.accountName, password: '' });
+                                        if (res.success) {
+                                            setGoogleDetection(null);
+                                            // Refresh connection status
+                                            const listRes = await ipcRenderer.invoke('get-backups');
+                                            if (listRes.success) {
+                                                setDriveConnected(true);
+                                                setBackups(listRes.backups);
+                                                const userRes = await ipcRenderer.invoke('get-google-user');
+                                                if (userRes.success && userRes.profile) setUserEmail(userRes.profile.email);
+                                            }
+                                            showStatus('Google account linked!');
+                                        } else {
+                                            showStatus('Failed to link Google account.');
+                                        }
+                                    }} className="px-5 py-2 bg-zinc-800 hover:bg-zinc-700 rounded-full text-sm transition-colors flex items-center justify-center gap-2 border border-zinc-700 shadow-sm">
+                                        <span>
+                                            <span className="flex items-center gap-1.5 inline-flex">
+                                                <strong className="text-white">{d.accountName}</strong>
+                                                {accountPasswords[d.accountName] && <Lock size={12} className="text-zinc-500" title="Password protected" />}
+                                            </span>
+                                            {d.email && <span className="text-zinc-400 ml-1">({d.email.substring(0, 2) + '*'.repeat(d.email.indexOf('@') - 4) + d.email.substring(d.email.indexOf('@') - 2)})</span>}
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            ) : (
+                <div>
+                    {/* Pending Session Resume Prompt */}
+                    {pendingSession && (
+                        <div className="mb-4 p-4 bg-amber-500/10 border border-amber-500/30 rounded-lg">
+                            <div className="flex items-center gap-3 mb-3">
+                                <RefreshCw size={20} className="text-amber-400" />
+                                <div>
+                                    <p className="text-amber-300 font-medium">
+                                        Pending {pendingSession.type === 'backup' ? 'Backup' : 'Restore'} Found
+                                    </p>
+                                    <p className="text-amber-400/70 text-sm">
+                                        {pendingSession.progressPercent}% complete •
+                                        {pendingSession.type === 'backup' ? ` "${pendingSession.backupName}"` : ' Download paused'}
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex gap-2">
+                                <button
+                                    onClick={handleResumePending}
+                                    className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-medium rounded-lg flex items-center gap-2 transition-colors"
+                                >
+                                    {pendingSession.type === 'backup' ? <Upload size={16} /> : <Download size={16} />}
+                                    Resume
+                                </button>
+                                <button
+                                    onClick={handleCancelPending}
+                                    className="px-4 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded-lg flex items-center gap-2 transition-colors"
+                                >
+                                    <X size={16} />
+                                    Cancel & Delete
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                    <div className="flex items-center justify-between bg-green-500/10 border border-green-500/20 p-3 rounded-lg mb-4">
+                        <div className="flex items-center gap-2 text-green-400">
+                            <Check size={16} />
+                            <span className="text-sm font-medium">
+                                Connected to Google Drive{userEmail && ` : ${userEmail}`}
+                            </span>
+                        </div>
+                        <button onClick={async () => {
+                            await ipcRenderer.invoke('google-logout');
+                            setDriveConnected(false);
+                            setUserEmail(null);
+                            setBackups([]);
+                            setDataSize('0 B');
+                            if (setGoogleDetection) {
+                                // Re-fetch google detection after logout
+                                window.electron.invoke('detect-google-accounts').then(list => {
+                                    if (list?.length) setGoogleDetection(list);
+                                }).catch(() => { });
+                            }
+                        }} className="text-xs text-zinc-500 hover:text-zinc-300">Disconnect</button>
+                    </div>
+
+                    {/* Progress Bar / Active Transfer UI */}
+                    {(status === 'backing_up' || status === 'restoring') && (
+                        <ProgressBar
+                            progress={progress}
+                            status={progressStatus}
+                            onCancel={handleCancelTransfer}
+                            onPauseToggle={handlePauseToggle}
+                            isPaused={isPaused}
+                            canPause={canPause}
+                        />
+                    )}
+
+                    <div className="relative">
+                        {pendingSession && (
+                            <div className="absolute inset-0 z-10 flex items-center justify-center bg-zinc-900/60 backdrop-blur-[2px] rounded-xl border border-amber-500/20">
+                                <div className="text-amber-400 font-medium bg-amber-500/10 px-4 py-2 rounded-lg border border-amber-500/20 shadow-lg flex items-center gap-2">
+                                    <AlertTriangle size={16} /> Choose suitable action with the pending backup to proceed.
+                                </div>
+                            </div>
+                        )}
+                        <div className={`grid grid-cols-3 gap-4 ${pendingSession ? 'opacity-50 pointer-events-none' : ''}`}>
+                            <button
+                                onClick={handleStartBackup}
+                                disabled={status !== 'idle' || !!pendingSession}
+                                className="p-4 bg-zinc-800 hover:bg-zinc-700 rounded-xl transition-all text-left group border border-zinc-700 hover:border-blue-500/50 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                <div className="flex items-center justify-between mb-2">
+                                    <span className="p-2 bg-blue-500/10 text-blue-400 rounded-lg group-hover:bg-blue-500 group-hover:text-white transition-colors">
+                                        <UploadCloud size={20} />
+                                    </span>
+                                </div>
+                                <div className="font-medium flex items-center whitespace-nowrap">
+                                    Backup Now
+                                    <span className="ml-2 text-xs text-blue-400 font-mono bg-blue-500/10 px-1.5 py-0.5 rounded flex items-baseline gap-0.5">
+                                        {dataSize.split(' ')[0]}
+                                        <span className="text-[10px] opacity-80">{dataSize.split(' ')[1]}</span>
+                                    </span>
+                                </div>
+                                <div className="text-xs text-secondary mt-1">Export current data to Drive</div>
+                            </button>
+
+                            <button
+                                onClick={() => setShowRestoreList(true)}
+                                disabled={status !== 'idle' || backups.length === 0 || !!pendingSession}
+                                className="p-4 bg-zinc-800 hover:bg-zinc-700 rounded-xl transition-all text-left group border border-zinc-700 hover:border-purple-500/50 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                <div className="flex items-center justify-between mb-2">
+                                    <span className="p-2 bg-purple-500/10 text-purple-400 rounded-lg group-hover:bg-purple-500 group-hover:text-white transition-colors">
+                                        <DownloadCloud size={20} />
+                                    </span>
+                                    <span className="text-xs font-mono bg-zinc-900 px-2 py-1 rounded text-zinc-500">
+                                        {backups.length} available
+                                    </span>
+                                </div>
+                                <div className="font-medium">Restore Backup</div>
+                                <div className="text-xs text-secondary mt-1">Import data from Drive</div>
+                            </button>
+
+                            <button
+                                onClick={() => { setShowRestoreList(true); setIsDeleteMode(true); }}
+                                disabled={status !== 'idle' || backups.length === 0 || !!pendingSession}
+                                className="p-4 bg-zinc-800 hover:bg-zinc-700 rounded-xl transition-all text-left group border border-zinc-700 hover:border-red-500/50 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                <div className="flex items-center justify-between mb-2">
+                                    <span className="p-2 bg-red-500/10 text-red-400 rounded-lg group-hover:bg-red-500 group-hover:text-white transition-colors">
+                                        <Trash2 size={20} />
+                                    </span>
+                                </div>
+                                <div className="font-medium">Delete Backup</div>
+                                <div className="text-xs text-secondary mt-1">Remove old backups</div>
+                            </button>
+                        </div>
+                    </div>
+
+                    {error && (
+                        <div className="mt-4 flex items-center gap-2 text-red-400 bg-red-500/10 p-3 rounded-lg">
+                            <AlertTriangle size={16} />
+                            <span className="text-sm">{error}</span>
+                        </div>
+                    )}
+                </div>
+            )
+            }
+
+            {/* Backup Modal */}
+            {
+                showBackupModal && (
+                    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                        <div className="bg-surface border border-zinc-700 rounded-xl w-full max-w-md p-6 shadow-2xl">
+                            <h3 className="text-xl font-bold mb-4">New Backup</h3>
+
+                            <div className="space-y-4">
+                                <div>
+                                    <label className="block text-sm font-medium text-secondary mb-1">Backup Name</label>
+                                    <input
+                                        type="text"
+                                        value={backupName}
+                                        onChange={(e) => setBackupName(e.target.value)}
+                                        className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500"
+                                        placeholder="e.g. Before Exam"
+                                        autoFocus
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-secondary mb-1">Description (Optional)</label>
+                                    <textarea
+                                        value={backupDesc}
+                                        onChange={(e) => setBackupDesc(e.target.value)}
+                                        className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500 h-20 resize-none"
+                                        placeholder="Notes about this backup..."
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="flex justify-end gap-3 mt-6">
+                                <button
+                                    onClick={() => setShowBackupModal(false)}
+                                    className="px-4 py-2 hover:bg-zinc-700 rounded-lg transition-colors"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    onClick={handleConfirmBackup}
+                                    disabled={!backupName.trim()}
+                                    className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    Start Backup
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )
+            }
+
+            {/* Restore/Delete List Modal */}
+            {
+                showRestoreList && (
+                    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                        <div className="bg-surface border border-zinc-700 rounded-xl w-full max-w-2xl p-6 shadow-2xl max-h-[80vh] flex flex-col">
+                            <div className="flex justify-between items-center mb-4">
+                                <h3 className="text-xl font-bold">{isDeleteMode ? 'Delete Backups' : 'Select Backup to Restore'}</h3>
+                                <button onClick={() => { setShowRestoreList(false); setIsDeleteMode(false); }} className="text-zinc-500 hover:text-white"><X size={20} /></button>
+                            </div>
+
+                            <div className="flex-1 overflow-y-auto space-y-2 pr-2 custom-scrollbar">
+                                {backups.length === 0 ? (
+                                    <div className="text-center py-12 text-zinc-500">
+                                        No backups found.
+                                    </div>
+                                ) : (
+                                    backups.map((b) => (
+                                        <div key={b.id} className={`p-4 bg-zinc-900 border border-zinc-800 rounded-lg transition-colors flex items-center justify-between group ${isDeleteMode ? 'hover:border-red-500/50' : 'hover:border-purple-500/50'}`}>
+                                            <div>
+                                                <div className="font-medium text-white mb-1">{b.name || 'Untitled Backup'}</div>
+                                                <div className="text-sm text-secondary flex items-center gap-4">
+                                                    <span>{new Date(b.timestamp || b.createdTime).toLocaleString()}</span>
+                                                    {b.sizeBytes && <span>{(b.sizeBytes / 1024 / 1024).toFixed(2)} MB</span>}
+                                                    {b.sourceAccount && (
+                                                        <span className="flex items-center gap-1 text-xs bg-zinc-800 border border-zinc-700 px-2 py-0.5 rounded">
+                                                            <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
+                                                            {b.sourceAccount}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {b.description && (
+                                                    <div className="text-xs text-zinc-500 mt-2 italic">{b.description}</div>
+                                                )}
+                                            </div>
+
+                                            {isDeleteMode ? (
+                                                <button
+                                                    onClick={(e) => handleDeleteBackup(b.id, e)}
+                                                    className="px-3 py-1.5 bg-zinc-800 hover:bg-red-600 hover:text-white text-red-400 rounded text-sm transition-colors border border-zinc-700 group-hover:border-red-500/50 flex items-center gap-2"
+                                                >
+                                                    <Trash2 size={14} /> Delete
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    onClick={() => handleRestore(b.id)}
+                                                    className="px-3 py-1.5 bg-zinc-800 hover:bg-purple-600 hover:text-white rounded text-sm transition-colors border border-zinc-700 group-hover:border-purple-500/50"
+                                                >
+                                                    Restore
+                                                </button>
+                                            )}
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                )
+            }
+
+        </div >
+    );
+};
+
+// Abandoned Data Scanner Component
+const AbandonedDataScanner = ({ showStatus }) => {
+    const { ipcRenderer } = window.require('electron');
+    const [isScanning, setIsScanning] = useState(false);
+    const [scanResults, setScanResults] = useState(null);
+
+    const handleScan = async () => {
+        setIsScanning(true);
+        try {
+            const results = await ipcRenderer.invoke('scan-abandoned-data');
+            setScanResults(results);
+            if (results.items.length === 0) {
+                showStatus('No abandoned data found.', 'success');
+            }
+        } catch (error) {
+            console.error(error);
+            showStatus('Scan failed: ' + error.message, 'error');
+        } finally {
+            setIsScanning(false);
+        }
+    };
+
+    const handleClearAll = async () => {
+        if (!scanResults || scanResults.items.length === 0) return;
+
+        setIsScanning(true);
+        try {
+            const res = await ipcRenderer.invoke('clear-abandoned-data', scanResults.items);
+            if (res.success) {
+                showStatus(`Cleared ${res.deletedCount} items (${(res.freedSpace / 1024 / 1024).toFixed(2)} MB freed)`, 'success');
+                setScanResults(null);
+            } else {
+                showStatus('Failed to clear data: ' + res.error, 'error');
+            }
+        } catch (error) {
+            showStatus('Error: ' + error.message, 'error');
+        } finally {
+            setIsScanning(false);
+        }
+    };
+
+    return (
+        <div className="space-y-4">
+            {!scanResults ? (
+                <div className="flex justify-center">
+                    <button
+                        onClick={handleScan}
+                        disabled={isScanning}
+                        className="px-6 py-3 bg-orange-600 hover:bg-orange-700 text-white rounded-lg flex items-center gap-2 transition-colors disabled:opacity-50"
+                    >
+                        {isScanning ? <RefreshCw className="animate-spin" size={20} /> : <Database size={20} />}
+                        {isScanning ? 'Scanning...' : 'Scan for Abandoned Data'}
+                    </button>
+                </div>
+            ) : (
+                <div className="animate-in fade-in slide-in-from-top-2">
+                    <div className="flex items-center justify-between mb-4 bg-zinc-900/50 p-4 rounded-lg border border-zinc-800">
+                        <div>
+                            <div className="text-lg font-bold text-white mb-1">
+                                {scanResults.items.length} Items Found
+                            </div>
+                            <div className="text-sm text-zinc-400">
+                                Total Size: <span className="text-orange-400 font-mono">{(scanResults.totalSize / 1024 / 1024).toFixed(2)} MB</span>
+                            </div>
+                        </div>
+                        <div className="flex gap-3">
+                            <button
+                                onClick={() => setScanResults(null)}
+                                className="px-4 py-2 hover:bg-zinc-700 rounded-lg text-sm"
+                            >
+                                Cancel
+                            </button>
+                            {scanResults.items.length > 0 && (
+                                <button
+                                    onClick={handleClearAll}
+                                    disabled={isScanning}
+                                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium flex items-center gap-2"
+                                >
+                                    <Trash2 size={16} />
+                                    Clear All
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    {scanResults.items.length > 0 && (
+                        <div className="max-h-60 overflow-y-auto bg-zinc-900 border border-zinc-800 rounded-lg custom-scrollbar">
+                            {scanResults.items.map((item, idx) => (
+                                <div key={idx} className="flex items-center justify-between p-3 border-b border-zinc-800 last:border-0 text-sm hover:bg-zinc-800/50">
+                                    <div className="flex items-center gap-3 overflow-hidden">
+                                        <div className={`p-1.5 rounded ${item.type.includes('Music') ? 'bg-purple-500/20 text-purple-400' : 'bg-blue-500/20 text-blue-400'}`}>
+                                            {item.type.includes('Music') ? <Play size={14} /> : <Database size={14} />}
+                                        </div>
+                                        <div className="truncate">
+                                            <div className="text-zinc-300 truncate">{item.name}</div>
+                                            <div className="text-xs text-zinc-500">{item.type} • {item.account}</div>
+                                        </div>
+                                    </div>
+                                    <div className="text-zinc-500 font-mono text-xs whitespace-nowrap ml-4">
+                                        {(item.size / 1024).toFixed(1)} KB
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+};
+
+function InlineModelManager({ provider, apiKey, savedModels, onSave }) {
+    const [query, setQuery] = useState('');
+    const [results, setResults] = useState([]);
+    const [loading, setLoading] = useState(false);
+    const [selected, setSelected] = useState(savedModels);
+    const [error, setError] = useState('');
+    const [saved, setSaved] = useState(false);
+    const [filter, setFilter] = useState('all'); // 'all' | 'free' | 'paid'
+
+    const isOpenRouter = provider === 'openrouter';
+
+    // Fetch the actual live key from keytar in case providerInputs is stale
+    const [liveKey, setLiveKey] = useState(apiKey || '');
+    useEffect(() => {
+        if (window.electron?.aiProvider?.getRawKey) {
+            window.electron.aiProvider.getRawKey(provider).then(r => {
+                if (r?.key) setLiveKey(r.key);
+            }).catch(() => {});
+        }
+    }, [provider]);
+    const effectiveKey = liveKey || apiKey;
+
+    // For OpenRouter: fetch full model list once on mount, then filter client-side
+    const [orCache, setOrCache] = useState([]);
+    useEffect(() => {
+        if (!isOpenRouter) return;
+        setLoading(true);
+        fetch('https://openrouter.ai/api/v1/models')
+            .then(r => r.json())
+            .then(d => {
+                const maps = (d.data || []).map(m => {
+                    const desc = m.description || '';
+                    const descLower = desc.toLowerCase();
+                    const idLower = m.id.toLowerCase();
+                    const arch = m.architecture || {};
+                    const pricing = m.pricing || {};
+                    const topProvider = m.top_provider || {};
+                    const supportedParams = m.supported_parameters || [];
+                    
+                    const inMods = arch.input_modalities || [];
+                    const outMods = arch.output_modalities || [];
+                    const modalityStr = (arch.modality || '').toLowerCase();
+                    
+                    const mediaImageIn = inMods.includes('image') || modalityStr.includes('image') || modalityStr.includes('vision') || idLower.includes('vision') || descLower.includes('vision');
+                    const mediaImageOut = outMods.includes('image');
+                    
+                    // Audio/Video logic
+                    const otherIn = [];
+                    if (inMods.includes('audio') || modalityStr.includes('audio')) otherIn.push('Audio');
+                    if (inMods.includes('video') || modalityStr.includes('video')) otherIn.push('Video');
+                    
+                    const otherOut = [];
+                    if (outMods.includes('audio') || modalityStr.includes('audio')) otherOut.push('Audio');
+                    if (outMods.includes('video') || modalityStr.includes('video')) otherOut.push('Video');
+                    
+                    const isFocusOnVision = mediaImageIn || mediaImageOut || otherIn.includes('Video');
+                    
+                    // Web search logic: either explicitly supported in parameters, explicitly priced, or in the name/description
+                    const hasWebCost = pricing.web_search && pricing.web_search !== "0";
+                    const hasTools = supportedParams.includes('tools');
+                    const isFocusOnWeb = hasWebCost || hasTools || idLower.includes(':online') || descLower.includes('internet search') || descLower.includes('web search');
+
+                    const promptPrice = parseFloat(pricing.prompt ?? '1');
+                    const completionPrice = parseFloat(pricing.completion ?? '1');
+                    const isFreeModel = promptPrice === 0 && completionPrice === 0;
+                    
+                    // Format price as "$X.XX/1M" for display (price is per-token, multiply by 1M)
+                    const fmtPrice = (p) => {
+                        if (p === 0) return '$0';
+                        const per1M = p * 1_000_000;
+                        if (per1M < 0.01) return `<$0.01/1M`;
+                        return `$${per1M % 1 === 0 ? per1M.toFixed(0) : per1M.toPrecision(3)}/1M`;
+                    };
+                    const pricingLabel = isFreeModel ? 'FREE' : `${fmtPrice(promptPrice)} in · ${fmtPrice(completionPrice)} out`;
+                    
+                    return { 
+                        id: m.id, 
+                        displayName: m.name || m.id,
+                        inputTokenLimit: m.context_length || topProvider.context_length || null,
+                        outputTokenLimit: topProvider.max_completion_tokens || null,
+                        supportsVision: isFocusOnVision,
+                        mediaImageIn: mediaImageIn,
+                        mediaImageOut: mediaImageOut,
+                        mediaOtherIn: otherIn.length > 0 ? otherIn.join(', ') : false,
+                        mediaOtherOut: otherOut.length > 0 ? otherOut.join(', ') : false,
+                        webSearch: Boolean(isFocusOnWeb),
+                        description: desc || 'N/A',
+                        isFree: isFreeModel,
+                        pricingLabel,
+                    };
+                })
+                // Free models pinned first in default view
+                .sort((a, b) => (b.isFree ? 1 : 0) - (a.isFree ? 1 : 0));
+                setOrCache(maps);
+                setResults(maps);
+            })
+            .catch(() => setError('Failed to load OpenRouter models. Check your internet.'))
+            .finally(() => setLoading(false));
+    }, [isOpenRouter]);
+
+    // For OpenRouter: client-side filter as user types + pricing filter
+    useEffect(() => {
+        if (!isOpenRouter) return;
+        let pool = orCache;
+        if (query.trim()) {
+            const q = query.toLowerCase();
+            pool = pool.filter(m => m.id.toLowerCase().includes(q) || m.displayName.toLowerCase().includes(q));
+        }
+        if (filter === 'free') pool = pool.filter(m => m.isFree);
+        else if (filter === 'paid') pool = pool.filter(m => !m.isFree);
+        setResults(pool);
+    }, [query, orCache, isOpenRouter, filter]);
+
+    const toggle = (m) => {
+        setSelected(prev => {
+            const already = prev.some(x => x.id === m.id);
+            if (already) return prev.filter(x => x.id !== m.id);
+            if (prev.length >= 40) return prev;
+            return [...prev, m];
+        });
+        setSaved(false);
+    };
+
+    const handleSave = () => {
+        onSave(selected);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 2000);
+    };
+
+    return (
+        <div className="rounded-xl border border-blue-500/20 bg-zinc-950 overflow-hidden">
+            {/* Header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
+                <div>
+                    <span className="text-sm font-semibold text-white">OpenRouter Model Library</span>
+                    <span className="ml-2 text-xs text-zinc-500">All publicly available OpenRouter models</span>
+                </div>
+                <div className="flex items-center gap-2">
+                    {/* Pricing filter pills — OpenRouter only */}
+                    {isOpenRouter && (
+                        <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 rounded-full p-0.5">
+                            {[['all', 'All'], ['free', '🟢 Free'], ['paid', '💰 Paid']].map(([val, label]) => (
+                                <button
+                                    key={val}
+                                    onClick={() => setFilter(val)}
+                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-all ${
+                                        filter === val
+                                            ? 'bg-blue-600 text-white shadow-sm'
+                                            : 'text-zinc-400 hover:text-white'
+                                    }`}
+                                >{label}</button>
+                            ))}
+                        </div>
+                    )}
+                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full border ${
+                        selected.length >= 40 ? 'bg-orange-500/10 border-orange-500/30 text-orange-400' : 'bg-blue-500/10 border-blue-500/30 text-blue-400'
+                    }`}>{selected.length}/40</span>
+                </div>
+            </div>
+
+            {/* Search */}
+            <div className="p-3 border-b border-zinc-800">
+                <div className="relative">
+                    <input
+                        type="text"
+                        autoFocus
+                        value={query}
+                        onChange={e => setQuery(e.target.value)}
+                        placeholder="Filter OpenRouter models..."
+                        className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500 transition-colors placeholder:text-zinc-600 pr-10"
+                    />
+                    {loading && <div className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />}
+                </div>
+                {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
+            </div>
+
+            {/* Results list */}
+            <div className="overflow-y-auto" style={{ maxHeight: '260px' }}>
+                {results.length === 0 && !loading && (
+                    <div className="p-6 text-center text-zinc-500 text-sm">
+                        {!query ? 'Loading models…' : 'No results.'}
+                    </div>
+                )}
+                {results.map(m => {
+                    const isSelected = selected.some(x => x.id === m.id);
+                    return (
+                        <button
+                            key={m.id}
+                            onClick={() => toggle(m)}
+                            className={`w-full flex items-center justify-between px-4 py-2.5 text-left transition-colors border-b border-zinc-800/50 last:border-0 ${
+                                isSelected ? 'bg-blue-600/10' : 'hover:bg-zinc-900'
+                            }`}
+                        >
+                            <div className="overflow-hidden flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <span className={`text-sm font-medium truncate ${isSelected ? 'text-blue-300' : 'text-zinc-300'}`}>{m.displayName}</span>
+                                    {/* FREE / PAID badge — OpenRouter only */}
+                                    {isOpenRouter && m.pricingLabel && (
+                                        m.isFree ? (
+                                            <span className="flex-shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-green-500/15 text-green-400 border border-green-500/25">FREE</span>
+                                        ) : (
+                                            <span className="flex-shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400/80 border border-amber-500/20">{m.pricingLabel}</span>
+                                        )
+                                    )}
+                                </div>
+                                {m.displayName !== m.id && <div className="text-[10px] text-zinc-600 truncate mt-0.5">{m.id}</div>}
+                            </div>
+                            <div className={`ml-3 flex-shrink-0 w-5 h-5 rounded-md flex items-center justify-center ${
+                                isSelected ? 'bg-blue-500/20 text-blue-400' : 'bg-zinc-800 text-zinc-500'
+                            }`}>
+                                {isSelected ? <Check size={12} /> : <Plus size={12} />}
+                            </div>
+                        </button>
+                    );
+                })}
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-between px-4 py-3 border-t border-zinc-800 bg-zinc-900/50">
+                <div className="text-xs text-zinc-500">
+                    {selected.length > 0
+                        ? `${selected.length} model${selected.length !== 1 ? 's' : ''} selected`
+                        : 'No models selected'}
+                </div>
+                <button
+                    onClick={handleSave}
+                    className={`px-5 py-1.5 text-sm font-semibold rounded-lg transition-all ${
+                        saved
+                            ? 'bg-green-600/20 text-green-400 border border-green-500/30'
+                            : 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-900/30'
+                    }`}
+                >
+                    {saved ? '✓ Saved!' : 'Save Models'}
+                </button>
+            </div>
+        </div>
+    );
+}
+
+export default Settings;

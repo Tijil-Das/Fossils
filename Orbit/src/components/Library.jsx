@@ -1,0 +1,1070 @@
+import { useState, useEffect, useRef, memo, useMemo, useCallback } from 'react';
+import { Plus, Book, Trash2, Clock, Pencil, Check, X, Pin, FileEdit, Download, Settings, FolderPlus, Folder, ChevronRight, Home } from 'lucide-react';
+import { getLibrary, addBook, removeBook, updateBook, getAnnotationsFresh, flushSave, invalidateCache, getCurrentAccount, getFolders, createFolder, renameFolder, deleteFolder, moveBooksToFolder, getLibrarySettings, setLibrarySettings, togglePinBook, removeBooksBulk } from '../utils/store';
+import SelectionOverlay from './SelectionOverlay';
+
+const Library = memo(({ onOpenBook }) => {
+    const [books, setBooks] = useState([]);
+    const [folders, setFoldersState] = useState([]);
+    const [settings, setSettingsState] = useState({ sortBy: 'dateAdded', showRecents: true });
+    const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+    const [activeFolder, setActiveFolder] = useState(null); // null = root
+    const [isCreatingFolder, setIsCreatingFolder] = useState(false);
+    const [newFolderName, setNewFolderName] = useState('New Folder');
+    const [selectedItems, setSelectedItems] = useState(new Set());
+    const [dragSelectedItems, setDragSelectedItems] = useState(new Set());
+    const [contextMenu, setContextMenu] = useState(null);
+    const [dragOverFolder, setDragOverFolder] = useState(null);
+
+    const containerRef = useRef(null);
+    const settingsRef = useRef(null);
+    const newFolderInputRef = useRef(null);
+    const contextMenuRef = useRef(null);
+
+    useEffect(() => {
+        setBooks(getLibrary());
+        setFoldersState(getFolders());
+        setSettingsState(getLibrarySettings());
+    }, []);
+
+    // Close settings menu and context menu when clicking outside
+    useEffect(() => {
+        const handleClickOutside = (e) => {
+            if (settingsRef.current && !settingsRef.current.contains(e.target)) {
+                setShowSettingsMenu(false);
+            }
+            if (contextMenuRef.current && !contextMenuRef.current.contains(e.target)) {
+                setContextMenu(null);
+                setSelectedItems(new Set());
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, []);
+
+    // Focus new folder input when creating
+    useEffect(() => {
+        if (isCreatingFolder && newFolderInputRef.current) {
+            newFolderInputRef.current.focus();
+            newFolderInputRef.current.select();
+        }
+    }, [isCreatingFolder]);
+
+    const handleOpenBook = (book) => {
+        // Update lastReadDate to now
+        updateBook(book.id, { lastReadDate: new Date().toISOString() });
+        // Refresh local state to reflect change immediately (for recents list)
+        setBooks(getLibrary());
+        // Navigate
+        onOpenBook(book);
+    };
+
+    // Get books for current folder view
+    const currentFolderBooks = useMemo(() => {
+        return books.filter(b => (b.folderId || null) === activeFolder);
+    }, [books, activeFolder]);
+
+    // Get folders for current folder view (nested folders)
+    const currentFolders = useMemo(() => {
+        return folders.filter(f => (f.parentFolderId || null) === activeFolder);
+    }, [folders, activeFolder]);
+
+    // Sort books based on settings
+    const sortedBooks = useMemo(() => {
+        const sorted = [...currentFolderBooks];
+        if (settings.sortBy === 'alphabetical') {
+            sorted.sort((a, b) => a.title.localeCompare(b.title));
+        } else {
+            // dateAdded - newest first
+            sorted.sort((a, b) => new Date(b.dateAdded) - new Date(a.dateAdded));
+        }
+        // Pinned items always first
+        sorted.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0));
+        return sorted;
+    }, [currentFolderBooks, settings.sortBy]);
+
+    // Recent books (only when in root folder)
+    const recentBooks = useMemo(() => {
+        if (!settings.showRecents || activeFolder !== null) return [];
+        return books
+            .filter(b => b.lastReadDate)
+            .sort((a, b) => new Date(b.lastReadDate) - new Date(a.lastReadDate))
+            .slice(0, 5);
+    }, [books, settings.showRecents, activeFolder]);
+
+    const handleFileSelect = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        if (file.type !== 'application/pdf') {
+            alert('Please select a PDF file');
+            return;
+        }
+
+        try {
+            const { ipcRenderer } = window.require('electron');
+            const fs = window.require('fs');
+            const pathModule = window.require('path');
+            const { Buffer } = window.require('buffer');
+            const { PDFDocument } = await import('pdf-lib');
+
+            const userDataPath = await ipcRenderer.invoke('get-user-data-path');
+            const currentAccount = getCurrentAccount();
+            const libraryDir = pathModule.join(userDataPath, 'Data', currentAccount, 'library');
+
+            if (!fs.existsSync(libraryDir)) {
+                fs.mkdirSync(libraryDir, { recursive: true });
+            }
+
+            const timestamp = Date.now();
+            const safeFileName = file.name.replace(/[^a-z0-9.]/gi, '_');
+            const destFileName = `${timestamp}_${safeFileName}`;
+            const destPath = pathModule.join(libraryDir, destFileName);
+
+            const arrayBuffer = await file.arrayBuffer();
+            const buffer = Buffer.from(arrayBuffer);
+            fs.writeFileSync(destPath, buffer);
+
+            // Calculate page count immediately
+            let pageCount = 0;
+            try {
+                const pdfDoc = await PDFDocument.load(arrayBuffer);
+                pageCount = pdfDoc.getPageCount();
+            } catch (e) {
+                console.error("Error reading PDF page count:", e);
+            }
+
+            const newBook = {
+                title: file.name.replace('.pdf', ''),
+                path: destPath,
+                category: 'Uncategorized',
+                lastReadPage: 1,
+                totalPages: pageCount,
+                isPinned: false,
+                folderId: activeFolder, // Add to current folder
+            };
+
+            addBook(newBook);
+            setBooks(getLibrary());
+        } catch (error) {
+            console.error('Error adding PDF:', error);
+            alert(`Failed to add PDF: ${error.message}`);
+        }
+
+        e.target.value = null;
+    };
+
+    const handleDelete = async (e, id) => {
+        e.stopPropagation();
+        await removeBook(id);
+        setBooks(getLibrary());
+    };
+
+
+    const handleRename = (id, newTitle) => {
+        updateBook(id, { title: newTitle });
+        setBooks(getLibrary());
+    };
+
+    const handleTogglePin = (e, id) => {
+        e.stopPropagation();
+        togglePinBook(id);
+        setBooks(getLibrary());
+    };
+
+    const handleUpdateTotalPages = (id, totalPages) => {
+        updateBook(id, { totalPages });
+        // Update local state without full refresh
+        setBooks(prev => prev.map(b => b.id === id ? { ...b, totalPages } : b));
+    };
+
+    // Settings handlers
+    const handleSortChange = (sortBy) => {
+        const newSettings = { ...settings, sortBy };
+        setSettingsState(newSettings);
+        setLibrarySettings(newSettings);
+    };
+
+    const handleToggleShowRecents = () => {
+        const newSettings = { ...settings, showRecents: !settings.showRecents };
+        setSettingsState(newSettings);
+        setLibrarySettings(newSettings);
+    };
+
+    // Folder handlers
+    const handleCreateFolder = () => {
+        if (newFolderName.trim()) {
+            createFolder(newFolderName.trim(), activeFolder);
+            setFoldersState(getFolders());
+            setIsCreatingFolder(false);
+            setNewFolderName('New Folder');
+        }
+    };
+
+    const handleDeleteFolder = async (e, folderId) => {
+        e.stopPropagation();
+        await deleteFolder(folderId);
+        setFoldersState(getFolders());
+        setBooks(getLibrary());
+        if (activeFolder === folderId) {
+            setActiveFolder(null);
+        }
+    };
+
+
+    const handleRenameFolder = (folderId, newName) => {
+        renameFolder(folderId, newName);
+        setFoldersState(getFolders());
+    };
+
+    // Drag and drop for folders
+    const handleDragStart = (e, bookId) => {
+        e.dataTransfer.setData('bookId', bookId.toString());
+        e.dataTransfer.effectAllowed = 'move';
+    };
+
+    const handleDragOver = (e, folderId) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setDragOverFolder(folderId);
+    };
+
+    const handleDragLeave = () => {
+        setDragOverFolder(null);
+    };
+
+    const handleDrop = (e, folderId) => {
+        e.preventDefault();
+        setDragOverFolder(null);
+        const bookId = parseInt(e.dataTransfer.getData('bookId'));
+        if (bookId) {
+            moveBooksToFolder([bookId], folderId);
+            setBooks(getLibrary());
+        }
+    };
+
+    // Drag selection handlers
+    const handleDragSelectionChange = useCallback((ids) => {
+        setDragSelectedItems(new Set(ids.map(id => parseInt(id))));
+    }, []);
+
+    const handleDragSelectionEnd = useCallback(() => {
+        if (dragSelectedItems.size > 0) {
+            setSelectedItems(prev => {
+                const next = new Set(prev);
+                dragSelectedItems.forEach(id => next.add(id));
+                return next;
+            });
+            // Show context menu
+            setContextMenu({
+                x: window.innerWidth / 2 - 100,
+                y: window.innerHeight / 2 - 50
+            });
+        }
+        setDragSelectedItems(new Set());
+    }, [dragSelectedItems]);
+
+    // Bulk actions
+    const handleBulkDelete = async () => {
+        const ids = Array.from(selectedItems);
+        await removeBooksBulk(ids);
+        setBooks(getLibrary());
+        setSelectedItems(new Set());
+        setContextMenu(null);
+    };
+
+
+    const handleBulkPin = () => {
+        const ids = Array.from(selectedItems);
+        ids.forEach(id => togglePinBook(id));
+        setBooks(getLibrary());
+        setSelectedItems(new Set());
+        setContextMenu(null);
+    };
+
+    const handleBulkMoveToFolder = (folderId) => {
+        const ids = Array.from(selectedItems);
+        moveBooksToFolder(ids, folderId);
+        setBooks(getLibrary());
+        setSelectedItems(new Set());
+        setContextMenu(null);
+    };
+
+    const handleExport = async (e, book) => {
+        e.stopPropagation();
+        try {
+            const { ipcRenderer } = window.require('electron');
+            const fs = window.require('fs');
+            const pathModule = window.require('path');
+            const { PDFDocument, rgb, StandardFonts, LineCapStyle } = await import('pdf-lib');
+
+            // Show folder selection dialog
+            const folderPath = await ipcRenderer.invoke('select-folder');
+            if (!folderPath) return;
+
+            // Get annotations directly from open PDF windows via IPC (100% reliable, bypasses disk)
+            let annotations = null;
+            try {
+                const openPdfAnnotations = await ipcRenderer.invoke('get-open-pdf-annotations');
+                if (openPdfAnnotations && openPdfAnnotations[book.id]) {
+                    // Use annotations directly from the open PDF window (in memory)
+                    annotations = openPdfAnnotations[book.id];
+                }
+            } catch (err) {
+                console.log('Could not get annotations from open PDF windows:', err);
+            }
+
+            // If no open window had annotations, fall back to disk read
+            if (!annotations) {
+                // Also trigger a background flush for any open windows (for future exports)
+                try {
+                    await ipcRenderer.invoke('request-pdf-windows-flush');
+                } catch {
+                    // Ignore flush errors
+                }
+
+                flushSave();
+                invalidateCache();
+                annotations = getAnnotationsFresh(book.id);
+            }
+
+            // If no annotations, we just proceed to save as-is without alerting (user request)
+            if (!annotations || Object.keys(annotations).length === 0) {
+                // Silent fall-through
+            }
+
+            // Load the original PDF
+            const existingPdfBytes = fs.readFileSync(book.path);
+            const pdfDoc = await PDFDocument.load(existingPdfBytes);
+
+            // Embed font for text annotations
+            const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+            // Helper to convert hex color to rgb
+            const hexToRgb = (hex) => {
+                const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})?$/i.exec(hex);
+                if (result) {
+                    return rgb(
+                        parseInt(result[1], 16) / 255,
+                        parseInt(result[2], 16) / 255,
+                        parseInt(result[3], 16) / 255
+                    );
+                }
+                return rgb(0, 0, 0);
+            };
+
+            // Helper to invert a hex color (for inverted color mode export)
+            const invertHexColor = (hex) => {
+                const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})?$/i.exec(hex);
+                if (result) {
+                    const r = 255 - parseInt(result[1], 16);
+                    const g = 255 - parseInt(result[2], 16);
+                    const b = 255 - parseInt(result[3], 16);
+                    return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+                }
+                return hex;
+            };
+
+            // Check if book has inverted colors preference
+            const shouldInvertColors = book.invertColors || false;
+
+            // Process each page with annotations
+            const pages = pdfDoc.getPages();
+            for (const [pageNumStr, pageAnnotations] of Object.entries(annotations)) {
+                const pageNum = parseInt(pageNumStr);
+                if (pageNum < 1 || pageNum > pages.length) continue;
+
+                const page = pages[pageNum - 1];
+                const { height } = page.getSize();
+
+                // PDF coordinates have origin at bottom-left, canvas at top-left
+                // We need to flip Y coordinates
+                const flipY = (y) => height - y;
+
+                for (const item of pageAnnotations) {
+                    // Apply color inversion if the book was viewed with inverted colors
+                    const itemColor = shouldInvertColors ? invertHexColor(item.color || '#000000') : (item.color || '#000000');
+                    const itemFillColor = shouldInvertColors && item.fillColor ? invertHexColor(item.fillColor) : item.fillColor;
+                    const color = hexToRgb(itemColor);
+                    const lineWidth = item.size || 2;
+
+                    if (item.type === 'stroke' && item.points?.length >= 2) {
+                        // Draw freehand stroke as a series of lines with round caps for smooth corners
+                        for (let i = 0; i < item.points.length - 1; i++) {
+                            page.drawLine({
+                                start: { x: item.points[i].x, y: flipY(item.points[i].y) },
+                                end: { x: item.points[i + 1].x, y: flipY(item.points[i + 1].y) },
+                                thickness: lineWidth,
+                                color: color,
+                                lineCap: LineCapStyle.Round,
+                            });
+                        }
+                    } else if (item.type === 'line') {
+                        page.drawLine({
+                            start: { x: item.start.x, y: flipY(item.start.y) },
+                            end: { x: item.end.x, y: flipY(item.end.y) },
+                            thickness: lineWidth,
+                            color: color,
+                        });
+                    } else if (item.type === 'rect') {
+                        const x = Math.min(item.start.x, item.end.x);
+                        const y = Math.max(item.start.y, item.end.y);
+                        const w = Math.abs(item.end.x - item.start.x);
+                        const h = Math.abs(item.end.y - item.start.y);
+
+                        if (item.fill && itemFillColor) {
+                            page.drawRectangle({
+                                x: x,
+                                y: flipY(y),
+                                width: w,
+                                height: h,
+                                color: hexToRgb(itemFillColor),
+                            });
+                        }
+                        page.drawRectangle({
+                            x: x,
+                            y: flipY(y),
+                            width: w,
+                            height: h,
+                            borderColor: color,
+                            borderWidth: lineWidth,
+                        });
+                    } else if (item.type === 'circle') {
+                        const cx = (item.start.x + item.end.x) / 2;
+                        const cy = (item.start.y + item.end.y) / 2;
+                        const rx = Math.abs(item.end.x - item.start.x) / 2;
+                        const ry = Math.abs(item.end.y - item.start.y) / 2;
+
+                        if (item.fill && itemFillColor) {
+                            page.drawEllipse({
+                                x: cx,
+                                y: flipY(cy),
+                                xScale: rx,
+                                yScale: ry,
+                                color: hexToRgb(itemFillColor),
+                            });
+                        }
+                        page.drawEllipse({
+                            x: cx,
+                            y: flipY(cy),
+                            xScale: rx,
+                            yScale: ry,
+                            borderColor: color,
+                            borderWidth: lineWidth,
+                        });
+                    } else if (item.type === 'bezier' && item.points?.length >= 2) {
+                        // Draw smooth bezier curve with interpolation
+                        const pts = item.points;
+                        const interpolatedPoints = [];
+
+                        // Generate smooth curve through control points
+                        for (let i = 0; i < pts.length - 1; i++) {
+                            const p0 = pts[Math.max(0, i - 1)];
+                            const p1 = pts[i];
+                            const p2 = pts[i + 1];
+                            const p3 = pts[Math.min(pts.length - 1, i + 2)];
+
+                            // Catmull-Rom to Bezier conversion for smooth interpolation
+                            const segments = 10; // More segments = smoother curve
+                            for (let t = 0; t < segments; t++) {
+                                const tNorm = t / segments;
+                                const t2 = tNorm * tNorm;
+                                const t3 = t2 * tNorm;
+
+                                // Catmull-Rom spline formula
+                                const x = 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * tNorm +
+                                    (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+                                    (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+                                const y = 0.5 * ((2 * p1.y) + (-p0.y + p2.y) * tNorm +
+                                    (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+                                    (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+
+                                interpolatedPoints.push({ x, y });
+                            }
+                        }
+                        // Add final point
+                        interpolatedPoints.push(pts[pts.length - 1]);
+
+                        // Draw the smooth curve as connected lines with round caps
+                        for (let i = 0; i < interpolatedPoints.length - 1; i++) {
+                            page.drawLine({
+                                start: { x: interpolatedPoints[i].x, y: flipY(interpolatedPoints[i].y) },
+                                end: { x: interpolatedPoints[i + 1].x, y: flipY(interpolatedPoints[i + 1].y) },
+                                thickness: lineWidth,
+                                color: color,
+                                lineCap: LineCapStyle.Round,
+                            });
+                        }
+                    } else if (item.type === 'text') {
+                        const fontSize = item.fontSize || 16;
+
+                        // Draw background if enabled
+                        if (item.bgEnabled && item.bgColor) {
+                            const textBgColor = shouldInvertColors ? invertHexColor(item.bgColor) : item.bgColor;
+                            const textWidth = font.widthOfTextAtSize(item.text, fontSize);
+                            const textHeight = fontSize * 1.2;
+                            page.drawRectangle({
+                                x: item.x - 4,
+                                y: flipY(item.y + 4),
+                                width: textWidth + 8,
+                                height: textHeight + 8,
+                                color: hexToRgb(textBgColor),
+                            });
+                        }
+
+                        // Draw text - sanitize and split by newlines to avoid WinAnsi encoding error
+                        // WinAnsi cannot encode control characters like \n (0x000a), \r (0x000d), etc.
+                        const rawText = item.text || '';
+                        // Split by newlines first, then sanitize each line
+                        const textLines = rawText.split(/\r?\n/);
+                        textLines.forEach((line, lineIdx) => {
+                            // Remove any remaining control characters (0x00-0x1F except space)
+                            // eslint-disable-next-line no-control-regex
+                            const sanitizedLine = line.replace(/[\u0000-\u001F\u007F]/g, '');
+                            if (sanitizedLine.length > 0) {
+                                page.drawText(sanitizedLine, {
+                                    x: item.x,
+                                    y: flipY(item.y + (lineIdx * fontSize * 1.2)),
+                                    size: fontSize,
+                                    font: font,
+                                    color: color,
+                                });
+                            }
+                        });
+                    }
+                }
+            }
+
+            // Save the PDF
+            const pdfBytes = await pdfDoc.save();
+            const exportFileName = `${book.title.replace(/[^a-z0-9]/gi, '_')}_annotated.pdf`;
+            const exportPath = pathModule.join(folderPath, exportFileName);
+            fs.writeFileSync(exportPath, pdfBytes);
+            // No success message - user requested silent export
+        } catch (error) {
+            console.error('Error exporting PDF:', error);
+            alert(`Failed to export PDF: ${error.message}`);
+        }
+    };
+
+    const activeF = folders.find(f => f.id === activeFolder);
+
+    // Combined selected items (from click + drag selection)
+    const allSelectedItems = useMemo(() => {
+        const combined = new Set(selectedItems);
+        dragSelectedItems.forEach(id => combined.add(id));
+        return combined;
+    }, [selectedItems, dragSelectedItems]);
+
+    return (
+        <div ref={containerRef} className="p-8 max-w-7xl mx-auto relative">
+            {/* Selection Overlay */}
+            <SelectionOverlay
+                containerRef={containerRef}
+                selectableItemClass="selectable-book"
+                onSelectionChange={handleDragSelectionChange}
+                onSelectionEnd={handleDragSelectionEnd}
+                enabled={true}
+            />
+
+            <div className="mb-8 flex justify-between items-end">
+                <div>
+                    <h1 className="text-3xl font-bold mb-2 flex items-center gap-3">
+                        <Book className="text-primary" />
+                        PDF Library
+                    </h1>
+                    <p className="text-secondary">Your digital bookshelf</p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                    {/* Create Folder Button */}
+                    <button
+                        onClick={() => setIsCreatingFolder(true)}
+                        className="p-2 bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg transition-colors"
+                        title="Create Folder"
+                    >
+                        <FolderPlus size={20} />
+                    </button>
+
+                    {/* Settings Button */}
+                    <div ref={settingsRef} className="relative">
+                        <button
+                            onClick={() => setShowSettingsMenu(!showSettingsMenu)}
+                            className="p-2 bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg transition-colors"
+                            title="Settings"
+                        >
+                            <Settings size={20} />
+                        </button>
+
+                        {showSettingsMenu && (
+                            <div className="absolute right-0 mt-2 w-56 bg-zinc-900 border border-zinc-700 rounded-lg shadow-xl z-50 overflow-hidden">
+                                <div className="p-2 border-b border-zinc-700">
+                                    <div className="text-xs text-secondary uppercase tracking-wider px-2 py-1">Sort By</div>
+                                    <button
+                                        onClick={() => handleSortChange('dateAdded')}
+                                        className={`w-full text-left px-3 py-2 rounded-md text-sm ${settings.sortBy === 'dateAdded' ? 'bg-primary text-white' : 'hover:bg-zinc-800'}`}
+                                    >
+                                        Recently Added
+                                    </button>
+                                    <button
+                                        onClick={() => handleSortChange('alphabetical')}
+                                        className={`w-full text-left px-3 py-2 rounded-md text-sm ${settings.sortBy === 'alphabetical' ? 'bg-primary text-white' : 'hover:bg-zinc-800'}`}
+                                    >
+                                        Alphabetical
+                                    </button>
+                                </div>
+                                <div className="p-2">
+                                    <button
+                                        onClick={handleToggleShowRecents}
+                                        className="w-full text-left px-3 py-2 rounded-md text-sm hover:bg-zinc-800 flex items-center justify-between"
+                                    >
+                                        <span>Show Recently Opened</span>
+                                        <div className={`w-4 h-4 rounded border ${settings.showRecents ? 'bg-primary border-primary' : 'border-zinc-600'} flex items-center justify-center`}>
+                                            {settings.showRecents && <Check size={12} />}
+                                        </div>
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    <label className="cursor-pointer px-4 py-2 bg-primary hover:bg-blue-600 text-white rounded-lg transition-colors flex items-center gap-2 font-medium">
+                        <Plus size={20} />
+                        Add PDF
+                        <input
+                            type="file"
+                            accept=".pdf"
+                            className="hidden"
+                            onChange={handleFileSelect}
+                        />
+                    </label>
+                </div>
+            </div>
+
+            {/* Breadcrumb Navigation */}
+            {activeFolder && (
+                <div className="mb-4 flex items-center gap-2 text-sm">
+                    <button
+                        onClick={() => setActiveFolder(null)}
+                        className="flex items-center gap-1 text-primary hover:underline"
+                    >
+                        <Home size={14} />
+                        Library
+                    </button>
+                    <ChevronRight size={14} className="text-secondary" />
+                    <span className="text-white">{activeF?.name}</span>
+                </div>
+            )}
+
+            {/* New Folder Input */}
+            {isCreatingFolder && (
+                <div className="mb-4 flex items-center gap-2">
+                    <input
+                        ref={newFolderInputRef}
+                        type="text"
+                        value={newFolderName}
+                        onChange={(e) => setNewFolderName(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleCreateFolder();
+                            if (e.key === 'Escape') {
+                                setIsCreatingFolder(false);
+                                setNewFolderName('New Folder');
+                            }
+                        }}
+                        className="px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-sm focus:outline-none focus:border-primary"
+                        placeholder="Folder name..."
+                    />
+                    <button onClick={handleCreateFolder} className="p-2 bg-green-600 hover:bg-green-700 text-white rounded-lg">
+                        <Check size={16} />
+                    </button>
+                    <button onClick={() => { setIsCreatingFolder(false); setNewFolderName('New Folder'); }} className="p-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded-lg">
+                        <X size={16} />
+                    </button>
+                </div>
+            )}
+
+            {/* Recently Opened Section */}
+            {recentBooks.length > 0 && (
+                <div className="mb-12">
+                    <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
+                        <Clock size={20} className="text-primary" />
+                        Recently Opened
+                    </h2>
+                    <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-6 gap-6">
+                        {recentBooks.map((book) => (
+                            <BookCard
+                                key={`recent-${book.id}`}
+                                book={book}
+                                onOpen={handleOpenBook}
+                                onDelete={handleDelete}
+                                onRename={handleRename}
+                                onTogglePin={handleTogglePin}
+                                onUpdateTotalPages={handleUpdateTotalPages}
+                                onExport={handleExport}
+                                onDragStart={handleDragStart}
+                                isSelected={allSelectedItems.has(book.id)}
+                            />
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {/* Folders Section */}
+            {currentFolders.length > 0 && (
+                <div className="mb-8">
+                    <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
+                        <Folder size={20} className="text-primary" />
+                        Folders
+                    </h2>
+                    <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-6 gap-6">
+                        {currentFolders.map((folder) => (
+                            <FolderCard
+                                key={folder.id}
+                                folder={folder}
+                                onClick={() => setActiveFolder(folder.id)}
+                                onDelete={handleDeleteFolder}
+                                onRename={handleRenameFolder}
+                                isDragOver={dragOverFolder === folder.id}
+                                onDragOver={(e) => handleDragOver(e, folder.id)}
+                                onDragLeave={handleDragLeave}
+                                onDrop={(e) => handleDrop(e, folder.id)}
+                            />
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {/* Main Library */}
+            <div className="mb-4 text-xl font-semibold">
+                {activeFolder ? 'Books' : 'All Books'}
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-6 gap-6">
+                {sortedBooks.map((book) => (
+                    <BookCard
+                        key={book.id}
+                        book={book}
+                        onOpen={handleOpenBook}
+                        onDelete={handleDelete}
+                        onRename={handleRename}
+                        onTogglePin={handleTogglePin}
+                        onUpdateTotalPages={handleUpdateTotalPages}
+                        onExport={handleExport}
+                        onDragStart={handleDragStart}
+                        isSelected={allSelectedItems.has(book.id)}
+                    />
+                ))}
+
+                {sortedBooks.length === 0 && (
+                    <div className="col-span-full py-20 text-center text-secondary border-2 border-dashed border-zinc-800 rounded-xl">
+                        <div className="text-4xl mb-4">📚</div>
+                        <p className="text-lg mb-2">{activeFolder ? 'This folder is empty' : 'Your library is empty'}</p>
+                        <p className="text-sm">Add a PDF to start reading</p>
+                    </div>
+                )}
+            </div>
+
+            {/* Context Menu for Bulk Actions */}
+            {contextMenu && selectedItems.size > 0 && (
+                <div
+                    ref={contextMenuRef}
+                    className="fixed bg-zinc-900 border border-zinc-700 rounded-lg shadow-xl z-50 overflow-hidden"
+                    style={{ left: contextMenu.x, top: contextMenu.y }}
+                >
+                    <div className="p-2 border-b border-zinc-700 text-sm text-secondary">
+                        {selectedItems.size} item{selectedItems.size > 1 ? 's' : ''} selected
+                    </div>
+                    <div className="p-1">
+                        <button
+                            onClick={handleBulkPin}
+                            className="w-full text-left px-3 py-2 rounded-md text-sm hover:bg-zinc-800 flex items-center gap-2"
+                        >
+                            <Pin size={14} />
+                            Toggle Pin
+                        </button>
+                        {folders.length > 0 && (
+                            <div className="relative group">
+                                <button
+                                    className="w-full text-left px-3 py-2 rounded-md text-sm hover:bg-zinc-800 flex items-center gap-2 justify-between"
+                                >
+                                    <span className="flex items-center gap-2"><Folder size={14} />Move to Folder</span>
+                                    <ChevronRight size={14} />
+                                </button>
+                                <div className="absolute left-full top-0 ml-1 hidden group-hover:block bg-zinc-900 border border-zinc-700 rounded-lg shadow-xl min-w-[150px]">
+                                    <button
+                                        onClick={() => handleBulkMoveToFolder(null)}
+                                        className="w-full text-left px-3 py-2 text-sm hover:bg-zinc-800"
+                                    >
+                                        Root (No Folder)
+                                    </button>
+                                    {folders.map(f => (
+                                        <button
+                                            key={f.id}
+                                            onClick={() => handleBulkMoveToFolder(f.id)}
+                                            className="w-full text-left px-3 py-2 text-sm hover:bg-zinc-800"
+                                        >
+                                            {f.name}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                        <button
+                            onClick={handleBulkDelete}
+                            className="w-full text-left px-3 py-2 rounded-md text-sm hover:bg-red-900/50 text-red-400 flex items-center gap-2"
+                        >
+                            <Trash2 size={14} />
+                            Delete
+                        </button>
+                    </div>
+                    <div className="p-2 border-t border-zinc-700">
+                        <button
+                            onClick={() => { setSelectedItems(new Set()); setContextMenu(null); }}
+                            className="w-full text-center px-3 py-1 rounded-md text-xs text-secondary hover:bg-zinc-800"
+                        >
+                            Clear Selection
+                        </button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+});
+
+Library.displayName = 'Library';
+
+// Folder Card Component
+const FolderCard = memo(({ folder, onClick, onDelete, onRename, isDragOver, onDragOver, onDragLeave, onDrop }) => {
+    const [isEditing, setIsEditing] = useState(false);
+    const [editedName, setEditedName] = useState(folder.name);
+    const inputRef = useRef(null);
+
+    useEffect(() => {
+        if (isEditing && inputRef.current) {
+            inputRef.current.focus();
+            inputRef.current.select();
+        }
+    }, [isEditing]);
+
+
+    const handleSaveName = () => {
+        if (editedName.trim()) {
+            onRename(folder.id, editedName.trim());
+        } else {
+            setEditedName(folder.name);
+            setIsEditing(false); // Ensure we exit edit mode even if name didn't change (e.g. empty)
+        }
+        setIsEditing(false);
+    };
+
+    return (
+        <div
+            onClick={() => !isEditing && onClick()}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
+            onDrop={onDrop}
+            className={`group flex flex-col items-center justify-center p-1 rounded-lg transition-all cursor-pointer relative ${isDragOver ? 'bg-blue-500/10 scale-105' : ''}`}
+        >
+            <div className="relative group-hover:scale-105 transition-transform duration-300">
+                <Folder
+                    size={170}
+                    strokeWidth={1.5}
+                    className={`text-blue-500 transition-all`}
+                    fill="rgba(59, 130, 246, 0.2)" // Blue fill with transparency
+                />
+
+                {/* Overlay buttons */}
+                <div className="absolute top-1 right-1 flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                    <button
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setEditedName(folder.name);
+                            setIsEditing(true);
+                        }}
+                        className="p-1.5 bg-zinc-900/90 hover:bg-blue-500 text-zinc-400 hover:text-white rounded-full border border-zinc-700 shadow-xl backdrop-blur-md"
+                        title="Rename"
+                    >
+                        <Pencil size={12} />
+                    </button>
+                    <button
+                        onClick={(e) => onDelete(e, folder.id)}
+                        className="p-1.5 bg-zinc-900/90 hover:bg-red-500 text-zinc-400 hover:text-white rounded-full border border-zinc-700 shadow-xl backdrop-blur-md"
+                        title="Delete"
+                    >
+                        <Trash2 size={12} />
+                    </button>
+                </div>
+            </div>
+
+            <div className="w-full text-center z-10 mt-[-12px]">
+                {isEditing ? (
+                    <div className="flex gap-1 justify-center" onClick={(e) => e.stopPropagation()}>
+                        <input
+                            ref={inputRef}
+                            type="text"
+                            value={editedName}
+                            onChange={(e) => setEditedName(e.target.value)}
+                            onBlur={handleSaveName}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveName();
+                                if (e.key === 'Escape') {
+                                    setEditedName(folder.name);
+                                    setIsEditing(false);
+                                }
+                            }}
+                            className="w-full max-w-[140px] px-2 py-0.5 bg-zinc-900 border border-zinc-700 rounded text-sm text-center focus:outline-none focus:border-blue-500"
+                        />
+                    </div>
+                ) : (
+                    <h3 className="font-medium truncate text-sm text-zinc-300 group-hover:text-blue-400 transition-colors max-w-[150px] mx-auto" title={folder.name}>
+                        {folder.name}
+                    </h3>
+                )}
+            </div>
+        </div>
+    );
+});
+
+FolderCard.displayName = 'FolderCard';
+
+// Simple Book Card - no PDF preview to avoid crashes
+const BookCard = memo(({ book, onOpen, onDelete, onRename, onTogglePin, onExport, onDragStart, isSelected }) => {
+    const [isEditing, setIsEditing] = useState(false);
+    const [editedTitle, setEditedTitle] = useState(book.title);
+    const inputRef = useRef(null);
+
+    useEffect(() => {
+        if (isEditing && inputRef.current) {
+            inputRef.current.focus();
+            inputRef.current.select();
+        }
+    }, [isEditing]);
+
+    const handleSaveTitle = () => {
+        if (editedTitle.trim()) {
+            onRename(book.id, editedTitle.trim());
+        } else {
+            setEditedTitle(book.title);
+        }
+        setIsEditing(false);
+    };
+
+    return (
+        <div
+            data-id={book.id}
+            draggable
+            onDragStart={(e) => onDragStart(e, book.id)}
+            onClick={() => !isEditing && onOpen(book)}
+            className={`selectable-book group bg-surface border rounded-xl overflow-hidden hover:border-primary transition-all cursor-pointer relative ${isSelected ? 'border-primary ring-2 ring-primary/50' : 'border-zinc-800'}`}
+        >
+            {/* Book Cover */}
+            <div className="aspect-[6/5] bg-gradient-to-br from-zinc-800 to-zinc-900 flex flex-col items-center justify-center relative overflow-hidden">
+                {/* Large Document Icon */}
+                <svg
+                    viewBox="0 0 24 24"
+                    className="w-28 h-28 text-[#D1D1E0] group-hover:scale-105 transition-transform"
+                    fill="currentColor"
+                >
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z" />
+                    <path d="M14 2v6h6" fill="none" stroke="currentColor" strokeWidth="1" />
+                    <line x1="8" y1="13" x2="16" y2="13" stroke="rgba(0,0,0,0.3)" strokeWidth="1" />
+                    <line x1="8" y1="16" x2="16" y2="16" stroke="rgba(0,0,0,0.3)" strokeWidth="1" />
+                    <line x1="8" y1="19" x2="12" y2="19" stroke="rgba(0,0,0,0.3)" strokeWidth="1" />
+                </svg>
+
+                {/* Overlay buttons */}
+                <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button
+                        onClick={(e) => onTogglePin(e, book.id)}
+                        className={`p-2 rounded-full backdrop-blur-sm transition-colors ${book.isPinned
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-black/50 hover:bg-blue-500 text-white'
+                            }`}
+                        title={book.isPinned ? "Unpin" : "Pin to Top"}
+                    >
+                        <Pin size={14} fill={book.isPinned ? "currentColor" : "none"} />
+                    </button>
+                    <button
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setIsEditing(true);
+                        }}
+                        className="p-2 bg-black/50 hover:bg-blue-500 text-white rounded-full backdrop-blur-sm"
+                        title="Rename"
+                    >
+                        <Pencil size={14} />
+                    </button>
+                    <button
+                        onClick={(e) => onDelete(e, book.id)}
+                        className="p-2 bg-black/50 hover:bg-red-500 text-white rounded-full backdrop-blur-sm"
+                        title="Delete"
+                    >
+                        <Trash2 size={14} />
+                    </button>
+                    <button
+                        onClick={(e) => onExport(e, book)}
+                        className="p-2 bg-black/50 hover:bg-green-500 text-white rounded-full backdrop-blur-sm"
+                        title="Export PDF with Annotations"
+                    >
+                        <Download size={14} />
+                    </button>
+                </div>
+
+                {/* Pin indicator */}
+                {book.isPinned && (
+                    <div className="absolute top-0 left-2">
+                        <div className="w-6 h-8 bg-blue-500 rounded-b-sm shadow-md flex items-end justify-center pb-1">
+                            <Pin size={12} className="text-white" fill="currentColor" />
+                        </div>
+                    </div>
+                )}
+
+                {/* Page bookmarks indicator */}
+                {book.pageBookmarks && book.pageBookmarks.length > 0 && (
+                    <div className="absolute bottom-2 left-2">
+                        <div className="px-2 py-1 bg-yellow-500 rounded-full text-xs text-black flex items-center gap-1 shadow-md">
+                            📑 {book.pageBookmarks.length}
+                        </div>
+                    </div>
+                )}
+            </div>
+
+            {/* Info */}
+            <div className="p-3 flex flex-col items-center justify-center">
+                {isEditing ? (
+                    <div className="flex gap-1 w-full" onClick={(e) => e.stopPropagation()}>
+                        <input
+                            ref={inputRef}
+                            type="text"
+                            value={editedTitle}
+                            onChange={(e) => setEditedTitle(e.target.value)}
+                            onBlur={handleSaveTitle}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveTitle();
+                                if (e.key === 'Escape') {
+                                    setEditedTitle(book.title);
+                                    setIsEditing(false);
+                                }
+                            }}
+                            className="flex-1 px-2 py-1 bg-zinc-900 border border-zinc-700 rounded text-sm text-center focus:outline-none focus:border-primary"
+                        />
+                    </div>
+                ) : (
+                    <h3
+                        className="font-medium text-sm text-center leading-tight line-clamp-2 w-full"
+                        title={book.title}
+                    >
+                        {book.title}
+                    </h3>
+                )}
+                <div className="text-xs text-secondary text-center mt-1">
+                    {book.totalPages ? `${book.totalPages} pages` : 'PDF'}
+                </div>
+            </div>
+        </div>
+    );
+});
+
+BookCard.displayName = 'BookCard';
+
+export default Library;

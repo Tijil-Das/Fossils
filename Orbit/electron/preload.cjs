@@ -1,0 +1,72 @@
+const { ipcRenderer, shell } = require('electron');
+
+// contextIsolation is false, so we assign directly to window
+window.electron = {
+    invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+    on: (channel, func) => {
+        const subscription = (event, ...args) => func(...args);
+        ipcRenderer.on(channel, subscription);
+        return () => ipcRenderer.removeListener(channel, subscription);
+    },
+    send: (channel, data) => ipcRenderer.send(channel, data),
+    sendSync: (channel, data) => ipcRenderer.sendSync(channel, data),
+    removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel),
+    showNotification: (title, body) => ipcRenderer.invoke('show-notification', { title, body }),
+    openExternal: (url) => shell.openExternal(url),
+
+    // EXPOSE FULL INSTANCE for checks like (window.electron && window.electron.ipcRenderer)
+    ipcRenderer: ipcRenderer,
+
+    /**
+     * Secure API key management (Gemini-only, unchanged).
+     * - save / delete / hasKey are safe to call from the renderer.
+     * - There is intentionally NO `get` method: the key value never leaves
+     *   the main process and is never sent over IPC.
+     */
+    apiKey: {
+        /** Save (or replace) the API key in the OS credential vault. */
+        save: (key) => ipcRenderer.invoke('set-gemini-api-key', key),
+        /** Delete the stored API key. */
+        delete: () => ipcRenderer.invoke('delete-gemini-api-key'),
+        /** Check whether a key is stored, without exposing the value. */
+        hasKey: () => ipcRenderer.invoke('has-gemini-api-key'),
+    },
+
+    /**
+     * Universal AI provider management (new).
+     * Supports any provider without changing the existing Gemini flow.
+     */
+    aiProvider: {
+        /** Get the currently active provider ID (e.g. 'gemini', 'groq'). */
+        get: () => ipcRenderer.invoke('get-ai-provider'),
+        /** Set the active provider (switches immediately, no key needed). */
+        set: (provider) => ipcRenderer.invoke('set-ai-provider', provider),
+        /** Save a key for a specific provider and set it as active. */
+        setKey: (provider, key) => ipcRenderer.invoke('set-ai-provider-key', { provider, key }),
+        /** Get a provider's stored key (for masked display only). */
+        getKey: (provider) => ipcRenderer.invoke('get-ai-provider-key', provider),
+        /** Get a provider's raw key (unmasked) for editing. */
+        getRawKey: (provider) => ipcRenderer.invoke('get-raw-ai-provider-key', provider),
+        /** Check if a provider has a key. */
+        hasKey: (provider) => ipcRenderer.invoke('has-ai-provider-key', provider),
+        /** Delete a provider's stored key. */
+        deleteKey: (provider) => ipcRenderer.invoke('delete-ai-provider-key', provider),
+        /** Get the static list of all supported providers. */
+        list: () => ipcRenderer.invoke('get-all-providers'),
+        /** Validate a provider key (format check + live connectivity test). */
+        validate: (provider, key) => ipcRenderer.invoke('validate-provider-key', { provider, key }),
+        /** Check if ANY provider has a key saved (used for chat panel state). */
+        hasAnyKey: () => ipcRenderer.invoke('has-any-provider-key'),
+    },
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+    const replaceText = (selector, text) => {
+        const element = document.getElementById(selector);
+        if (element) element.innerText = text;
+    };
+
+    for (const type of ['chrome', 'node', 'electron']) {
+        replaceText(`${type}-version`, process.versions[type]);
+    }
+});

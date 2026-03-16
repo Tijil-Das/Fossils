@@ -1,0 +1,351 @@
+import { useState, useEffect, Suspense, lazy } from 'react';
+import Navbar from './components/Navbar';
+import FloatingProfileIcon from './components/FloatingProfileIcon';
+import ErrorBoundary from './components/ErrorBoundary';
+import NoteLoadingScreen from './components/NoteLoadingScreen';
+// import NoteEditor from './components/NoteEditor'; // Replaced with lazy below
+
+// ... (rest of imports are fine, skip to line 94)
+
+
+import { getTheme, getNavbarMode, initMusicDefaults, updateStreak } from './utils/store';
+import { MusicProvider } from './contexts/MusicProvider';
+import { useMusic } from './contexts/MusicContext';
+import { useTransferStore } from './store/transferStore';
+import NotificationManager from './components/NotificationManager';
+import { AgentContext } from './lib/agent/AgentContext';
+import { initOrbitAPI } from './lib/agent/OrbitAPI';
+
+// Lazy load all view components
+const Dashboard = lazy(() => import('./components/Dashboard'));
+const Syllabus = lazy(() => import('./components/Syllabus'));
+const Planner = lazy(() => import('./components/Planner'));
+const FocusTimer = lazy(() => import('./components/FocusTimer'));
+const Library = lazy(() => import('./components/Library'));
+const PDFReader = lazy(() => import('./components/PDFReader'));
+const Analytics = lazy(() => import('./components/Analytics'));
+const Settings = lazy(() => import('./components/Settings'));
+const MusicLibrary = lazy(() => import('./components/MusicLibrary'));
+const MusicPlayer = lazy(() => import('./components/MusicPlayer'));
+const MiniPlayer = lazy(() => import('./components/MiniPlayer'));
+const Notebooks = lazy(() => import('./components/Notebooks'));
+const NoteEditor = lazy(() => import('./components/NoteEditor'));
+const NoteEditor_Basic = lazy(() => import('./components/NoteEditor_Basic'));
+const EagleGame = lazy(() => import('./components/EagleGame'));
+const GameGate = lazy(() => import('./components/GameGate'));
+const GameSection = lazy(() => import('./components/GameSection'));
+const TicTacToe = lazy(() => import('./components/TicTacToe'));
+const GeminiChat = lazy(() => import('./components/GeminiChat'));
+
+// --- URL Parameter Parsing ---
+const urlParams = new URLSearchParams(window.location.search);
+const pdfBookParam = urlParams.get('pdfBook');
+const noteDataParam = urlParams.get('noteData');
+
+let initialPdfBook = null;
+if (pdfBookParam) {
+  try {
+    initialPdfBook = JSON.parse(decodeURIComponent(pdfBookParam));
+  } catch (e) {
+    console.error('Failed to parse PDF book data:', e);
+  }
+}
+const isInitiallyPDFWindow = !!initialPdfBook;
+
+let initialNoteData = null;
+if (noteDataParam) {
+  try {
+    initialNoteData = JSON.parse(decodeURIComponent(noteDataParam));
+  } catch (e) {
+    console.error('Failed to parse note data (decoded):', e);
+    try {
+      initialNoteData = JSON.parse(noteDataParam);
+    } catch (e2) {
+      console.error('Failed to parse note data (raw):', e2);
+      document.body.innerHTML = `<div style="color:red; background:white; padding:20px;">
+            <h1>Error Parsing Note Data</h1>
+            <p>Raw: ${noteDataParam}</p>
+        </div>`;
+    }
+  }
+}
+const isInitiallyNoteWindow = !!initialNoteData;
+
+// Game window detection
+const isGameWindow = urlParams.get('game') === 'true';
+// Focus session window detection
+const isFocusWindow = urlParams.get('mode') === 'focus';
+
+// --- Components ---
+
+const LoadingSpinner = () => (
+  <div className="flex items-center justify-center h-full w-full min-h-[200px]">
+    <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+  </div>
+);
+
+const PDFLoadingScreen = () => (
+  <div className="h-screen w-screen bg-zinc-900 flex items-center justify-center">
+    <div className="text-center">
+      <div className="w-12 h-12 border-3 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+      <p className="text-zinc-400 text-sm">Loading...</p>
+    </div>
+  </div>
+);
+
+// Hook to apply theme
+const useThemeEffect = () => {
+  const [theme] = useState(getTheme());
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--primary', theme.primary);
+    root.style.setProperty('--accent', theme.accent);
+    root.style.setProperty('--background', theme.background);
+    root.style.setProperty('--surface', theme.surface);
+    root.style.setProperty('--navbar-bg', theme.navbarBg || '#1e1b4b');
+    root.style.setProperty('--font-color', theme.fontColor || '#ffffff');
+    root.style.setProperty('color', theme.fontColor || '#ffffff');
+    root.style.setProperty('--music-bar-bg', theme.musicBarBg || 'rgba(9, 9, 9, 1)');
+
+    // Sync native title bar overlay colors
+    const { ipcRenderer } = window.require('electron');
+    ipcRenderer.send('update-title-bar-overlay', {
+      color: theme.background || '#000000',
+      symbolColor: theme.fontColor || '#ffffff'
+    });
+  }, [theme]);
+  return theme;
+};
+
+// Content for Standalone Windows (PDF / Notes) - No Music Context
+function WindowContent() {
+  const theme = useThemeEffect();
+
+  if (isInitiallyNoteWindow) {
+    return (
+      <div className="h-screen w-screen bg-black overflow-hidden" style={{ color: theme.fontColor || '#ffffff' }}>
+        <Suspense fallback={<NoteLoadingScreen />}>
+          {initialNoteData ? (
+            <ErrorBoundary>
+              {initialNoteData.type === 'basic' ? (
+                <NoteEditor_Basic noteData={initialNoteData} onClose={() => { }} />
+              ) : (
+                <NoteEditor noteData={initialNoteData} onClose={() => { }} />
+              )}
+            </ErrorBoundary>
+          ) : (
+            <div className="p-4 text-red-500">Error: Note Data Missing</div>
+          )}
+        </Suspense>
+      </div>
+    );
+  }
+
+  if (isInitiallyPDFWindow) {
+    const handleCloseBook = () => {
+      const { ipcRenderer } = window.require('electron');
+      ipcRenderer.send('close-pdf-window');
+    };
+    return (
+      <div className="h-screen w-screen bg-zinc-900 overflow-hidden" style={{ color: theme.fontColor || '#ffffff' }}>
+        <Suspense fallback={<PDFLoadingScreen />}>
+          <PDFReader book={initialPdfBook} onClose={handleCloseBook} isPDFWindow={true} />
+        </Suspense>
+      </div>
+    );
+  }
+
+  if (isGameWindow) {
+    return (
+      <div className="h-screen w-screen bg-black overflow-hidden">
+        <Suspense fallback={<LoadingSpinner />}>
+          <GameGate GameComponent={EagleGame} />
+        </Suspense>
+      </div>
+    );
+  }
+
+  if (isFocusWindow) {
+    return (
+      <div className="h-screen w-screen bg-black overflow-hidden relative">
+        {/* Draggable Title Bar Area for Focus Window */}
+        <div className="absolute top-0 left-0 w-full h-8 z-[60]" style={{ WebkitAppRegion: 'drag' }} />
+        <Suspense fallback={<LoadingSpinner />}>
+          <FocusTimer />
+        </Suspense>
+      </div>
+    );
+  }
+
+  return null;
+}
+
+// Content for Main Application - Has Music Context
+function MainAppContent() {
+  const theme = useThemeEffect();
+  const [currentView, setCurrentView] = useState('dashboard');
+  const [navbarMode] = useState(getNavbarMode);
+  const [isGeminiOpen, setIsGeminiOpen] = useState(false);
+  const { showFullPlayer, setShowFullPlayer, showMiniPlayer, isMiniPlayerCollapsed, playTrack, togglePlayPause, stop } = useMusic();
+
+  // Global IPC listeners for transfer progress - persists across navigation
+  useEffect(() => {
+    const { ipcRenderer } = window.require('electron');
+    const { updateProgress, setPendingSession, syncWithActiveSession } = useTransferStore.getState();
+
+    // Initialize music defaults for new accounts (async, runs once)
+    initMusicDefaults().catch(err => console.warn('[App] initMusicDefaults failed:', err));
+
+    // Progress listeners
+    const onBackupProgress = (_event, { status, progress, canPause }) => {
+      updateProgress(status, progress, canPause);
+    };
+
+    const onRestoreProgress = (_event, { status, progress, canPause }) => {
+      updateProgress(status, progress, canPause);
+    };
+
+    ipcRenderer.on('backup-progress', onBackupProgress);
+    ipcRenderer.on('restore-progress', onRestoreProgress);
+
+    // Check for pending session on mount
+    ipcRenderer.invoke('get-pending-session').then((res) => {
+      if (res.success && res.session) {
+        if (res.session.status === 'paused') {
+          setPendingSession(res.session);
+        } else if (res.session.status === 'active') {
+          // Reconnect to active session
+          syncWithActiveSession(res.session);
+        }
+      }
+    });
+
+    return () => {
+      ipcRenderer.removeListener('backup-progress', onBackupProgress);
+      ipcRenderer.removeListener('restore-progress', onRestoreProgress);
+    };
+  }, []);
+
+  // Navigation listener from main process (Legacy)
+  useEffect(() => {
+    const { ipcRenderer } = window.require('electron');
+    const handler = (_event, view) => {
+      console.log('[App] Navigating to:', view);
+      setCurrentView(view);
+    };
+
+    ipcRenderer.on('navigate-to-view', handler);
+    return () => ipcRenderer.removeListener('navigate-to-view', handler);
+  }, []);
+
+  // Set Agent Context for current view
+  useEffect(() => {
+    AgentContext.set("app", { currentView, theme: theme.mode || "default" });
+    return () => AgentContext.clear("app");
+  }, [currentView, theme]);
+
+  // Wire window.__orbit API — gives the agent access to everything
+  useEffect(() => {
+    initOrbitAPI({
+      navigate: setCurrentView,
+      playTrack,
+      togglePlayPause,
+      stop,
+      getAgentContext: () => AgentContext.getSnapshot(),
+    });
+  }, [playTrack, togglePlayPause, stop]);
+
+  // Background Streak Checker (Every 5 minutes)
+  useEffect(() => {
+    // Initial check on mount
+    updateStreak();
+
+    // Periodic check
+    const interval = setInterval(() => {
+      console.log('[App] Performing background streak check');
+      updateStreak();
+    }, 5 * 60 * 1000); // 5 minutes
+
+    return () => clearInterval(interval);
+  }, []);
+
+  const handleOpenBook = (book) => {
+    const { ipcRenderer } = window.require('electron');
+    ipcRenderer.invoke('open-pdf-window', book);
+  };
+
+  if (showFullPlayer) {
+    return (
+      <div className="h-screen w-screen bg-background overflow-hidden flex flex-col" style={{ backgroundColor: theme.background, color: theme.fontColor || '#ffffff' }}>
+        <div className="flex-1 overflow-hidden">
+          <Suspense fallback={<LoadingSpinner />}>
+            <MusicPlayer onClose={() => setShowFullPlayer(false)} />
+          </Suspense>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-screen w-screen bg-background overflow-hidden flex flex-col" style={{ backgroundColor: theme.background, color: theme.fontColor || '#ffffff' }}>
+      <div className="flex-1 flex overflow-hidden relative">
+        <NotificationManager />
+        {/* Floating Profile Icon - positioned from window edge */}
+        <FloatingProfileIcon setCurrentView={setCurrentView} />
+
+        <Navbar
+          currentView={currentView}
+          setCurrentView={setCurrentView}
+          mode={navbarMode}
+          onToggleGemini={() => setIsGeminiOpen(prev => !prev)}
+        />
+
+        <div className={`flex-1 overflow-y-auto relative ${navbarMode === 'fixed' && currentView !== 'music' ? 'ml-14' : ''} ${showFullPlayer ? '' : (showMiniPlayer && !isMiniPlayerCollapsed ? 'pb-[68px]' : '')}`}>
+          {/* Draggable Area at Top */}
+          <div className="absolute top-0 left-0 right-0 h-8 z-40" style={{ WebkitAppRegion: 'drag' }} />
+          <Suspense fallback={<LoadingSpinner />}>
+            {currentView === 'dashboard' && <Dashboard onNavigate={setCurrentView} />}
+            {currentView === 'syllabus' && <Syllabus />}
+            {currentView === 'planner' && <Planner />}
+            {currentView === 'library' && <Library onOpenBook={handleOpenBook} />}
+            {currentView === 'notebook' && <Notebooks />}
+            {/* Unwind Section Split into Game and Music */}
+            {currentView === 'game' && <GameSection onNavigate={setCurrentView} />}
+            {currentView === 'tictactoe' && <TicTacToe />}
+            {currentView === 'music' && <MusicLibrary />}
+            {currentView === 'study' && <FocusTimer />}
+            {currentView === 'analytics' && <Analytics />}
+            {currentView === 'settings' && <Settings />}
+          </Suspense>
+        </div>
+
+        <Suspense fallback={null}>
+          <GeminiChat isOpen={isGeminiOpen} onClose={() => setIsGeminiOpen(false)} />
+        </Suspense>
+
+        <Suspense fallback={null}>
+          <MiniPlayer onExpand={() => setShowFullPlayer(true)} />
+        </Suspense>
+      </div>
+    </div>
+  );
+}
+
+// Root App Component
+function App() {
+  // If standalone window, render specific content without MusicProvider
+  if (isInitiallyPDFWindow || isInitiallyNoteWindow || isGameWindow || isFocusWindow) {
+    return <WindowContent />;
+  }
+
+  // Otherwise, render full app with MusicProvider
+  return (
+    <ErrorBoundary>
+      <MusicProvider>
+        <MainAppContent />
+      </MusicProvider>
+    </ErrorBoundary>
+  );
+}
+
+export default App;
