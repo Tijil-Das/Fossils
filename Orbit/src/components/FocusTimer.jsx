@@ -462,10 +462,10 @@ const FocusTimer = () => {
             // Load focus session color
             if (savedColor) setFocusColor(savedColor);
 
-            // Only reset time left if we are NOT active, AND we haven't started (full duration)
+            // Only reset time left if we are NOT active and NOT paused (full duration)
             // This prevents resetting if we are PAUSED (isActive=false but timeLeft < duration)
-            // If NOT active, try to sync settings
-            if (!isActive && mode === 'work') {
+            // If NOT active and NOT paused, try to sync settings
+            if (!isActive && !isPaused && mode === 'work') {
                 if (settings.isTimerless) {
                     setTimeLeft(0); // Start at 0 for count-up
                 } else {
@@ -473,11 +473,11 @@ const FocusTimer = () => {
                 }
             }
         });
-    }, [mode, isActive]);
+    }, [mode, isActive, isPaused]);
 
     // Constant Sync Interval for Settings (Fixes "Always 25 mins")
     useEffect(() => {
-        if (isActive || mode !== 'work') return; // Only sync when work timer is idle
+        if (isActive || isPaused || mode !== 'work') return; // Only sync when work timer is idle and not paused
         const interval = setInterval(() => {
             const currentSettings = getTimerSettings();
             if (currentSettings) {
