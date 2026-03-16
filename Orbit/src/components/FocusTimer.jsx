@@ -1819,84 +1819,102 @@ const FocusTimer = () => {
                         Sessions Completed: {sessions}
                     </div>
 
-                    <div className="flex gap-4 justify-center flex-wrap">
-                        <button
-                            onClick={toggleTimer}
-                            disabled={isProcessing}
-                            className={`px-8 py-4 rounded-lg transition-colors flex items-center gap-4 text-white ${isActive
-                                ? 'bg-zinc-700 hover:bg-zinc-600'
-                                : (isRemoteSessionActive ? 'bg-red-600 hover:bg-red-500' : 'bg-primary hover:bg-blue-600')
-                                } ${isProcessing ? 'opacity-50 cursor-wait' : ''}`}
-                        >
-                            {isProcessing ? (
-                                <div className="flex items-center gap-3 text-lg font-medium">
-                                    <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                                    Processing...
-                                </div>
-                            ) : isActive ? (
-                                <div className="flex items-center gap-3 text-lg font-medium">
-                                    <Pause size={24} />
-                                    Pause
-                                </div>
-                            ) : (
-                                <div className="flex items-center gap-4">
-                                    <div className="flex-shrink-0">
-                                        {isRemoteSessionActive ? <Square size={24} className="fill-current" /> : <Play size={24} className="fill-current" />}
-                                    </div>
+                    <div className="flex gap-4 justify-center flex-wrap items-center">
+                        {!isActive && !isPaused && !isRemoteSessionActive ? (
+                            /* Unified Start Pill */
+                            <div className="bg-primary hover:bg-blue-600 rounded-full p-1.5 flex items-center gap-2 pr-8 shadow-sm transition-all duration-300 group hover:scale-[1.02]">
+                                {/* Circular Settings Button inside the pill */}
+                                <button
+                                    onClick={(e) => { e.stopPropagation(); setShowProperties(!showProperties); }}
+                                    style={{ 
+                                        backgroundColor: showProperties ? '#59239B' : '#1e40af',
+                                        borderColor: showProperties ? '#59239B33' : 'transparent'
+                                    }}
+                                    className="w-10 h-10 rounded-full flex items-center justify-center transition-all hover:bg-white/30 active:scale-90 border"
+                                    title="Session Properties"
+                                >
+                                    <SettingsIcon size={24} className="text-black" />
+                                </button>
+
+                                {/* Main Start Action */}
+                                <button
+                                    onClick={toggleTimer}
+                                    disabled={isProcessing}
+                                    className="flex items-center text-black outline-none pl-2 py-1"
+                                >
                                     <div className="flex flex-col items-start leading-tight">
-                                        <span className="text-lg font-medium">
-                                            {isPaused ? 'Resume Session' : (isRemoteSessionActive ? 'Stop Session' : 'Start Session')}
-                                        </span>
-                                        {/* Admin Approval text for START (normal) AND STOP (remote) */}
-                                        {(!isRemoteSessionActive && blockedSites.length > 0 && mode === 'work' && !isPaused) && (
-                                            <span className="text-[10px] opacity-80 font-normal uppercase tracking-wider mt-0.5">
-                                                Requires Admin Approval
-                                            </span>
-                                        )}
-                                        {(isRemoteSessionActive && isBlocking && mode === 'work') && (
-                                            <span className="text-[10px] opacity-80 font-normal uppercase tracking-wider mt-0.5">
+                                        <span className="text-lg font-bold tracking-wider">Start Study Session</span>
+                                        {blockedSites.length > 0 && mode === 'work' && (
+                                            <span className="text-[10px] opacity-80 font-normal uppercase tracking-wider">
                                                 Requires Admin Approval
                                             </span>
                                         )}
                                     </div>
-                                </div>
-                            )}
-                        </button>
-
-                        {(isActive || isPaused) && (
-                            <button
-                                onClick={handleStop}
-                                disabled={isProcessing}
-                                className={`px-8 py-4 rounded-lg transition-colors flex items-center gap-4 text-left text-white shadow-lg shadow-red-500/20 ${isProcessing ? 'bg-red-800 cursor-wait' : 'bg-red-600 hover:bg-red-500'}`}
-                            >
-                                {isProcessing ? (
-                                    <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                                ) : (
-                                    <X size={24} />
-                                )}
-                                <div className="flex flex-col items-start leading-tight">
-                                    <span className="text-lg font-medium">{isProcessing ? 'Processing...' : 'End Session'}</span>
-                                    {!isProcessing && !isRemoteSessionActive && isBlocking && mode === 'work' && (
-                                        <span className="text-[10px] opacity-80 font-normal uppercase tracking-wider mt-0.5">
-                                            Requires Admin Approval
-                                        </span>
+                                </button>
+                            </div>
+                        ) : (
+                            /* Active / Paused / Remote States */
+                            <div className="flex gap-4 items-center flex-wrap justify-center">
+                                <button
+                                    onClick={toggleTimer}
+                                    disabled={isProcessing}
+                                    className={`px-10 py-3 rounded-full transition-all duration-300 flex items-center gap-4 text-white shadow-sm h-12 ${isActive
+                                        ? 'bg-zinc-700 hover:bg-zinc-600'
+                                        : (isRemoteSessionActive ? 'bg-red-600 hover:bg-red-500' : 'bg-primary hover:bg-blue-600')
+                                        } ${isProcessing ? 'opacity-50 cursor-wait' : 'hover:scale-[1.02] active:scale-95'}`}
+                                >
+                                    {isProcessing ? (
+                                        <div className="flex items-center gap-3 text-lg font-medium">
+                                            <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                                            Processing...
+                                        </div>
+                                    ) : isActive ? (
+                                        <div className="text-lg font-medium">Pause</div>
+                                    ) : (
+                                        <div className="flex flex-col items-start leading-tight">
+                                            <span className="text-lg font-medium">
+                                                {isPaused ? 'Resume Session' : (isRemoteSessionActive ? 'Stop Session' : 'Start Session')}
+                                            </span>
+                                            {(isRemoteSessionActive && isBlocking && mode === 'work') && (
+                                                <span className="text-[10px] opacity-80 font-normal uppercase tracking-wider">
+                                                    Requires Admin Approval
+                                                </span>
+                                            )}
+                                        </div>
                                     )}
-                                </div>
-                            </button>
-                        )}
+                                </button>
 
-                        <button
-                            onClick={() => setShowProperties(!showProperties)}
-                            style={{ 
-                                backgroundColor: !showProperties ? '#59239B' : '#3f3f46',
-                                borderColor: !showProperties ? '#59239B33' : '#52525b',
-                                color: '#fff'
-                            }}
-                            className={`px-6 py-4 rounded-lg transition-all duration-300 flex items-center gap-3 text-lg font-medium border ${showProperties ? 'shadow-inner' : 'hover:scale-105 shadow-lg shadow-purple-900/20'}`}
-                            title="Session Properties"
-                        >
-                            <SettingsIcon size={24} />
-                        </button>
+                                {(isActive || isPaused) && (
+                                    <button
+                                        onClick={handleStop}
+                                        disabled={isProcessing}
+                                        className={`px-10 py-3 rounded-full transition-all duration-300 text-white shadow-sm h-12 ${isProcessing ? 'bg-red-800 cursor-wait' : 'bg-red-600 hover:bg-red-500 hover:scale-[1.02] active:scale-95'}`}
+                                    >
+                                        <div className="flex flex-col items-start leading-tight">
+                                            <span className="text-lg font-medium">{isProcessing ? 'Processing...' : 'End Session'}</span>
+                                            {!isProcessing && !isRemoteSessionActive && isBlocking && mode === 'work' && (
+                                                <span className="text-[10px] opacity-80 font-normal uppercase tracking-wider">
+                                                    Requires Admin Approval
+                                                </span>
+                                            )}
+                                        </div>
+                                    </button>
+                                )}
+
+                                <button
+                                    onClick={() => setShowProperties(!showProperties)}
+                                    style={{ 
+                                        backgroundColor: !showProperties ? '#59239B' : '#3f3f46',
+                                        borderColor: !showProperties ? '#59239B33' : '#52525b',
+                                        color: '#000'
+                                    }}
+                                    className={`w-12 h-12 rounded-full transition-all duration-300 flex items-center justify-center border shadow-sm ${showProperties ? 'shadow-inner' : 'hover:scale-105'}`}
+                                    title="Session Properties"
+                                >
+                                    <SettingsIcon size={26} className={!showProperties ? "text-black" : "text-white"} />
+                                </button>
+                            </div>
+                        )}
                     </div>
 
                     {/* Session Properties Configuration Box */}
