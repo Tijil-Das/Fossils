@@ -697,9 +697,9 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     <div className="relative" ref={dropdownRef}>
                         <button
                             onClick={() => setShowModelDropdown(v => !v)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-white/60 hover:text-white hover:bg-white/10 border border-white/10 transition-all"
+                            className="flex items-center justify-between w-[160px] px-3 py-1.5 rounded-full text-xs font-medium text-white/60 hover:text-white hover:bg-white/10 border border-white/10 transition-all"
                         >
-                            <span className="max-w-[200px] truncate">
+                            <span className="truncate flex-1 text-left mr-2">
                                 {(() => {
                                     const m = availableModels.find(m => m.id === activeModel);
                                     if (!m) return activeModel;
@@ -712,7 +712,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                     return shortName ? `${m.displayName || m.id} (${shortName})` : (m.displayName || m.id);
                                 })()}
                             </span>
-                            <ChevronDown size={10} className={cn("transition-transform", showModelDropdown && "rotate-180")} />
+                            <ChevronDown size={10} className={cn("transition-transform flex-none", showModelDropdown && "rotate-180")} />
                         </button>
                         {showModelDropdown && (() => {
                             // Group models by provider, preserving provider order
