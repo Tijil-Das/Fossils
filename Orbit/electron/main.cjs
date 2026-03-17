@@ -2906,7 +2906,12 @@ ipcMain.handle('google-login', async () => {
         const tokens = await authenticateUser();
         return { success: true };
     } catch (error) {
-        console.error('Login Error:', error);
+        const msg = error?.message || '';
+        // CANCELLED / CANCELLED_PREVIOUS / timeout are expected control-flow — not real errors
+        const isExpected = msg === 'CANCELLED' || msg === 'CANCELLED_PREVIOUS'
+            || msg.includes('Timeout waiting') || msg.includes('Google OAuth Error');
+        if (!isExpected) console.error('Login Error:', error);
+        else console.log('Login ended:', msg);
         return { success: false, error: error.message };
     }
 });

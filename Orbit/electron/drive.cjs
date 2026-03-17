@@ -445,6 +445,11 @@ async function resumableDownloadFromDrive(session, onProgress, abortSignal) {
 
 
 async function getManifest() {
+    const auth = getOAuthClient();
+    if (!auth.credentials || (!auth.credentials.access_token && !auth.credentials.refresh_token)) {
+        return { backups: [] };
+    }
+
     const drive = await getDriveClient();
     const folderId = await getOrbitFolderId(drive);
 

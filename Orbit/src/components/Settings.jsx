@@ -1855,7 +1855,9 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
             }
         } catch (e) {
             setIsConnecting(false);
-            if (e.message !== 'CANCELLED') {
+            const msg = e.message || '';
+            const isGoogleError = msg.includes('Google OAuth Error') || msg.includes('CANCELLED') || msg.includes('Timeout waiting');
+            if (!isGoogleError) {
                 setError(e.message);
             }
         }
@@ -1898,7 +1900,10 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                 throw new Error(result.error || "Backup failed");
             }
         } catch (e) {
-            if (e.message !== 'CANCELLED') {
+            const msg = e.message || '';
+            const isGoogleError = msg.includes('Google OAuth Error') || msg.includes('CANCELLED') || msg.includes('Timeout waiting');
+            
+            if (!isGoogleError) {
                 setTransferStatus('error');
                 setError(e.message);
                 showStatus(e.message, 'error');
@@ -1936,7 +1941,10 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                 throw new Error(result.error);
             }
         } catch (e) {
-            if (e.message !== 'CANCELLED') {
+            const msg = e.message || '';
+            const isGoogleError = msg.includes('Google OAuth Error') || msg.includes('CANCELLED') || msg.includes('Timeout waiting');
+
+            if (!isGoogleError) {
                 setTransferStatus('error');
                 setError(e.message);
                 showStatus("Restore failed: " + e.message, 'error');

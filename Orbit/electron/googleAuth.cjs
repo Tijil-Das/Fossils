@@ -86,42 +86,58 @@ body {
 
 .container {
     background: var(--bg-secondary);
-    padding: 30px 30px;
-    border-radius: 16px;
-    width: 90%;
-    max-width: 520px;
-    text-align: center;
-    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
-    animation: fadeIn 0.6s ease-out;
+    padding: 50px 60px;
+    border-radius: 24px;
+    width: fit-content;
+    max-width: 95vw;
+    display: flex;
+    align-items: center;
+    gap: 50px;
+    box-shadow: 0 40px 100px rgba(0,0,0,0.6);
+    animation: fadeIn 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.text-side {
+    flex: 0 1 400px;
+    text-align: left;
+}
+
+.image-side {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .error-icon {
-    font-size: 36px;
-    margin-bottom: 12px;
+    font-size: 56px;
+    margin-bottom: 28px;
     color: var(--error);
     line-height: 1;
 }
 
 h1 {
-    font-size: 20px;
-    font-weight: 600;
-    margin-bottom: 8px;
+    font-size: 42px;
+    font-weight: 800;
+    margin-bottom: 24px;
+    letter-spacing: -1px;
 }
 
 .subtitle {
     color: var(--text-secondary);
-    font-size: 13px;
-    margin-bottom: 20px;
-    line-height: 1.4;
+    font-size: 18px;
+    margin-bottom: 40px;
+    line-height: 1.6;
 }
 
 .tutorial-image {
-    max-width: 100%;
-    max-height: 300px;
-    object-fit: contain;
-    border-radius: 8px;
-    margin-bottom: 20px;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+    width: 100%;
+    max-width: 650px;
+    height: auto;
+    display: block;
+    border-radius: 16px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    border: 1px solid rgba(255,255,255,0.1);
 }
 
 .button {
@@ -129,37 +145,56 @@ h1 {
     background: var(--accent);
     color: white;
     text-decoration: none;
-    padding: 12px 28px;
-    border-radius: 8px;
+    padding: 14px 32px;
+    border-radius: 10px;
     cursor: pointer;
-    font-size: 15px;
-    font-weight: 500;
+    font-size: 16px;
+    font-weight: 600;
     transition: all 0.2s ease;
 }
 
 .button:hover {
     transform: translateY(-2px);
-    box-shadow: 0 8px 20px rgba(91,140,255,0.3);
+    box-shadow: 0 10px 25px rgba(91,140,255,0.4);
 }
 
 @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(15px); }
+    from { opacity: 0; transform: translateY(20px); }
     to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 850px) {
+    .container {
+        flex-direction: column;
+        text-align: center;
+        padding: 40px 30px;
+    }
+    .text-side {
+        text-align: center;
+    }
+    .error-icon {
+        margin-left: auto;
+        margin-right: auto;
+    }
 }
 </style>
 </head>
 <body>
 <div class="container">
-    <div class="error-icon">✖</div>
-    <h1>Access Required</h1>
-    <p class="subtitle">
-        Access needs to be Provided to Hnadle Google Drive Backups(See, edit, create and delete only the specific Google Drive files that you use with this app)
-    </p>
-    ${tutorialImgData ? `<img src="${tutorialImgData}" class="tutorial-image" alt="Tutorial">` : ''}
-    <div>
-        <a href="orbit://auth-complete" class="button" id="returnBtn">
-            Return to Orbit
-        </a>
+    <div class="text-side">
+        <div class="error-icon">✖</div>
+        <h1>Access Required</h1>
+        <p class="subtitle">
+            Access needs to be Provided to Handle Google Drive Backups (See, edit, create and delete only the specific Google Drive files that you use with this app). Please Try Again.
+        </p>
+        <div>
+            <a href="orbit://auth-complete" class="button" id="returnBtn">
+                Return to Orbit
+            </a>
+        </div>
+    </div>
+    <div class="image-side">
+        ${tutorialImgData ? `<img src="${tutorialImgData}" class="tutorial-image" alt="Tutorial">` : ''}
     </div>
 </div>
 <script>
@@ -295,10 +330,12 @@ function getOAuthClient(accountName) {
 
 let server = null;
 let currentRejectDialog = null;
+let _authAttemptId = 0; // Monotonic counter to scope timeouts to the right attempt
 
 function authenticateUser() {
     const acct = _getAccount();
     return new Promise((resolve, reject) => {
+        // Cancel any in-flight auth
         if (server) {
             server.close();
             server = null;
@@ -307,11 +344,19 @@ function authenticateUser() {
             currentRejectDialog(new Error("CANCELLED_PREVIOUS"));
             currentRejectDialog = null;
         }
+
         currentRejectDialog = reject;
         const client = getOAuthClient(acct);
-        server = http.createServer(async (req, res) => {
+
+        // Snapshot the attempt ID so the timeout only acts on THIS attempt
+        const myAttemptId = ++_authAttemptId;
+
+        const localServer = http.createServer(async (req, res) => {
             try {
-                const port = server.address().port;
+                // Use local reference - the module-level `server` may already be null
+                const port = localServer.address()?.port;
+                if (!port) { res.writeHead(503); res.end(); return; }
+
                 const dynamicRedirectUri = `http://127.0.0.1:${port}`;
                 const parsedUrl = new url.URL(req.url, dynamicRedirectUri);
                 const code = parsedUrl.searchParams.get('code');
@@ -319,15 +364,13 @@ function authenticateUser() {
 
                 if (code) {
                     const { tokens } = await client.getToken({ code, redirect_uri: dynamicRedirectUri });
-                    
+
                     const scopes = tokens.scope || '';
                     if (!scopes.includes('https://www.googleapis.com/auth/drive.file')) {
                         res.writeHead(403, { 'Content-Type': 'text/html' });
                         res.end(getErrorHtml());
-                        if (server) {
-                            server.close();
-                            server = null;
-                        }
+
+                        if (server) { server.close(); server = null; }
                         currentRejectDialog = null;
                         reject(new Error(`Google OAuth Error: Drive scope not granted`));
                         return;
@@ -439,7 +482,7 @@ h1 {
 
 <div class="container">
     <div class="success-icon">✔</div>
-    <h1>You’re Successfully Connected</h1>
+    <h1>You're Successfully Connected</h1>
     <p class="subtitle">
         Your Google account has been securely linked to Orbit.
     </p>
@@ -463,20 +506,14 @@ document.getElementById("returnBtn").addEventListener("click", function(e) {
 </body>
 </html>`);
 
-                    if (server) {
-                        server.close();
-                        server = null;
-                    }
+                    if (server) { server.close(); server = null; }
                     currentRejectDialog = null;
                     resolve(tokens);
                 } else if (error) {
                     res.writeHead(400, { 'Content-Type': 'text/html' });
                     res.end(getGenericErrorHtml());
 
-                    if (server) {
-                        server.close();
-                        server = null;
-                    }
+                    if (server) { server.close(); server = null; }
                     currentRejectDialog = null;
                     reject(new Error(`Google OAuth Error: ${error}`));
                 } else {
@@ -492,26 +529,26 @@ document.getElementById("returnBtn").addEventListener("click", function(e) {
                     // Ignore if headers already sent
                 }
 
-                if (server) {
-                    server.close();
-                    server = null;
-                }
+                if (server) { server.close(); server = null; }
                 currentRejectDialog = null;
                 reject(e);
             }
         });
 
-        server.on('error', (e) => {
+        server = localServer;
+
+        localServer.on('error', (e) => {
             currentRejectDialog = null;
             reject(e);
         });
 
-        server.listen(0, '127.0.0.1', () => {
-            const port = server.address().port;
+        localServer.listen(0, '127.0.0.1', () => {
+            const port = localServer.address().port;
             const dynamicRedirectUri = `http://127.0.0.1:${port}`;
 
             const authUrl = client.generateAuthUrl({
-                access_type: 'offline', // Get refresh token
+                access_type: 'offline',
+                prompt: 'consent', // Force consent screen to fix permission loops
                 scope: [
                     'https://www.googleapis.com/auth/drive.file',
                     'https://www.googleapis.com/auth/userinfo.email',
@@ -521,8 +558,10 @@ document.getElementById("returnBtn").addEventListener("click", function(e) {
             shell.openExternal(authUrl);
         });
 
-        // Timeout backup (2 minutes)
+        // Timeout backup (2 minutes) — scoped to THIS attempt only via myAttemptId
         setTimeout(() => {
+            // Only act if no new attempt has started since this one
+            if (_authAttemptId !== myAttemptId) return;
             if (server) {
                 server.close();
                 server = null;
@@ -548,7 +587,8 @@ function cancelAuthentication() {
 
 async function getUserProfile(accountName) {
     const client = getOAuthClient(accountName);
-    if (!client.credentials || !client.credentials.access_token) return null;
+    const hasToken = client.credentials && (client.credentials.access_token || client.credentials.refresh_token);
+    if (!hasToken) return null;
     try {
         const oauth2 = google.oauth2({ version: 'v2', auth: client });
         const { data } = await oauth2.userinfo.get();
