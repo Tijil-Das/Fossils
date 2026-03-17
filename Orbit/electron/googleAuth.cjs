@@ -4,6 +4,7 @@ const url = require('url');
 const path = require('path');
 const { shell, app } = require('electron');
 const Store = require('electron-store');
+const fs = require('fs');
 
 // One oAuth2Client per account (keyed by accountName)
 const _clients = {};
@@ -41,6 +42,133 @@ const CLIENT_ID = '914468334943-g0a3jnsfm82uj8opngo9e0tgucaecdca.apps.googleuser
 const CLIENT_SECRET = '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';
 const REDIRECT_URI = 'http://localhost:10001'; // We will append port dynamically if needed, but Google accepts localhost with any port
 
+function getErrorHtml() {
+    let tutorialImgData = '';
+    try {
+        const imgPath = path.join(__dirname, '../public/Tutorial_1.png');
+        const rawData = fs.readFileSync(imgPath);
+        tutorialImgData = 'data:image/png;base64,' + rawData.toString('base64');
+    } catch (e) {
+        console.error('Failed to load Tutorial_1.png', e);
+    }
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Orbit – Authentication Required</title>
+<style>
+:root {
+    --bg-primary: #0f1117;
+    --bg-secondary: #151922;
+    --accent: #5b8cff;
+    --text-primary: #ffffff;
+    --text-secondary: #a0a8b8;
+    --error: #ef4444; 
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
+}
+
+body {
+    height: 100vh;
+    background: radial-gradient(circle at 20% 20%, #1b2230 0%, var(--bg-primary) 60%);
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.container {
+    background: var(--bg-secondary);
+    padding: 60px 40px;
+    border-radius: 16px;
+    width: 90%;
+    max-width: 600px;
+    text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+    animation: fadeIn 0.6s ease-out;
+}
+
+.error-icon {
+    font-size: 52px;
+    margin-bottom: 20px;
+    color: var(--error);
+    line-height: 1;
+}
+
+h1 {
+    font-size: 26px;
+    font-weight: 600;
+    margin-bottom: 15px;
+}
+
+.subtitle {
+    color: var(--text-secondary);
+    font-size: 15px;
+    margin-bottom: 25px;
+    line-height: 1.5;
+}
+
+.tutorial-image {
+    max-width: 100%;
+    border-radius: 8px;
+    margin-bottom: 30px;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+}
+
+.button {
+    display: inline-block;
+    background: var(--accent);
+    color: white;
+    text-decoration: none;
+    padding: 12px 28px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 15px;
+    font-weight: 500;
+    transition: all 0.2s ease;
+}
+
+.button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(91,140,255,0.3);
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(15px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+</style>
+</head>
+<body>
+<div class="container">
+    <div class="error-icon">✖</div>
+    <h1>Access Required</h1>
+    <p class="subtitle">
+        Access needs to be Provided to Hnadle Google Drive Backups(See, edit, create and delete only the specific Google Drive files that you use with this app)
+    </p>
+    ${tutorialImgData ? `<img src="${tutorialImgData}" class="tutorial-image" alt="Tutorial">` : ''}
+    <div>
+        <a href="orbit://auth-complete" class="button" id="returnBtn">
+            Return to Orbit
+        </a>
+    </div>
+</div>
+<script>
+document.getElementById("returnBtn").addEventListener("click", function(e) {
+    setTimeout(() => window.close(), 500);
+});
+</script>
+</body>
+</html>`;
+}
+
 function getOAuthClient(accountName) {
     const acct = accountName || _getAccount();
     if (_clients[acct]) return _clients[acct];
@@ -59,6 +187,14 @@ let currentRejectDialog = null;
 function authenticateUser() {
     const acct = _getAccount();
     return new Promise((resolve, reject) => {
+        if (server) {
+            server.close();
+            server = null;
+        }
+        if (currentRejectDialog) {
+            currentRejectDialog(new Error("CANCELLED_PREVIOUS"));
+            currentRejectDialog = null;
+        }
         currentRejectDialog = reject;
         const client = getOAuthClient(acct);
         server = http.createServer(async (req, res) => {
@@ -71,6 +207,20 @@ function authenticateUser() {
 
                 if (code) {
                     const { tokens } = await client.getToken({ code, redirect_uri: dynamicRedirectUri });
+                    
+                    const scopes = tokens.scope || '';
+                    if (!scopes.includes('https://www.googleapis.com/auth/drive.file')) {
+                        res.writeHead(403, { 'Content-Type': 'text/html' });
+                        res.end(getErrorHtml());
+                        if (server) {
+                            server.close();
+                            server = null;
+                        }
+                        currentRejectDialog = null;
+                        reject(new Error(`Google OAuth Error: Drive scope not granted`));
+                        return;
+                    }
+
                     client.setCredentials(tokens);
                     _getStore(acct).set('tokens', tokens);
 
@@ -209,7 +359,7 @@ document.getElementById("returnBtn").addEventListener("click", function(e) {
                     resolve(tokens);
                 } else if (error) {
                     res.writeHead(400, { 'Content-Type': 'text/html' });
-                    res.end(`<h1>Authentication failed</h1><p>Error: ${error}</p><p>You can close this window.</p><script>window.close()</script>`);
+                    res.end(getErrorHtml());
 
                     if (server) {
                         server.close();
