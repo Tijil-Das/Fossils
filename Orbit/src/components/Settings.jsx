@@ -1448,6 +1448,11 @@ const Settings = () => {
                                                 placeholder="Type RESET"
                                                 value={resetConfirmText}
                                                 onChange={(e) => setResetConfirmText(e.target.value)}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter' && resetConfirmText.toLowerCase() === 'reset') {
+                                                        handleReset();
+                                                    }
+                                                }}
                                                 className="px-4 py-2 bg-zinc-900 border border-red-500/50 rounded-lg focus:outline-none focus:border-red-400 flex-1"
                                             />
                                             <button
