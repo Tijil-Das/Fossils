@@ -86,39 +86,41 @@ body {
 
 .container {
     background: var(--bg-secondary);
-    padding: 60px 40px;
+    padding: 30px 30px;
     border-radius: 16px;
     width: 90%;
-    max-width: 600px;
+    max-width: 520px;
     text-align: center;
     box-shadow: 0 20px 60px rgba(0,0,0,0.4);
     animation: fadeIn 0.6s ease-out;
 }
 
 .error-icon {
-    font-size: 52px;
-    margin-bottom: 20px;
+    font-size: 36px;
+    margin-bottom: 12px;
     color: var(--error);
     line-height: 1;
 }
 
 h1 {
-    font-size: 26px;
+    font-size: 20px;
     font-weight: 600;
-    margin-bottom: 15px;
+    margin-bottom: 8px;
 }
 
 .subtitle {
     color: var(--text-secondary);
-    font-size: 15px;
-    margin-bottom: 25px;
-    line-height: 1.5;
+    font-size: 13px;
+    margin-bottom: 20px;
+    line-height: 1.4;
 }
 
 .tutorial-image {
     max-width: 100%;
+    max-height: 300px;
+    object-fit: contain;
     border-radius: 8px;
-    margin-bottom: 30px;
+    margin-bottom: 20px;
     box-shadow: 0 4px 15px rgba(0,0,0,0.3);
 }
 
@@ -154,6 +156,116 @@ h1 {
         Access needs to be Provided to Hnadle Google Drive Backups(See, edit, create and delete only the specific Google Drive files that you use with this app)
     </p>
     ${tutorialImgData ? `<img src="${tutorialImgData}" class="tutorial-image" alt="Tutorial">` : ''}
+    <div>
+        <a href="orbit://auth-complete" class="button" id="returnBtn">
+            Return to Orbit
+        </a>
+    </div>
+</div>
+<script>
+document.getElementById("returnBtn").addEventListener("click", function(e) {
+    setTimeout(() => window.close(), 500);
+});
+</script>
+</body>
+</html>`;
+}
+
+function getGenericErrorHtml() {
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Orbit – Authentication Failed</title>
+<style>
+:root {
+    --bg-primary: #0f1117;
+    --bg-secondary: #151922;
+    --accent: #5b8cff;
+    --text-primary: #ffffff;
+    --text-secondary: #a0a8b8;
+    --error: #ef4444; 
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
+}
+
+body {
+    height: 100vh;
+    background: radial-gradient(circle at 20% 20%, #1b2230 0%, var(--bg-primary) 60%);
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.container {
+    background: var(--bg-secondary);
+    padding: 40px 30px;
+    border-radius: 16px;
+    width: 90%;
+    max-width: 500px;
+    text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+    animation: fadeIn 0.6s ease-out;
+}
+
+.error-icon {
+    font-size: 42px;
+    margin-bottom: 16px;
+    color: var(--error);
+    line-height: 1;
+}
+
+h1 {
+    font-size: 22px;
+    font-weight: 600;
+    margin-bottom: 12px;
+}
+
+.subtitle {
+    color: var(--text-secondary);
+    font-size: 14px;
+    margin-bottom: 25px;
+    line-height: 1.5;
+}
+
+.button {
+    display: inline-block;
+    background: var(--accent);
+    color: white;
+    text-decoration: none;
+    padding: 12px 28px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 15px;
+    font-weight: 500;
+    transition: all 0.2s ease;
+}
+
+.button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(91,140,255,0.3);
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(15px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+</style>
+</head>
+<body>
+<div class="container">
+    <div class="error-icon">✖</div>
+    <h1>Authentication Failed</h1>
+    <p class="subtitle">
+        The Process couldn't be Completed. Your Google Account wasn't Connected. Please Try Again
+    </p>
     <div>
         <a href="orbit://auth-complete" class="button" id="returnBtn">
             Return to Orbit
@@ -359,7 +471,7 @@ document.getElementById("returnBtn").addEventListener("click", function(e) {
                     resolve(tokens);
                 } else if (error) {
                     res.writeHead(400, { 'Content-Type': 'text/html' });
-                    res.end(getErrorHtml());
+                    res.end(getGenericErrorHtml());
 
                     if (server) {
                         server.close();
@@ -375,7 +487,7 @@ document.getElementById("returnBtn").addEventListener("click", function(e) {
             } catch (e) {
                 try {
                     res.writeHead(500, { 'Content-Type': 'text/html' });
-                    res.end(`<h1>Authentication failed</h1><p>Server error: ${e.message}</p><p>You can close this window.</p>`);
+                    res.end(getGenericErrorHtml());
                 } catch (resErr) {
                     // Ignore if headers already sent
                 }
