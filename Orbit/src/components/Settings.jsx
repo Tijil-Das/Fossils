@@ -180,6 +180,7 @@ const Settings = () => {
     const [editingAccountName, setEditingAccountName] = useState(null);
     const [editedAccountName, setEditedAccountName] = useState('');
     const [resetConfirmText, setResetConfirmText] = useState('');
+    const [isResetting, setIsResetting] = useState(false);
     const resetInputRef = useRef(null);
     const [imgVersion] = useState(() => Date.now());
 
@@ -400,19 +401,28 @@ const Settings = () => {
 
 
     const handleReset = async () => {
-        // resetAllData now handles clearing AND re-initializing with defaults
-        await resetAllData();
+        setIsResetting(true);
+        // Quick pause to allow React to paint the "Resetting..." UI before blocking everything
+        await new Promise(resolve => setTimeout(resolve, 50));
 
-        setShowResetConfirm(false);
-        setResetConfirmText('');
-        showStatus('Account reset to defaults! Reloading...');
+        try {
+            // resetAllData now handles clearing AND re-initializing with defaults
+            await resetAllData();
 
-        // Simply reload the page. This will:
-        // 1. Clear any transient state
-        // 2. Re-initialize the app (defaults to Dashboard)
-        setTimeout(() => {
-            window.location.reload();
-        }, 1000);
+            setShowResetConfirm(false);
+            setResetConfirmText('');
+            showStatus('Account reset to defaults! Reloading...');
+
+            // Simply reload the page. This will:
+            // 1. Clear any transient state
+            // 2. Re-initialize the app (defaults to Dashboard)
+            setTimeout(() => {
+                window.location.reload();
+            }, 1000);
+        } catch (err) {
+            console.error("Reset Error:", err);
+            setIsResetting(false);
+        }
     };
 
     return (
@@ -1449,7 +1459,8 @@ const Settings = () => {
                                                 value={resetConfirmText}
                                                 onChange={(e) => setResetConfirmText(e.target.value)}
                                                 onKeyDown={(e) => {
-                                                    if (e.key === 'Enter' && resetConfirmText.toLowerCase() === 'reset') {
+                                                    if (e.key === 'Enter' && resetConfirmText.toLowerCase() === 'reset' && !isResetting) {
+                                                        e.preventDefault();
                                                         handleReset();
                                                     }
                                                 }}
@@ -1457,14 +1468,14 @@ const Settings = () => {
                                             />
                                             <button
                                                 onClick={handleReset}
-                                                disabled={resetConfirmText.toLowerCase() !== 'reset'}
-                                                className={`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 ${resetConfirmText.toLowerCase() === 'reset'
+                                                disabled={resetConfirmText.toLowerCase() !== 'reset' || isResetting}
+                                                className={`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 ${resetConfirmText.toLowerCase() === 'reset' && !isResetting
                                                     ? 'bg-red-500 hover:bg-red-600 text-white cursor-pointer'
                                                     : 'bg-zinc-600 text-zinc-400 cursor-not-allowed opacity-50'
                                                     }`}
                                             >
-                                                <RefreshCw size={16} />
-                                                Reset
+                                                <RefreshCw size={16} className={isResetting ? "animate-spin" : ""} />
+                                                {isResetting ? 'Resetting...' : 'Reset'}
                                             </button>
                                             <button onClick={() => { setShowResetConfirm(false); setResetConfirmText(''); }} className="px-4 py-2 bg-zinc-700 hover:bg-zinc-600 rounded-lg">Cancel</button>
                                         </div>
