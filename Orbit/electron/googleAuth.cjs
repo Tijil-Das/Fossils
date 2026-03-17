@@ -37,8 +37,8 @@ function _migrateLegacyTokens() {
     } catch { }
 }
 
-const CLIENT_ID = '98128318148-ehfbeo2seudlg5b2cg9dv72o407991tf.apps.googleusercontent.com';
-const CLIENT_SECRET = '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';
+const CLIENT_ID = '914468334943-g0a3jnsfm82uj8opngo9e0tgucaecdca.apps.googleusercontent.com';
+const CLIENT_SECRET = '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';
 const REDIRECT_URI = 'http://localhost:10001'; // We will append port dynamically if needed, but Google accepts localhost with any port
 
 function getOAuthClient(accountName) {
