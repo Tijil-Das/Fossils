@@ -861,8 +861,8 @@ const Settings = () => {
                                 {/* Connected providers chips + Add Provider panel */}
                                 {(() => {
                                     const allProviders = aiProviderList.length > 0 ? aiProviderList : [
-                                        { id: 'gemini', name: 'Google AI Studio', icon: 'googleaistudio.png', keyPlaceholder: 'AIza…', keyHint: 'Free at aistudio.google.com/apikey', keyHintUrl: 'https://aistudio.google.com/apikey' },
-                                        { id: 'groq', name: 'Groq', icon: 'groq.png', keyPlaceholder: 'gsk_…', keyHint: 'Free at console.groq.com', keyHintUrl: 'https://console.groq.com/keys' },
+                                        { id: 'gemini', name: 'Google AI Studio', icon: 'googleaistudio.png', keyPlaceholder: 'AIza…', keyHint: 'Get your key at aistudio.google.com/apikey', keyHintUrl: 'https://aistudio.google.com/apikey' },
+                                        { id: 'groq', name: 'Groq', icon: 'groq.png', keyPlaceholder: 'gsk_…', keyHint: 'Get your key at console.groq.com', keyHintUrl: 'https://console.groq.com/keys' },
                                         { id: 'mistral', name: 'Mistral AI', icon: 'mistralai.png', keyPlaceholder: 'your-key', keyHint: 'Get your key at console.mistral.ai', keyHintUrl: 'https://console.mistral.ai/api-keys/' },
                                         { id: 'openrouter', name: 'OpenRouter', icon: 'openrouter.png', keyPlaceholder: 'sk-or-v1-…', keyHint: 'Get your key at openrouter.ai/keys', keyHintUrl: 'https://openrouter.ai/keys' },
                                     ];
@@ -988,7 +988,7 @@ const Settings = () => {
                                                                         onClick={(e) => { e.preventDefault(); window.electron?.openExternal?.(activeP.keyHintUrl); }}
                                                                         className="text-blue-400 hover:underline flex items-center gap-1 w-fit"
                                                                     >
-                                                                        {activeP.keyHint || activeP.keyHintUrl} <ArrowLeft size={10} className="rotate-135" />
+                                                                        {activeP.keyHint || activeP.keyHintUrl}
                                                                     </a>
                                                                 </p>
                                                             )}
