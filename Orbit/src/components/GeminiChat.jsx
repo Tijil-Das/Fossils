@@ -704,7 +704,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                     const m = availableModels.find(m => m.id === activeModel);
                                     if (!m) return activeModel;
                                     let shortName = '';
-                                    if (m.provider === 'gemini') shortName = 'Gemini';
+                                    if (m.provider === 'gemini') shortName = 'Google AI Studio';
                                     else if (m.provider === 'groq') shortName = 'Groq';
                                     else if (m.provider === 'mistral') shortName = 'Mistral';
                                     else if (m.provider === 'openrouter') shortName = 'OpenRouter';
@@ -1566,14 +1566,57 @@ function CapabilityTooltip({ model }) {
             ? <Check size={14} style={{ color: '#22c55e', flexShrink: 0 }} />
             : <X size={14} style={{ color: '#ef4444', flexShrink: 0 }} />;
     };
+    const [hoverText, setHoverText] = React.useState(null);
+
     const renderStr = (val) => {
         if (!val) return <span style={{ color: '#94a3b8', fontSize: 11 }}>N/A</span>;
+        
+        const parts = val.split(',').map(s => s.trim());
+        if (parts.length > 2) {
+            const displayStr = parts.slice(0, 2).join(', ');
+            return (
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '4px' }} onMouseLeave={() => setHoverText(null)}>
+                    <span style={{ color: '#cbd5e1', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 60 }} title={displayStr}>
+                        {displayStr}
+                    </span>
+                    <span 
+                        onMouseEnter={() => setHoverText(val)}
+                        style={{ color: '#60a5fa', fontSize: 10, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                    >
+                        more...
+                    </span>
+                    {hoverText === val && (
+                        <div style={{
+                            position: 'absolute',
+                            zIndex: 10000,
+                            top: '100%',
+                            right: 0,
+                            marginTop: '4px',
+                            background: '#0f172a',
+                            border: '1px solid #334155',
+                            borderRadius: '6px',
+                            padding: '6px 8px',
+                            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.5), 0 2px 4px -1px rgba(0, 0, 0, 0.3)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '2px',
+                            minWidth: 'max-content'
+                        }}>
+                            {parts.map((p, i) => (
+                                <span key={i} style={{ color: '#cbd5e1', fontSize: 11, whiteSpace: 'nowrap' }}>• {p}</span>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+        
         return <span style={{ color: '#cbd5e1', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 70 }} title={val}>{val}</span>;
     };
 
     const labelStyle = { color: '#94a3b8', fontSize: 11, fontWeight: 600 };
     const divider = { width: '100%', height: 1, background: '#334155', margin: '8px 0' };
-    const cellCenter = { display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '5px 6px' };
+    const cellCenter = { display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '5px 6px', position: 'relative' };
     const headerCell = { ...cellCenter, color: '#94a3b8', fontSize: 11, fontWeight: 600 };
     const borderRight = { borderRight: '1px solid #334155' };
     const borderTop = { borderTop: '1px solid #334155' };
@@ -1645,13 +1688,13 @@ function CapabilityTooltip({ model }) {
                         <div style={{ ...cellCenter, ...borderTop }}>{renderFlag(model.mediaImageOut)}</div>
 
                         {/* Others row */}
-                        <div style={{ ...labelStyle, ...borderRight, ...borderTop, display: 'flex', alignItems: 'center', padding: '6px 8px 6px 0' }}>Others</div>
-                        <div style={{ ...cellCenter, ...borderRight, ...borderTop }}>
+                        <div style={{ ...labelStyle, ...borderRight, ...borderTop, display: 'flex', alignItems: 'center', padding: '6px 8px 6px 0', overflow: 'visible' }}>Others</div>
+                        <div style={{ ...cellCenter, ...borderRight, ...borderTop, overflow: 'visible' }}>
                             {model.mediaOtherIn === null || model.mediaOtherIn === undefined
                                 ? renderFlag(null)
                                 : (typeof model.mediaOtherIn === 'boolean' ? renderFlag(model.mediaOtherIn) : renderStr(model.mediaOtherIn))}
                         </div>
-                        <div style={{ ...cellCenter, ...borderTop }}>
+                        <div style={{ ...cellCenter, ...borderTop, overflow: 'visible' }}>
                             {model.mediaOtherOut === null || model.mediaOtherOut === undefined
                                 ? renderFlag(null)
                                 : (typeof model.mediaOtherOut === 'boolean' ? renderFlag(model.mediaOtherOut) : renderStr(model.mediaOtherOut))}

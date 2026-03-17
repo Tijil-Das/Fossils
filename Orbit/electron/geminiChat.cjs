@@ -879,6 +879,10 @@ function setupGeminiChat() {
                     }
                 };
 
+                // Set up cancellation controller for this request
+                activeAbortController = new AbortController();
+                const { signal } = activeAbortController;
+
                 const result = await primeAndSend({
                     conversationHistory,
                     newUserParts: userParts,
@@ -888,6 +892,7 @@ function setupGeminiChat() {
                     generationConfig: { temperature: 0.7, maxOutputTokens: 8192 },
                     baseUrl: GEMINI_API_BASE,
                     onProgress,
+                    signal,
                 });
 
                 // Surface structured errors from the primer/retry engine
@@ -966,10 +971,17 @@ function setupGeminiChat() {
                 } catch (_) { }
 
                 saveCurrentSession(sessionTokenCount);
+                activeAbortController = null;
                 send('gemini-chat-chunk', { text: '', isDone: true, sources: groundingSources });
 
             } catch (error) {
+                activeAbortController = null;
                 console.error('[Gemini] Streaming error:', error);
+                // If the user cancelled, send a clean cancellation event instead of an error
+                if (error.name === 'AbortError') {
+                    send('gemini-chat-chunk', { text: '', isDone: true, cancelled: true });
+                    return;
+                }
                 const structured = error.structured || { friendly: 'Something went wrong while communicating with Orbit AI. Please try again.', raw: error.message || String(error) };
                 send('gemini-chat-error', structured);
             }

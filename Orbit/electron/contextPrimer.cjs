@@ -86,7 +86,7 @@ function formatChunkAsText(chunk) {
  * On 400 token overflow: bisect immediately.
  * Returns { response, actualContents } on success, { error, actualContents } on failure.
  */
-async function sendWithAdaptiveRetry(contents, model, apiKey, { systemInstruction, tools, generationConfig, baseUrl, onRetry, maxAttempts = 6 } = {}) {
+async function sendWithAdaptiveRetry(contents, model, apiKey, { systemInstruction, tools, generationConfig, baseUrl, onRetry, maxAttempts = 6, signal } = {}) {
     let current = contents;
     let attempt = 0;
 
@@ -100,7 +100,7 @@ async function sendWithAdaptiveRetry(contents, model, apiKey, { systemInstructio
 
         const res = await fetch(
             `${baseUrl}/models/${model}:streamGenerateContent?alt=sse&key=${apiKey}`,
-            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }
         );
 
         if (res.ok) return { response: res, actualContents: current };
@@ -123,7 +123,28 @@ async function sendWithAdaptiveRetry(contents, model, apiKey, { systemInstructio
                 if (m) retryMs = Math.ceil(parseFloat(m[1])) * 1000;
             }
             if (onRetry) onRetry({ attempt, reason: '429', waitMs: retryMs });
-            await new Promise(r => setTimeout(r, retryMs));
+            const delayPromise = new Promise((resolve, reject) => {
+                const timer = setTimeout(resolve, retryMs);
+                if (signal) {
+                    signal.addEventListener('abort', () => {
+                        clearTimeout(timer);
+                        reject(new Error('AbortError'));
+                    }, { once: true });
+                    if (signal.aborted) {
+                        clearTimeout(timer);
+                        reject(new Error('AbortError'));
+                    }
+                }
+            });
+
+            try { await delayPromise; } catch (e) {
+                if (e.message === 'AbortError') {
+                    const err = new Error('AbortError');
+                    err.name = 'AbortError';
+                    throw err;
+                }
+                throw e;
+            }
             current = bisect(current);
             attempt++;
             continue;
@@ -145,7 +166,7 @@ async function sendWithAdaptiveRetry(contents, model, apiKey, { systemInstructio
 
 // ── Prime call (non-streaming, just an "ok" ack) ──────────────────────────────
 
-async function sendPrimeChunk(chunkText, primedSoFar, chunkIndex, totalChunks, model, apiKey, baseUrl) {
+async function sendPrimeChunk(chunkText, primedSoFar, chunkIndex, totalChunks, model, apiKey, baseUrl, signal) {
     const primeMsg = {
         role: 'user',
         parts: [{ text: `[Context load ${chunkIndex}/${totalChunks}] This is prior conversation history. Reply with "ok" only:\n\n${chunkText}` }],
@@ -164,7 +185,10 @@ async function sendPrimeChunk(chunkText, primedSoFar, chunkIndex, totalChunks, m
                         contents: [...primedSoFar, primeMsg],
                         generationConfig: { maxOutputTokens: 8, temperature: 0 },
                     }),
-                    signal: AbortSignal.timeout(35000),
+                    // Handle both the timeout and the user's cancel signal
+                    signal: signal 
+                        ? AbortSignal.any([signal, AbortSignal.timeout(35000)])
+                        : AbortSignal.timeout(35000),
                 }
             );
             if (res.ok) {
@@ -182,6 +206,7 @@ async function sendPrimeChunk(chunkText, primedSoFar, chunkIndex, totalChunks, m
                 continue;
             }
         } catch (e) {
+            if (e.name === 'AbortError') throw e; // User cancelled, bubble up immediately
             retryMs = 5000; // brief pause before next attempt
         }
     }
@@ -203,7 +228,7 @@ async function sendPrimeChunk(chunkText, primedSoFar, chunkIndex, totalChunks, m
  *
  * @returns { response?, error?, actualContents, inContextCount, primedChunks }
  */
-async function primeAndSend({ conversationHistory, newUserParts, model, apiKey, inputTokenLimit, systemInstruction, tools, generationConfig, baseUrl, onProgress }) {
+async function primeAndSend({ conversationHistory, newUserParts, model, apiKey, inputTokenLimit, systemInstruction, tools, generationConfig, baseUrl, onProgress, signal }) {
     const safeLimit = inputTokenLimit - ESTIMATE_MARGIN;
     const chunkBudget = Math.floor(inputTokenLimit * PRIME_CHUNK_RATIO);
     const verbatimBudget = Math.floor((inputTokenLimit - ESTIMATE_MARGIN) * VERBATIM_RATIO);
@@ -217,7 +242,7 @@ async function primeAndSend({ conversationHistory, newUserParts, model, apiKey, 
         onProgress(1, 1, 'sending');
         const contents = [...conversationHistory, newUserTurn];
         const result = await sendWithAdaptiveRetry(contents, model, apiKey, {
-            systemInstruction, tools, generationConfig, baseUrl,
+            systemInstruction, tools, generationConfig, baseUrl, signal,
             onRetry: (r) => onProgress(0, 0, 'retry', r),
         });
         return { ...result, inContextCount: null, primedChunks: 0 };
@@ -242,7 +267,7 @@ async function primeAndSend({ conversationHistory, newUserParts, model, apiKey, 
     for (let i = 0; i < chunks.length; i++) {
         onProgress(i + 1, chunks.length + 1, 'priming');
         const chunkText = formatChunkAsText(chunks[i]);
-        const ack = await sendPrimeChunk(chunkText, primedContents, i + 1, chunks.length, model, apiKey, baseUrl);
+        const ack = await sendPrimeChunk(chunkText, primedContents, i + 1, chunks.length, model, apiKey, baseUrl, signal);
         if (ack !== null) {
             primedContents.push(
                 { role: 'user', parts: [{ text: `[Context ${i + 1}/${chunks.length}]\n\n${chunkText}` }] },
@@ -256,7 +281,7 @@ async function primeAndSend({ conversationHistory, newUserParts, model, apiKey, 
     onProgress(chunks.length + 1, chunks.length + 1, 'sending');
     const finalContents = [...primedContents, ...verbatimHistory, newUserTurn];
     const result = await sendWithAdaptiveRetry(finalContents, model, apiKey, {
-        systemInstruction, tools, generationConfig, baseUrl,
+        systemInstruction, tools, generationConfig, baseUrl, signal,
         onRetry: (r) => onProgress(0, 0, 'retry', r),
     });
 
