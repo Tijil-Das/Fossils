@@ -81,7 +81,8 @@
 
 <body>
     <script>
-        if (localStorage.getItem('orbitSidebarOpen') === 'true') {
+        const savedState = localStorage.getItem('orbitSidebarOpen');
+        if (savedState === 'true' || (savedState === null && window.innerWidth >= 1024)) {
             document.body.classList.add('sidebar-open');
         }
     </script>
