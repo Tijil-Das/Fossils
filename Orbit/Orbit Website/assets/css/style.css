@@ -186,7 +186,7 @@ img {
 
 .hero-cta {
     display: flex;
-    gap: 1rem;
+    gap: 2rem;
     justify-content: center;
     flex-wrap: wrap;
 }
@@ -230,14 +230,15 @@ img {
 }
 
 .btn-secondary {
-    background: var(--bg-elevated);
-    color: var(--text-primary);
-    border: 1px solid var(--border-color);
+    background: #8b5cf6;
+    color: #000000;
+    box-shadow: 0 2px 5px rgba(139, 92, 246, 0.15);
 }
 
 .btn-secondary:hover {
-    background: var(--bg-surface);
-    border-color: var(--accent-primary);
+    background: #7c3aed;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 15px rgba(139, 92, 246, 0.25);
 }
 
 .file-size {
@@ -513,7 +514,7 @@ body {
 
 @media (min-width: 1024px) {
     body.sidebar-open {
-        padding-left: 230px;
+        padding-left: 210px;
     }
 }
 
@@ -526,7 +527,7 @@ body {
     top: 56px;
     left: 0;
     bottom: 0;
-    width: 230px;
+    width: 210px;
     background: var(--bg-surface);
     border-right: 1px solid var(--border-color);
     z-index: 901;
