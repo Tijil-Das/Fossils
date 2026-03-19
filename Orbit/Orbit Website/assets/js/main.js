@@ -62,6 +62,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const sidebar = document.getElementById('sidebar');
 
     if (sidebar) {
+        // Highlight the active sidebar link
+        const sidebarLinks = document.querySelectorAll('.sidebar-nav ul li a');
+        const currentPagePath = window.location.pathname.split('/').pop() || 'index.html';
+        
+        sidebarLinks.forEach(link => {
+            const linkHref = link.getAttribute('href');
+            if (linkHref === currentPagePath || (currentPagePath === '' && linkHref === 'index.html')) {
+                link.classList.add('active');
+            }
+        });
+
         openSidebarBtns.forEach(btn => {
             btn.addEventListener('click', () => {
                 const isOpen = document.body.classList.toggle('sidebar-open');
@@ -70,3 +81,62 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 });
+
+// Single Page Application Router Logic
+document.addEventListener('click', async (e) => {
+    const a = e.target.closest('a');
+    if (!a) return;
+    
+    const href = a.getAttribute('href');
+    // Only hijack simple local relative .html links
+    if (href && !href.startsWith('http') && !href.startsWith('mailto') && !href.startsWith('#') && href.endsWith('.html')) {
+        e.preventDefault();
+        navigateTo(href);
+        // Auto-close sidebar on mobile
+        if (window.innerWidth < 1024) {
+             document.body.classList.remove('sidebar-open');
+             localStorage.setItem('orbitSidebarOpen', 'false');
+        }
+    }
+});
+
+window.addEventListener('popstate', () => {
+    navigateTo(window.location.pathname.split('/').pop() || 'index.html', false);
+});
+
+async function navigateTo(url, push = true) {
+    try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('Network error');
+        const html = await res.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        
+        const newContent = doc.getElementById('app-content');
+        const currentContent = document.getElementById('app-content');
+        
+        if (newContent && currentContent) {
+            currentContent.innerHTML = newContent.innerHTML;
+            document.title = doc.title;
+            
+            if (push) {
+                history.pushState({}, '', url);
+            }
+            
+            // Re-highlight sidebar links without hard reload
+            const pageName = url.split('/').pop() || 'index.html';
+            document.querySelectorAll('.sidebar-nav ul li a').forEach(link => {
+                const linkHref = link.getAttribute('href');
+                if (linkHref === pageName || (pageName === '' && linkHref === 'index.html')) {
+                    link.classList.add('active');
+                } else {
+                    link.classList.remove('active');
+                }
+            });
+            window.scrollTo(0, 0);
+        } else {
+            window.location.href = url; // fallback to full reload
+        }
+    } catch {
+        window.location.href = url; // fallback to full reload
+    }
+}
