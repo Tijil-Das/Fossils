@@ -198,6 +198,7 @@ function createWindow() {
             preload: path.join(__dirname, 'preload.cjs'),
             webSecurity: false
         },
+        icon: path.join(__dirname, '../public/Orbit_Logo.ico'),
         frame: true,
         titleBarStyle: 'hidden',
         titleBarOverlay: {
@@ -321,6 +322,7 @@ function createFocusWindow() {
             preload: path.join(__dirname, 'preload.cjs'),
             webSecurity: false
         },
+        icon: path.join(__dirname, '../public/Orbit_Logo.ico'),
         frame: true,
         titleBarStyle: 'hidden',
         titleBarOverlay: {
@@ -547,6 +549,7 @@ function createPDFWindow(bookData) {
             preload: path.join(__dirname, 'preload.cjs'),
             webSecurity: false
         },
+        icon: path.join(__dirname, '../public/Orbit_Logo.ico'),
         frame: false, // Frameless - no OS decorations
         backgroundColor: '#18181b',
         show: false,
@@ -616,6 +619,7 @@ function createNoteWindow(noteData) {
             preload: path.join(__dirname, 'preload.cjs'),
             webSecurity: false
         },
+        icon: path.join(__dirname, '../public/Orbit_Logo.ico'),
         frame: false,
         backgroundColor: '#000000',
         show: true, // INSTANT SHOW: Window appears immediately with loading screen

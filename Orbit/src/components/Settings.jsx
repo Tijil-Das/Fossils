@@ -2794,4 +2794,4 @@ function InlineModelManager({ provider, apiKey, savedModels, onSave }) {
     );
 }
 
-export default Settings;
+export default Settings;

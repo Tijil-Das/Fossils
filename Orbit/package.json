@@ -7,7 +7,11 @@
   "author": "Tijil",
   "build": {
     "appId": "com.tijil.orbit",
-    "productName": "Orbit"
+    "productName": "Orbit",
+    "win": {
+      "icon": "public/Orbit_Logo.ico",
+      "target": "nsis"
+    }
   },
   "type": "module",
   "scripts": {
