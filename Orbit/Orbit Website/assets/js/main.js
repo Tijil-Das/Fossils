@@ -56,4 +56,17 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     });
+
+    // Sidebar Toggle Logic
+    const openSidebarBtns = document.querySelectorAll('.sidebar-toggle-btn');
+    const sidebar = document.getElementById('sidebar');
+
+    if (sidebar) {
+        openSidebarBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const isOpen = document.body.classList.toggle('sidebar-open');
+                localStorage.setItem('orbitSidebarOpen', isOpen);
+            });
+        });
+    }
 });

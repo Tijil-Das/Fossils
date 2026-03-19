@@ -64,8 +64,8 @@ img {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    max-width: 1600px;
-    padding: 0 3rem;
+    max-width: 100%;
+    padding: 0 0.75rem;
 }
 
 .logo {
@@ -160,7 +160,7 @@ img {
 
 .hero-title {
     font-size: clamp(2.5rem, 5vw, 4rem);
-    font-weight: 800;
+    font-weight: 600;
     line-height: 1.1;
     margin-bottom: 1.5rem;
     color: #ffffff;
@@ -466,6 +466,100 @@ img {
     border-top: 1px solid var(--border-color);
     color: var(--text-secondary);
     font-size: 0.875rem;
+}
+
+/* ===== SIDEBAR ===== */
+.sidebar-toggle-btn {
+    background: transparent;
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem;
+    border-radius: 0.5rem;
+    transition: background 0.3s;
+}
+
+.sidebar-toggle-btn:hover {
+    background: var(--bg-elevated);
+}
+
+.close-sidebar-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.close-sidebar-btn:hover {
+    color: var(--text-primary);
+}
+
+body {
+    transition: padding-left 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (min-width: 1024px) {
+    body.sidebar-open {
+        padding-left: 200px;
+    }
+}
+
+.sidebar-overlay {
+    display: none !important;
+}
+
+.sidebar {
+    position: fixed;
+    top: 70px;
+    left: 0;
+    bottom: 0;
+    width: 200px;
+    background: var(--bg-surface);
+    border-right: 1px solid var(--border-color);
+    z-index: 901;
+    transform: translateX(-100%);
+    transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    display: flex;
+    flex-direction: column;
+}
+
+body.sidebar-open .sidebar {
+    transform: translateX(0);
+}
+
+.sidebar-header {
+    display: none;
+}
+
+.sidebar-nav {
+    flex: 1;
+    padding: 1.5rem 0;
+    overflow-y: auto;
+}
+
+.sidebar-nav ul {
+    list-style: none;
+}
+
+.sidebar-nav ul li a {
+    display: block;
+    padding: 0.875rem 1.5rem;
+    color: var(--text-secondary);
+    font-size: 1.125rem;
+    font-weight: 500;
+    transition: color 0.3s, background 0.3s;
+}
+
+.sidebar-nav ul li a:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.05);
 }
 
 /* ===== RESPONSIVE ===== */

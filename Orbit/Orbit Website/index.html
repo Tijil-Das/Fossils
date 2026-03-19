@@ -58,14 +58,24 @@
 </head>
 
 <body>
+    <script>
+        if (localStorage.getItem('orbitSidebarOpen') === 'true') {
+            document.body.classList.add('sidebar-open');
+        }
+    </script>
     <!-- Navigation -->
     <nav class="navbar">
         <div class="container">
             <div class="nav-brand">
-                <a href="index.html" class="brand-container">
-                    <img src="assets/images/Orbit_Logo(512x512).png" alt="Orbit Logo" class="brand-logo-img">
-                    <span class="logo">Orbit</span>
-                </a>
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    <button class="sidebar-toggle-btn" aria-label="Open Sidebar">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+                    </button>
+                    <a href="index.html" class="brand-container">
+                        <img src="assets/images/Orbit_Logo(512x512).png" alt="Orbit Logo" class="brand-logo-img">
+                        <span class="logo">Orbit</span>
+                    </a>
+                </div>
             </div>
             <ul class="nav-links">
                 <li><a href="#features">Features</a></li>
@@ -307,6 +317,30 @@
             </div>
         </div>
     </footer>
+
+    <!-- Sidebar Overlay -->
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <span class="logo">Orbit</span>
+            <button class="close-sidebar-btn" id="closeSidebarBtn" aria-label="Close Sidebar">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+        <nav class="sidebar-nav">
+            <ul>
+                <li><a href="index.html">Home</a></li>
+                <li><a href="changelog.html">Changelog</a></li>
+                <li><a href="tutorial.html">Tutorial</a></li>
+                <li><a href="user-opinion.html">User Opinion</a></li>
+                <li><a href="terms.html">Terms of Service</a></li>
+                <li><a href="privacy.html">Privacy Policy</a></li>
+                <li><a href="contact.html">Contact</a></li>
+            </ul>
+        </nav>
+    </aside>
 
     <!-- JavaScript -->
     <script src="assets/js/main.js"></script>
