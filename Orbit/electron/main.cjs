@@ -83,7 +83,7 @@ function getOrCreateAccountId(name) {
     return id;
 }
 
-async function executeAccountAction(type, accountName, newName = null) {
+async function executeAccountAction(type, accountName, newName = null, options = {}) {
     const userDataPath = app.getPath('userData');
     console.log(`[Main] Executing Account Action: ${type} for ${accountName}`);
 
@@ -91,33 +91,69 @@ async function executeAccountAction(type, accountName, newName = null) {
         if (type === 'DELETE' || type === 'RESET') {
             const targetDir = path.join(userDataPath, 'Data', accountName);
             if (fs.existsSync(targetDir)) {
-                try {
-                    fs.rmSync(targetDir, { recursive: true, force: true, maxRetries: 3 });
-                    console.log(`[Main] ${type}: Deleted/Reset account folder: ${accountName}`);
-                } catch (e) {
-                    console.error(`[Main] Failed to delete/reset ${accountName}:`, e);
-                    return false;
+                if (type === 'DELETE') {
+                    try {
+                        fs.rmSync(targetDir, { recursive: true, force: true, maxRetries: 3 });
+                        console.log(`[Main] DELETE: Deleted account folder: ${accountName}`);
+                    } catch (e) {
+                        console.error(`[Main] Failed to delete ${accountName}:`, e);
+                        return false;
+                    }
+                } else if (type === 'RESET') {
+                    console.log(`[Main] RESET: Selectively deleting files in account folder: ${accountName}`);
+                    try {
+                        const filesAndDirs = fs.readdirSync(targetDir);
+                        for (const item of filesAndDirs) {
+                            const itemPath = path.join(targetDir, item);
+                            let shouldDelete = true;
+                            
+                            // Check exclusions based on options. By default options are true (meaning delete/reset).
+                            if (item === 'google-auth.json' && options.googleAccount === false) shouldDelete = false;
+                            else if ((item === 'notebooks.json' || item === 'notes' || item === 'annotations') && options.notebooks === false) shouldDelete = false;
+                            else if ((item === 'music.json' || item === 'music') && options.musicTracks === false) shouldDelete = false;
+                            else if (item === 'planner.json' && options.plannerData === false) shouldDelete = false;
+                            else if (item === 'games.json' && options.gameConfig === false) shouldDelete = false;
+                            else if ((item === 'library.json' || item === 'library') && options.libraryPDFs === false) shouldDelete = false;
+                            else if (item === 'analytics.json' && options.analyticsAndRefill === false) shouldDelete = false;
+                            else if (item === 'syllabus.json' && options.syllabusAndSessions === false) shouldDelete = false;
+                            else if ((item === 'chat_sessions.json' || item === 'chatSessions' || item === 'chat.json' || item === 'chat_history.db' || item === 'chats.db' || item === 'chat_db.sqlite') && options.chatsWithAi === false) shouldDelete = false;
+                            // history.json has mixed config, the frontend handles the keys inside it, so we don't delete the file completely if either is false.
+                            else if (item === 'history.json' && (options.analyticsAndRefill === false || options.syllabusAndSessions === false)) shouldDelete = false;
+                            
+                            if (shouldDelete) {
+                                fs.rmSync(itemPath, { recursive: true, force: true });
+                            }
+                        }
+                    } catch (e) {
+                        console.error(`[Main] Failed to partial-reset ${accountName}:`, e);
+                        return false;
+                    }
                 }
             }
 
-            // ── Clear keytar credentials keyed by account ID (the permanent slot) ─
             const accountId = getOrCreateAccountId(accountName);
-            try {
-                const keytar = require('keytar');
-                let d = true;
-                while (d) { try { d = await keytar.deletePassword('OrbitPassword', `password::${accountId}`); } catch (e) { d = false; } }
-                console.log(`[Main] ${type}: Cleared keytar password for "${accountName}" (id: ${accountId})`);
-            } catch (e) {
-                console.warn(`[Main] ${type}: Failed to clear keytar password:`, e.message);
+
+            // Conditional Keytar wipes
+            if (options.accountPassword !== false) {
+                try {
+                    const keytar = require('keytar');
+                    let d = true;
+                    while (d) { try { d = await keytar.deletePassword('OrbitPassword', `password::${accountId}`); } catch (e) { d = false; } }
+                    console.log(`[Main] ${type}: Cleared keytar password for "${accountName}" (id: ${accountId})`);
+                } catch (e) {
+                    console.warn(`[Main] ${type}: Failed to clear keytar password:`, e.message);
+                }
             }
 
-            try {
-                const keytar = require('keytar');
-                let d = true;
-                while (d) { try { d = await keytar.deletePassword('OrbitStudyAI', `gemini-api-key::${accountId}`); } catch (e) { d = false; } }
-                console.log(`[Main] ${type}: Cleared keytar API key for "${accountName}" (id: ${accountId})`);
-            } catch (e) {
-                console.warn(`[Main] ${type}: Failed to clear keytar API key:`, e.message);
+            if (options.aiApiKeys !== false) {
+                try {
+                    const keytar = require('keytar');
+                    let d = true;
+                    while (d) { try { d = await keytar.deletePassword('OrbitStudyAI', `gemini-api-key::${accountId}`); } catch (e) { d = false; } }
+                    console.log(`[Main] ${type}: Cleared keytar API key for "${accountName}" (id: ${accountId})`);
+                } catch (e) {
+                    console.warn(`[Main] ${type}: Failed to clear keytar API key:`, e.message);
+                }
             }
 
             if (type === 'DELETE') {
@@ -182,8 +218,8 @@ function createWindow() {
     const savedState = globalStore.get('windowState');
     const savedMaximized = globalStore.get('windowMaximized'); // true, false, or undefined (first run)
 
-    // Default to maximized on first run (if savedMaximized is undefined)
-    const shouldStartMaximized = savedMaximized === undefined ? true : savedMaximized;
+    // Default to unmaximized on first run (if savedMaximized is undefined)
+    const shouldStartMaximized = savedMaximized === undefined ? false : savedMaximized;
 
     const windowOptions = {
         width: savedState?.width || 1200,
@@ -1124,8 +1160,8 @@ ipcMain.handle('delete-account-folder', async (event, accountName) => {
 });
 
 // Hard Reset account (SOFT RESTART)
-ipcMain.handle('hard-reset-account', async (event, accountName) => {
-    console.log('[Main IPC] hard-reset-account called for:', accountName);
+ipcMain.handle('hard-reset-account', async (event, accountName, options = {}) => {
+    console.log('[Main IPC] hard-reset-account called for:', accountName, 'options:', options);
     if (!accountName) return false;
 
     // 1. TEARDOWN
@@ -1133,7 +1169,7 @@ ipcMain.handle('hard-reset-account', async (event, accountName) => {
     await focusManager.stopFocusMode();
 
     // 2. Try Soft Action first
-    const success = await executeAccountAction('RESET', accountName);
+    const success = await executeAccountAction('RESET', accountName, null, options);
     if (success) {
         console.log('[Main IPC] Soft Reset successful. Reloading...');
         currentAccount = globalStore.get('currentAccount') || 'Account 1';
@@ -1258,6 +1294,15 @@ ipcMain.handle('get-focus-status', async () => {
 ipcMain.handle('set-tool-preferences', (event, prefs) => {
     // console.log('[Main] Setting tool preferences:', prefs);
     globalStore.set('jee_study_manager_tool_preferences', prefs);
+    return true;
+});
+
+ipcMain.handle('get-reset-preferences', () => {
+    return globalStore.get('orbit_reset_preferences') || {};
+});
+
+ipcMain.handle('set-reset-preferences', (event, prefs) => {
+    globalStore.set('orbit_reset_preferences', prefs);
     return true;
 });
 

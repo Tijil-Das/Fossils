@@ -1911,27 +1911,59 @@ export const flushSave = () => { };
 export const invalidateCache = () => initAccountStore(currentAccountName);
 export const exportAllData = () => ({}); // Placeholder, using FS Copy is preferred
 export const importData = () => { };     // Placeholder
-export const resetAllData = async () => {
+export const resetAllData = async (options = {}) => {
+    const isFullReset = Object.keys(options).length === 0;
+    const shouldReset = (key) => isFullReset || options[key] !== false;
+
     // AUTO-SAVE SESSION BEFORE RESET
     if (activeAnalyticsSessionId) {
         console.log('[Store] Auto-finalizing session before reset:', activeAnalyticsSessionId);
         finalizeAnalyticsSession(activeAnalyticsSessionId);
     }
 
-    // 1. Clear all in-memory stores first
-    Object.values(stores).forEach(s => s && s.clear());
+    // 1. Clear specific in-memory stores based on options
+    if (shouldReset('notebooks')) stores.notebooks?.clear();
+    if (shouldReset('musicTracks')) stores.music?.clear();
+    if (shouldReset('plannerData')) stores.planner?.clear();
+    if (shouldReset('gameConfig')) stores.games?.clear();
+    if (shouldReset('libraryPDFs')) stores.library?.clear();
 
-    // 2. Clear all localStorage preferences (e.g. dismissed dialogs)
+    const resetAnalytics = shouldReset('analyticsAndRefill');
+    const resetSyllabus = shouldReset('syllabusAndSessions');
+
+    if (resetAnalytics && resetSyllabus) {
+        stores.history?.clear();
+    } else {
+        if (resetAnalytics) {
+            stores.history?.delete('refills');
+            stores.history?.delete('analyticsLogs');
+            stores.history?.delete('refillTrackingStart');
+        }
+        if (resetSyllabus) {
+            stores.history?.delete('sessions');
+            stores.history?.delete('mockTests');
+        }
+    }
+
+    if (resetAnalytics) stores.analytics?.clear();
+    if (resetSyllabus) stores.syllabus?.clear();
+
+    // Core settings are always reset
+    stores.profile?.clear();
+    stores.general?.clear();
+    stores.streak?.clear();
+
+    // 2. Clear all localStorage preferences (e.g. UI state)
     localStorage.clear();
 
-    // 3. Hard delete the account folder from disk (removes music, notes, pdfs, etc.)
-    console.log('[store.js] Invoking hard-reset-account for:', currentAccountName);
+    // 3. Instruct backend to delete files from disk based on options
+    console.log('[store.js] Invoking hard-reset-account for:', currentAccountName, 'with options:', options);
     try {
         await ipcRenderer.invoke('close-secondary-windows'); // Close secondary windows (Game, Timer, etc.)
-        await ipcRenderer.invoke('hard-reset-account', currentAccountName);
+        await ipcRenderer.invoke('hard-reset-account', currentAccountName, options);
     } catch (e) { console.error('Reset error', e); }
 
-    // 3. Re-initialize stores with default values (will recreate empty json files)
+    // 4. Re-initialize stores with default values (will recreate empty json files)
     if (stores.profile) {
         stores.profile.set('userProfile', { ...DEFAULT_ACCOUNT_CONFIG.profile });
         stores.profile.set('theme', { ...DEFAULT_ACCOUNT_CONFIG.theme });

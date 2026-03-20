@@ -75,6 +75,40 @@ const Settings = () => {
     // Cross-account Google detection (hoisted)
     const [googleDetection, setGoogleDetection] = useState(null);
 
+    const [resetOptions, setResetOptions] = useState({
+        accountPassword: true,
+        aiApiKeys: true,
+        chatsWithAi: true,
+        googleAccount: false,
+        notebooks: true,
+        musicTracks: true,
+        analyticsAndRefill: true,
+        plannerData: true,
+        syllabusAndSessions: true,
+        gameConfig: true,
+        libraryPDFs: true
+    });
+    const [showResetConfig, setShowResetConfig] = useState(false);
+    const resetConfigRef = useRef(null);
+
+    useEffect(() => {
+        const handleClickOutside = (event) => {
+            if (resetConfigRef.current && !resetConfigRef.current.contains(event.target)) {
+                setShowResetConfig(false);
+            }
+        };
+        if (showResetConfig) document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, [showResetConfig]);
+
+    useEffect(() => {
+        window.electron?.invoke('get-reset-preferences').then(prefs => {
+            if (prefs && Object.keys(prefs).length > 0) {
+                setResetOptions(prev => ({ ...prev, ...prefs }));
+            }
+        }).catch(console.error);
+    }, []);
+
     // Load ALL providers and their key statuses on mount
     useEffect(() => {
         if (!window.electron?.aiProvider) return;
@@ -407,7 +441,7 @@ const Settings = () => {
 
         try {
             // resetAllData now handles clearing AND re-initializing with defaults
-            await resetAllData();
+            await resetAllData(resetOptions);
 
             setShowResetConfirm(false);
             setResetConfirmText('');
@@ -1436,18 +1470,79 @@ const Settings = () => {
                                 </p>
 
                                 {!showResetConfirm ? (
-                                    <button
-                                        onClick={() => {
-                                            setShowResetConfirm(true);
-                                            setResetConfirmText('');
-                                            // Auto-focus after state update
-                                            setTimeout(() => resetInputRef.current?.focus(), 50);
-                                        }}
-                                        className="px-4 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded-lg transition-colors flex items-center gap-2"
-                                    >
-                                        <AlertTriangle size={18} />
-                                        Reset Current Account's Data
-                                    </button>
+                                    <div className="w-fit bg-red-500/10 hover:bg-red-500/20 rounded-full p-1.5 flex items-center gap-2 pr-6 shadow-sm transition-all duration-300 group ring-1 ring-red-500/20">
+                                        {/* Cog Button & Dropdown */}
+                                        <div className="relative">
+                                            <button 
+                                                onClick={(e) => { e.stopPropagation(); setShowResetConfig(!showResetConfig); }}
+                                                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-90 border ${showResetConfig ? 'bg-red-500/40 border-red-500/50 text-white shadow-inner' : 'bg-zinc-800/80 border-transparent text-zinc-400 hover:bg-zinc-700 hover:text-white'}`}
+                                                title="Configure what to Reset"
+                                            >
+                                                <SettingsIcon size={20} />
+                                            </button>
+                                            
+                                            {showResetConfig && (
+                                                <div ref={resetConfigRef} className="absolute bottom-full left-0 mb-2 w-[340px] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden transform origin-bottom animate-in fade-in zoom-in-95 duration-100">
+                                                    <div className="p-4 border-b border-zinc-800 bg-zinc-800/20">
+                                                        <h3 className="font-semibold text-zinc-100">Configure Reset Data</h3>
+                                                        <p className="text-xs text-zinc-400 mt-1">Select data to include when resetting your account.</p>
+                                                    </div>
+                                                    <div className="max-h-[360px] overflow-y-auto p-2 space-y-0.5 custom-scrollbar">
+                                                        {Object.entries({
+                                                            accountPassword: "Account Password",
+                                                            aiApiKeys: "AI API Keys",
+                                                            chatsWithAi: "Chats with AI",
+                                                            googleAccount: "Google Account's Connection with Orbit",
+                                                            notebooks: "NoteBooks",
+                                                            musicTracks: "Music Tracks",
+                                                            analyticsAndRefill: "Analytics and Refill Data",
+                                                            plannerData: "Planner Data",
+                                                            syllabusAndSessions: "Syllabus and Sessions",
+                                                            gameConfig: "Game Configuration Data",
+                                                            libraryPDFs: "Library PDFs"
+                                                        }).map(([key, label]) => {
+                                                            const isChecked = resetOptions[key] ?? true;
+                                                            return (
+                                                                <button 
+                                                                    key={key} 
+                                                                    onClick={() => {
+                                                                        const newOpts = { ...resetOptions, [key]: !isChecked };
+                                                                        setResetOptions(newOpts);
+                                                                        window.electron?.invoke('set-reset-preferences', newOpts).catch(console.error);
+                                                                    }}
+                                                                    className={`w-full flex items-center justify-between p-3 hover:bg-zinc-800/80 rounded-lg group transition-colors text-left ${isChecked ? '' : 'opacity-75'}`}
+                                                                >
+                                                                    <span className={`text-sm pr-4 transition-colors ${isChecked ? 'text-zinc-200 font-medium' : 'text-zinc-400'}`}>
+                                                                        {label}
+                                                                    </span>
+                                                                    <div className={`w-5 h-5 rounded flex-shrink-0 flex items-center justify-center border transition-all duration-200 ${isChecked ? 'bg-primary border-primary shadow-[0_0_8px_rgba(var(--color-primary),0.4)]' : 'border-zinc-600 bg-zinc-800/50 group-hover:border-zinc-500'}`}>
+                                                                        {isChecked && <Check size={14} className="text-zinc-900 stroke-[3]" />}
+                                                                    </div>
+                                                                </button>
+                                                            )
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* Main Action Text Button */}
+                                        <button
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setShowResetConfirm(true);
+                                                setResetConfirmText('');
+                                                setTimeout(() => resetInputRef.current?.focus(), 50);
+                                                setShowResetConfig(false);
+                                            }}
+                                            className="flex items-center text-red-500 group-hover:text-red-400 outline-none pl-1 py-1 transition-colors"
+                                        >
+                                            <div className="flex items-center gap-2 leading-tight">
+                                                <AlertTriangle size={18} />
+                                                <span className="text-[15px] font-medium tracking-wide">Reset Current Account's Data</span>
+                                            </div>
+                                        </button>
+                                    </div>
                                 ) : (
                                     <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg">
                                         <p className="text-red-400 mb-4">Type "RESET" to confirm:</p>
