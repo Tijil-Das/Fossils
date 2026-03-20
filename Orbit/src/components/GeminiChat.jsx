@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { Send, Bot, X, Loader2, Sparkles, Trash2, Maximize2, Minimize2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { getCustomModels } from '../utils/store';
+import { getCustomModels, getModelChangeAction } from '../utils/store';
 
 function cn(...inputs) { return twMerge(clsx(inputs)); }
 
@@ -690,11 +690,24 @@ const GeminiChat = ({ isOpen, onClose }) => {
         setShowModelDropdown(false);
         setActiveModel(modelId);
         setModelLimit(typeof limit === 'number' ? limit : null);
-        await window.electron.invoke('set-gemini-model', modelId, { inputTokenLimit: typeof limit === 'number' ? limit : null, provider, supportsVision });
-        setMessages([]); setTokenCount(0); setAttachments([]); setError(null); setAgentLogs([]);
-        setPrimingProgress(null); setStreamStartTime(null); setInContextCount(null);
-        setEditingIndex(null); setEditDraft(''); setSelectionTooltip(null);
-        loadedMsgCountRef.current = 0;
+
+        const changeAction = getModelChangeAction();
+        const preserveHistory = changeAction === 'keep_context';
+
+        await window.electron.invoke('set-gemini-model', modelId, { 
+            inputTokenLimit: typeof limit === 'number' ? limit : null, 
+            provider, 
+            supportsVision,
+            preserveHistory
+        });
+
+        if (!preserveHistory) {
+            setMessages([]); setTokenCount(0); setAttachments([]); setError(null); setAgentLogs([]);
+            setPrimingProgress(null); setStreamStartTime(null); setInContextCount(null);
+            setEditingIndex(null); setEditDraft(''); setSelectionTooltip(null);
+            loadedMsgCountRef.current = 0;
+            setActiveSessionId(null);
+        }
     };
 
     const handleKeyDown = (e) => {

@@ -11,7 +11,8 @@ import {
     getNavbarMode, setNavbarMode,
     getTimeRules, setTimeRules,
     getStreakSettings, setStreakSettings,
-    getCustomModels, setCustomModels
+    getCustomModels, setCustomModels,
+    getModelChangeAction, setModelChangeAction as saveModelChangeAction
 } from '../utils/store';
 import { useUIStore } from '../utils/uiStore';
 import { useTransferStore } from '../store/transferStore';
@@ -35,7 +36,7 @@ const Settings = () => {
     const [navbarMode, setNavbarModeState] = useState(getNavbarMode);
     const [streakSettings, setStreakSettingsState] = useState(getStreakSettings);
 
-    const [modelChangeAction, setModelChangeAction] = useState('new_chat');
+    const [modelChangeAction, setModelChangeAction] = useState(() => getModelChangeAction());
 
     // ─ Orbit AI — multi-provider state (one key per provider simultaneously) ───────────
     const [aiProviderList, setAiProviderList] = useState([]);
@@ -1217,7 +1218,10 @@ const Settings = () => {
                                     <label className="block text-sm font-medium text-secondary mb-2">When the AI Model is Changed:</label>
                                     <div className="flex gap-4">
                                         <button
-                                            onClick={() => setModelChangeAction('new_chat')}
+                                            onClick={() => {
+                                                setModelChangeAction('new_chat');
+                                                saveModelChangeAction('new_chat');
+                                            }}
                                             className={`flex-1 p-3 rounded-xl border transition-all ${modelChangeAction === 'new_chat' ? 'border-primary bg-primary/10' : 'border-zinc-700 hover:border-zinc-600'}`}
                                         >
                                             <div className="flex items-center gap-3">
@@ -1228,7 +1232,10 @@ const Settings = () => {
                                             </div>
                                         </button>
                                         <button
-                                            onClick={() => setModelChangeAction('keep_context')}
+                                            onClick={() => {
+                                                setModelChangeAction('keep_context');
+                                                saveModelChangeAction('keep_context');
+                                            }}
                                             className={`flex-1 p-3 rounded-xl border transition-all ${modelChangeAction === 'keep_context' ? 'border-primary bg-primary/10' : 'border-zinc-700 hover:border-zinc-600'}`}
                                         >
                                             <div className="flex items-center gap-3">
