@@ -1519,7 +1519,24 @@ const Settings = () => {
                                 </p>
 
                                 {!showResetConfirm ? (
-                                    <div className="w-fit bg-red-500/10 hover:bg-red-500/20 rounded-full p-1.5 flex items-center gap-2 pr-6 shadow-sm transition-all duration-300 group ring-1 ring-red-500/20">
+                                    <div className="w-fit bg-red-500/10 hover:bg-red-500/20 rounded-full p-1.5 flex items-center gap-2 pl-6 shadow-sm transition-all duration-300 group ring-1 ring-red-500/20">
+                                        {/* Main Action Text Button */}
+                                        <button
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setShowResetConfirm(true);
+                                                setResetConfirmText('');
+                                                setTimeout(() => resetInputRef.current?.focus(), 50);
+                                                setShowResetConfig(false);
+                                            }}
+                                            className="flex items-center text-red-500 group-hover:text-red-400 outline-none pr-1 py-1 transition-colors"
+                                        >
+                                            <div className="flex items-center gap-2 leading-tight">
+                                                <AlertTriangle size={18} />
+                                                <span className="text-[15px] font-medium tracking-wide">Reset Current Account's Data</span>
+                                            </div>
+                                        </button>
+
                                         {/* Cog Button & Dropdown */}
                                         <div className="relative">
                                             <button 
@@ -1540,14 +1557,14 @@ const Settings = () => {
                                                     }
                                                     setShowResetConfig(!showResetConfig); 
                                                 }}
-                                                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-90 border overflow-hidden ${showResetConfig ? 'bg-yellow-400/40 border-yellow-400/60 text-yellow-100 shadow-inner' : 'bg-yellow-400/20 border-yellow-400/30 text-yellow-400 hover:bg-yellow-400/30'}`}
+                                                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-90 border overflow-hidden ${showResetConfig ? 'bg-zinc-700 border-zinc-600 text-zinc-200 shadow-inner' : 'bg-zinc-800/50 border-zinc-700/50 text-zinc-400 hover:bg-zinc-700/50 hover:text-zinc-300'}`}
                                                 title="Configure what to Reset"
                                             >
                                                 <SettingsIcon size={20} />
                                             </button>
                                             
                                             {showResetConfig && (
-                                                <div ref={resetConfigRef} className={`absolute ${resetConfigPos === 'top' ? 'bottom-full mb-2 origin-bottom' : 'top-full mt-2 origin-top'} left-0 w-[340px] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden transform animate-in fade-in zoom-in-95 duration-100`}>
+                                                <div ref={resetConfigRef} className={`absolute ${resetConfigPos === 'top' ? 'bottom-full mb-2 origin-bottom' : 'top-full mt-2 origin-top'} right-0 w-[340px] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden transform animate-in fade-in zoom-in-95 duration-100`}>
                                                     <div className="p-4 border-b border-zinc-800 bg-zinc-800/20">
                                                         <h3 className="font-semibold text-zinc-100">Configure Reset Data</h3>
                                                         <p className="text-xs text-zinc-400 mt-1">Select data to include when resetting your account.</p>
@@ -1590,23 +1607,6 @@ const Settings = () => {
                                                 </div>
                                             )}
                                         </div>
-
-                                        {/* Main Action Text Button */}
-                                        <button
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setShowResetConfirm(true);
-                                                setResetConfirmText('');
-                                                setTimeout(() => resetInputRef.current?.focus(), 50);
-                                                setShowResetConfig(false);
-                                            }}
-                                            className="flex items-center text-red-500 group-hover:text-red-400 outline-none pl-1 py-1 transition-colors"
-                                        >
-                                            <div className="flex items-center gap-2 leading-tight">
-                                                <AlertTriangle size={18} />
-                                                <span className="text-[15px] font-medium tracking-wide">Reset Current Account's Data</span>
-                                            </div>
-                                        </button>
                                     </div>
                                 ) : (
                                     <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg">
