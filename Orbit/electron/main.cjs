@@ -1499,7 +1499,7 @@ function createGameWindow() {
     const currentAnimIndex = Math.floor(Math.random() * TOTAL_ANIMATIONS);
 
     if (isDev) {
-        gameWindow.loadURL(`http://localhost:5173?game=true&anim=${currentAnimIndex}`);
+        gameWindow.loadURL(`http://localhost:5174?game=true&anim=${currentAnimIndex}`);
     } else {
         gameWindow.loadFile(path.join(__dirname, '../dist/index.html'), {
             query: { game: 'true', anim: currentAnimIndex.toString() }

@@ -1215,7 +1215,7 @@ const Settings = () => {
                                 </div>
                                 
                                 <div className="space-y-3">
-                                    <label className="block text-sm font-medium text-secondary mb-2">When the AI Model is Changed:</label>
+                                    <label className="block text-sm font-medium text-secondary mb-2">When an AI Model is Changed:</label>
                                     <div className="flex gap-4">
                                         <button
                                             onClick={() => {
