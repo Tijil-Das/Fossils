@@ -79,6 +79,24 @@ document.addEventListener('DOMContentLoaded', () => {
                 localStorage.setItem('orbitSidebarOpen', isOpen);
             });
         });
+
+        // Tutorial menu toggle
+        const tutorialToggle = document.getElementById('tutorial-menu-toggle');
+        const tutorialSubmenu = document.getElementById('tutorial-submenu');
+        
+        if (tutorialToggle && tutorialSubmenu) {
+            tutorialToggle.addEventListener('click', (e) => {
+                e.preventDefault();
+                const isCollapsed = tutorialSubmenu.classList.contains('collapsed');
+                if (isCollapsed) {
+                    tutorialSubmenu.classList.remove('collapsed');
+                    if (typeof navigateTo === 'function') navigateTo('tutorial-overview.html');
+                    else window.location.href = 'tutorial-overview.html';
+                } else {
+                    tutorialSubmenu.classList.add('collapsed');
+                }
+            });
+        }
     }
 });
 

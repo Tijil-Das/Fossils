@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analytics – Tutorial – Orbit</title>
+    <meta name="robots" content="index, follow">
+    <link rel="stylesheet" href="assets/css/style.css">
+</head>
+
+<body>
+    <script>
+        const savedState = localStorage.getItem('orbitSidebarOpen');
+        if (savedState === 'true' || (savedState === null && window.innerWidth >= 1024)) {
+            document.body.classList.add('sidebar-open');
+        }
+    </script>
+    <nav class="navbar">
+        <div class="container">
+            <div class="nav-brand">
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    <button class="sidebar-toggle-btn" aria-label="Open Sidebar">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+                    </button>
+                    <a href="index.html" class="brand-container">
+                        <img src="assets/images/Orbit_Logo(512x512).png" alt="Orbit Logo" class="brand-logo-img">
+                        <span class="logo">Orbit</span>
+                    </a>
+                </div>
+            </div>
+            <ul class="nav-links">
+                <li><a href="index.html">Home</a></li>
+                <li><a href="index.html#download" class="nav-cta">Download</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <main id="app-content">
+    <div class="content-page" style="padding: 10rem 2rem 10rem; max-width: 800px; margin: 0 auto; text-align: center; min-height: 60vh;">
+        <h1 style="font-size: 2.5rem; margin-bottom: 1rem;">Analytics</h1>
+        <p style="color: var(--text-secondary); font-size: 1.125rem;">Nothing yet</p>
+    </div>
+    </main>
+
+    <footer class="footer">
+        <div class="container">
+            <div class="footer-content">
+                <div class="footer-brand">
+                    <div class="brand-container">
+                        <img src="assets/images/Orbit_Logo(512x512).png" alt="Orbit Logo" class="brand-logo-img">
+                        <span class="logo">Orbit</span>
+                    </div>
+                    <p>Study Smarter. Stay in Orbit.</p>
+                </div>
+                <div class="footer-links">
+                    <h4>Legal</h4>
+                    <ul>
+                        <li><a href="privacy.html">Privacy Policy</a></li>
+                        <li><a href="contact.html">Contact</a></li>
+                        <li><a href="terms.html">Terms & Conditions</a></li>
+                        <li><a href="license.html">License</a></li>
+                    </ul>
+                </div>
+                <div class="footer-links">
+                    <h4>Resources</h4>
+                    <ul>
+                        <li><a href="index.html#download">Download</a></li>
+                        <li><a href="tutorial.html">Tutorial</a></li>
+                        <li><a href="index.html#features">Features</a></li>
+                        <li><a href="index.html#why-orbit">Why Orbit</a></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="footer-bottom">
+                <p><i>Copyright &copy; 2026 Orbit. All rights reserved.</i></p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Sidebar Overlay -->
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <span class="logo">Orbit</span>
+            <button class="close-sidebar-btn" id="closeSidebarBtn" aria-label="Close Sidebar">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+        <nav class="sidebar-nav">
+            <ul>
+                <li><a href="index.html">Home</a></li>
+                <li><a href="changelog.html">Changelog</a></li>
+                <li><a href="#" id="tutorial-menu-toggle">Tutorial</a>
+                    <ul id="tutorial-submenu">
+                        <li><a href="tutorial-overview.html">Overview</a></li>
+                        <li><a href="tutorial-notes.html">Notes</a></li>
+                        <li><a href="tutorial-ai-chat-bot.html">AI Chat-Bot</a></li>
+                        <li><a href="tutorial-library.html">Library</a></li>
+                        <li><a href="tutorial-music.html">Music</a></li>
+                        <li><a href="tutorial-study.html">Study</a></li>
+                        <li><a href="tutorial-planner.html">Planner</a></li>
+                        <li><a href="tutorial-analytics.html">Analytics</a></li>
+                        <li><a href="tutorial-syllabus.html">Syllabus</a></li>
+                        <li><a href="tutorial-settings.html">Settings</a></li>
+                    </ul>
+                </li>
+                <li><a href="user-opinion.html">User Reviews</a></li>
+                <li><a href="terms.html">Terms of Service</a></li>
+                <li><a href="privacy.html">Privacy Policy</a></li>
+                <li><a href="license.html">License</a></li>
+                <li><a href="contact.html">Contact</a></li>
+            </ul>
+        </nav>
+    </aside>
+
+    <script src="assets/js/main.js"></script>
+</body>
+</html>

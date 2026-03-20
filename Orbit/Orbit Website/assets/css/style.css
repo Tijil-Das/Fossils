@@ -578,6 +578,33 @@ body.sidebar-open .sidebar {
     border-left-color: var(--accent-primary);
 }
 
+#tutorial-submenu {
+    transition: max-height 0.3s ease, opacity 0.3s ease, margin 0.3s ease;
+    overflow: hidden;
+    max-height: 500px;
+    opacity: 1;
+}
+
+#tutorial-submenu.collapsed {
+    max-height: 0;
+    opacity: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+.sidebar-nav ul ul {
+    margin-left: 1.5rem;
+    margin-top: 0.25rem;
+    margin-bottom: 0.5rem;
+}
+
+.sidebar-nav ul ul li a {
+    font-size: 1rem;
+    padding: 0.4rem 1rem;
+    margin-bottom: 0.125rem;
+    font-weight: 400;
+}
+
 /* ===== RESPONSIVE ===== */
 @media (max-width: 768px) {
     .nav-links {
