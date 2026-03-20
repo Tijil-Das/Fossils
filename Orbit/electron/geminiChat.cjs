@@ -90,15 +90,19 @@ function saveCurrentSession(sessionId, tokenCount = 0, overrideTitle = null) {
     const history = entry?.history || [];
     if (!history.length) return;
 
-    const firstUser = history.find(m => m.role === 'user');
-    const rawTitle = overrideTitle || firstUser?.parts?.find(p => p.text)?.text || 'Untitled chat';
+    const existing = db.listSessions().find(s => s.id === sessionId);
+
+    let rawTitle = overrideTitle;
+    if (!rawTitle) {
+        const firstUser = history.find(m => m.role === 'user');
+        const firstUserText = firstUser?.parts?.find(p => p.text)?.text;
+        rawTitle = firstUserText || existing?.title || 'Untitled chat';
+    }
     const title = rawTitle.length > 60 ? rawTitle.slice(0, 57) + '\u2026' : rawTitle;
     const now = new Date().toISOString();
     const model = getActiveModel();
     const provider = getActiveProvider();
     const msgCount = history.filter(m => m.role === 'user').length;
-
-    const existing = db.listSessions().find(s => s.id === sessionId);
 
     db.saveSession({
         id: sessionId,
