@@ -90,6 +90,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
     const [showModelDropdown, setShowModelDropdown] = useState(false);
     const [isCheckingModels, setIsCheckingModels] = useState(false);
     const [modelSearch, setModelSearch] = useState('');
+    const [modelCategory, setModelCategory] = useState('All');
     const modelsFetchedRef = useRef(false); // fetch once per component mount
     const modelSearchRef = useRef(null);
 
@@ -723,9 +724,28 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                 mistral:   { name: 'Mistral AI',       logo: '/mistralai.png' },
                                 openrouter:{ name: 'OpenRouter',       logo: '/openrouter.png' },
                             };
+                            // Filter available models based on selected category before processing fuzzy search and grouping
+                            let categoryFilteredModels = availableModels;
+                            if (modelCategory !== 'All') {
+                                categoryFilteredModels = availableModels.filter(m => {
+                                    switch (modelCategory) {
+                                        case 'Web Search': return !!m.webSearch;
+                                        case 'Input: Image': return !!m.mediaImageIn;
+                                        case 'Input: Audio': return typeof m.mediaOtherIn === 'string' && m.mediaOtherIn.includes('Audio');
+                                        case 'Input: Video': return typeof m.mediaOtherIn === 'string' && m.mediaOtherIn.includes('Video');
+                                        case 'Input: Others': return !!m.mediaOtherIn && (typeof m.mediaOtherIn !== 'string' || (!m.mediaOtherIn.includes('Audio') && !m.mediaOtherIn.includes('Video')));
+                                        case 'Output: Image': return !!m.mediaImageOut;
+                                        case 'Output: Audio': return typeof m.mediaOtherOut === 'string' && m.mediaOtherOut.includes('Audio');
+                                        case 'Output: Video': return typeof m.mediaOtherOut === 'string' && m.mediaOtherOut.includes('Video');
+                                        case 'Output: Others': return !!m.mediaOtherOut && (typeof m.mediaOtherOut !== 'string' || (!m.mediaOtherOut.includes('Audio') && !m.mediaOtherOut.includes('Video')));
+                                        default: return true;
+                                    }
+                                });
+                            }
+
                             // Build ordered list of providers that have models
                             const grouped = {};
-                            for (const m of availableModels) {
+                            for (const m of categoryFilteredModels) {
                                 const p = m.provider || 'gemini';
                                 if (!grouped[p]) grouped[p] = [];
                                 grouped[p].push(m);
@@ -751,35 +771,61 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                 return qi === q.length ? (score / t.length) * 40 : 0;
                             };
                             const searchResults = searchQuery
-                                ? availableModels
-                                    .map(m => ({
-                                        ...m,
-                                        _score: Math.max(
+                                ? categoryFilteredModels
+                                    .map(m => {
+                                        let baseScore = Math.max(
                                             fuzzyScore(m.displayName || m.id, searchQuery),
                                             fuzzyScore(m.id, searchQuery),
                                             fuzzyScore((PROVIDER_META[m.provider] || {}).name || m.provider, searchQuery)
-                                        )
-                                    }))
+                                        );
+
+                                        // Smart Attribute Boosting
+                                        if (baseScore === 0) {
+                                            const attrs = [];
+                                            if (m.supportsVision || m.mediaImageIn) attrs.push('vision', 'image', 'picture');
+                                            if (typeof m.mediaOtherIn === 'string' && m.mediaOtherIn.includes('Audio')) attrs.push('audio', 'voice', 'sound', 'listen');
+                                            if (typeof m.mediaOtherIn === 'string' && m.mediaOtherIn.includes('Video')) attrs.push('video');
+                                            if (m.webSearch) attrs.push('search', 'web', 'internet', 'online', 'google');
+                                            
+                                            // Context matching like '128k'
+                                            if (m.inputTokenLimit) {
+                                                const kVal = Math.floor(m.inputTokenLimit / 1000) + 'k';
+                                                const mVal = (m.inputTokenLimit / 1000000).toFixed(1).replace('.0', '') + 'm';
+                                                attrs.push(kVal, mVal, 'context', 'memory');
+                                            }
+                                            
+                                            // Semantic speed/size synonyms
+                                            const idLower = m.id.toLowerCase();
+                                            if (idLower.includes('flash') || idLower.includes('haiku') || idLower.includes('mini') || idLower.includes('lite') || idLower.includes('8b') || idLower.includes('7b') || idLower.includes('1.5b') || idLower.includes('3b')) {
+                                                attrs.push('fast', 'small', 'quick', 'cheap');
+                                            }
+                                            if (idLower.includes('pro') || idLower.includes('opus') || idLower.includes('large') || idLower.includes('70b') || idLower.includes('72b') || idLower.includes('max') || idLower.includes('sonnet')) {
+                                                attrs.push('large', 'smart', 'best', 'huge', 'capable', 'code', 'coding');
+                                            }
+                                            
+                                            if (attrs.some(a => a === searchQuery || a.includes(searchQuery) || searchQuery.includes(a))) {
+                                                baseScore = 50; // Semantic fallback score
+                                            }
+                                        }
+
+                                        return { ...m, _score: baseScore };
+                                    })
                                     .filter(m => m._score > 0)
-                                    .sort((a, b) => b._score - a._score)
+                                    .sort((a, b) => (b._score - a._score) || (b.inputTokenLimit || 0) - (a.inputTokenLimit || 0)) // Also sort large contexts if score is equal
                                 : null;
 
-                            let dropdownWidth = 320;
+                            let dropdownWidth = undefined; // Auto size
                             if (searchResults) {
                                 dropdownWidth = 440;
-                            } else if (orderedProviders.length === 1) {
-                                dropdownWidth = 320;
-                            } else if (orderedProviders.length === 2) {
-                                dropdownWidth = 185 * 2;
-                            } else {
-                                dropdownWidth = 185 * 2 + 60;
+                            } else if (orderedProviders.length >= 3) {
+                                dropdownWidth = 185 * 2 + 60; // Fixed width to trigger horizontal scroll when 3+
                             }
 
                             return (
                                 <div className="absolute right-0 top-full mt-1 bg-[#18181b] border border-[#3f3f46] rounded-xl shadow-2xl z-50 overflow-hidden"
-                                    style={{ width: dropdownWidth }}>
+                                    style={{ width: dropdownWidth, minWidth: 320, maxWidth: '90vw' }}>
                                     {/* Header with search */}
-                                    <div className="px-3 py-2 border-b border-[#3f3f46] flex items-center gap-2 flex-none bg-[#18181b]">
+                                    <div className="px-3 py-2 border-b border-[#3f3f46] flex flex-wrap sm:flex-nowrap items-center gap-2 flex-none bg-[#18181b]">
                                         <p className="text-[11px] text-[#a1a1aa] font-medium uppercase tracking-wider flex-none">
                                             {isCheckingModels ? 'Checking…' : 'Model'}
                                         </p>
@@ -789,9 +835,20 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                             value={modelSearch}
                                             onChange={e => setModelSearch(e.target.value)}
                                             placeholder="Search models…"
-                                            className="flex-1 bg-[#27272a] border border-[#3f3f46] rounded-lg px-2.5 py-1 text-[12px] text-[#e4e4e7] placeholder-[#71717a] outline-none focus:border-[#52525b] transition-colors"
+                                            className="flex-1 min-w-[80px] bg-[#27272a] border border-[#3f3f46] rounded-lg px-2.5 py-1 text-[12px] text-[#e4e4e7] placeholder-[#71717a] outline-none focus:border-[#52525b] transition-colors"
                                         />
-                                        <div className="flex items-center gap-1.5 flex-none">
+                                        <div className="flex-none">
+                                            <select
+                                                value={modelCategory}
+                                                onChange={e => setModelCategory(e.target.value)}
+                                                className="w-auto bg-[#27272a] border border-[#3f3f46] rounded-lg px-2 py-1 text-[11px] text-[#e4e4e7] outline-none focus:border-[#52525b] transition-colors cursor-pointer"
+                                            >
+                                                {["All", "Web Search", "Input: Image", "Input: Audio", "Input: Video", "Input: Others", "Output: Image", "Output: Audio", "Output: Video", "Output: Others"].map(cat => (
+                                                    <option key={cat} value={cat}>{cat === "All" ? "Category: All" : cat}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 flex-none ml-auto">
                                             {!isCheckingModels && (
                                                 <button
                                                     title="Re-check model availability"
@@ -828,8 +885,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                             }
                                                         }).finally(() => setIsCheckingModels(false));
                                                     }}
-                                                    className="text-[#71717a] hover:text-[#e4e4e7] transition-colors"
-                                                ><RefreshCw size={10} /></button>
+                                                    className="bg-zinc-700/50 hover:bg-zinc-600/50 text-[#a1a1aa] hover:text-[#e4e4e7] transition-colors p-1.5 rounded-md flex items-center justify-center border border-zinc-600/30"
+                                                ><RefreshCw size={12} /></button>
                                             )}
                                             {isCheckingModels && (
                                                 <div className="w-3 h-3 border border-white/30 border-t-white/70 rounded-full animate-spin" />
@@ -884,8 +941,9 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                     {orderedProviders.map(providerId => {
                                                         const meta = PROVIDER_META[providerId] || { name: providerId };
                                                         const models = grouped[providerId];
+                                                        const isFixed = orderedProviders.length >= 3;
                                                         return (
-                                                            <div key={providerId} className="flex flex-col bg-[#18181b] flex-none" style={{ width: orderedProviders.length === 1 ? '100%' : 185 }}>
+                                                            <div key={providerId} className="flex flex-col bg-[#18181b] flex-none" style={{ width: isFixed ? 185 : 'auto', minWidth: 140, maxWidth: 280 }}>
                                                                 {/* Provider header */}
                                                                 <div className="px-3 py-2.5 flex items-center justify-center border-b border-[#27272a] flex-none relative bg-[#1f1f22]">
                                                                     <div className="flex items-center justify-center gap-1.5 min-w-0">
