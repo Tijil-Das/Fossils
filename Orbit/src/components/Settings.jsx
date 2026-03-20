@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot } from 'lucide-react';
+import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
 
 import {
@@ -34,6 +34,8 @@ const Settings = () => {
 
     const [navbarMode, setNavbarModeState] = useState(getNavbarMode);
     const [streakSettings, setStreakSettingsState] = useState(getStreakSettings);
+
+    const [modelChangeAction, setModelChangeAction] = useState('new_chat');
 
     // ─ Orbit AI — multi-provider state (one key per provider simultaneously) ───────────
     const [aiProviderList, setAiProviderList] = useState([]);
@@ -879,7 +881,7 @@ const Settings = () => {
                                         <div className="p-2 bg-blue-500/10 text-blue-400 rounded-lg">
                                             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
                                         </div>
-                                        <h2 className="text-xl font-semibold">Orbit AI</h2>
+                                        <h2 className="text-xl font-semibold">AI Providers</h2>
                                     </div>
                                     {Object.values(providerHasKey).some(Boolean) ? (
                                         <div className="flex items-center gap-1.5 px-2.5 py-1 bg-green-500/10 border border-green-500/20 text-green-400 rounded-full text-xs font-medium">
@@ -1201,6 +1203,45 @@ const Settings = () => {
                                     );
                                 })()}
                             </div>{/* end Orbit AI card */}
+
+                            {/* AI Chat Settings Section */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <div className="flex items-center gap-3 mb-6">
+                                    <div className="p-2 bg-purple-500/10 text-purple-400 rounded-lg">
+                                        <MessageSquare size={18} />
+                                    </div>
+                                    <h2 className="text-xl font-semibold">AI Chat</h2>
+                                </div>
+                                
+                                <div className="space-y-3">
+                                    <label className="block text-sm font-medium text-secondary mb-2">When the AI Model is Changed:</label>
+                                    <div className="flex gap-4">
+                                        <button
+                                            onClick={() => setModelChangeAction('new_chat')}
+                                            className={`flex-1 p-3 rounded-xl border transition-all ${modelChangeAction === 'new_chat' ? 'border-primary bg-primary/10' : 'border-zinc-700 hover:border-zinc-600'}`}
+                                        >
+                                            <div className="flex items-center gap-3">
+                                                <div className={`w-4 h-4 flex items-center justify-center flex-none rounded-full border-2 ${modelChangeAction === 'new_chat' ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
+                                                    {modelChangeAction === 'new_chat' && <Check size={10} strokeWidth={2.5} className="text-white" />}
+                                                </div>
+                                                <span className="text-sm font-medium text-left">Enter a New Chat</span>
+                                            </div>
+                                        </button>
+                                        <button
+                                            onClick={() => setModelChangeAction('keep_context')}
+                                            className={`flex-1 p-3 rounded-xl border transition-all ${modelChangeAction === 'keep_context' ? 'border-primary bg-primary/10' : 'border-zinc-700 hover:border-zinc-600'}`}
+                                        >
+                                            <div className="flex items-center gap-3">
+                                                <div className={`w-4 h-4 flex items-center justify-center flex-none rounded-full border-2 ${modelChangeAction === 'keep_context' ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
+                                                    {modelChangeAction === 'keep_context' && <Check size={10} strokeWidth={2.5} className="text-white" />}
+                                                </div>
+                                                <span className="text-sm font-medium text-left leading-tight">Stay in the Current Chat and Load all previous messages into Context</span>
+                                            </div>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
                         </div>
                     )}
 
