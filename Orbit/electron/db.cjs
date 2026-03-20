@@ -93,14 +93,18 @@ function _initSchema() {
         CREATE INDEX IF NOT EXISTS idx_sess_updated ON sessions(updated_at DESC);
     `);
     
-    // One-time schema migration for 'provider' column if missing
+    // One-time schema migrations for columns added after initial release
     try {
         const tableInfo = _db.prepare("PRAGMA table_info(sessions)").all();
         if (!tableInfo.some(col => col.name === 'provider')) {
             _db.exec("ALTER TABLE sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'gemini'");
             console.log('[DB] Migrated sessions table to include provider column');
         }
-    } catch (e) { console.warn('[DB] Provider column migration failed', e.message); }
+        if (!tableInfo.some(col => col.name === 'context_summary')) {
+            _db.exec('ALTER TABLE sessions ADD COLUMN context_summary TEXT');
+            console.log('[DB] Migrated sessions table to include context_summary column');
+        }
+    } catch (e) { console.warn('[DB] Schema migration failed', e.message); }
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -238,6 +242,17 @@ function updateSessionTokens(sessionId, tokenCount) {
     getDb().prepare('UPDATE sessions SET token_count = ? WHERE id = ?').run(tokenCount, sessionId);
 }
 
+/** Returns the stored context summary string for a session, or null if none. */
+function getSessionSummary(sessionId) {
+    const row = getDb().prepare('SELECT context_summary FROM sessions WHERE id = ?').get(sessionId);
+    return row?.context_summary || null;
+}
+
+/** Persists a generated context summary for a session. */
+function saveSessionSummary(sessionId, summary) {
+    getDb().prepare('UPDATE sessions SET context_summary = ? WHERE id = ?').run(summary || null, sessionId);
+}
+
 /**
  * One-time migration from electron-store JSON sessions to SQLite.
  * Returns the number of sessions migrated.
@@ -268,4 +283,4 @@ function migrateFromStore(storeSessions) {
     return count;
 }
 
-module.exports = { init, saveSession, loadSession, listSessions, deleteSession, renameSession, updateSessionTokens, migrateFromStore };
+module.exports = { init, saveSession, loadSession, listSessions, deleteSession, renameSession, updateSessionTokens, getSessionSummary, saveSessionSummary, migrateFromStore };

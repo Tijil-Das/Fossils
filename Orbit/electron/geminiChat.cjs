@@ -5,12 +5,13 @@ const path = require('path');
 const Store = require('electron-store');
 const keyManager = require('./keyManager.cjs');
 const db = require('./db.cjs');
-const { primeAndSend, sendWithAdaptiveRetry, roughHistoryTokens } = require('./contextPrimer.cjs');
+const activeLearner = require('./activeLearner.cjs');
 const { getProvider, PROVIDER_ORDER, PROVIDERS } = require('./aiProviders.cjs');
 const {
-    trimToTokenBudget, buildVisionContent, geminiHistoryToMessages,
-    parseRetryAfterMs, parseUniversalRateLimitHeaders, generateSessionTitle,
-    roughTokensForMessages,
+    injectContext, summarizeAndTrim,
+    buildVisionContent, geminiHistoryToMessages,
+    parseRetryAfterMs, parseUniversalRateLimitHeaders,
+    buildExponentialBackoff, generateSessionTitle,
 } = require('./universalContext.cjs');
 const { runAgentLoop } = require('./agent/AgentLoop.cjs');
 
@@ -50,8 +51,11 @@ const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const EXCLUDE_MODEL_PATTERNS = ['tts', 'audio', 'imagen', 'veo', 'embedding', 'aqa', 'robotics', 'computer-use', 'nano-banana', 'deep-research'];
 
 // ── In-memory state ───────────────────────────────────────────────────────────
-let conversationHistory = [];
-let currentSessionId = null;
+// Session-scoped history Map: sessionId → { history: [], pendingSummary: bool }
+// Replaces the old single global conversationHistory to eliminate race conditions
+// when multiple chat sessions are open or switching rapidly.
+const sessionHistories = new Map();
+let activeSessionId = null;   // UI convenience hint — read by get-gemini-history only
 let activeAbortController = null; // for stream cancellation
 
 function generateId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -81,23 +85,23 @@ async function getApiKeyForActiveProvider() {
 }
 
 // ── Session persistence (SQLite) ──────────────────────────────────────────────
-function saveCurrentSession(tokenCount = 0, overrideTitle = null) {
-    if (!conversationHistory.length) return;
-    if (!currentSessionId) currentSessionId = generateId();
+function saveCurrentSession(sessionId, tokenCount = 0, overrideTitle = null) {
+    const entry = sessionHistories.get(sessionId);
+    const history = entry?.history || [];
+    if (!history.length) return;
 
-    const firstUser = conversationHistory.find(m => m.role === 'user');
+    const firstUser = history.find(m => m.role === 'user');
     const rawTitle = overrideTitle || firstUser?.parts?.find(p => p.text)?.text || 'Untitled chat';
-    const title = rawTitle.length > 60 ? rawTitle.slice(0, 57) + '…' : rawTitle;
+    const title = rawTitle.length > 60 ? rawTitle.slice(0, 57) + '\u2026' : rawTitle;
     const now = new Date().toISOString();
     const model = getActiveModel();
     const provider = getActiveProvider();
-    const msgCount = conversationHistory.filter(m => m.role === 'user').length;
+    const msgCount = history.filter(m => m.role === 'user').length;
 
-    // Check if session already exists to get its createdAt
-    const existing = db.listSessions().find(s => s.id === currentSessionId);
+    const existing = db.listSessions().find(s => s.id === sessionId);
 
     db.saveSession({
-        id: currentSessionId,
+        id: sessionId,
         title,
         model,
         provider,
@@ -106,7 +110,7 @@ function saveCurrentSession(tokenCount = 0, overrideTitle = null) {
         tokenCount,
         messageCount: msgCount,
         contextWindow: getActiveModelLimit(),
-    }, conversationHistory);
+    }, history);
 }
 
 // ── Daily request self-tracker ────────────────────────────────────────────────
@@ -401,16 +405,25 @@ function setupGeminiChat() {
         _getStore().set('activeModel', modelId);
         _getStore().set('activeModelProvider', provider);
         if (inputTokenLimit != null) _getStore().set('activeModelTokenLimit', inputTokenLimit);
-        // Per-model vision flag (currently populated for Mistral via capabilities API).
-        // null means not set — send path will fall back to providerCfg.supportsVision.
         if (opts?.supportsVision != null) {
             _getStore().set('activeModelSupportsVision', opts.supportsVision);
         } else {
-            _getStore().delete('activeModelSupportsVision'); // clear stale flag on model switch
+            _getStore().delete('activeModelSupportsVision');
         }
         
-        // Only clear history if not preserving (UI sets this to false on manual change)
-        if (!preserveHistory) conversationHistory = [];
+        if (!preserveHistory) {
+            // Hard clear: remove session from Map so new conversation starts fresh
+            if (activeSessionId) {
+                sessionHistories.delete(activeSessionId);
+                activeSessionId = null;
+            }
+        } else if (activeSessionId && sessionHistories.has(activeSessionId)) {
+            // Model switched mid-chat: mark session as needing summary re-evaluation
+            // against the new model's budget on the next message send.
+            const entry = sessionHistories.get(activeSessionId);
+            entry.pendingSummary = true;
+            console.log(`[Chat] Model switched to ${modelId} — session ${activeSessionId} marked for budget re-evaluation`);
+        }
         return { success: true };
     });
 
@@ -760,7 +773,6 @@ function setupGeminiChat() {
                 const raw = await res.text(); let errJson = {};
                 try { errJson = JSON.parse(raw); } catch (_) { }
                 return parseValidationStatus(providerCfg.name, res.status, errJson, raw);
-                return parseValidationStatus(providerCfg.name, res.status, errJson, raw);
 
             } else if (providerCfg.id === 'openrouter') {
                 // OpenRouter blocks /models without proper auth or sometimes returns weird statuses.
@@ -808,24 +820,39 @@ function setupGeminiChat() {
 
 
     // ── Token counting ─────────────────────────────────────────────────────
-    // For Gemini: use the official countTokens API.
-    // For all other providers: use rough char-based estimate (no API available).
-    ipcMain.handle('count-gemini-tokens', async (_, { text = '', attachments = [] } = {}) => {
+    // For Gemini: use the official countTokens API (exact).
+    // For all other providers: use the Active Learner's estimated ratio.
+    ipcMain.handle('count-gemini-tokens', async (_, { text = '', attachments = [], sessionId } = {}) => {
         const provider = getActiveProvider();
+        const sid = sessionId || activeSessionId;
+        const history = (sid && sessionHistories.get(sid)?.history) || [];
         if (provider === 'gemini') {
             try {
                 const apiKey = await getApiKey(); const model = getActiveModel();
                 const extraParts = buildUserParts(text, attachments);
-                const contents = extraParts.length > 0 ? [...conversationHistory, { role: 'user', parts: extraParts }] : conversationHistory;
+                const contents = extraParts.length > 0 ? [...history, { role: 'user', parts: extraParts }] : history;
                 const res = await fetch(`${GEMINI_API_BASE}/models/${model}:countTokens?key=${apiKey}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents }) });
                 const data = await res.json();
-                return { totalTokens: data.totalTokens || 0, exact: true };
-            } catch (e) { return { totalTokens: roughHistoryTokens(conversationHistory), exact: false }; }
+                const count = data.totalTokens || 0;
+                // Feed this exact count to the learner as a pre-call sample
+                const charLen = JSON.stringify(contents).length;
+                if (count > 0) activeLearner.learn(model, { promptTokens: count, charLength: charLen });
+                return { totalTokens: count, exact: true };
+            } catch (e) {
+                // Rough estimate fallback using learner ratio
+                const model = getActiveModel();
+                const charLen = JSON.stringify(history).length;
+                const est = activeLearner.estimateTokens(model, charLen);
+                return { totalTokens: est ?? 0, exact: false };
+            }
         }
-        // Non-Gemini: rough estimate
+        // Non-Gemini: estimate using learner ratio
+        const model = getActiveModel();
         const extraParts = buildUserParts(text, attachments);
-        const extra = extraParts.length > 0 ? [{ role: 'user', parts: extraParts }] : [];
-        return { totalTokens: roughHistoryTokens([...conversationHistory, ...extra]), exact: false };
+        const fullHistory = extraParts.length > 0 ? [...history, { role: 'user', parts: extraParts }] : history;
+        const charLen = JSON.stringify(fullHistory).length;
+        const est = activeLearner.estimateTokens(model, charLen);
+        return { totalTokens: est ?? 0, exact: false };
     });
 
     ipcMain.handle('start-gemini-chat', async () => {
@@ -857,11 +884,19 @@ function setupGeminiChat() {
             try {
                 const apiKey = await getApiKey();
                 const model = getActiveModel();
-                const inputTokenLimit = getActiveModelLimit();
 
                 const text = typeof payload === 'string' ? payload : (payload.text || '');
                 const attachments = typeof payload === 'object' && payload.attachments ? payload.attachments : [];
                 const useWebSearch = typeof payload === 'object' && !!payload.useWebSearch;
+                const sessionId = (typeof payload === 'object' && payload.sessionId) || activeSessionId || generateId();
+
+                // Ensure session entry exists
+                if (!sessionHistories.has(sessionId)) {
+                    sessionHistories.set(sessionId, { history: [], pendingSummary: false });
+                }
+                activeSessionId = sessionId;
+                const entry = sessionHistories.get(sessionId);
+                let history = entry.history;
 
                 const supportsSystemInstruction = !model.startsWith('gemma');
                 const effectiveText = supportsSystemInstruction ? text : `${SYSTEM_INSTRUCTION}\n\n${text}`;
@@ -870,67 +905,109 @@ function setupGeminiChat() {
                 const systemInstruction = supportsSystemInstruction
                     ? { parts: [{ text: SYSTEM_INSTRUCTION }] } : null;
 
-                // Progress/retry handler for the primer
-                const onProgress = (step, total, phase, retryInfo) => {
-                    if (phase === 'priming' || phase === 'sending') {
-                        send('gemini-priming-progress', { step, total, phase });
-                    } else if (phase === 'retry') {
-                        send('gemini-priming-retry', retryInfo);
-                    }
-                };
-
                 // Set up cancellation controller for this request
                 activeAbortController = new AbortController();
                 const { signal } = activeAbortController;
 
-                const result = await primeAndSend({
-                    conversationHistory,
-                    newUserParts: userParts,
-                    model, apiKey, inputTokenLimit,
-                    systemInstruction,
-                    tools: useWebSearch ? [{ google_search: {} }] : null,
-                    generationConfig: { temperature: 0.7, maxOutputTokens: 8192 },
-                    baseUrl: GEMINI_API_BASE,
-                    onProgress,
-                    signal,
-                });
+                // 1) Pre-call: exact token count for current history + new message
+                let preCallTokens = 0;
+                try {
+                    const contentsForCount = [...history, { role: 'user', parts: userParts }];
+                    const countRes = await fetch(
+                        `${GEMINI_API_BASE}/models/${model}:countTokens?key=${apiKey}`,
+                        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: contentsForCount }) }
+                    );
+                    const countData = await countRes.json();
+                    preCallTokens = countData.totalTokens || 0;
+                    // Feed to learner immediately (pre-call sample)
+                    const charLen = JSON.stringify(contentsForCount).length;
+                    if (preCallTokens > 0) activeLearner.learn(model, { promptTokens: preCallTokens, charLength: charLen });
+                    send('gemini-token-count-update', { count: preCallTokens, exact: true });
+                } catch (_) { }
 
-                // Surface structured errors from the primer/retry engine
-                if (result.error) {
-                    const structured = friendlyApiError(result.error.code, result.error.json, result.error.raw);
+                // 2) Context management: inject (trim) or summarize if over budget
+                const { safeInputBudget, confidence } = activeLearner.getEffectiveLimit(model);
+                let inContextCount = null;
+                let primedChunks = 0;
+                let pendingSummary = entry.pendingSummary;
+
+                if (preCallTokens > safeInputBudget || pendingSummary) {
+                    // Attempt summarization first, fall back to hard trim
+                    const storedSummary = db.getSessionSummary(sessionId);
+                    const needNewSummary = preCallTokens > safeInputBudget || pendingSummary;
+                    if (needNewSummary) {
+                        send('gemini-priming-progress', { step: 1, total: 1, phase: 'priming' });
+                        const { trimmedHistory, summaryText } = await summarizeAndTrim({
+                            modelId: model, apiKey, history,
+                            budget: safeInputBudget,
+                            format: 'gemini', geminiApiBase: GEMINI_API_BASE,
+                        });
+                        if (summaryText) db.saveSessionSummary(sessionId, summaryText);
+                        entry.history = trimmedHistory;
+                        entry.pendingSummary = false;
+                        history = trimmedHistory;
+                        inContextCount = trimmedHistory.length + 2;
+                        primedChunks = 1;
+                    }
+                }
+
+                send('gemini-priming-done', { inContextCount, primedChunks });
+
+                // 3) Build final contents: system prompt's context_summary prepended if available
+                const storedSummary = db.getSessionSummary(sessionId);
+                const effectiveHistory = storedSummary
+                    ? [{ role: 'user', parts: [{ text: `[Context Summary from earlier in this conversation]\n${storedSummary}` }] }, { role: 'model', parts: [{ text: 'Understood, I have that context.' }] }, ...history]
+                    : history;
+                const contents = [...effectiveHistory, { role: 'user', parts: userParts }];
+
+                // 4) Send to Gemini API
+                const body = {
+                    contents,
+                    ...(systemInstruction && { systemInstruction }),
+                    ...(useWebSearch && { tools: [{ google_search: {} }] }),
+                    generationConfig: { temperature: 0.7, maxOutputTokens: 8192 },
+                };
+
+                const response = await fetch(
+                    `${GEMINI_API_BASE}/models/${model}:streamGenerateContent?alt=sse&key=${apiKey}`,
+                    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }
+                );
+
+                if (!response.ok) {
+                    const rawText = await response.text();
+                    let errJson = {};
+                    try { errJson = JSON.parse(rawText); } catch (_) { }
+                    // Record overflow for future budget learning
+                    if (response.status === 400 && /token|context|limit|too.*long/i.test(errJson?.error?.message || '')) {
+                        if (preCallTokens > 0) activeLearner.recordOverflow(model, preCallTokens);
+                    }
+                    const structured = friendlyApiError(response.status, errJson, rawText);
                     send('gemini-chat-error', structured);
                     return;
                 }
 
-                const { response, inContextCount, primedChunks } = result;
-
-                // Emit priming-done before streaming so the frontend can update context boundary
-                send('gemini-priming-done', { inContextCount, primedChunks });
-
-                // Quota headers (captured before body is consumed)
+                // Quota headers
                 const quota = parseRateLimitHeaders(response);
                 const dailyCount = incrementDailyRequests();
                 send('gemini-quota-update', quota ? { ...quota, localDailyCount: dailyCount } : { source: 'local', localDailyCount: dailyCount });
 
-                // Stream the response
+                // 5) Stream the response
                 const reader = response.body.getReader();
                 const decoder = new TextDecoder();
                 let fullResponse = '';
                 let groundingSources = [];
                 const thinkStripper = new ThinkStripper();
-
                 let streamBuffer = '';
+                let isFirstExchange = history.length === 0;
 
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) break;
                     streamBuffer += decoder.decode(value, { stream: true });
-                    
                     let newlineIdx;
                     while ((newlineIdx = streamBuffer.indexOf('\n')) !== -1) {
                         const line = streamBuffer.slice(0, newlineIdx);
                         streamBuffer = streamBuffer.slice(newlineIdx + 1);
-                        
                         if (!line.startsWith('data: ')) continue;
                         const jsonStr = line.slice(6).trim();
                         if (!jsonStr || jsonStr === '[DONE]') continue;
@@ -951,33 +1028,52 @@ function setupGeminiChat() {
                         } catch (_) { }
                     }
                 }
-                // Flush any remainder (e.g. partial buffer at end of stream)
                 const geminiFlush = thinkStripper.flush();
                 if (geminiFlush) send('gemini-chat-chunk', { text: geminiFlush, isDone: false });
 
-                // Append to full history (always store everything)
-                conversationHistory.push(
+                // 6) Append response to session history in Map
+                entry.history.push(
                     { role: 'user', parts: buildUserParts(text, attachments) },
                     { role: 'model', parts: [{ text: fullResponse }] }
                 );
 
-                // Count tokens and persist session
-                let sessionTokenCount = 0;
+                // 7) Post-call: exact token count for updated history (feeds learner again)
+                let sessionTokenCount = preCallTokens;
                 try {
-                    const countRes = await fetch(`${GEMINI_API_BASE}/models/${model}:countTokens?key=${apiKey}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: conversationHistory }) });
-                    const countData = await countRes.json();
-                    sessionTokenCount = countData.totalTokens || 0;
-                    send('gemini-token-count-update', sessionTokenCount);
+                    const countRes2 = await fetch(
+                        `${GEMINI_API_BASE}/models/${model}:countTokens?key=${apiKey}`,
+                        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: entry.history }) }
+                    );
+                    const countData2 = await countRes2.json();
+                    sessionTokenCount = countData2.totalTokens || 0;
+                    // Post-call learn — refines the ratio with the full updated history
+                    const charLen2 = JSON.stringify(entry.history).length;
+                    if (sessionTokenCount > 0) activeLearner.learn(model, { promptTokens: sessionTokenCount, charLength: charLen2 });
+                    send('gemini-token-count-update', { count: sessionTokenCount, exact: true });
                 } catch (_) { }
 
-                saveCurrentSession(sessionTokenCount);
+                // 8) Auto session title after first exchange
+                if (isFirstExchange && fullResponse) {
+                    // Use a lightweight non-streaming Gemini call via generateSessionTitle
+                    // We pass a minimal providerCfg-like object (Gemini path ignores format/baseURL)
+                    const geminiProviderFake = { format: 'gemini', baseURL: GEMINI_API_BASE, defaultModel: model };
+                    generateSessionTitle(geminiProviderFake, apiKey, text, fullResponse)
+                        .then(t => {
+                            if (t) {
+                                saveCurrentSession(sessionId, sessionTokenCount, t);
+                                send('gemini-session-title-update', { sessionId, title: t });
+                            }
+                        })
+                        .catch(() => { });
+                }
+
+                saveCurrentSession(sessionId, sessionTokenCount);
                 activeAbortController = null;
                 send('gemini-chat-chunk', { text: '', isDone: true, sources: groundingSources });
 
             } catch (error) {
                 activeAbortController = null;
                 console.error('[Gemini] Streaming error:', error);
-                // If the user cancelled, send a clean cancellation event instead of an error
                 if (error.name === 'AbortError') {
                     send('gemini-chat-chunk', { text: '', isDone: true, cancelled: true });
                     return;
@@ -1003,15 +1099,42 @@ function setupGeminiChat() {
             const text = typeof payload === 'string' ? payload : (payload.text || '');
             const attachments = typeof payload === 'object' && payload.attachments ? payload.attachments : [];
             const useWebSearch = typeof payload === 'object' && !!payload.useWebSearch;
-            const isFirstExchange = conversationHistory.length === 0;
+            const sessionId = (typeof payload === 'object' && payload.sessionId) || activeSessionId || generateId();
 
-            // 1) Context trimming — drop oldest pairs until history fits token budget
-            const systemTokens = Math.ceil(SYSTEM_INSTRUCTION.length / 3.5) + 8;
-            const newMsgTokens = Math.ceil(text.length / 3.5) + 8;
-            const tokenBudget = Math.floor(inputTokenLimit * 0.85);
+            // Ensure session entry exists in Map
+            if (!sessionHistories.has(sessionId)) {
+                sessionHistories.set(sessionId, { history: [], pendingSummary: false });
+            }
+            activeSessionId = sessionId;
+            const entry = sessionHistories.get(sessionId);
 
-            let { messages: historyMessages, wasTrimmed, keptCount, totalCount } =
-                trimToTokenBudget(conversationHistory, systemTokens, newMsgTokens, tokenBudget);
+            const isFirstExchange = entry.history.length === 0;
+
+            // 1) Context injection — trim oldest pairs until history fits budget
+            const modelVision = getActiveModelVision();
+            const effectiveSupportsVision = modelVision !== null ? modelVision : providerCfg.supportsVision;
+            const newUserParts = buildUserParts(text, attachments);
+
+            // Check for pending summary from model switch
+            if (entry.pendingSummary) {
+                send('gemini-priming-progress', { step: 1, total: 1, phase: 'priming' });
+                const { trimmedHistory, summaryText } = await summarizeAndTrim({
+                    modelId: model, apiKey, providerCfg, history: entry.history,
+                    budget: activeLearner.getEffectiveLimit(model).safeInputBudget,
+                    format: providerCfg.format || 'openai',
+                });
+                if (summaryText) db.saveSessionSummary(sessionId, summaryText);
+                entry.history = trimmedHistory;
+                entry.pendingSummary = false;
+            }
+
+            const { historyMessages, wasTrimmed, keptCount, totalCount } = injectContext({
+                modelId: model,
+                history: entry.history,
+                newUserParts,
+                format: providerCfg.format || 'openai',
+                supportsVision: effectiveSupportsVision,
+            });
 
             send('gemini-priming-done', {
                 inContextCount: wasTrimmed ? keptCount + 2 : null,
@@ -1019,10 +1142,6 @@ function setupGeminiChat() {
             });
 
             // 2) Build user content (with vision attachments if supported)
-            // Per-model vision support: prefer the model-level flag (set for Mistral via API)
-            // and fall back to the blanket provider-level flag for all other providers.
-            const modelVision = getActiveModelVision();
-            const effectiveSupportsVision = modelVision !== null ? modelVision : providerCfg.supportsVision;
             const userContent = buildVisionContent(text, attachments, providerCfg.format, effectiveSupportsVision);
 
             let fullResponse = '';
@@ -1030,6 +1149,7 @@ function setupGeminiChat() {
 
             // 3) Retry loop: handles 429 rate-limit and context-overflow 400s
             const MAX_RETRIES = 3;
+            let currentHistoryMessages = historyMessages;
             for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
                 activeAbortController = new AbortController();
                 const { signal } = activeAbortController;
@@ -1047,7 +1167,7 @@ function setupGeminiChat() {
                         body: JSON.stringify({
                             model,
                             system: SYSTEM_INSTRUCTION,
-                            messages: [...historyMessages, { role: 'user', content: userContent }],
+                            messages: [...currentHistoryMessages, { role: 'user', content: userContent }],
                             max_tokens: 8192,
                             stream: true,
                         }),
@@ -1066,7 +1186,7 @@ function setupGeminiChat() {
                         model,
                         messages: [
                             { role: 'system', content: SYSTEM_INSTRUCTION },
-                            ...historyMessages,
+                            ...currentHistoryMessages,
                             { role: 'user', content: userContent },
                         ],
                         stream: true,
@@ -1092,26 +1212,33 @@ function setupGeminiChat() {
                     let errJson = {};
                     try { errJson = JSON.parse(raw); } catch (_) { }
 
-                    // 429 — wait Retry-After and retry
+                    // 429 — wait exponential backoff and retry
                     if (res.status === 429 && attempt < MAX_RETRIES - 1) {
-                        const waitMs = parseRetryAfterMs(res, errJson);
+                        const waitMs = parseRetryAfterMs(res, errJson) ?? buildExponentialBackoff(attempt);
                         send('gemini-priming-retry', { attempt: attempt + 1, waitMs, reason: 'rate_limit' });
                         await new Promise(r => setTimeout(r, waitMs));
                         continue;
                     }
 
-                    // Context overflow — tighten trim and retry
+                    // Context overflow — record overflow, tighten via injectContext and retry
                     const errMsg = (errJson?.error?.message || errJson?.message || raw || '').toLowerCase();
                     const isOverflow = res.status === 400 && (
                         errMsg.includes('context') || errMsg.includes('token') ||
                         errMsg.includes('length') || errMsg.includes('too long')
                     );
-                    if (isOverflow && historyMessages.length >= 2 && attempt < MAX_RETRIES - 1) {
-                        const tighter = trimToTokenBudget(
-                            conversationHistory, systemTokens, newMsgTokens,
-                            Math.floor(tokenBudget * (0.7 - attempt * 0.1))
-                        );
-                        historyMessages = tighter.messages;
+                    if (isOverflow && currentHistoryMessages.length >= 2 && attempt < MAX_RETRIES - 1) {
+                        // Record overflow and shrink budget so future calls are safer
+                        const estTokens = activeLearner.estimateTokens(model, JSON.stringify(currentHistoryMessages).length);
+                        if (estTokens) activeLearner.recordOverflow(model, estTokens);
+                        activeLearner.shrinkBudget(model);
+                        // Re-inject with the now-reduced budget
+                        const retry = injectContext({
+                            modelId: model, history: entry.history,
+                            newUserParts: buildUserParts(text, attachments),
+                            format: providerCfg.format || 'openai',
+                            supportsVision: effectiveSupportsVision,
+                        });
+                        currentHistoryMessages = retry.historyMessages;
                         send('gemini-priming-retry', { attempt: attempt + 1, waitMs: 0, reason: 'context_overflow' });
                         continue;
                     }
@@ -1221,21 +1348,23 @@ function setupGeminiChat() {
                 break; // success — exit retry loop
             }
 
-            // 6) Store in history (Gemini format, including attachments)
+            // 6) Store in history Map (Gemini format, including attachments)
             const userParts = [
                 ...(text ? [{ text }] : []),
                 ...attachments.map(a => ({ inline_data: { mime_type: a.mimeType, data: a.data } })),
             ];
-            conversationHistory.push(
+            entry.history.push(
                 { role: 'user', parts: userParts },
                 { role: 'model', parts: [{ text: fullResponse }] }
             );
 
-            // 7) Token count (real if available, else rough)
+            // 7) Token count — feed real usage into learner for future budget estimates
             const isExact = realTokenCount > 0;
-            const finalTokenCount = isExact
-                ? realTokenCount
-                : roughHistoryTokens(conversationHistory);
+            const finalTokenCount = isExact ? realTokenCount : 0;
+            if (isExact) {
+                const charLen = JSON.stringify(entry.history).length;
+                activeLearner.learn(model, { promptTokens: realTokenCount, charLength: charLen });
+            }
             send('gemini-token-count-update', { count: finalTokenCount, exact: isExact });
 
             // 8) Auto session title — cheap non-streaming call after first exchange
@@ -1243,14 +1372,14 @@ function setupGeminiChat() {
                 generateSessionTitle(providerCfg, apiKey, text, fullResponse)
                     .then(t => {
                         if (t) {
-                            saveCurrentSession(finalTokenCount, t);
-                            send('gemini-session-title-update', { sessionId: currentSessionId, title: t });
+                            saveCurrentSession(sessionId, finalTokenCount, t);
+                            send('gemini-session-title-update', { sessionId, title: t });
                         }
                     })
                     .catch(() => { });
             }
 
-            saveCurrentSession(finalTokenCount);
+            saveCurrentSession(sessionId, finalTokenCount);
             send('gemini-chat-chunk', { text: '', isDone: true, sources: [] });
 
         } catch (error) {
@@ -1268,32 +1397,34 @@ function setupGeminiChat() {
         }
     });
 
-    // ── Get in-memory history ──────────────────────────────────────────────
-    ipcMain.handle('get-gemini-history', async () =>
-        conversationHistory.map(msg => ({
+    // ── Get in-memory history (UI hint — not concurrent-sensitive) ─────────
+    ipcMain.handle('get-gemini-history', async () => {
+        const history = (activeSessionId && sessionHistories.get(activeSessionId)?.history) || [];
+        return history.map(msg => ({
             role: msg.role,
-            parts: msg.parts.map(p => {
+            parts: (msg.parts || []).map(p => {
                 if (p.text !== undefined) return { text: p.text };
                 if (p.inline_data) return { inline_data: { mime_type: p.inline_data.mime_type, data: p.inline_data.data } };
                 return p;
             })
-        }))
-    );
+        }));
+    });
 
     // ── Clear conversation ─────────────────────────────────────────────────
     ipcMain.handle('clear-gemini-chat', async () => {
-        conversationHistory = []; currentSessionId = null; return true;
+        if (activeSessionId) sessionHistories.delete(activeSessionId);
+        activeSessionId = null;
+        return true;
     });
 
     // ── Session list ───────────────────────────────────────────────────────
     ipcMain.handle('list-chat-sessions', () => {
-        // Save the active in-memory session first so it appears in the list
-        saveCurrentSession(0);
+        if (activeSessionId) saveCurrentSession(activeSessionId, 0);
         return db.listSessions().map(s => ({
             id: s.id, title: s.title, model: s.model,
             createdAt: s.created_at, updatedAt: s.updated_at,
             messageCount: s.message_count, tokenCount: s.token_count,
-            ownerAccount: null, // null means current account
+            ownerAccount: null,
         }));
     });
 
@@ -1303,20 +1434,20 @@ function setupGeminiChat() {
         if (!loaded) return { success: false, error: 'Session not found' };
 
         const { session, history } = loaded;
-        conversationHistory = history || [];
-        currentSessionId = session.id;
 
-        // Atomically restore the session model and context
+        // Prune stale session from Map to avoid memory leaks
+        if (activeSessionId && activeSessionId !== sessionId) {
+            sessionHistories.delete(activeSessionId);
+        }
+        sessionHistories.set(sessionId, { history: history || [], pendingSummary: false });
+        activeSessionId = sessionId;
+
         if (session.model) {
             _getStore().set('activeModel', session.model);
             if (session.context_window) _getStore().set('activeModelTokenLimit', session.context_window);
-            
-            // Critical: restore the provider so the system knows how to route subsequent messages
-            // If the DB column is missing (old sessions), try to infer it from the model ID
             let providerToSet = session.provider;
             if (!providerToSet) {
                 providerToSet = 'gemini';
-                const { PROVIDERS, PROVIDER_ORDER } = require('./aiProviders.cjs');
                 for (const pid of PROVIDER_ORDER) {
                     if (pid === 'gemini') continue;
                     const p = PROVIDERS[pid];
@@ -1330,9 +1461,9 @@ function setupGeminiChat() {
 
         return {
             success: true,
-            history: conversationHistory.map(msg => ({
+            history: (history || []).map(msg => ({
                 role: msg.role,
-                parts: msg.parts.map(p => {
+                parts: (msg.parts || []).map(p => {
                     if (p.text !== undefined) return { text: p.text };
                     if (p.inline_data) return { inline_data: { mime_type: p.inline_data.mime_type, data: p.inline_data.data } };
                     return p;
@@ -1347,7 +1478,8 @@ function setupGeminiChat() {
     // ── Delete session ─────────────────────────────────────────────────────
     ipcMain.handle('delete-chat-session', (_, sessionId) => {
         db.deleteSession(sessionId);
-        if (currentSessionId === sessionId) { conversationHistory = []; currentSessionId = null; }
+        sessionHistories.delete(sessionId);
+        if (activeSessionId === sessionId) activeSessionId = null;
         return { success: true };
     });
 
@@ -1359,8 +1491,8 @@ function setupGeminiChat() {
 
     // ── Update stored token count (from frontend live count) ───────────────
     ipcMain.handle('save-session-token-count', (_, tokenCount) => {
-        if (currentSessionId && typeof tokenCount === 'number') {
-            db.updateSessionTokens(currentSessionId, tokenCount);
+        if (activeSessionId && typeof tokenCount === 'number') {
+            db.updateSessionTokens(activeSessionId, tokenCount);
         }
     });
 
@@ -1561,18 +1693,19 @@ function setupGeminiChat() {
 }
 
 function clearChatContext() {
-    conversationHistory = [];
-    currentSessionId = null;
+    if (activeSessionId) sessionHistories.delete(activeSessionId);
+    activeSessionId = null;
 }
 
 /** Exposes the current session ID and history for cross-account save routing */
 function getSessionState() {
-    return { sessionId: currentSessionId, history: conversationHistory };
+    const history = (activeSessionId && sessionHistories.get(activeSessionId)?.history) || [];
+    return { sessionId: activeSessionId, history };
 }
 
 /** Allows external callers (main.cjs) to force a save of the current session */
 function forceSaveCurrentSession(tokenCount = 0) {
-    saveCurrentSession(tokenCount);
+    if (activeSessionId) saveCurrentSession(activeSessionId, tokenCount);
 }
 
 module.exports = { setupGeminiChat, init, clearChatContext, getSessionState, forceSaveCurrentSession };
