@@ -469,49 +469,49 @@ const Settings = () => {
 
             <div className="flex gap-6">
                 {/* Sidebar */}
-                <div className="w-48 flex-shrink-0">
+                <div className="w-52 flex-shrink-0">
                     <div className="bg-surface border border-zinc-800 rounded-xl overflow-hidden">
                         <button
                             onClick={() => setActiveTab('account')}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${activeTab === 'account' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors whitespace-nowrap ${activeTab === 'account' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
                         >
-                            <Users size={18} />
+                            <Users size={18} className="shrink-0" />
                             Student Account
                         </button>
                         <button
                             onClick={() => setActiveTab('ai')}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${activeTab === 'ai' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors whitespace-nowrap ${activeTab === 'ai' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
                         >
-                            <img src="/brain.svg" alt="" className={`w-[18px] h-[18px] object-contain brightness-0 invert ${activeTab === 'ai' ? 'opacity-100' : 'opacity-70'}`} />
+                            <img src="/brain.svg" alt="" className={`w-[18px] h-[18px] shrink-0 object-contain brightness-0 invert ${activeTab === 'ai' ? 'opacity-100' : 'opacity-70'}`} />
                             AI Centre
                         </button>
                         <button
                             onClick={() => setActiveTab('general')}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${activeTab === 'general' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors whitespace-nowrap ${activeTab === 'general' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
                         >
-                            <SettingsIcon size={18} />
+                            <SettingsIcon size={18} className="shrink-0" />
                             General
                         </button>
                         <button
                             onClick={() => setActiveTab('theme')}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${activeTab === 'theme' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors whitespace-nowrap ${activeTab === 'theme' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
                         >
-                            <Palette size={18} />
+                            <Palette size={18} className="shrink-0" />
                             Theme
                         </button>
                         <button
                             onClick={() => setActiveTab('data')}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${activeTab === 'data' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors whitespace-nowrap ${activeTab === 'data' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
                         >
-                            <Database size={18} />
+                            <Database size={18} className="shrink-0" />
                             Data Management
                         </button>
                         {/* DEV TOOLS - SAFELY REMOVABLE */}
                         <button
                             onClick={() => setActiveTab('devtools')}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${activeTab === 'devtools' ? 'bg-orange-500/10 text-orange-400 border-l-2 border-orange-500' : 'text-zinc-500 hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors whitespace-nowrap ${activeTab === 'devtools' ? 'bg-orange-500/10 text-orange-400 border-l-2 border-orange-500' : 'text-zinc-500 hover:bg-zinc-800'}`}
                         >
-                            <AlertTriangle size={18} />
+                            <AlertTriangle size={18} className="shrink-0" />
                             Dev Tools
                         </button>
                     </div>
