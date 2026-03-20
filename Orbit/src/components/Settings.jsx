@@ -89,6 +89,7 @@ const Settings = () => {
         libraryPDFs: true
     });
     const [showResetConfig, setShowResetConfig] = useState(false);
+    const [resetConfigPos, setResetConfigPos] = useState('top');
     const resetConfigRef = useRef(null);
 
     useEffect(() => {
@@ -1474,15 +1475,31 @@ const Settings = () => {
                                         {/* Cog Button & Dropdown */}
                                         <div className="relative">
                                             <button 
-                                                onClick={(e) => { e.stopPropagation(); setShowResetConfig(!showResetConfig); }}
-                                                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-90 border ${showResetConfig ? 'bg-red-500/40 border-red-500/50 text-white shadow-inner' : 'bg-zinc-800/80 border-transparent text-zinc-400 hover:bg-zinc-700 hover:text-white'}`}
+                                                onClick={(e) => { 
+                                                    e.stopPropagation(); 
+                                                    if (!showResetConfig) {
+                                                        const rect = e.currentTarget.getBoundingClientRect();
+                                                        // Require ~400px of space to safely open downwards
+                                                        const spaceBelow = window.innerHeight - rect.bottom;
+                                                        const spaceAbove = rect.top;
+                                                        
+                                                        // Default to opening upwards, but if scarce and more space exists below, open downwards
+                                                        if (spaceAbove < 400 && spaceBelow > spaceAbove) {
+                                                            setResetConfigPos('bottom');
+                                                        } else {
+                                                            setResetConfigPos('top');
+                                                        }
+                                                    }
+                                                    setShowResetConfig(!showResetConfig); 
+                                                }}
+                                                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-90 border overflow-hidden ${showResetConfig ? 'bg-yellow-400/40 border-yellow-400/60 text-yellow-100 shadow-inner' : 'bg-yellow-400/20 border-yellow-400/30 text-yellow-400 hover:bg-yellow-400/30'}`}
                                                 title="Configure what to Reset"
                                             >
                                                 <SettingsIcon size={20} />
                                             </button>
                                             
                                             {showResetConfig && (
-                                                <div ref={resetConfigRef} className="absolute bottom-full left-0 mb-2 w-[340px] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden transform origin-bottom animate-in fade-in zoom-in-95 duration-100">
+                                                <div ref={resetConfigRef} className={`absolute ${resetConfigPos === 'top' ? 'bottom-full mb-2 origin-bottom' : 'top-full mt-2 origin-top'} left-0 w-[340px] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden transform animate-in fade-in zoom-in-95 duration-100`}>
                                                     <div className="p-4 border-b border-zinc-800 bg-zinc-800/20">
                                                         <h3 className="font-semibold text-zinc-100">Configure Reset Data</h3>
                                                         <p className="text-xs text-zinc-400 mt-1">Select data to include when resetting your account.</p>
