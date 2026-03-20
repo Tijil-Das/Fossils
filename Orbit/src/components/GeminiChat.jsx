@@ -94,6 +94,19 @@ const GeminiChat = ({ isOpen, onClose }) => {
     const modelsFetchedRef = useRef(false); // fetch once per component mount
     const modelSearchRef = useRef(null);
 
+    // Auto-scroll to selected model when dropdown opens
+    useEffect(() => {
+        if (showModelDropdown && activeModel) {
+            setTimeout(() => {
+                const safeId = activeModel.replace(/[^a-zA-Z0-9-]/g, '-');
+                const el = document.getElementById(`model-btn-${safeId}`);
+                if (el) {
+                    el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+                }
+            }, 50);
+        }
+    }, [showModelDropdown, activeModel]);
+
     // Chat history
     const [showHistory, setShowHistory] = useState(false);
     const [chatSessions, setChatSessions] = useState([]);
@@ -814,27 +827,31 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                     .sort((a, b) => (b._score - a._score) || (b.inputTokenLimit || 0) - (a.inputTokenLimit || 0)) // Also sort large contexts if score is equal
                                 : null;
 
-                            let dropdownWidth = undefined; // Auto size
-                            if (searchResults) {
-                                dropdownWidth = 440;
+                            let dropdownWidth = undefined; 
+                            if (orderedProviders.length <= 1) {
+                                dropdownWidth = 260; // Tightest fit for 1 column + header UI
+                            } else if (orderedProviders.length === 2) {
+                                dropdownWidth = 360; // Tightest fit for 2 columns + header UI
                             } else if (orderedProviders.length >= 3) {
                                 dropdownWidth = 185 * 2 + 60; // Fixed width to trigger horizontal scroll when 3+
                             }
 
                             return (
-                                <div className="absolute right-0 top-full mt-1 bg-[#18181b] border border-[#3f3f46] rounded-xl shadow-2xl z-50 overflow-hidden"
-                                    style={{ width: dropdownWidth, minWidth: 320, maxWidth: '90vw' }}>
+                                <div className="absolute right-0 top-full mt-1 bg-[#18181b] flex flex-col border border-[#3f3f46] rounded-xl shadow-2xl z-50 overflow-hidden"
+                                    style={{ width: dropdownWidth, maxWidth: '90vw' }}>
                                     {/* Header with search */}
                                     <div className="px-3 py-2 border-b border-[#3f3f46] flex flex-wrap sm:flex-nowrap items-center gap-2 flex-none bg-[#18181b]">
-                                        <p className="text-[11px] text-[#a1a1aa] font-medium uppercase tracking-wider flex-none">
-                                            {isCheckingModels ? 'Checking…' : 'Model'}
-                                        </p>
+                                        {isCheckingModels && (
+                                            <p className="text-[11px] text-[#a1a1aa] font-medium uppercase tracking-wider flex-none">
+                                                Checking…
+                                            </p>
+                                        )}
                                         <input
                                             ref={modelSearchRef}
                                             type="text"
                                             value={modelSearch}
                                             onChange={e => setModelSearch(e.target.value)}
-                                            placeholder="Search models…"
+                                            placeholder="Search..."
                                             className="flex-1 min-w-[80px] bg-[#27272a] border border-[#3f3f46] rounded-lg px-2.5 py-1 text-[12px] text-[#e4e4e7] placeholder-[#71717a] outline-none focus:border-[#52525b] transition-colors"
                                         />
                                         <div className="flex-none">
@@ -844,7 +861,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                 className="w-auto bg-[#27272a] border border-[#3f3f46] rounded-lg px-2 py-1 text-[11px] text-[#e4e4e7] outline-none focus:border-[#52525b] transition-colors cursor-pointer"
                                             >
                                                 {["All", "Web Search", "Input: Image", "Input: Audio", "Input: Video", "Input: Others", "Output: Image", "Output: Audio", "Output: Video", "Output: Others"].map(cat => (
-                                                    <option key={cat} value={cat}>{cat === "All" ? "Category: All" : cat}</option>
+                                                    <option key={cat} value={cat}>{cat}</option>
                                                 ))}
                                             </select>
                                         </div>
@@ -905,6 +922,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                 return (
                                                     <button
                                                         key={`${m.provider}-${m.id}`}
+                                                        id={`model-btn-${m.id.replace(/[^a-zA-Z0-9-]/g, '-')}`}
                                                         onClick={() => { handleSelectModel(m.id, m, m.provider); setModelSearch(''); }}
                                                         className={cn(
                                                             'w-full px-3 py-2 flex items-center gap-3 hover:bg-[#27272a] transition-colors text-left',
@@ -932,9 +950,9 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                     ) : (
                                         // — Default column layout —
                                         <div className="overflow-x-auto overflow-y-hidden" style={{ scrollbarWidth: 'thin', scrollbarColor: '#3f3f46 transparent' }}>
-                                            {availableModels.length === 0 ? (
-                                                <div className="px-4 py-4 text-xs text-[#a1a1aa] whitespace-nowrap">
-                                                    {isCheckingModels ? 'Probing models…' : 'No available models found.'}
+                                            {categoryFilteredModels.length === 0 ? (
+                                                <div className="px-4 py-8 text-xs text-[#a1a1aa] whitespace-nowrap text-center">
+                                                    {isCheckingModels ? 'Probing models…' : 'No Models Available in The Category'}
                                                 </div>
                                             ) : (
                                                 <div className="flex divide-x divide-[#27272a]" style={{ width: '100%' }}>
@@ -943,7 +961,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                         const models = grouped[providerId];
                                                         const isFixed = orderedProviders.length >= 3;
                                                         return (
-                                                            <div key={providerId} className="flex flex-col bg-[#18181b] flex-none" style={{ width: isFixed ? 185 : 'auto', minWidth: 140, maxWidth: 280 }}>
+                                                            <div key={providerId} className="flex flex-col bg-[#18181b] flex-none" style={{ width: isFixed ? 185 : `${100 / orderedProviders.length}%` }}>
                                                                 {/* Provider header */}
                                                                 <div className="px-3 py-2.5 flex items-center justify-center border-b border-[#27272a] flex-none relative bg-[#1f1f22]">
                                                                     <div className="flex items-center justify-center gap-1.5 min-w-0">
@@ -963,6 +981,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                                     {models.map(m => (
                                                                         <button
                                                                             key={`${m.provider}-${m.id}`}
+                                                                            id={`model-btn-${m.id.replace(/[^a-zA-Z0-9-]/g, '-')}`}
                                                                             onClick={() => handleSelectModel(m.id, m, m.provider)}
                                                                             className={cn(
                                                                                 'w-full px-3 py-2.5 flex flex-col items-center justify-center text-center gap-0.5 hover:bg-[#27272a] transition-colors',
