@@ -876,8 +876,54 @@ function setupGeminiChat() {
         }
     });
 
+    // ── Edit message: truncate history and re-run send pipeline ───────────────
+    ipcMain.handle('edit-message', async (event, { sessionId, messageIndex, newContent }) => {
+        const send = (ch, data) => { if (!event.sender.isDestroyed()) event.sender.send(ch, data); };
+
+        // 1) Get session entry
+        if (!sessionHistories.has(sessionId)) {
+            return { success: false, error: 'Session not found in memory' };
+        }
+        const entry = sessionHistories.get(sessionId);
+
+        // 2) Truncate history to messageIndex (exclusive) and append new user message
+        const truncated = entry.history.slice(0, messageIndex);
+        truncated.push({ role: 'user', parts: [{ text: newContent }] });
+        entry.history = truncated;
+        sessionHistories.set(sessionId, entry);
+        activeSessionId = sessionId;
+
+        // 3) Persist truncated history to SQLite immediately
+        saveCurrentSession(sessionId, 0);
+
+        // 4) Invalidate stale context summary if the edit predates the cutoff
+        const summaryCutoff = db.getSummaryCutoff(sessionId);
+        if (summaryCutoff !== null && messageIndex <= summaryCutoff) {
+            db.saveSessionSummary(sessionId, null);
+            db.saveSummaryCutoff(sessionId, null);
+        }
+
+        // 5) Re-emit the send event to go through the exact same send pipeline,
+        //    passing sessionId so the handler picks up our already-truncated history.
+        //    We fake the IPC event's sender with the real one so chunk events go to the right window.
+        event.sender.emit('send-gemini-message-internal'); // noop, just for clarity
+        const fakePayload = { text: newContent, attachments: [], useWebSearch: false, sessionId };
+
+        // Directly invoke the same logic that send-gemini-message uses
+        // by emitting on ipcMain — but that would require a second listener,
+        // so instead we capture the handler function via a module-level ref.
+        if (typeof _sendMessageHandler === 'function') {
+            _sendMessageHandler(event, fakePayload);
+        }
+
+        return { success: true };
+    });
+
+
     // ── Send message: routes to Gemini or Universal path ─────────────────────
-    ipcMain.on('send-gemini-message', async (event, payload) => {
+    // Captured in module-level var so edit-message can re-invoke without duplication.
+    let _sendMessageHandler;
+    _sendMessageHandler = async (event, payload) => {
         const send = (ch, data) => { if (!event.sender.isDestroyed()) event.sender.send(ch, data); };
         const provider = getActiveProvider();
 
@@ -941,12 +987,15 @@ function setupGeminiChat() {
                     const needNewSummary = preCallTokens > safeInputBudget || pendingSummary;
                     if (needNewSummary) {
                         send('gemini-priming-progress', { step: 1, total: 1, phase: 'priming' });
-                        const { trimmedHistory, summaryText } = await summarizeAndTrim({
+                        const { trimmedHistory, summaryText, cutoffIndex } = await summarizeAndTrim({
                             modelId: model, apiKey, history,
                             budget: safeInputBudget,
                             format: 'gemini', geminiApiBase: GEMINI_API_BASE,
                         });
-                        if (summaryText) db.saveSessionSummary(sessionId, summaryText);
+                        if (summaryText) {
+                            db.saveSessionSummary(sessionId, summaryText);
+                            if (cutoffIndex !== null) db.saveSummaryCutoff(sessionId, cutoffIndex);
+                        }
                         entry.history = trimmedHistory;
                         entry.pendingSummary = false;
                         history = trimmedHistory;
@@ -1399,7 +1448,8 @@ function setupGeminiChat() {
             };
             send('gemini-chat-error', structured);
         }
-    });
+    }; // end _sendMessageHandler
+    ipcMain.on('send-gemini-message', _sendMessageHandler);
 
     // ── Get in-memory history (UI hint — not concurrent-sensitive) ─────────
     ipcMain.handle('get-gemini-history', async () => {

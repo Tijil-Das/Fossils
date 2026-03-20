@@ -139,11 +139,11 @@ function injectContext({ modelId, history, newUserParts = [], format = 'openai',
  * @param {number}  opts.budget          - Target token budget (from getEffectiveLimit)
  * @param {string}  [opts.format]        - 'openai'|'anthropic'|'gemini'
  * @param {string}  [opts.geminiApiBase] - Required for Gemini path
- * @returns {{ trimmedHistory: Array, summaryText: string|null }}
+ * @returns {{ trimmedHistory: Array, summaryText: string|null, cutoffIndex: number|null }}
  */
 async function summarizeAndTrim({ modelId, apiKey, providerCfg, history, budget, format = 'openai', geminiApiBase = null } = {}) {
     if (!history || history.length === 0) {
-        return { trimmedHistory: [], summaryText: null };
+        return { trimmedHistory: [], summaryText: null, cutoffIndex: null };
     }
 
     // --- Determine split point ---
@@ -164,7 +164,7 @@ async function summarizeAndTrim({ modelId, apiKey, providerCfg, history, budget,
 
     if (oldHistory.length === 0) {
         // Nothing old enough to summarize — just return as-is
-        return { trimmedHistory: history, summaryText: null };
+        return { trimmedHistory: history, summaryText: null, cutoffIndex: null };
     }
 
     // --- Build summary prompt ---
@@ -259,10 +259,12 @@ async function summarizeAndTrim({ modelId, apiKey, providerCfg, history, budget,
     } catch (err) {
         console.error('[Context] Summarization failed, falling back to hard trim:', err.message || err);
         // Hard trim: just discard the old portion entirely
-        return { trimmedHistory: verbatimHistory, summaryText: null };
+        return { trimmedHistory: verbatimHistory, summaryText: null, cutoffIndex: null };
     }
 
-    return { trimmedHistory: verbatimHistory, summaryText };
+    // cutoffIndex: the last history index covered by the summary
+    const cutoffIndex = oldHistory.length > 0 ? oldHistory.length - 1 : null;
+    return { trimmedHistory: verbatimHistory, summaryText, cutoffIndex };
 }
 
 // ── Vision content builder ────────────────────────────────────────────────────

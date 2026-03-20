@@ -104,6 +104,10 @@ function _initSchema() {
             _db.exec('ALTER TABLE sessions ADD COLUMN context_summary TEXT');
             console.log('[DB] Migrated sessions table to include context_summary column');
         }
+        if (!tableInfo.some(col => col.name === 'context_summary_cutoff')) {
+            _db.exec('ALTER TABLE sessions ADD COLUMN context_summary_cutoff INTEGER');
+            console.log('[DB] Migrated sessions table to include context_summary_cutoff column');
+        }
     } catch (e) { console.warn('[DB] Schema migration failed', e.message); }
 }
 
@@ -253,6 +257,20 @@ function saveSessionSummary(sessionId, summary) {
     getDb().prepare('UPDATE sessions SET context_summary = ? WHERE id = ?').run(summary || null, sessionId);
 }
 
+/** Returns the message-history index up to which the stored summary covers. */
+function getSummaryCutoff(sessionId) {
+    const row = getDb().prepare('SELECT context_summary_cutoff FROM sessions WHERE id = ?').get(sessionId);
+    return row?.context_summary_cutoff ?? null;
+}
+
+/** Persists the history index that the stored summary covers up to. */
+function saveSummaryCutoff(sessionId, index) {
+    getDb().prepare('UPDATE sessions SET context_summary_cutoff = ? WHERE id = ?').run(
+        index === null || index === undefined ? null : index,
+        sessionId
+    );
+}
+
 /**
  * One-time migration from electron-store JSON sessions to SQLite.
  * Returns the number of sessions migrated.
@@ -283,4 +301,4 @@ function migrateFromStore(storeSessions) {
     return count;
 }
 
-module.exports = { init, saveSession, loadSession, listSessions, deleteSession, renameSession, updateSessionTokens, getSessionSummary, saveSessionSummary, migrateFromStore };
+module.exports = { init, saveSession, loadSession, listSessions, deleteSession, renameSession, updateSessionTokens, getSessionSummary, saveSessionSummary, getSummaryCutoff, saveSummaryCutoff, migrateFromStore };

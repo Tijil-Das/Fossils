@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Send, Bot, X, Loader2, Sparkles, Trash2, Maximize2, Minimize2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check } from 'lucide-react';
+import { Send, Bot, X, Loader2, Sparkles, Trash2, Maximize2, Minimize2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { getCustomModels } from '../utils/store';
@@ -148,6 +148,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
     const inputRef = useRef(null);
     const dropdownRef = useRef(null);
     const fileInputRef = useRef(null);
+    const chatAreaRef = useRef(null);  // ref for selection tooltip detection
     const activeOwnerAccountRef = useRef(null); // kept in sync with activeOwnerAccount for IPC closures
     const activeSessionIdRef = useRef(null);     // kept in sync with activeSessionId
     // Deferred live-counting: skip API call until the user completes their
@@ -161,6 +162,13 @@ const GeminiChat = ({ isOpen, onClose }) => {
     // Cold start tracking
     const [streamStartTime, setStreamStartTime] = useState(null);
     const [now, setNow] = useState(Date.now());
+
+    // Feature 1: Message editing
+    const [editingIndex, setEditingIndex] = useState(null);   // UI message index being edited
+    const [editDraft, setEditDraft] = useState('');            // current textarea value
+
+    // Feature 2: Selection questioning tooltip
+    const [selectionTooltip, setSelectionTooltip] = useState(null); // { text, x, y } | null
 
     // Update 'now' every second while streaming to drive cold-start UI
     useEffect(() => {
@@ -374,6 +382,54 @@ const GeminiChat = ({ isOpen, onClose }) => {
         return () => { u1(); u2(); u3(); u4(); u5(); u6(); u7(); u8(); u9(); };
     }, []);
 
+    // Selection tooltip: mouseup detection + dismiss handlers
+    useEffect(() => {
+        const handleMouseUp = (e) => {
+            if (editingIndex !== null) return;
+            const sel = window.getSelection();
+            if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+                setSelectionTooltip(null);
+                return;
+            }
+            // Check if the selection anchor is inside an AI message bubble
+            let node = sel.anchorNode;
+            let insideAI = false;
+            while (node && node !== document.body) {
+                if (node.classList && node.classList.contains('ai-message-bubble')) { insideAI = true; break; }
+                node = node.parentNode;
+            }
+            if (!insideAI) { setSelectionTooltip(null); return; }
+            try {
+                const range = sel.getRangeAt(0);
+                const rect = range.getBoundingClientRect();
+                setSelectionTooltip({
+                    text: sel.toString(),
+                    x: rect.left + rect.width / 2,
+                    y: rect.top,
+                });
+            } catch { setSelectionTooltip(null); }
+        };
+        const handleMouseDown = (e) => {
+            // Dismiss if click is outside the tooltip pill
+            if (selectionTooltip && !(e.target.closest && e.target.closest('.selection-tooltip-pill'))) {
+                setSelectionTooltip(null);
+            }
+        };
+        const handleKeyDown = (e) => { if (e.key === 'Escape') setSelectionTooltip(null); };
+        const handleScroll = () => setSelectionTooltip(null);
+        const area = chatAreaRef.current;
+        if (area) area.addEventListener('mouseup', handleMouseUp);
+        if (area) area.addEventListener('scroll', handleScroll);
+        document.addEventListener('mousedown', handleMouseDown);
+        document.addEventListener('keydown', handleKeyDown);
+        return () => {
+            if (area) area.removeEventListener('mouseup', handleMouseUp);
+            if (area) area.removeEventListener('scroll', handleScroll);
+            document.removeEventListener('mousedown', handleMouseDown);
+            document.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [editingIndex, selectionTooltip]);
+
     // Dropdown outside click
     useEffect(() => {
         const handler = (e) => {
@@ -418,7 +474,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
     };
 
     const handleSend = async () => {
-        if ((!input.trim() && attachments.length === 0) || isStreaming || isGeneratingMindMap) return;
+        if ((!input.trim() && attachments.length === 0) || isStreaming || isGeneratingMindMap || editingIndex !== null) return;
         const userText = input.trim();
         const userAtts = [...attachments];
         setInput('');
@@ -488,6 +544,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
         await window.electron.invoke('clear-gemini-chat');
         setMessages([]); setTokenCount(0); setAttachments([]); setError(null); setAgentLogs([]);
         setActiveSessionId(null); setPrimingProgress(null); setStreamStartTime(null); setInContextCount(null);
+        setEditingIndex(null); setEditDraft(''); setSelectionTooltip(null);
         loadedMsgCountRef.current = 0;
     };
 
@@ -521,6 +578,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
         if (messages.length > 0 && activeSessionId !== sessionId) {
             if (!window.confirm('Load this chat? Your current conversation will be saved and you can return to it later.')) return;
         }
+        setEditingIndex(null); setEditDraft(''); setSelectionTooltip(null);
 
         let result;
         if (ownerAccount) {
@@ -627,15 +685,15 @@ const GeminiChat = ({ isOpen, onClose }) => {
     }
 
     const handleSelectModel = async (modelId, modelEntry, provider) => {
-        const limit = modelEntry?.inputTokenLimit ?? modelEntry;  // backwards-compat: old callers pass limit directly
-        const supportsVision = modelEntry?.supportsVision ?? undefined; // only set for models that have it (Mistral)
+        const limit = modelEntry?.inputTokenLimit ?? modelEntry;
+        const supportsVision = modelEntry?.supportsVision ?? undefined;
         setShowModelDropdown(false);
         setActiveModel(modelId);
         setModelLimit(typeof limit === 'number' ? limit : null);
-        // Pass inputTokenLimit and supportsVision so the backend can use them for routing/vision
         await window.electron.invoke('set-gemini-model', modelId, { inputTokenLimit: typeof limit === 'number' ? limit : null, provider, supportsVision });
         setMessages([]); setTokenCount(0); setAttachments([]); setError(null); setAgentLogs([]);
         setPrimingProgress(null); setStreamStartTime(null); setInContextCount(null);
+        setEditingIndex(null); setEditDraft(''); setSelectionTooltip(null);
         loadedMsgCountRef.current = 0;
     };
 
@@ -1266,7 +1324,10 @@ const GeminiChat = ({ isOpen, onClose }) => {
             )}
 
             {/* Chat Area */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar scroll-smooth">
+            <div
+                ref={chatAreaRef}
+                className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar scroll-smooth"
+            >
                 {messages.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center px-6 text-white/40">
                         <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-blue-500/20 to-purple-500/20 flex items-center justify-center mb-6">
@@ -1312,62 +1373,134 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                             msg.role === 'user' ? "bg-white/10 border border-white/20" : "bg-gradient-to-tr from-blue-500 to-purple-500")}>
                                             {msg.role === 'user' ? 'YOU' : <Sparkles className="w-3.5 h-3.5 text-white" />}
                                         </div>
-                                        <div className={cn("px-4 py-3 rounded-2xl text-[14px] leading-relaxed",
-                                            msg.role === 'user'
-                                                ? "bg-blue-600 text-white rounded-br-sm shadow-md"
-                                                : "bg-white/5 border border-white/10 text-white/90 rounded-bl-sm prose prose-invert prose-p:leading-relaxed prose-pre:bg-black/50 prose-pre:border prose-pre:border-white/10 max-w-full")}>
-                                            <MessageAttachments parts={msg.parts} />
-                                            {msg.generating && isGeneratingMindMap && idx === messages.length - 1 ? (
-                                                <div className="flex items-center gap-2 h-5 text-purple-300">
-                                                    <Loader2 size={14} className="animate-spin text-purple-400" />
-                                                    <span className="text-xs">Generating mind map…</span>
-                                                </div>
-                                            ) : msg.type === 'mindmap' && !msg.generating ? (
-                                                <div className="w-full flex-1">
-                                                    <div className="bg-black/40 rounded-t-lg px-3 py-1.5 border border-white/10 border-b-0 flex items-center gap-2">
-                                                        <Network size={14} className="text-purple-400" />
-                                                        <span className="text-xs font-medium text-purple-300">Generated Mind Map</span>
-                                                    </div>
-                                                    <iframe srcDoc={msg.content} className="w-full min-h-[400px] border border-white/10 rounded-b-lg bg-white" sandbox="allow-scripts" title="Mind Map" />
-                                                </div>
-                                            ) : msg.role === 'model' && msg.content === '' && !msg.parts?.some(p => p.inline_data) && isStreaming && idx === messages.length - 1 ? (
-                                                // Priming progress (while priming chunks load) OR typing dots (once streaming)
-                                                msg.priming && primingProgress ? (
-                                                    <div className="flex flex-col gap-2 min-w-[180px]">
-                                                        <div className="flex items-center gap-2 text-xs text-blue-300/80">
-                                                            <Loader2 size={12} className="animate-spin flex-none" />
-                                                            {primingProgress.phase === 'priming'
-                                                                ? `Loading context ${primingProgress.step} / ${primingProgress.total}…`
-                                                                : 'Sending…'}
+                                        {/* User message: wrap with relative group for edit button */}
+                                        {msg.role === 'user' ? (
+                                            <div className="relative group/msg">
+                                                {editingIndex === idx ? (
+                                                    // ── Inline edit mode ──
+                                                    <div className="flex flex-col gap-2 min-w-[240px] max-w-full">
+                                                        <textarea
+                                                            autoFocus
+                                                            value={editDraft}
+                                                            onChange={e => setEditDraft(e.target.value)}
+                                                            onKeyDown={e => { if (e.key === 'Escape') setEditingIndex(null); }}
+                                                            className="w-full px-3 py-2 rounded-xl bg-blue-700/80 text-white text-sm resize-none border border-blue-400/40 focus:outline-none focus:border-blue-300 min-h-[60px]"
+                                                            rows={3}
+                                                        />
+                                                        <div className="flex gap-2 justify-end">
+                                                            <button
+                                                                onClick={() => setEditingIndex(null)}
+                                                                className="px-3 py-1 text-xs rounded-lg bg-white/10 text-white/60 hover:bg-white/20 transition-colors"
+                                                            >Cancel</button>
+                                                            <button
+                                                                disabled={!editDraft.trim() || isStreaming}
+                                                                onClick={async () => {
+                                                                    if (!editDraft.trim() || isStreaming) return;
+                                                                    const histIdx = idx * 2; // UI idx → history array idx
+                                                                    const newText = editDraft.trim();
+                                                                    setEditingIndex(null);
+                                                                    // Optimistic UI: truncate messages after edited message
+                                                                    const editedUserParts = [{ text: newText }];
+                                                                    setMessages(prev => [
+                                                                        ...prev.slice(0, idx),
+                                                                        { role: 'user', content: newText, parts: editedUserParts },
+                                                                    ]);
+                                                                    setIsStreaming(true);
+                                                                    setStreamStartTime(Date.now());
+                                                                    setError(null);
+                                                                    setMessages(prev => [...prev, { role: 'model', content: '', parts: [], priming: true }]);
+                                                                    const result = await window.electron.invoke('edit-message', {
+                                                                        sessionId: activeSessionId,
+                                                                        messageIndex: histIdx,
+                                                                        newContent: newText,
+                                                                    });
+                                                                    if (!result?.success) {
+                                                                        setIsStreaming(false);
+                                                                        setError({ friendly: result?.error || 'Edit failed. Please try again.', raw: result?.error || '' });
+                                                                        // Roll back optimistic update
+                                                                        setMessages(prev => prev.slice(0, -1)); // remove priming placeholder
+                                                                    }
+                                                                }}
+                                                                className="px-3 py-1 text-xs rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-40 transition-colors"
+                                                            >Save</button>
                                                         </div>
-                                                        <div className="w-full h-0.5 bg-white/10 rounded-full overflow-hidden">
-                                                            <div
-                                                                className="h-full bg-blue-500/70 rounded-full transition-all duration-500"
-                                                                style={{ width: `${Math.round((primingProgress.step / primingProgress.total) * 100)}%` }}
-                                                            />
-                                                        </div>
-                                                        <p className="text-[10px] text-white/20">Long conversation — loading into context</p>
-                                                    </div>
-                                                ) : msg.agentMode ? (
-                                                    <div className="flex items-center gap-2 h-5 text-amber-300">
-                                                        <Loader2 size={14} className="animate-spin text-amber-400" />
-                                                        <span className="text-xs font-medium">Agent is thinking / acting…</span>
                                                     </div>
                                                 ) : (
-                                                    <div className="flex items-center gap-1 h-5">
-                                                        <div className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-bounce" style={{ animationDelay: '0ms' }} />
-                                                        <div className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-bounce" style={{ animationDelay: '150ms' }} />
-                                                        <div className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-bounce" style={{ animationDelay: '300ms' }} />
+                                                    // ── Normal display ──
+                                                    <>
+                                                        <div className={cn("px-4 py-3 rounded-2xl text-[14px] leading-relaxed bg-blue-600 text-white rounded-br-sm shadow-md")}>
+                                                            <MessageAttachments parts={msg.parts} />
+                                                            {msg.content && <div className="whitespace-pre-wrap">{msg.content}</div>}
+                                                        </div>
+                                                        {/* Edit button — hover-only, hidden when streaming this exchange */}
+                                                        {!(isStreaming && idx === messages.length - 2) && (
+                                                            <button
+                                                                onClick={() => { setEditingIndex(idx); setEditDraft(msg.content || ''); }}
+                                                                className="absolute -left-8 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-white/0 group-hover/msg:text-white/40 hover:!text-white hover:bg-white/10 transition-all"
+                                                                title="Edit this message"
+                                                            >
+                                                                <Pencil size={13} />
+                                                            </button>
+                                                        )}
+                                                    </>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            // ── AI message bubble ──
+                                            <div className={cn(
+                                                "ai-message-bubble px-4 py-3 rounded-2xl text-[14px] leading-relaxed",
+                                                "bg-white/5 border border-white/10 text-white/90 rounded-bl-sm prose prose-invert prose-p:leading-relaxed prose-pre:bg-black/50 prose-pre:border prose-pre:border-white/10 max-w-full"
+                                            )}>
+                                                <MessageAttachments parts={msg.parts} />
+                                                {msg.generating && isGeneratingMindMap && idx === messages.length - 1 ? (
+                                                    <div className="flex items-center gap-2 h-5 text-purple-300">
+                                                        <Loader2 size={14} className="animate-spin text-purple-400" />
+                                                        <span className="text-xs">Generating mind map…</span>
                                                     </div>
-                                                )
-                                            ) : msg.role === 'user' ? (
-                                                msg.content && <div className="whitespace-pre-wrap">{msg.content}</div>
-                                            ) : (
-                                                <div className="markdown-body text-sm">
-                                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
-                                                </div>
-                                            )}
-                                        </div>
+                                                ) : msg.type === 'mindmap' && !msg.generating ? (
+                                                    <div className="w-full flex-1">
+                                                        <div className="bg-black/40 rounded-t-lg px-3 py-1.5 border border-white/10 border-b-0 flex items-center gap-2">
+                                                            <Network size={14} className="text-purple-400" />
+                                                            <span className="text-xs font-medium text-purple-300">Generated Mind Map</span>
+                                                        </div>
+                                                        <iframe srcDoc={msg.content} className="w-full min-h-[400px] border border-white/10 rounded-b-lg bg-white" sandbox="allow-scripts" title="Mind Map" />
+                                                    </div>
+                                                ) : msg.role === 'model' && msg.content === '' && !msg.parts?.some(p => p.inline_data) && isStreaming && idx === messages.length - 1 ? (
+                                                    msg.priming && primingProgress ? (
+                                                        <div className="flex flex-col gap-2 min-w-[180px]">
+                                                            <div className="flex items-center gap-2 text-xs text-blue-300/80">
+                                                                <Loader2 size={12} className="animate-spin flex-none" />
+                                                                {primingProgress.phase === 'priming'
+                                                                    ? `Loading context ${primingProgress.step} / ${primingProgress.total}…`
+                                                                    : 'Sending…'}
+                                                            </div>
+                                                            <div className="w-full h-0.5 bg-white/10 rounded-full overflow-hidden">
+                                                                <div
+                                                                    className="h-full bg-blue-500/70 rounded-full transition-all duration-500"
+                                                                    style={{ width: `${Math.round((primingProgress.step / primingProgress.total) * 100)}%` }}
+                                                                />
+                                                            </div>
+                                                            <p className="text-[10px] text-white/20">Long conversation — loading into context</p>
+                                                        </div>
+                                                    ) : msg.agentMode ? (
+                                                        <div className="flex items-center gap-2 h-5 text-amber-300">
+                                                            <Loader2 size={14} className="animate-spin text-amber-400" />
+                                                            <span className="text-xs font-medium">Agent is thinking / acting…</span>
+                                                        </div>
+                                                    ) : (
+                                                        <div className="flex items-center gap-1 h-5">
+                                                            <div className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-bounce" style={{ animationDelay: '0ms' }} />
+                                                            <div className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-bounce" style={{ animationDelay: '150ms' }} />
+                                                            <div className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-bounce" style={{ animationDelay: '300ms' }} />
+                                                        </div>
+                                                    )
+                                                ) : (
+                                                    <div className="markdown-body text-sm">
+                                                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
                                     {msg.sources?.length > 0 && (
                                         <div className="mt-2 ml-9 flex flex-col gap-1">
@@ -1388,6 +1521,64 @@ const GeminiChat = ({ isOpen, onClose }) => {
                 )}
                 <div ref={messagesEndRef} className="h-4" />
             </div>
+
+            {/* Selection Questioning Tooltip */}
+            {selectionTooltip && (
+                <div
+                    className="selection-tooltip-pill"
+                    style={{
+                        position: 'fixed',
+                        zIndex: 9000,
+                        top: selectionTooltip.y - 44,
+                        left: selectionTooltip.x,
+                        transform: 'translateX(-50%)',
+                        background: '#18181b',
+                        border: '1px solid #3f3f46',
+                        borderRadius: 9999,
+                        padding: '5px 14px',
+                        boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        pointerEvents: 'auto',
+                        userSelect: 'none',
+                    }}
+                >
+                    <button
+                        onClick={() => {
+                            let quote = selectionTooltip.text;
+                            if (quote.length > 500) quote = quote.slice(0, 500) + '...';
+                            // Format as blockquote (> prefix per line)
+                            const blockquote = quote
+                                .split('\n')
+                                .map(line => `> ${line}`)
+                                .join('\n');
+                            window.getSelection()?.removeAllRanges();
+                            setSelectionTooltip(null);
+                            setInput(blockquote + '\n\n');
+                            // Focus + move cursor to end
+                            setTimeout(() => {
+                                if (inputRef.current) {
+                                    inputRef.current.focus();
+                                    inputRef.current.setSelectionRange(inputRef.current.value.length, inputRef.current.value.length);
+                                }
+                            }, 10);
+                        }}
+                        style={{
+                            fontSize: 12,
+                            fontWeight: 500,
+                            color: '#e4e4e7',
+                            background: 'none',
+                            border: 'none',
+                            cursor: 'pointer',
+                            padding: 0,
+                            whiteSpace: 'nowrap',
+                        }}
+                    >
+                        💬 Ask about this
+                    </button>
+                </div>
+            )}
 
             {/* Agent Logs Drawer */}
             {agentMode && agentLogs.length > 0 && (
@@ -1519,14 +1710,15 @@ const GeminiChat = ({ isOpen, onClose }) => {
                         onKeyDown={handleKeyDown}
                         onPaste={handlePaste}
                         placeholder={
-                            isGeneratingMindMap ? 'Generating mind map…'
-                                : isStreaming ? (agentMode ? 'Agent is thinking/acting…' : 'AI is typing…')
-                                    : mindMapMode ? 'Describe content to map…'
-                                        : webSearchMode ? 'Ask anything — I\'ll search the web…'
-                                            : agentMode ? 'Command the Agent to do something…'
-                                                : 'Message Orbit AI… (or paste/drop files)'
+                            editingIndex !== null ? 'Finish editing above before sending…'
+                                : isGeneratingMindMap ? 'Generating mind map…'
+                                    : isStreaming ? (agentMode ? 'Agent is thinking/acting…' : 'AI is typing…')
+                                        : mindMapMode ? 'Describe content to map…'
+                                            : webSearchMode ? 'Ask anything — I\'ll search the web…'
+                                                : agentMode ? 'Command the Agent to do something…'
+                                                    : 'Message Orbit AI… (or paste/drop files)'
                         }
-                        disabled={isStreaming || isGeneratingMindMap}
+                        disabled={isStreaming || isGeneratingMindMap || editingIndex !== null}
                         className="flex-1 bg-transparent text-white placeholder-white/30 py-2.5 px-1 outline-none resize-none max-h-32 min-h-[44px] text-sm"
                         style={{ fieldSizing: 'content' }}
                         rows={1}
