@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
 import { Send, Bot, X, Loader2, Sparkles, Trash2, Maximize2, Minimize2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Plus, Mic, ChevronUp } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -676,7 +679,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
     }, []);
 
     useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        messagesEndRef.current?.scrollIntoView({ behavior: isStreaming ? 'auto' : 'smooth' });
     }, [messages, isStreaming]);
 
     // File processing
@@ -925,6 +928,10 @@ const GeminiChat = ({ isOpen, onClose }) => {
         setShowModelDropdown(false);
         setActiveModel(modelId);
         setModelLimit(typeof limit === 'number' ? limit : null);
+
+        if (modelEntry && modelEntry.webSearch === false && webSearchMode) {
+            setWebSearchMode(false);
+        }
 
         const changeAction = getModelChangeAction();
         const preserveHistory = changeAction === 'keep_context';
@@ -1288,7 +1295,10 @@ const GeminiChat = ({ isOpen, onClose }) => {
             {/* Chat Area */}
             <div
                 ref={chatAreaRef}
-                className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar scroll-smooth"
+                className={cn(
+                    "flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar",
+                    !isStreaming && "scroll-smooth"
+                )}
             >
                 {messages.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center px-6 text-white/40">
@@ -1330,23 +1340,15 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                     msg.role === 'user' ? "items-end ml-auto" : "items-start mr-auto",
                                     contextBoundaryIdx > 0 && idx < contextBoundaryIdx && "opacity-30 pointer-events-none"
                                 )}>
-                                    <div className={cn("flex items-end gap-2", msg.role === 'user' ? "flex-row-reverse" : "flex-row")}>
-                                        {msg.role === 'user' ? (
+                                    <div className={cn("flex items-end gap-2", msg.role === 'user' ? "flex-row-reverse" : "flex-row", "w-full")}>
+                                        {msg.role === 'user' && (
                                             <div className="flex-none w-7 h-7 rounded-full flex items-center justify-center text-[10px] bg-white/10 border border-white/20">
                                                 YOU
-                                            </div>
-                                        ) : (
-                                            <div className="flex-none w-7 h-7 flex items-center justify-center">
-                                                <img 
-                                                    src={(isStreaming || isGeneratingMindMap) && idx === messages.length - 1 ? "/Active AI.png" : "/AI Logo.png"} 
-                                                    alt="AI" 
-                                                    className={cn("w-full h-full object-cover rounded-full pointer-events-none", (isStreaming || isGeneratingMindMap) && idx === messages.length - 1 ? "ai-thinking" : "")} 
-                                                />
                                             </div>
                                         )}
                                         {/* User message: wrap with relative group for edit button */}
                                         {msg.role === 'user' ? (
-                                            <div className="relative group/msg">
+                                            <div className="relative group/msg min-w-0">
                                                 {editingIndex === idx ? (
                                                     // ── Inline edit mode ──
                                                     <div className="flex flex-col gap-2 min-w-[240px] max-w-full">
@@ -1399,7 +1401,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                 ) : (
                                                     // ── Normal display ──
                                                     <>
-                                                        <div className={cn("px-4 py-3 rounded-2xl text-[14px] leading-relaxed bg-blue-600 text-white rounded-br-sm shadow-md")}>
+                                                        <div className={cn("px-4 py-3 rounded-2xl text-[14px] leading-relaxed bg-blue-600 text-white rounded-br-sm shadow-md overflow-x-auto min-w-0 break-words")}>
                                                             <MessageAttachments parts={msg.parts} />
                                                             {msg.content && <div className="whitespace-pre-wrap">{msg.content}</div>}
                                                         </div>
@@ -1420,7 +1422,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                             // ── AI message bubble ──
                                             <div className={cn(
                                                 "ai-message-bubble px-4 py-3 rounded-2xl text-[14px] leading-relaxed",
-                                                "bg-white/5 border border-white/10 text-white/90 rounded-bl-sm prose prose-invert prose-p:leading-relaxed prose-pre:bg-black/50 prose-pre:border prose-pre:border-white/10 max-w-full"
+                                                "bg-white/5 border border-white/10 text-white/90 rounded-bl-sm prose prose-invert prose-p:leading-relaxed prose-pre:bg-black/50 prose-pre:border prose-pre:border-white/10 max-w-full overflow-x-auto min-w-0 break-words"
                                             )}>
                                                 <MessageAttachments parts={msg.parts} />
                                                 {msg.generating && isGeneratingMindMap && idx === messages.length - 1 ? (
@@ -1459,15 +1461,20 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                             <span className="text-xs font-medium">Agent is thinking / acting…</span>
                                                         </div>
                                                     ) : (
-                                                        <div className="flex items-center gap-1 h-5">
-                                                            <div className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-bounce" style={{ animationDelay: '0ms' }} />
-                                                            <div className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-bounce" style={{ animationDelay: '150ms' }} />
-                                                            <div className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-bounce" style={{ animationDelay: '300ms' }} />
+                                                        <div className="mt-1 flex items-center">
+                                                            <img src="/Active AI.png" alt="AI Thinking" className="w-7 h-7 object-cover rounded-full ai-thinking shadow-sm shadow-black/50" />
                                                         </div>
                                                     )
                                                 ) : (
-                                                    <div className="markdown-body text-sm">
-                                                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                                                    <div className="flex flex-col min-w-0 w-full">
+                                                        <div className="markdown-body text-sm min-w-0 w-full overflow-hidden">
+                                                            <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>{msg.content}</ReactMarkdown>
+                                                        </div>
+                                                        {isStreaming && idx === messages.length - 1 && (
+                                                            <div className="mt-3 flex items-center">
+                                                                <img src="/Active AI.png" alt="AI Thinking" className="w-7 h-7 object-cover rounded-full ai-thinking shadow-sm" />
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 )}
                                             </div>
