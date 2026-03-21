@@ -1679,20 +1679,23 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                                 remarkPlugins={[remarkGfm, remarkMath]} 
                                                                 rehypePlugins={[rehypeKatex]}
                                                                 components={{
-                                                                    code({node, inline, className, children, ...props}) {
+                                                                    pre({children, className, ...props}) {
                                                                         const [isCopied, setIsCopied] = React.useState(false);
-                                                                        const match = /language-(\w+)/.exec(className || '')
-                                                                        const language = match ? match[1] : null;
-                                                                        const isBlock = !inline;
-                                                                        const content = String(children).replace(/\n$/, '');
+                                                                        const childrenArray = React.Children.toArray(children);
+                                                                        const codeNode = childrenArray[0];
                                                                         
-                                                                        const handleCopy = () => {
-                                                                            navigator.clipboard.writeText(content);
-                                                                            setIsCopied(true);
-                                                                            setTimeout(() => setIsCopied(false), 2000);
-                                                                        };
+                                                                        if (React.isValidElement(codeNode) && codeNode.type === 'code') {
+                                                                            const codeProps = codeNode.props;
+                                                                            const match = /language-(\w+)/.exec(codeProps.className || '');
+                                                                            const language = match ? match[1] : null;
+                                                                            const content = String(codeProps.children).replace(/\n$/, '');
+                                                                            
+                                                                            const handleCopy = () => {
+                                                                                navigator.clipboard.writeText(content);
+                                                                                setIsCopied(true);
+                                                                                setTimeout(() => setIsCopied(false), 2000);
+                                                                            };
 
-                                                                        if (isBlock) {
                                                                             return (
                                                                                 <div className="relative group/code my-4 overflow-hidden rounded-xl border border-white/10 bg-[#1e1e1e]">
                                                                                     {language && (
@@ -1717,7 +1720,6 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                                                     <div className="p-3 overflow-x-auto text-[13px] custom-scrollbar">
                                                                                         {language ? (
                                                                                             <SyntaxHighlighter
-                                                                                                {...props}
                                                                                                 children={content}
                                                                                                 style={vscDarkPlus}
                                                                                                 language={language}
@@ -1725,15 +1727,17 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                                                                 customStyle={{ background: 'transparent', padding: 0, margin: 0 }}
                                                                                             />
                                                                                         ) : (
-                                                                                            <pre className="font-mono text-white/90">
-                                                                                                <code {...props} className={className}>{content}</code>
+                                                                                            <pre className="font-mono text-white/90 m-0 p-0 bg-transparent">
+                                                                                                <code>{content}</code>
                                                                                             </pre>
                                                                                         )}
                                                                                     </div>
                                                                                 </div>
                                                                             );
                                                                         }
-                                                                        
+                                                                        return <pre {...props} className={className}>{children}</pre>;
+                                                                    },
+                                                                    code({node, className, children, ...props}) {
                                                                         return (
                                                                             <code {...props} className={cn(className, "px-1.5 py-0.5 rounded-md bg-white/10 text-blue-200 font-mono text-[13px]")}>
                                                                                 {children}
