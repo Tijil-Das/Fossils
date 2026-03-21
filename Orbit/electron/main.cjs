@@ -786,6 +786,45 @@ app.whenReady().then(async () => {
         }
     });
 
+    // ── Chat delete confirmation logic with "Don't show again" per account ──────
+    ipcMain.handle('get-chat-account-name', () => {
+        return globalStore.get('currentAccount') || 'Account 1';
+    });
+
+    ipcMain.handle('confirm-delete-session', async (_, { accountName }) => {
+        const targetAccount = accountName || globalStore.get('currentAccount') || 'Account 1';
+        const dismissedStore = new Store({
+            name: 'dismissed-dialogs',
+            cwd: path.join('Data', targetAccount)
+        });
+        const dismissedDialogs = dismissedStore.get('dismissed', {});
+
+        if (dismissedDialogs['delete-chat-confirmation']) {
+            return true;
+        }
+
+        const { response, checkboxChecked } = await dialog.showMessageBox(mainWindow, {
+            type: 'warning',
+            title: 'Orbit',
+            message: 'Delete this chat? This cannot be undone.',
+            buttons: ['OK', 'Cancel'],
+            defaultId: 0,
+            cancelId: 1,
+            noLink: true,
+            checkboxLabel: "Don't show again",
+            checkboxChecked: false
+        });
+
+        if (response === 0) { // OK
+            if (checkboxChecked) {
+                dismissedDialogs['delete-chat-confirmation'] = true;
+                dismissedStore.set('dismissed', dismissedDialogs);
+            }
+            return true;
+        }
+        return false;
+    });
+
     // ── Cross-account API key detection ────────────────────────────────────────────────
     // Returns other accounts that have a key for the SAME provider, and whether the key matches `currentKey`.
     ipcMain.handle('detect-api-key-accounts', async (_, { currentKey, provider }) => {

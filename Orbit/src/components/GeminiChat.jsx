@@ -860,7 +860,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
 
     const handleDeleteSession = async (e, sessionId, ownerAccount = null) => {
         e.stopPropagation();
-        if (!window.confirm('Delete this chat? This cannot be undone.')) return;
+        const confirmed = await window.electron.invoke('confirm-delete-session', { accountName: ownerAccount });
+        if (!confirmed) return;
         if (ownerAccount) {
             await window.electron.invoke('delete-session-for-account', { accountName: ownerAccount, sessionId });
             setCrossSessions(prev => ({
