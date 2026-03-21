@@ -324,8 +324,32 @@ function getOAuthClient(accountName) {
     );
     const savedTokens = _getStore(acct).get('tokens');
     if (savedTokens) client.setCredentials(savedTokens);
+    
+    // Save tokens any time they refresh to avoid losing the session
+    client.on('tokens', (tokens) => {
+        const currentParams = _getStore(acct).get('tokens') || {};
+        _getStore(acct).set('tokens', { ...currentParams, ...tokens });
+    });
+    
     _clients[acct] = client;
     return client;
+}
+
+function extractEmailFromToken(client) {
+    if (client?.credentials?.id_token) {
+        try {
+            const base64Url = client.credentials.id_token.split('.')[1];
+            if (base64Url) {
+                const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+                const jsonPayload = Buffer.from(base64, 'base64').toString('utf8');
+                const payload = JSON.parse(jsonPayload);
+                if (payload && payload.email) return payload.email;
+            }
+        } catch (e) {
+            console.warn('[GoogleAuth] Failed to extract email from id_token', e);
+        }
+    }
+    return null;
 }
 
 let server = null;
@@ -589,6 +613,14 @@ async function getUserProfile(accountName) {
     const client = getOAuthClient(accountName);
     const hasToken = client.credentials && (client.credentials.access_token || client.credentials.refresh_token);
     if (!hasToken) return null;
+    
+    // 1. Try to extract email from id_token first (No Network Call needed)
+    const cachedEmail = extractEmailFromToken(client);
+    if (cachedEmail) {
+        return { email: cachedEmail };
+    }
+
+    // 2. Fallback to network request
     try {
         const oauth2 = google.oauth2({ version: 'v2', auth: client });
         const { data } = await oauth2.userinfo.get();
@@ -620,9 +652,15 @@ async function listLinkedAccounts(knownAccounts) {
         try {
             const c = getOAuthClient(name);
             if (c.credentials?.access_token || c.credentials?.refresh_token) {
-                const oauth2 = google.oauth2({ version: 'v2', auth: c });
-                const { data } = await oauth2.userinfo.get();
-                email = data?.email || null;
+                // Try from id_token
+                email = extractEmailFromToken(c);
+                
+                // Fallback to network
+                if (!email) {
+                    const oauth2 = google.oauth2({ version: 'v2', auth: c });
+                    const { data } = await oauth2.userinfo.get();
+                    email = data?.email || null;
+                }
             }
         } catch { }
         results.push({ accountName: name, email });
