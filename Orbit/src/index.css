@@ -131,3 +131,138 @@ body {
 .ai-thinking {
   animation: zoom-pulse 1.4s ease-in-out infinite;
 }
+
+/* ─── AI Message Bubble: Full Layout Containment ─────────────────────────── */
+
+/* The bubble itself must never stretch beyond its container */
+.ai-message-bubble {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  overflow: hidden; /* clip any child that tries to escape */
+}
+
+/* Ensure the markdown root div flows naturally */
+.ai-message-bubble .markdown-body {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+/* All text nodes inside the bubble wrap */
+.ai-message-bubble p,
+.ai-message-bubble li,
+.ai-message-bubble td,
+.ai-message-bubble th,
+.ai-message-bubble h1,
+.ai-message-bubble h2,
+.ai-message-bubble h3,
+.ai-message-bubble h4,
+.ai-message-bubble h5,
+.ai-message-bubble h6 {
+  overflow-wrap: break-word;
+  word-break: break-word;
+  max-width: 100%;
+  color: rgba(255,255,255,0.9);
+  line-height: 1.7;
+}
+
+/* Headings */
+.ai-message-bubble h1 { font-size: 1.35em; font-weight: 700; margin: 0.8em 0 0.4em; }
+.ai-message-bubble h2 { font-size: 1.2em;  font-weight: 700; margin: 0.8em 0 0.4em; }
+.ai-message-bubble h3 { font-size: 1.05em; font-weight: 600; margin: 0.6em 0 0.3em; }
+.ai-message-bubble h4 { font-size: 0.95em; font-weight: 600; margin: 0.5em 0 0.3em; }
+
+/* Paragraphs */
+.ai-message-bubble p { margin: 0.4em 0; }
+
+/* Lists */
+.ai-message-bubble ul,
+.ai-message-bubble ol {
+  padding-left: 1.4em;
+  margin: 0.4em 0;
+}
+.ai-message-bubble li { margin: 0.2em 0; }
+
+/* Code: inline */
+.ai-message-bubble code:not(pre > code) {
+  background: rgba(0,0,0,0.4);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 0.85em;
+  overflow-wrap: break-word;
+  word-break: break-all;
+}
+
+/* Code: blocks — allow horizontal scroll WITHIN the block, not the bubble */
+.ai-message-bubble pre {
+  background: rgba(0,0,0,0.5) !important;
+  border: 1px solid rgba(255,255,255,0.10);
+  border-radius: 8px;
+  padding: 0.8em 1em;
+  overflow-x: auto;          /* allow h-scroll inside code block */
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0.6em 0;
+}
+.ai-message-bubble pre code {
+  background: none !important;
+  border: none !important;
+  padding: 0 !important;
+  font-size: 0.82em;
+  white-space: pre;          /* keep code formatting but let <pre> scroll */
+}
+
+/* Blockquotes */
+.ai-message-bubble blockquote {
+  border-left: 3px solid rgba(255,255,255,0.2);
+  padding-left: 0.8em;
+  margin: 0.5em 0;
+  color: rgba(255,255,255,0.55);
+  font-style: italic;
+}
+
+/* Tables */
+.ai-message-bubble table {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  display: block;
+  font-size: 0.88em;
+}
+.ai-message-bubble th,
+.ai-message-bubble td {
+  border: 1px solid rgba(255,255,255,0.15);
+  padding: 6px 10px;
+  text-align: left;
+}
+.ai-message-bubble th { background: rgba(255,255,255,0.06); font-weight: 600; }
+
+/* Horizontal rules */
+.ai-message-bubble hr {
+  border: none;
+  border-top: 1px solid rgba(255,255,255,0.12);
+  margin: 0.8em 0;
+}
+
+/* Links */
+.ai-message-bubble a {
+  color: #60a5fa;
+  text-decoration: underline;
+  word-break: break-all;
+}
+
+/* KaTeX math — allow horizontal scroll for very wide equations, not the bubble */
+.ai-message-bubble .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  padding: 0.3em 0;
+}
+.ai-message-bubble .katex {
+  font-size: 1em;
+}

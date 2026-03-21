@@ -11,6 +11,19 @@ import { getCustomModels, getModelChangeAction } from '../utils/store';
 
 function cn(...inputs) { return twMerge(clsx(inputs)); }
 
+// Normalize LaTeX delimiters from AI model output so remark-math can render them.
+// AI models commonly output \[...\] (block) and \(...\) (inline) but remark-math
+// only understands $$...$$ and $...$ by default.
+function preprocessMarkdown(text) {
+    if (!text) return text;
+    return text
+        // Block math: \[...\] → $$...$$
+        .replace(/\\\[\s*([\s\S]+?)\s*\\\]/g, (_, inner) => `$$${inner}$$`)
+        // Inline math: \(...\) → $...$
+        .replace(/\\\(\s*([\s\S]+?)\s*\\\)/g, (_, inner) => `$${inner}$`);
+}
+
+
 // Accepted MIME types
 const ACCEPTED_TYPES = 'image/*,application/pdf,text/plain,text/csv,video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg';
 
@@ -1420,10 +1433,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                             </div>
                                         ) : (
                                             // ── AI message bubble ──
-                                            <div className={cn(
-                                                "ai-message-bubble px-4 py-3 rounded-2xl text-[14px] leading-relaxed",
-                                                "bg-white/5 border border-white/10 text-white/90 rounded-bl-sm prose prose-invert prose-p:leading-relaxed prose-pre:bg-black/50 prose-pre:border prose-pre:border-white/10 max-w-full overflow-x-auto min-w-0 break-words"
-                                            )}>
+                                            <div className="ai-message-bubble px-4 py-3 rounded-2xl text-[14px] leading-relaxed bg-white/5 border border-white/10 text-white/90 rounded-bl-sm min-w-0 max-w-full">
                                                 <MessageAttachments parts={msg.parts} />
                                                 {msg.generating && isGeneratingMindMap && idx === messages.length - 1 ? (
                                                     <div className="flex items-center gap-2 h-5 text-purple-300">
@@ -1467,8 +1477,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                     )
                                                 ) : (
                                                     <div className="flex flex-col min-w-0 w-full">
-                                                        <div className="markdown-body text-sm min-w-0 w-full overflow-hidden">
-                                                            <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>{msg.content}</ReactMarkdown>
+                                                        <div className="markdown-body text-sm min-w-0 w-full">
+                                                            <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>{preprocessMarkdown(msg.content)}</ReactMarkdown>
                                                         </div>
                                                         {isStreaming && idx === messages.length - 1 && (
                                                             <div className="mt-3 flex items-center">
