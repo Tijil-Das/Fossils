@@ -6,7 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import 'katex/dist/katex.min.css';
-import { Send, Bot, X, Loader2, Sparkles, Trash2, Maximize2, Minimize2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Plus, Mic, ChevronUp } from 'lucide-react';
+import { Send, Bot, X, Loader2, Sparkles, Trash2, Maximize2, Minimize2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, Mic, ChevronUp, Copy } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { getCustomModels, getModelChangeAction } from '../utils/store';
@@ -1371,7 +1371,36 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                             autoFocus
                                                             value={editDraft}
                                                             onChange={e => setEditDraft(e.target.value)}
-                                                            onKeyDown={e => { if (e.key === 'Escape') setEditingIndex(null); }}
+                                                            onKeyDown={async e => {
+                                                                if (e.key === 'Escape') {
+                                                                    setEditingIndex(null);
+                                                                } else if (e.key === 'Enter' && !e.shiftKey) {
+                                                                    e.preventDefault();
+                                                                    if (!editDraft.trim() || isStreaming) return;
+                                                                    const histIdx = idx * 2;
+                                                                    const newText = editDraft.trim();
+                                                                    setEditingIndex(null);
+                                                                    const editedUserParts = [{ text: newText }];
+                                                                    setMessages(prev => [
+                                                                        ...prev.slice(0, idx),
+                                                                        { role: 'user', content: newText, parts: editedUserParts },
+                                                                    ]);
+                                                                    setIsStreaming(true);
+                                                                    setStreamStartTime(Date.now());
+                                                                    setError(null);
+                                                                    setMessages(prev => [...prev, { role: 'model', content: '', parts: [], priming: true }]);
+                                                                    const result = await window.electron.invoke('edit-message', {
+                                                                        sessionId: activeSessionId,
+                                                                        messageIndex: histIdx,
+                                                                        newContent: newText,
+                                                                    });
+                                                                    if (!result?.success) {
+                                                                        setIsStreaming(false);
+                                                                        setError({ friendly: result?.error || 'Edit failed. Please try again.', raw: result?.error || '' });
+                                                                        setMessages(prev => prev.slice(0, -1));
+                                                                    }
+                                                                }
+                                                            }}
                                                             className="w-full px-3 py-2 rounded-xl bg-blue-700/80 text-white text-sm resize-none border border-blue-400/40 focus:outline-none focus:border-blue-300 min-h-[60px]"
                                                             rows={3}
                                                         />
@@ -1410,7 +1439,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                                     }
                                                                 }}
                                                                 className="px-3 py-1 text-xs rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-40 transition-colors"
-                                                            >Save</button>
+                                                            >Send</button>
                                                         </div>
                                                     </div>
                                                 ) : (
@@ -1422,25 +1451,66 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                         </div>
                                                         {/* Edit button — hover-only, hidden when streaming this exchange */}
                                                         {!(isStreaming && idx === messages.length - 2) && (
-                                                            <button
-                                                                onClick={() => { setEditingIndex(idx); setEditDraft(msg.content || ''); }}
-                                                                className="absolute -left-8 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-white/0 group-hover/msg:text-white/40 hover:!text-white hover:bg-white/10 transition-all"
-                                                                title="Edit this message"
-                                                            >
-                                                                <Pencil size={13} />
-                                                            </button>
+                                                            <div className="absolute -left-20 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover/msg:opacity-100 transition-opacity">
+                                                                <button
+                                                                    onClick={() => {
+                                                                        navigator.clipboard.writeText(msg.content || '');
+                                                                        // Optional: Add a brief "Copied!" toast here if desired
+                                                                    }}
+                                                                    className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-all"
+                                                                    title="Copy message"
+                                                                >
+                                                                    <Copy size={13} />
+                                                                </button>
+                                                                <button
+                                                                    onClick={async () => {
+                                                                        if (isStreaming) return;
+                                                                        const histIdx = idx * 2;
+                                                                        const newText = msg.content || '';
+                                                                        const editedUserParts = [{ text: newText }];
+                                                                        setMessages(prev => [
+                                                                            ...prev.slice(0, idx),
+                                                                            { role: 'user', content: newText, parts: editedUserParts },
+                                                                        ]);
+                                                                        setIsStreaming(true);
+                                                                        setStreamStartTime(Date.now());
+                                                                        setError(null);
+                                                                        setMessages(prev => [...prev, { role: 'model', content: '', parts: [], priming: true }]);
+                                                                        const result = await window.electron.invoke('edit-message', {
+                                                                            sessionId: activeSessionId,
+                                                                            messageIndex: histIdx,
+                                                                            newContent: newText,
+                                                                        });
+                                                                        if (!result?.success) {
+                                                                            setIsStreaming(false);
+                                                                            setError({ friendly: result?.error || 'Retry failed. Please try again.', raw: result?.error || '' });
+                                                                            setMessages(prev => prev.slice(0, -1));
+                                                                        }
+                                                                    }}
+                                                                    className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-all"
+                                                                    title="Regenerate/Retry"
+                                                                >
+                                                                    <RefreshCw size={13} />
+                                                                </button>
+                                                                <button
+                                                                    onClick={() => { setEditingIndex(idx); setEditDraft(msg.content || ''); }}
+                                                                    className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-all"
+                                                                    title="Edit this message"
+                                                                >
+                                                                    <Pencil size={13} />
+                                                                </button>
+                                                            </div>
                                                         )}
                                                     </>
                                                 )}
                                             </div>
                                         ) : (
                                             // ── AI message bubble ──
-                                            <div className="ai-message-bubble px-4 py-3 rounded-2xl text-[14px] leading-relaxed bg-white/5 border border-white/10 text-white/90 rounded-bl-sm min-w-0 max-w-full">
+                                            <div className="ai-message-bubble py-3 text-[14px] leading-relaxed text-white/90 min-w-0 max-w-full">
                                                 <MessageAttachments parts={msg.parts} />
                                                 {msg.generating && isGeneratingMindMap && idx === messages.length - 1 ? (
-                                                    <div className="flex items-center gap-2 h-5 text-purple-300">
-                                                        <Loader2 size={14} className="animate-spin text-purple-400" />
-                                                        <span className="text-xs">Generating mind map…</span>
+                                                    <div className="mt-1 flex items-center">
+                                                        <img src="/Active AI.png" alt="AI Thinking" className="w-7 h-7 object-cover rounded-full ai-thinking shadow-sm shadow-black/50" />
                                                     </div>
                                                 ) : msg.type === 'mindmap' && !msg.generating ? (
                                                     <div className="w-full flex-1">
@@ -1453,24 +1523,15 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                 ) : msg.role === 'model' && msg.content === '' && !msg.parts?.some(p => p.inline_data) && isStreaming && idx === messages.length - 1 ? (
                                                     msg.priming && primingProgress ? (
                                                         <div className="flex flex-col gap-2 min-w-[180px]">
-                                                            <div className="flex items-center gap-2 text-xs text-blue-300/80">
-                                                                <Loader2 size={12} className="animate-spin flex-none" />
-                                                                {primingProgress.phase === 'priming'
-                                                                    ? `Loading context ${primingProgress.step} / ${primingProgress.total}…`
-                                                                    : 'Sending…'}
-                                                            </div>
                                                             <div className="w-full h-0.5 bg-white/10 rounded-full overflow-hidden">
                                                                 <div
                                                                     className="h-full bg-blue-500/70 rounded-full transition-all duration-500"
                                                                     style={{ width: `${Math.round((primingProgress.step / primingProgress.total) * 100)}%` }}
                                                                 />
                                                             </div>
-                                                            <p className="text-[10px] text-white/20">Long conversation — loading into context</p>
-                                                        </div>
-                                                    ) : msg.agentMode ? (
-                                                        <div className="flex items-center gap-2 h-5 text-amber-300">
-                                                            <Loader2 size={14} className="animate-spin text-amber-400" />
-                                                            <span className="text-xs font-medium">Agent is thinking / acting…</span>
+                                                            <div className="mt-1 flex items-center">
+                                                                <img src="/Active AI.png" alt="AI Thinking" className="w-7 h-7 object-cover rounded-full ai-thinking shadow-sm shadow-black/50" />
+                                                            </div>
                                                         </div>
                                                     ) : (
                                                         <div className="mt-1 flex items-center">
@@ -2052,7 +2113,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                 className="p-2 rounded-full transition-all duration-200 flex items-center justify-center bg-red-600/80 text-white hover:bg-red-500 shadow-md shadow-red-900/40"
                                 title="Stop generating"
                             >
-                                <Pause size={18} fill="currentColor" />
+                                <Square size={14} fill="currentColor" />
                             </button>
                         ) : (
                             <button

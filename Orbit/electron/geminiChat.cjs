@@ -887,9 +887,13 @@ function setupGeminiChat() {
     ipcMain.handle('edit-message', async (event, { sessionId, messageIndex, newContent }) => {
         const send = (ch, data) => { if (!event.sender.isDestroyed()) event.sender.send(ch, data); };
 
-        // 1) Get session entry
+        // 1) Get session entry — reload from DB if evicted from memory
         if (!sessionHistories.has(sessionId)) {
-            return { success: false, error: 'Session not found in memory' };
+            const loaded = db.loadSession(sessionId);
+            if (!loaded) {
+                return { success: false, error: 'Session not found in memory' };
+            }
+            sessionHistories.set(sessionId, { history: loaded.history || [], pendingSummary: false });
         }
         const entry = sessionHistories.get(sessionId);
 
