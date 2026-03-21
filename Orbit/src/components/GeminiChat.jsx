@@ -1096,11 +1096,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
             >
                 <div className="flex items-center gap-3">
                     <div className="w-9 h-9 flex items-center justify-center flex-none">
-                        {isStreaming || isGeneratingMindMap ? (
-                            <img src="/Active AI.png" alt="Active AI" className="w-full h-full object-cover rounded-full animate-ai-breathe pointer-events-none" />
-                        ) : (
-                            <img src="/AI Logo.png" alt="Orbit AI" className="w-full h-full object-cover rounded-full pointer-events-none" />
-                        )}
+                        <img src="/AI Logo.png" alt="Orbit AI" className="w-full h-full object-cover rounded-full pointer-events-none" />
                     </div>
                     <div className="flex flex-col flex-1 min-w-0 mr-4 shrink" style={{ WebkitAppRegion: 'no-drag' }}>
                         {isEditingTitle ? (
@@ -1121,19 +1117,16 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                 </button>
                             </div>
                         ) : (
-                            <div className="flex items-center gap-2 group w-max max-w-full">
-                                <h2 className="text-white font-medium text-[15px] truncate cursor-default" title={activeSessionTitle}>
+                            <div 
+                                className={cn(
+                                    "flex items-center gap-2 group w-max max-w-full",
+                                    activeSessionId ? "cursor-pointer hover:bg-white/5 px-2 py-0.5 -ml-2 rounded-lg transition-colors" : "cursor-default"
+                                )}
+                                onClick={() => { if (activeSessionId) { setTitleDraft(activeSessionTitle); setIsEditingTitle(true); } }}
+                            >
+                                <h2 className="text-white font-medium text-[15px] truncate pointer-events-none" title={activeSessionTitle}>
                                     {activeSessionTitle}
                                 </h2>
-                                {activeSessionId && (
-                                    <button 
-                                        onClick={() => { setTitleDraft(activeSessionTitle); setIsEditingTitle(true); }}
-                                        className="p-1 rounded text-white/0 group-hover:text-white/40 hover:!text-white hover:bg-white/10 transition-colors"
-                                        title="Rename chat"
-                                    >
-                                        <Pencil size={12} />
-                                    </button>
-                                )}
                             </div>
                         )}
                         <p className="text-white/40 text-xs cursor-default">Orbit AI Assistant</p>
