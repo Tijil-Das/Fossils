@@ -239,7 +239,7 @@ async function extractWithProgress(zipPath, destPath, onProgress, abortSignal) {
  * @param {string} sourceAccount - Account name that initiated this backup
  * @param {Function} [getPasswordHashes] - Optional: async fn() => { accountName: hash } — called to collect bcrypt hashes to include in archive
  */
-async function createBackup(name, description = '', onProgress, existingSession = null, sourceAccount = 'Account 1', getPasswordHashes = null) {
+async function createBackup(name, description = '', onProgress, existingSession = null, sourceAccount = 'Account 1', getPasswordHashes = null, accountId = null) {
     let session = existingSession;
 
     try {
@@ -376,7 +376,8 @@ async function createBackup(name, description = '', onProgress, existingSession 
                     timestamp: timestamp,
                     sizeBytes: finalZipStat.size,
                     fileName: path.basename(session.zipPath),
-                    sourceAccount: sourceAccount   // ← tag which account created it
+                    sourceAccount: sourceAccount,   // ← account name (display only)
+                    accountId: accountId || null    // ← stable UUID for filtering
                 };
 
                 const manifest = await getManifest();

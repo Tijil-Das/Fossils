@@ -1603,7 +1603,7 @@ const Settings = () => {
                                                     }
                                                     setShowResetConfig(!showResetConfig); 
                                                 }}
-                                                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-90 border overflow-hidden ${showResetConfig ? 'bg-zinc-700 border-zinc-600 text-zinc-200 shadow-inner' : 'bg-zinc-800/50 border-zinc-700/50 text-zinc-400 hover:bg-zinc-700/50 hover:text-zinc-300'}`}
+                                                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-90 border overflow-hidden ${showResetConfig ? 'bg-black border-zinc-600 text-white shadow-inner' : 'bg-black border-zinc-700/50 text-white/80 hover:text-white'}`}
                                                 title="Configure what to Reset"
                                             >
                                                 <SettingsIcon size={20} />

@@ -3005,7 +3005,9 @@ ipcMain.handle('get-google-user', async () => {
 
 ipcMain.handle('get-backups', async () => {
     try {
-        const backups = await listOrbitBackups();
+        const account = globalStore.get('currentAccount') || 'Account 1';
+        const accountId = getOrCreateAccountId(account);
+        const backups = await listOrbitBackups(accountId);
         return { success: true, backups };
     } catch (error) {
         console.error('List Backups Error:', error);
@@ -3016,6 +3018,7 @@ ipcMain.handle('get-backups', async () => {
 ipcMain.handle('create-backup', async (event, { name, description }) => {
     try {
         const account = globalStore.get('currentAccount') || 'Account 1';
+        const accountId = getOrCreateAccountId(account);
 
         // Collect bcrypt password hashes for all known accounts (NOT API keys)
         const getPasswordHashes = async () => {
@@ -3035,7 +3038,7 @@ ipcMain.handle('create-backup', async (event, { name, description }) => {
             if (!event.sender.isDestroyed()) {
                 event.sender.send('backup-progress', { status, progress, canPause: canPause || false });
             }
-        }, null, account, getPasswordHashes); // ← pass source account + password helper
+        }, null, account, getPasswordHashes, accountId); // ← pass source account, password helper, and account UUID
 
         if (result.paused) {
             return { success: false, paused: true, sessionId: result.sessionId };

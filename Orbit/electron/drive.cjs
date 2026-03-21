@@ -518,7 +518,7 @@ async function deleteFromDrive(fileId) {
     }
 }
 
-async function listOrbitBackups() {
+async function listOrbitBackups(accountId = null) {
     const manifest = await getManifest();
     let backups = manifest.backups || [];
 
@@ -536,7 +536,8 @@ async function listOrbitBackups() {
         const actualFiles = res.data.files || [];
         const actualFileIds = new Set(actualFiles.map(f => f.id));
 
-        const validBackups = backups.filter(b => actualFileIds.has(b.id));
+        // Prune entries whose Drive file no longer exists
+        let validBackups = backups.filter(b => actualFileIds.has(b.id));
 
         if (validBackups.length < backups.length) {
             console.log(`Syncing manifest: Pruning ${backups.length - validBackups.length} missing backups.`);
@@ -544,10 +545,19 @@ async function listOrbitBackups() {
             await saveManifest(manifest);
         }
 
+        // Filter to only this account's backups
+        if (accountId) {
+            validBackups = validBackups.filter(b => b.accountId === accountId);
+        }
+
         return validBackups;
 
     } catch (error) {
         console.error("Failed to sync manifest with Drive files:", error);
+        // Still filter even in the fallback path
+        if (accountId) {
+            return backups.filter(b => b.accountId === accountId);
+        }
         return backups;
     }
 }
