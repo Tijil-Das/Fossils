@@ -83,6 +83,215 @@ const GeminiChat = ({ isOpen, onClose }) => {
     const [agentLogs, setAgentLogs] = useState([]);
     const [showAgentLogs, setShowAgentLogs] = useState(false);
 
+    // Draggable and Resizable state
+    const [position, setPosition] = useState({ x: null, y: null });
+    const [dimensions, setDimensions] = useState({ w: null, h: null });
+    const [isDraggingUI, setIsDraggingUI] = useState(false);
+    const [isResizing, setIsResizing] = useState(false);
+    
+    const dragPosRef = useRef({ startX: 0, startY: 0, initialX: 0, initialY: 0 });
+    const resizeRef = useRef({ startX: 0, startY: 0, startW: 0, startH: 0, startPosX: 0, startPosY: 0, edge: '' });
+
+    const layoutRef = useRef({ pos: position, dim: dimensions });
+    useEffect(() => { layoutRef.current = { pos: position, dim: dimensions }; }, [position, dimensions]);
+
+    const handlePointerDown = (e) => {
+        if (e.target.closest('button') || e.target.closest('input') || e.target.closest('select')) return;
+        setIsDraggingUI(true);
+        const w = dimensions.w !== null ? dimensions.w : (isExpanded ? Math.min(window.innerWidth - 32, 800) : 360);
+        const h = dimensions.h !== null ? dimensions.h : (isExpanded ? Math.min(window.innerHeight - 32, 800) : 500);
+        const initX = position.x !== null ? position.x : (window.innerWidth - w - 16);
+        const initY = position.y !== null ? position.y : (window.innerHeight - h - 16);
+        
+        dragPosRef.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            initialX: initX,
+            initialY: initY
+        };
+        e.target.setPointerCapture(e.pointerId);
+    };
+
+    const handlePointerMove = (e) => {
+        if (!isDraggingUI) return;
+        const dx = e.clientX - dragPosRef.current.startX;
+        const dy = e.clientY - dragPosRef.current.startY;
+        
+        const w = dimensions.w !== null ? dimensions.w : (isExpanded ? Math.min(window.innerWidth - 32, 800) : 360);
+        const h = dimensions.h !== null ? dimensions.h : (isExpanded ? Math.min(window.innerHeight - 32, 800) : 500);
+
+        let newX = dragPosRef.current.initialX + dx;
+        let newY = dragPosRef.current.initialY + dy;
+        
+        newX = Math.max(0, Math.min(newX, window.innerWidth - w));
+        newY = Math.max(0, Math.min(newY, window.innerHeight - h));
+
+        setPosition({ x: newX, y: newY });
+    };
+
+    const handlePointerUp = (e) => {
+        setIsDraggingUI(false);
+        e.target.releasePointerCapture(e.pointerId);
+    };
+
+    const handleResizeDown = (e, edge) => {
+        setIsResizing(true);
+        const w = dimensions.w !== null ? dimensions.w : (isExpanded ? Math.min(window.innerWidth - 32, 800) : 360);
+        const h = dimensions.h !== null ? dimensions.h : (isExpanded ? Math.min(window.innerHeight - 32, 800) : 500);
+        const posX = position.x !== null ? position.x : (window.innerWidth - w - 16);
+        const posY = position.y !== null ? position.y : (window.innerHeight - h - 16);
+        
+        resizeRef.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            startW: w,
+            startH: h,
+            startPosX: posX,
+            startPosY: posY,
+            edge
+        };
+        e.target.setPointerCapture(e.pointerId);
+        e.stopPropagation();
+    };
+
+    const handleResizeMove = (e) => {
+        if (!isResizing) return;
+        const dx = e.clientX - resizeRef.current.startX;
+        const dy = e.clientY - resizeRef.current.startY;
+        const { edge, startW, startH, startPosX, startPosY } = resizeRef.current;
+
+        let newW = startW;
+        let newH = startH;
+        let newX = startPosX;
+        let newY = startPosY;
+
+        const MIN_W = 320;
+        const MIN_H = 400;
+
+        if (edge.includes('e')) newW = Math.max(MIN_W, startW + dx);
+        if (edge.includes('s')) newH = Math.max(MIN_H, startH + dy);
+        
+        if (edge.includes('w')) {
+            const possibleW = startW - dx;
+            if (possibleW >= MIN_W) {
+                newW = possibleW;
+                newX = startPosX + dx;
+            } else {
+                newW = MIN_W;
+                newX = startPosX + (startW - MIN_W);
+            }
+        }
+        if (edge.includes('n')) {
+            const possibleH = startH - dy;
+            if (possibleH >= MIN_H) {
+                newH = possibleH;
+                newY = startPosY + dy;
+            } else {
+                newH = MIN_H;
+                newY = startPosY + (startH - MIN_H);
+            }
+        }
+
+        if (newX < 0) {
+            newW += newX;
+            newX = 0;
+        }
+        if (newY < 0) {
+            newH += newY;
+            newY = 0;
+        }
+
+        if (newX + newW > window.innerWidth) newW = window.innerWidth - newX;
+        if (newY + newH > window.innerHeight) newH = window.innerHeight - newY;
+
+        setDimensions({ w: newW, h: newH });
+        setPosition({ x: newX, y: newY });
+    };
+
+    const handleResizeUp = (e) => {
+        setIsResizing(false);
+        e.target.releasePointerCapture(e.pointerId);
+    };
+
+    // Save layout preferences when dragging or resizing stops and position/dimensions have initialized
+    useEffect(() => {
+        if (!isDraggingUI && !isResizing && position.x !== null) {
+            try {
+                localStorage.setItem('orbit_ai_chat_prefs', JSON.stringify({
+                    position,
+                    dimensions,
+                    isExpanded
+                }));
+            } catch (e) {
+                console.error('Failed to save chat layout preferences', e);
+            }
+        }
+    }, [position, dimensions, isDraggingUI, isResizing, isExpanded]);
+
+    // Handle window resize to keep chat window inside bounds
+    useEffect(() => {
+        if (!isOpen) return;
+        const handleWindowResize = () => {
+            const { pos, dim } = layoutRef.current;
+            if (pos.x === null || dim.w === null) return;
+
+            let newW = dim.w;
+            let newH = dim.h;
+            
+            if (newW > window.innerWidth - 16) newW = Math.max(320, window.innerWidth - 16);
+            if (newH > window.innerHeight - 16) newH = Math.max(400, window.innerHeight - 16);
+
+            let newX = pos.x;
+            let newY = pos.y;
+            
+            if (newX + newW > window.innerWidth - 8) newX = window.innerWidth - newW - 8;
+            if (newY + newH > window.innerHeight - 8) newY = window.innerHeight - newH - 8;
+            if (newX < 8) newX = 8;
+            if (newY < 8) newY = 8;
+
+            if (newW !== dim.w || newH !== dim.h) setDimensions({ w: newW, h: newH });
+            if (newX !== pos.x || newY !== pos.y) setPosition({ x: newX, y: newY });
+        };
+        
+        window.addEventListener('resize', handleWindowResize);
+        return () => window.removeEventListener('resize', handleWindowResize);
+    }, [isOpen]);
+
+    const handleExpandToggle = () => {
+        setIsExpanded(v => !v);
+        if (!isExpanded) {
+            const w = Math.min(window.innerWidth - 32, 800);
+            const h = Math.min(window.innerHeight - 32, 800);
+            const posX = window.innerWidth - w - 16;
+            const posY = window.innerHeight - h - 16;
+            setDimensions({ w, h });
+            setPosition({ x: posX, y: posY });
+        } else {
+            const w = 360;
+            const h = 500;
+            const posX = window.innerWidth - w - 16;
+            const posY = window.innerHeight - h - 16;
+            setDimensions({ w, h });
+            setPosition({ x: posX, y: posY });
+        }
+    };
+
+    const renderResizeHandles = () => {
+        const handleClasses = "absolute z-50 opacity-0 transition-opacity hover:opacity-100 hover:bg-blue-500/50";
+        return (
+            <>
+                <div className={`${handleClasses} top-0 left-2 right-2 h-2 cursor-n-resize`} onPointerDown={e => handleResizeDown(e, 'n')} onPointerMove={handleResizeMove} onPointerUp={handleResizeUp} onPointerCancel={handleResizeUp} />
+                <div className={`${handleClasses} bottom-0 left-2 right-2 h-2 cursor-s-resize`} onPointerDown={e => handleResizeDown(e, 's')} onPointerMove={handleResizeMove} onPointerUp={handleResizeUp} onPointerCancel={handleResizeUp} />
+                <div className={`${handleClasses} left-0 top-2 bottom-2 w-2 cursor-w-resize`} onPointerDown={e => handleResizeDown(e, 'w')} onPointerMove={handleResizeMove} onPointerUp={handleResizeUp} onPointerCancel={handleResizeUp} />
+                <div className={`${handleClasses} right-0 top-2 bottom-2 w-2 cursor-e-resize`} onPointerDown={e => handleResizeDown(e, 'e')} onPointerMove={handleResizeMove} onPointerUp={handleResizeUp} onPointerCancel={handleResizeUp} />
+                <div className={`${handleClasses} top-0 left-0 w-3 h-3 cursor-nw-resize`} onPointerDown={e => handleResizeDown(e, 'nw')} onPointerMove={handleResizeMove} onPointerUp={handleResizeUp} onPointerCancel={handleResizeUp} />
+                <div className={`${handleClasses} top-0 right-0 w-3 h-3 cursor-ne-resize`} onPointerDown={e => handleResizeDown(e, 'ne')} onPointerMove={handleResizeMove} onPointerUp={handleResizeUp} onPointerCancel={handleResizeUp} />
+                <div className={`${handleClasses} bottom-0 left-0 w-3 h-3 cursor-sw-resize`} onPointerDown={e => handleResizeDown(e, 'sw')} onPointerMove={handleResizeMove} onPointerUp={handleResizeUp} onPointerCancel={handleResizeUp} />
+                <div className={`${handleClasses} bottom-0 right-0 w-3 h-3 cursor-se-resize`} onPointerDown={e => handleResizeDown(e, 'se')} onPointerMove={handleResizeMove} onPointerUp={handleResizeUp} onPointerCancel={handleResizeUp} />
+            </>
+        );
+    };
+
     // Model state
     const [availableModels, setAvailableModels] = useState([]);
     const [activeModel, setActiveModel] = useState('');
@@ -180,6 +389,31 @@ const GeminiChat = ({ isOpen, onClose }) => {
     // On open — list+probe available models (once per mount), load settings & history
     useEffect(() => {
         if (!isOpen) return;
+
+        // Restore saved layout preferences
+        try {
+            const saved = localStorage.getItem('orbit_ai_chat_prefs');
+            if (saved) {
+                const prefs = JSON.parse(saved);
+                if (typeof prefs.isExpanded === 'boolean') {
+                    setIsExpanded(prefs.isExpanded);
+                }
+                if (prefs.position && typeof prefs.position.x === 'number') {
+                    const isExp = typeof prefs.isExpanded === 'boolean' ? prefs.isExpanded : isExpanded;
+                    const w = prefs.dimensions?.w || (isExp ? Math.min(window.innerWidth - 32, 800) : 360);
+                    const h = prefs.dimensions?.h || (isExp ? Math.min(window.innerHeight - 32, 800) : 500);
+                    let safeX = Math.max(0, Math.min(prefs.position.x, window.innerWidth - w));
+                    let safeY = Math.max(0, Math.min(prefs.position.y, window.innerHeight - h));
+                    
+                    setPosition({ x: safeX, y: safeY });
+                    if (prefs.dimensions?.w) {
+                        setDimensions({ w: prefs.dimensions.w, h: prefs.dimensions.h });
+                    }
+                }
+            }
+        } catch (e) {
+            console.error('Failed to load chat layout preferences', e);
+        }
 
         // Fetch + probe in one backend call, once per mount
         if (!modelsFetchedRef.current) {
@@ -737,16 +971,30 @@ const GeminiChat = ({ isOpen, onClose }) => {
     if (!isOpen) return null;
 
     return (
-        <div
-            className={cn(
-                "fixed top-0 right-0 h-full z-50 flex flex-col transition-all duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] shadow-2xl",
-                "bg-[#111113] border-l border-white/10",
-                isExpanded ? "w-full md:w-[800px]" : "w-[400px]",
-            )}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-        >
+        <>
+            {/* Invisible backdrop to dismiss on click outside */}
+            <div 
+                className="fixed inset-0 z-40 bg-transparent" 
+                onClick={onClose} 
+            />
+            <div
+                className={cn(
+                    "fixed z-50 flex flex-col shadow-2xl rounded-2xl overflow-hidden",
+                    (!isDraggingUI && !isResizing) && "transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
+                    "bg-[#111113] border border-white/10"
+                )}
+                style={{
+                    left: position.x !== null ? `${position.x}px` : undefined,
+                    top: position.y !== null ? `${position.y}px` : undefined,
+                    width: dimensions.w !== null ? `${dimensions.w}px` : (isExpanded ? 'min(800px, calc(100vw - 2rem))' : '360px'),
+                    height: dimensions.h !== null ? `${dimensions.h}px` : (isExpanded ? 'min(800px, calc(100vh - 2rem))' : '500px'),
+                    ...(position.x === null ? { bottom: '1rem', right: '1rem' } : {})
+                }}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+            >
+            {renderResizeHandles()}
             {/* Drag overlay */}
             {isDragging && (
                 <div className="absolute inset-0 z-50 bg-blue-500/20 border-2 border-dashed border-blue-400 rounded-none flex items-center justify-center pointer-events-none">
@@ -759,7 +1007,14 @@ const GeminiChat = ({ isOpen, onClose }) => {
             )}
 
             {/* Header */}
-            <div className="flex-none h-16 px-4 flex items-center justify-between border-b border-white/10 bg-white/5" style={{ WebkitAppRegion: 'drag' }}>
+            <div 
+                className="flex-none h-16 px-4 flex items-center justify-between border-b border-white/10 bg-white/5 select-none"
+                style={{ cursor: isDraggingUI ? 'grabbing' : 'grab' }}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+            >
                 <div className="flex items-center gap-3">
                     <div className="w-9 h-9 flex items-center justify-center flex-none">
                         {isStreaming || isGeneratingMindMap ? (
@@ -1101,7 +1356,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     <button onClick={handleClearChat} className="p-2 rounded-lg text-white/50 hover:text-red-400 hover:bg-white/10 transition-colors" title="Clear history">
                         <Trash2 size={16} />
                     </button>
-                    <button onClick={() => setIsExpanded(!isExpanded)} className="p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/10 transition-colors">
+                    <button onClick={handleExpandToggle} className="p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/10 transition-colors">
                         {isExpanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
                     </button>
                     <button onClick={onClose} className="p-2 rounded-lg text-white/50 hover:text-white hover:bg-red-500/80 transition-colors ml-1">
@@ -1787,8 +2042,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
                 <div ref={messagesEndRef} className="h-4" />
             </div>
 
-
         </div>
+        </>
     );
 }
 
