@@ -230,6 +230,29 @@ const NoteEditor_Basic = memo(({ noteData }) => {
             }
         };
         loadContent();
+
+        // Listen for remote updates (e.g., from Agentic AI writing)
+        const handleNoteUpdated = (event, data) => {
+            if (data.notebookId === noteData.notebookId &&
+                data.chapterId === noteData.chapterId &&
+                data.noteId === noteData.noteId) {
+
+                if (data.replace) {
+                    setTypedText(data.text);
+                } else {
+                    setTypedText(prev => prev ? prev + '\n' + data.text : data.text);
+                }
+            }
+        };
+
+        let unsubscribe;
+        if (window.electron) {
+            unsubscribe = window.electron.on('broadcast-note-updated', handleNoteUpdated);
+        }
+
+        return () => {
+            if (unsubscribe) unsubscribe();
+        };
     }, [noteData.notebookId, noteData.chapterId, noteData.noteId, record]);
 
     // Handle initial loading overlay dismissal

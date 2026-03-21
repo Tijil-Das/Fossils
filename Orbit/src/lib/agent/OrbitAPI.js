@@ -19,6 +19,7 @@ import {
   getNotebooks, addNotebook, updateNotebook, deleteNotebook,
   getChapters, addChapter, updateChapter, deleteChapter,
   getNotes, addNote, updateNote, deleteNote,
+  saveNoteContentAsync, getNoteContent,
   // Planner — Tasks
   getPlannerTasks, addPlannerTask, updatePlannerTask, deletePlannerTask,
   completePlannerTask, getTasksForDate, getUpcomingDeadlines, getOverdueTasks,
@@ -76,7 +77,24 @@ export function initOrbitAPI(deps) {
     // ── App Context ─────────────────────────────────────────────────────────────
     /** Read current app state (active view, notebook breadcrumb, etc.) */
     getContext() {
-      return _deps.getAgentContext?.() ?? {};
+      const state = _deps.getAgentContext?.() || {};
+      
+      // If we are currently in a Note Editor Window, the noteData is in the URL
+      const urlParams = new URLSearchParams(window.location.search);
+      const noteDataParam = urlParams.get('noteData');
+      if (noteDataParam) {
+        try {
+          const parsed = JSON.parse(decodeURIComponent(noteDataParam));
+          state.activeNoteEditor = parsed;
+        } catch (e) {
+          try {
+             state.activeNoteEditor = JSON.parse(noteDataParam);
+          } catch(e2) {
+             // pass
+          }
+        }
+      }
+      return state;
     },
 
     // ── Accounts ───────────────────────────────────────────────────────────────
@@ -150,12 +168,48 @@ export function initOrbitAPI(deps) {
       return 'Note deleted';
     },
 
+    /** Write or append to a Basic Note. Creates the note if it does not exist (assuming you provide valid nb/ch IDs). */
+    async writeToBasicNote(notebookId, chapterId, noteId, text, replace = false) {
+      if (!text) return 'No text provided';
+      if (!notebookId || !chapterId || !noteId) return 'Missing ID parameter(s)';
+
+      const existingData = getNoteContent(notebookId, chapterId, noteId);
+      let content = existingData?.content || { typedText: '', objects: [], fontFamily: 'Cambria, serif' };
+
+      if (replace) {
+        content.typedText = text;
+      } else {
+        content.typedText = content.typedText ? content.typedText + '\n' + text : text;
+      }
+
+      content.modifiedAt = new Date().toISOString();
+
+      try {
+        const fullNoteData = {
+          notebookId, chapterId, id: noteId,
+          title: existingData?.title || 'Untitled Note',
+          type: 'basic',
+          content
+        };
+        await saveNoteContentAsync(notebookId, chapterId, noteId, fullNoteData);
+
+        // Notify active NoteEditors to reload the changed data
+        if (ipc) {
+          ipc.send('broadcast-note-updated', { notebookId, chapterId, noteId, text, replace });
+        }
+
+        return `Successfully wrote to note ${noteId}`;
+      } catch (err) {
+        return `Failed to write to note: ${err.message}`;
+      }
+    },
+
     /** Open a note editor window. Searches by title if ids not provided. */
     openNote(noteId, chapterId, notebookId, title, type) {
       if (!ipc) return 'IPC unavailable';
       if (noteId && chapterId && notebookId) {
         ipc.invoke('open-note-window', { noteId, chapterId, notebookId, title, type });
-        return `Opened note "${title}"`;
+        return `Opened note "${title}". Note ID: ${noteId}, Chapter ID: ${chapterId}, Notebook ID: ${notebookId}`;
       }
       // Search by title keyword
       const hint = (title || '').toLowerCase();
@@ -167,7 +221,7 @@ export function initOrbitAPI(deps) {
                 noteId: n.id, chapterId: ch.id, notebookId: nb.id,
                 title: n.title, type: n.type,
               });
-              return `Opened note "${n.title}" from ${nb.name}/${ch.name}`;
+              return `Opened note "${n.title}". Note ID: ${n.id}, Chapter ID: ${ch.id}, Notebook ID: ${nb.id}`;
             }
           }
         }

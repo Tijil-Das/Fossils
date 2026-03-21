@@ -700,6 +700,15 @@ function createNoteWindow(noteData) {
     return noteKey;
 }
 
+// Inter-process communication to broadcast note updates
+ipcMain.on('broadcast-note-updated', (event, data) => {
+    // Forward this to all open note windows
+    noteWindowsByNoteId.forEach((win) => {
+        if (win && !win.isDestroyed()) {
+            win.webContents.send('broadcast-note-updated', data);
+        }
+    });
+});
 
 app.whenReady().then(async () => {
     // Enforce 'Orbit' capitalization for AppData folder

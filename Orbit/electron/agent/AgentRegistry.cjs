@@ -34,7 +34,8 @@ registerTool('run_js', {
       'window.__orbit.searchNotes(query), ' +
       'window.__orbit.getMusicLibrary(), window.__orbit.playMusic(query), ' +
       'window.__orbit.pauseMusic(), window.__orbit.stopMusic(), ' +
-      'window.__orbit.ipcInvoke(channel, ...args).',
+      'window.__orbit.ipcInvoke(channel, ...args), ' +
+      'window.__orbit.writeToBasicNote(notebookId, chapterId, noteId, text, replace=false).',
     parameters: {
       type: 'object',
       properties: {

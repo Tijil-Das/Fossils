@@ -912,11 +912,6 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                     style={{ width: dropdownWidth, maxWidth: '90vw' }}>
                                     {/* Header with search */}
                                     <div className="px-3 py-2 border-b border-[#3f3f46] flex flex-wrap sm:flex-nowrap items-center gap-2 flex-none bg-[#18181b]">
-                                        {isCheckingModels && (
-                                            <p className="text-[11px] text-[#a1a1aa] font-medium uppercase tracking-wider flex-none">
-                                                Checking…
-                                            </p>
-                                        )}
                                         <input
                                             ref={modelSearchRef}
                                             type="text"
@@ -936,8 +931,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                 ))}
                                             </select>
                                         </div>
-                                        <div className="flex items-center gap-1.5 flex-none ml-auto">
-                                            {!isCheckingModels && (
+                                        <div className="flex items-center justify-center w-[26px] h-[26px] flex-none ml-auto">
+                                            {!isCheckingModels ? (
                                                 <button
                                                     title="Re-check model availability"
                                                     onClick={() => {
@@ -975,8 +970,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                     }}
                                                     className="bg-zinc-700/50 hover:bg-zinc-600/50 text-[#a1a1aa] hover:text-[#e4e4e7] transition-colors p-1.5 rounded-md flex items-center justify-center border border-zinc-600/30"
                                                 ><RefreshCw size={12} /></button>
-                                            )}
-                                            {isCheckingModels && (
+                                            ) : (
                                                 <div className="w-3 h-3 border border-white/30 border-t-white/70 rounded-full animate-spin" />
                                             )}
                                         </div>
@@ -1022,9 +1016,16 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                         // — Default column layout —
                                         <div className="overflow-x-auto overflow-y-hidden" style={{ scrollbarWidth: 'thin', scrollbarColor: '#3f3f46 transparent' }}>
                                             {categoryFilteredModels.length === 0 ? (
-                                                <div className="px-4 py-8 text-xs text-[#a1a1aa] whitespace-nowrap text-center">
-                                                    {isCheckingModels ? 'Probing models…' : 'No Models Available in The Category'}
-                                                </div>
+                                                isCheckingModels ? (
+                                                    <div className="px-4 py-8 flex flex-col items-center justify-center gap-3 w-full opacity-80">
+                                                        <Loader2 size={22} className="text-[#3b82f6] animate-[spin_1.5s_linear_infinite]" />
+                                                        <div className="text-[10px] text-[#a1a1aa] font-semibold uppercase tracking-widest text-center">Probing models...</div>
+                                                    </div>
+                                                ) : (
+                                                    <div className="px-4 py-8 text-xs text-[#a1a1aa] whitespace-nowrap text-center">
+                                                        No Models Available in The Category
+                                                    </div>
+                                                )
                                             ) : (
                                                 <div className="flex divide-x divide-[#27272a]" style={{ width: '100%' }}>
                                                     {orderedProviders.map(providerId => {
@@ -1664,24 +1665,13 @@ const GeminiChat = ({ isOpen, onClose }) => {
                         <Paperclip size={16} />
                     </button>
 
-                    {/* Mind Map mode toggle */}
-                    <button
-                        onClick={() => { setMindMapMode(v => !v); if (!mindMapMode) setWebSearchMode(false); }}
-                        className={`flex-none p-2.5 m-1 rounded-lg transition-colors ${mindMapMode
-                            ? 'text-purple-300 bg-purple-500/20 hover:bg-purple-500/30'
-                            : 'text-white/40 hover:text-purple-400 hover:bg-white/5'
-                            }`}
-                        title={mindMapMode ? 'Mind Map mode ON — click to disable' : 'Switch to Mind Map mode'}
-                    >
-                        <Network size={16} />
-                    </button>
                     {/* Web Search mode toggle conditionally based on model capability */}
                     {(() => {
                         const activeModelObj = availableModels.find(m => m.id === activeModel);
                         const canWebSearch = activeModelObj ? !!activeModelObj.webSearch : false;
                         return (
                             <button
-                                onClick={() => { if (canWebSearch) { setWebSearchMode(v => !v); if (!webSearchMode) { setMindMapMode(false); setAgentMode(false); } } }}
+                                onClick={() => { if (canWebSearch) { setWebSearchMode(v => !v); if (!webSearchMode) { setAgentMode(false); } } }}
                                 className={`flex-none p-2.5 m-1 rounded-lg transition-colors ${
                                     !canWebSearch
                                         ? 'text-white/20 bg-transparent cursor-not-allowed'
@@ -1698,7 +1688,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     })()}
                     {/* Agent mode toggle */}
                     <button
-                        onClick={() => { setAgentMode(v => !v); if (!agentMode) { setMindMapMode(false); setWebSearchMode(false); } }}
+                        onClick={() => { setAgentMode(v => !v); if (!agentMode) { setWebSearchMode(false); } }}
                         className={`flex-none p-2.5 m-1 rounded-lg transition-colors ${agentMode
                             ? 'text-amber-300 bg-amber-500/20 hover:bg-amber-500/30'
                             : 'text-white/40 hover:text-amber-400 hover:bg-white/5'
@@ -1726,10 +1716,9 @@ const GeminiChat = ({ isOpen, onClose }) => {
                             editingIndex !== null ? 'Finish editing above before sending…'
                                 : isGeneratingMindMap ? 'Generating mind map…'
                                     : isStreaming ? (agentMode ? 'Agent is thinking/acting…' : 'AI is typing…')
-                                        : mindMapMode ? 'Describe content to map…'
-                                            : webSearchMode ? 'Ask anything — I\'ll search the web…'
-                                                : agentMode ? 'Command the Agent to do something…'
-                                                    : 'Message Orbit AI… (or paste/drop files)'
+                                        : webSearchMode ? 'Ask anything — I\'ll search the web…'
+                                            : agentMode ? 'Command the Agent to do something…'
+                                                : 'Message Orbit AI… (or paste/drop files)'
                         }
                         disabled={isStreaming || isGeneratingMindMap || editingIndex !== null}
                         className="flex-1 bg-transparent text-white placeholder-white/30 py-2.5 px-1 outline-none resize-none max-h-32 min-h-[44px] text-sm"
@@ -1754,12 +1743,10 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                     ? "bg-white/5 text-white/20"
                                     : agentMode
                                         ? "bg-amber-600 text-white hover:bg-amber-500 shadow-md shadow-amber-900/50"
-                                        : mindMapMode
-                                            ? "bg-purple-600 text-white hover:bg-purple-500 shadow-md shadow-purple-900/50"
-                                            : "bg-blue-600 text-white hover:bg-blue-500 shadow-md shadow-blue-900/50"
+                                        : "bg-blue-600 text-white hover:bg-blue-500 shadow-md shadow-blue-900/50"
                             )}
                         >
-                            {isGeneratingMindMap ? <Loader2 size={18} className="animate-spin" /> : mindMapMode ? <Network size={18} /> : agentMode ? <Wand2 size={18} /> : <Send size={18} className="ml-0.5" />}
+                            {isGeneratingMindMap ? <Loader2 size={18} className="animate-spin" /> : agentMode ? <Wand2 size={18} /> : <Send size={18} className="ml-0.5" />}
                         </button>
                     )}
                 </div>
