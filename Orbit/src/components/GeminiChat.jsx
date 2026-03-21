@@ -6,7 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import 'katex/dist/katex.min.css';
-import { Send, Bot, X, Loader2, Sparkles, Trash2, Maximize2, Minimize2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, Mic, ChevronUp, Copy } from 'lucide-react';
+import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, ChevronUp, Copy } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { getCustomModels, getModelChangeAction } from '../utils/store';
@@ -1069,12 +1069,6 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     <button onClick={handleClearChat} className="p-2 rounded-lg text-white/50 hover:text-red-400 hover:bg-white/10 transition-colors" title="Clear history">
                         <Trash2 size={16} />
                     </button>
-                    <button onClick={handleExpandToggle} className="p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/10 transition-colors">
-                        {isExpanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                    </button>
-                    <button onClick={onClose} className="p-2 rounded-lg text-white/50 hover:text-white hover:bg-red-500/80 transition-colors ml-1">
-                        <X size={18} />
-                    </button>
                 </div>
             </div>
 
@@ -2104,9 +2098,6 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     </div>
                     
                     <div className="flex items-center gap-1 mr-1">
-                        <button className="p-2 text-white/40 hover:text-white transition-colors" title="Voice Input (Coming Soon)">
-                            <Mic size={18} />
-                        </button>
                         {isStreaming ? (
                             <button
                                 onClick={() => window.electron.send('cancel-gemini-message')}
