@@ -3,6 +3,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import 'katex/dist/katex.min.css';
 import { Send, Bot, X, Loader2, Sparkles, Trash2, Maximize2, Minimize2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Plus, Mic, ChevronUp } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -1478,7 +1480,30 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                 ) : (
                                                     <div className="flex flex-col min-w-0 w-full">
                                                         <div className="markdown-body text-sm min-w-0 w-full">
-                                                            <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>{preprocessMarkdown(msg.content)}</ReactMarkdown>
+                                                            <ReactMarkdown 
+                                                                remarkPlugins={[remarkGfm, remarkMath]} 
+                                                                rehypePlugins={[rehypeKatex]}
+                                                                components={{
+                                                                    code({node, inline, className, children, ...props}) {
+                                                                        const match = /language-(\w+)/.exec(className || '')
+                                                                        return !inline && match ? (
+                                                                            <SyntaxHighlighter
+                                                                                {...props}
+                                                                                children={String(children).replace(/\n$/, '')}
+                                                                                style={vscDarkPlus}
+                                                                                language={match[1]}
+                                                                                PreTag="div"
+                                                                            />
+                                                                        ) : (
+                                                                            <code {...props} className={className}>
+                                                                                {children}
+                                                                            </code>
+                                                                        )
+                                                                    }
+                                                                }}
+                                                            >
+                                                                {preprocessMarkdown(msg.content)}
+                                                            </ReactMarkdown>
                                                         </div>
                                                         {isStreaming && idx === messages.length - 1 && (
                                                             <div className="mt-3 flex items-center">
