@@ -636,7 +636,7 @@ function setupGeminiChat() {
                     try {
                         const r = await fetch(
                             `${GEMINI_API_BASE}/models/${model.id}:generateContent?key=${geminiKey}`,
-                            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Hi' }] }], generationConfig: { maxOutputTokens: 1 } }), signal: AbortSignal.timeout(12000) }
+                            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: '.' }] }], generationConfig: { maxOutputTokens: 1, temperature: 0 } }), signal: AbortSignal.timeout(12000) }
                         );
                         if (r.ok) return { ...model, available: true, provider: 'gemini', providerName: 'Gemini' };
                         const raw = await r.text(); let errJson = {};
