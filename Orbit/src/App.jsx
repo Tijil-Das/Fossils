@@ -35,7 +35,7 @@ const EagleGame = lazy(() => import('./components/EagleGame'));
 const GameGate = lazy(() => import('./components/GameGate'));
 const GameSection = lazy(() => import('./components/GameSection'));
 const TicTacToe = lazy(() => import('./components/TicTacToe'));
-const GeminiChat = lazy(() => import('./components/GeminiChat'));
+import GeminiChat from './components/GeminiChat';
 
 // --- URL Parameter Parsing ---
 const urlParams = new URLSearchParams(window.location.search);

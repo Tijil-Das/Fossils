@@ -1680,17 +1680,62 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                                 rehypePlugins={[rehypeKatex]}
                                                                 components={{
                                                                     code({node, inline, className, children, ...props}) {
+                                                                        const [isCopied, setIsCopied] = React.useState(false);
                                                                         const match = /language-(\w+)/.exec(className || '')
-                                                                        return !inline && match ? (
-                                                                            <SyntaxHighlighter
-                                                                                {...props}
-                                                                                children={String(children).replace(/\n$/, '')}
-                                                                                style={vscDarkPlus}
-                                                                                language={match[1]}
-                                                                                PreTag="div"
-                                                                            />
-                                                                        ) : (
-                                                                            <code {...props} className={className}>
+                                                                        const language = match ? match[1] : null;
+                                                                        const isBlock = !inline;
+                                                                        const content = String(children).replace(/\n$/, '');
+                                                                        
+                                                                        const handleCopy = () => {
+                                                                            navigator.clipboard.writeText(content);
+                                                                            setIsCopied(true);
+                                                                            setTimeout(() => setIsCopied(false), 2000);
+                                                                        };
+
+                                                                        if (isBlock) {
+                                                                            return (
+                                                                                <div className="relative group/code my-4 overflow-hidden rounded-xl border border-white/10 bg-[#1e1e1e]">
+                                                                                    {language && (
+                                                                                        <div className="flex items-center justify-between px-4 py-1.5 bg-black/40 border-b border-white/5">
+                                                                                            <span className="text-[11px] font-mono text-white/50 uppercase tracking-wider">{language}</span>
+                                                                                        </div>
+                                                                                    )}
+                                                                                    {!language && (
+                                                                                        <div className="h-2 bg-black/20 border-b border-white/5" />
+                                                                                    )}
+                                                                                    <button
+                                                                                        onClick={handleCopy}
+                                                                                        className={cn(
+                                                                                            "absolute right-2 p-1.5 rounded-md text-white/40 hover:text-white transition-all opacity-0 group-hover/code:opacity-100",
+                                                                                            language ? "top-1.5 hover:bg-white/10" : "top-2 bg-black/40 hover:bg-black/60",
+                                                                                            isCopied && "opacity-100 text-green-400 hover:text-green-300"
+                                                                                        )}
+                                                                                        title="Copy code"
+                                                                                    >
+                                                                                        {isCopied ? <Check size={13} /> : <Copy size={13} />}
+                                                                                    </button>
+                                                                                    <div className="p-3 overflow-x-auto text-[13px] custom-scrollbar">
+                                                                                        {language ? (
+                                                                                            <SyntaxHighlighter
+                                                                                                {...props}
+                                                                                                children={content}
+                                                                                                style={vscDarkPlus}
+                                                                                                language={language}
+                                                                                                PreTag="div"
+                                                                                                customStyle={{ background: 'transparent', padding: 0, margin: 0 }}
+                                                                                            />
+                                                                                        ) : (
+                                                                                            <pre className="font-mono text-white/90">
+                                                                                                <code {...props} className={className}>{content}</code>
+                                                                                            </pre>
+                                                                                        )}
+                                                                                    </div>
+                                                                                </div>
+                                                                            );
+                                                                        }
+                                                                        
+                                                                        return (
+                                                                            <code {...props} className={cn(className, "px-1.5 py-0.5 rounded-md bg-white/10 text-blue-200 font-mono text-[13px]")}>
                                                                                 {children}
                                                                             </code>
                                                                         )
