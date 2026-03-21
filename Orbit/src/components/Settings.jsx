@@ -37,6 +37,7 @@ const Settings = () => {
     const [streakSettings, setStreakSettingsState] = useState(getStreakSettings);
 
     const [modelChangeAction, setModelChangeAction] = useState(() => getModelChangeAction());
+    const [probeModels, setProbeModels] = useState(true);
 
     // ─ Orbit AI — multi-provider state (one key per provider simultaneously) ───────────
     const [aiProviderList, setAiProviderList] = useState([]);
@@ -115,6 +116,12 @@ const Settings = () => {
 
     // Load ALL providers and their key statuses on mount
     useEffect(() => {
+        if (window.electron) {
+            window.electron.invoke('get-gemini-probe-setting').then(val => {
+                if (val !== undefined && val !== null) setProbeModels(val);
+            }).catch(() => {});
+        }
+
         if (!window.electron?.aiProvider) return;
         window.electron.aiProvider.list().then(async (list) => {
             if (!list?.length) return;
@@ -1247,6 +1254,45 @@ const Settings = () => {
                                         </button>
                                     </div>
                                 </div>
+
+                                {providerHasKey['gemini'] && (
+                                    <div className="space-y-3 mt-6">
+                                        <div className="flex flex-col gap-1 mb-2">
+                                            <label className="block text-sm font-medium text-secondary">Gemini Model Probing</label>
+                                            <p className="text-xs text-zinc-400">Models accessed through the API Key from the Google AI Studio can be 'Probed' to improve user experience. Probing here means sending a Short Request(Request which will consume the minimum possible tokens) to all AI models. Those Models which Respond are included in the Available models list in the chat. This is done to improve User Experience.</p>
+                                        </div>
+                                        <div className="flex gap-4">
+                                            <button
+                                                onClick={() => {
+                                                    setProbeModels(true);
+                                                    if (window.electron) window.electron.invoke('set-gemini-probe-setting', true);
+                                                }}
+                                                className={`flex-1 p-3 rounded-xl border transition-all ${probeModels === true ? 'border-primary bg-primary/10' : 'border-zinc-700 hover:border-zinc-600'}`}
+                                            >
+                                                <div className="flex items-center gap-3">
+                                                    <div className={`w-4 h-4 flex items-center justify-center flex-none rounded-full border-2 ${probeModels === true ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
+                                                        {probeModels === true && <Check size={10} strokeWidth={2.5} className="text-white" />}
+                                                    </div>
+                                                    <span className="text-sm font-medium text-left">Probe Models (default)</span>
+                                                </div>
+                                            </button>
+                                            <button
+                                                onClick={() => {
+                                                    setProbeModels(false);
+                                                    if (window.electron) window.electron.invoke('set-gemini-probe-setting', false);
+                                                }}
+                                                className={`flex-1 p-3 rounded-xl border transition-all ${probeModels === false ? 'border-primary bg-primary/10' : 'border-zinc-700 hover:border-zinc-600'}`}
+                                            >
+                                                <div className="flex items-center gap-3">
+                                                    <div className={`w-4 h-4 flex items-center justify-center flex-none rounded-full border-2 ${probeModels === false ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
+                                                        {probeModels === false && <Check size={10} strokeWidth={2.5} className="text-white" />}
+                                                    </div>
+                                                    <span className="text-sm font-medium text-left">Don't Probe</span>
+                                                </div>
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
                         </div>

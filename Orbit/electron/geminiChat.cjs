@@ -385,6 +385,8 @@ function setupGeminiChat() {
     ipcMain.handle('delete-gemini-api-key', async () => keyManager.deleteApiKey());
 
     // ── Model management ──────────────────────────────────────────────────────
+    ipcMain.handle('get-gemini-probe-setting', () => _getStore().get('probeGeminiModels', true));
+    ipcMain.handle('set-gemini-probe-setting', (_, val) => _getStore().set('probeGeminiModels', val));
     ipcMain.handle('get-gemini-model', () => getActiveModel());
     ipcMain.handle('set-gemini-model', (_, modelId, opts = {}) => {
         if (typeof modelId !== 'string') return { success: false };
@@ -653,9 +655,14 @@ function setupGeminiChat() {
                     } catch { return { ...model, available: true, provider: 'gemini', providerName: 'Gemini' }; }
                 }
 
-                const probeResults = await Promise.allSettled(geminiRaw.map(m => probeOne(m)));
-                const probed = probeResults.filter(r => r.status === 'fulfilled' && r.value !== null).map(r => r.value);
-                allModels.push(...probed);
+                const probeSetting = _getStore().get('probeGeminiModels', true);
+                if (probeSetting) {
+                    const probeResults = await Promise.allSettled(geminiRaw.map(m => probeOne(m)));
+                    const probed = probeResults.filter(r => r.status === 'fulfilled' && r.value !== null).map(r => r.value);
+                    allModels.push(...probed);
+                } else {
+                    allModels.push(...geminiRaw.map(m => ({ ...m, available: true, provider: 'gemini', providerName: 'Gemini' })));
+                }
             } catch (e) { console.warn('[AI] Gemini model list failed:', e.message); }
         }
 
