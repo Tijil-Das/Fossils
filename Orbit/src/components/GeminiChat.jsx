@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Send, Bot, X, Loader2, Sparkles, Trash2, Maximize2, Minimize2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause } from 'lucide-react';
+import { Send, Bot, X, Loader2, Sparkles, Trash2, Maximize2, Minimize2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Plus, Mic, ChevronUp } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { getCustomModels, getModelChangeAction } from '../utils/store';
@@ -297,6 +297,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
     const [activeModel, setActiveModel] = useState('');
     const [modelLimit, setModelLimit] = useState(1000000);
     const [showModelDropdown, setShowModelDropdown] = useState(false);
+    const [showPlusMenu, setShowPlusMenu] = useState(false);
     const [isCheckingModels, setIsCheckingModels] = useState(false);
     const [modelSearch, setModelSearch] = useState('');
     const [modelCategory, setModelCategory] = useState('All');
@@ -979,7 +980,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
             />
             <div
                 className={cn(
-                    "fixed z-50 flex flex-col shadow-2xl rounded-2xl overflow-hidden",
+                    "fixed z-50 flex flex-col shadow-2xl rounded-2xl",
                     (!isDraggingUI && !isResizing) && "transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
                     "bg-[#111113] border border-white/10"
                 )}
@@ -1008,7 +1009,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
 
             {/* Header */}
             <div 
-                className="flex-none h-16 px-4 flex items-center justify-between border-b border-white/10 bg-white/5 select-none"
+                className="flex-none h-16 px-4 flex items-center justify-between border-b border-white/10 bg-white/5 select-none rounded-t-2xl z-10"
                 style={{ cursor: isDraggingUI ? 'grabbing' : 'grab' }}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
@@ -1035,316 +1036,6 @@ const GeminiChat = ({ isOpen, onClose }) => {
                 </div>
 
                 <div className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' }}>
-                    {/* Model Selector */}
-                    <div className="relative" ref={dropdownRef}>
-                        <button
-                            onClick={() => setShowModelDropdown(v => !v)}
-                            className="flex items-center justify-between w-[160px] px-3 py-1.5 rounded-full text-xs font-medium text-white/60 hover:text-white hover:bg-white/10 border border-white/10 transition-all"
-                        >
-                            <span className="truncate flex-1 text-left mr-2">
-                                {(() => {
-                                    const m = availableModels.find(m => m.id === activeModel);
-                                    if (!m) return activeModel;
-                                    let shortName = '';
-                                    if (m.provider === 'gemini') shortName = 'Google AI Studio';
-                                    else if (m.provider === 'groq') shortName = 'Groq';
-                                    else if (m.provider === 'mistral') shortName = 'Mistral';
-                                    else if (m.provider === 'openrouter') shortName = 'OpenRouter';
-                                    else shortName = m.providerName;
-                                    return shortName ? `${m.displayName || m.id} (${shortName})` : (m.displayName || m.id);
-                                })()}
-                            </span>
-                            <ChevronDown size={10} className={cn("transition-transform flex-none", showModelDropdown && "rotate-180")} />
-                        </button>
-                        {showModelDropdown && (() => {
-                            // Group models by provider, preserving provider order
-                            const PROVIDER_ORDER = ['gemini', 'groq', 'mistral', 'openrouter'];
-                            const PROVIDER_META = {
-                                gemini:    { name: 'Google AI Studio', logo: '/googleaistudio.png' },
-                                groq:      { name: 'Groq',             logo: '/groq.png' },
-                                mistral:   { name: 'Mistral AI',       logo: '/mistralai.png' },
-                                openrouter:{ name: 'OpenRouter',       logo: '/openrouter.png' },
-                            };
-                            // Filter available models based on selected category before processing fuzzy search and grouping
-                            let categoryFilteredModels = availableModels;
-                            if (modelCategory !== 'All') {
-                                categoryFilteredModels = availableModels.filter(m => {
-                                    switch (modelCategory) {
-                                        case 'Web Search': return !!m.webSearch;
-                                        case 'Input: Image': return !!m.mediaImageIn;
-                                        case 'Input: Audio': return typeof m.mediaOtherIn === 'string' && m.mediaOtherIn.includes('Audio');
-                                        case 'Input: Video': return typeof m.mediaOtherIn === 'string' && m.mediaOtherIn.includes('Video');
-                                        case 'Input: Others': return !!m.mediaOtherIn && (typeof m.mediaOtherIn !== 'string' || (!m.mediaOtherIn.includes('Audio') && !m.mediaOtherIn.includes('Video')));
-                                        case 'Output: Image': return !!m.mediaImageOut;
-                                        case 'Output: Audio': return typeof m.mediaOtherOut === 'string' && m.mediaOtherOut.includes('Audio');
-                                        case 'Output: Video': return typeof m.mediaOtherOut === 'string' && m.mediaOtherOut.includes('Video');
-                                        case 'Output: Others': return !!m.mediaOtherOut && (typeof m.mediaOtherOut !== 'string' || (!m.mediaOtherOut.includes('Audio') && !m.mediaOtherOut.includes('Video')));
-                                        default: return true;
-                                    }
-                                });
-                            }
-
-                            // Build ordered list of providers that have models
-                            const grouped = {};
-                            for (const m of categoryFilteredModels) {
-                                const p = m.provider || 'gemini';
-                                if (!grouped[p]) grouped[p] = [];
-                                grouped[p].push(m);
-                            }
-                            const orderedProviders = [
-                                ...PROVIDER_ORDER.filter(p => grouped[p]?.length),
-                                ...Object.keys(grouped).filter(p => !PROVIDER_ORDER.includes(p) && grouped[p]?.length),
-                            ];
-
-                            // Fuzzy search: score each model by how well query matches displayName/id
-                            const searchQuery = modelSearch.trim().toLowerCase();
-                            const fuzzyScore = (text, q) => {
-                                if (!q) return 0;
-                                const t = text.toLowerCase();
-                                if (t === q) return 100;
-                                if (t.startsWith(q)) return 80;
-                                if (t.includes(q)) return 60;
-                                // character-by-character subsequence score
-                                let qi = 0, score = 0;
-                                for (let ti = 0; ti < t.length && qi < q.length; ti++) {
-                                    if (t[ti] === q[qi]) { score++; qi++; }
-                                }
-                                return qi === q.length ? (score / t.length) * 40 : 0;
-                            };
-                            const searchResults = searchQuery
-                                ? categoryFilteredModels
-                                    .map(m => {
-                                        let baseScore = Math.max(
-                                            fuzzyScore(m.displayName || m.id, searchQuery),
-                                            fuzzyScore(m.id, searchQuery),
-                                            fuzzyScore((PROVIDER_META[m.provider] || {}).name || m.provider, searchQuery)
-                                        );
-
-                                        // Smart Attribute Boosting
-                                        if (baseScore === 0) {
-                                            const attrs = [];
-                                            if (m.supportsVision || m.mediaImageIn) attrs.push('vision', 'image', 'picture');
-                                            if (typeof m.mediaOtherIn === 'string' && m.mediaOtherIn.includes('Audio')) attrs.push('audio', 'voice', 'sound', 'listen');
-                                            if (typeof m.mediaOtherIn === 'string' && m.mediaOtherIn.includes('Video')) attrs.push('video');
-                                            if (m.webSearch) attrs.push('search', 'web', 'internet', 'online', 'google');
-                                            
-                                            // Context matching like '128k'
-                                            if (m.inputTokenLimit) {
-                                                const kVal = Math.floor(m.inputTokenLimit / 1000) + 'k';
-                                                const mVal = (m.inputTokenLimit / 1000000).toFixed(1).replace('.0', '') + 'm';
-                                                attrs.push(kVal, mVal, 'context', 'memory');
-                                            }
-                                            
-                                            // Semantic speed/size synonyms
-                                            const idLower = m.id.toLowerCase();
-                                            if (idLower.includes('flash') || idLower.includes('haiku') || idLower.includes('mini') || idLower.includes('lite') || idLower.includes('8b') || idLower.includes('7b') || idLower.includes('1.5b') || idLower.includes('3b')) {
-                                                attrs.push('fast', 'small', 'quick', 'cheap');
-                                            }
-                                            if (idLower.includes('pro') || idLower.includes('opus') || idLower.includes('large') || idLower.includes('70b') || idLower.includes('72b') || idLower.includes('max') || idLower.includes('sonnet')) {
-                                                attrs.push('large', 'smart', 'best', 'huge', 'capable', 'code', 'coding');
-                                            }
-                                            
-                                            if (attrs.some(a => a === searchQuery || a.includes(searchQuery) || searchQuery.includes(a))) {
-                                                baseScore = 50; // Semantic fallback score
-                                            }
-                                        }
-
-                                        return { ...m, _score: baseScore };
-                                    })
-                                    .filter(m => m._score > 0)
-                                    .sort((a, b) => (b._score - a._score) || (b.inputTokenLimit || 0) - (a.inputTokenLimit || 0)) // Also sort large contexts if score is equal
-                                : null;
-
-                            let dropdownWidth = undefined; 
-                            if (orderedProviders.length <= 1) {
-                                dropdownWidth = 260; // Tightest fit for 1 column + header UI
-                            } else if (orderedProviders.length === 2) {
-                                dropdownWidth = 360; // Tightest fit for 2 columns + header UI
-                            } else if (orderedProviders.length >= 3) {
-                                dropdownWidth = 185 * 2 + 60; // Fixed width to trigger horizontal scroll when 3+
-                            }
-
-                            return (
-                                <div className="absolute right-0 top-full mt-1 bg-[#18181b] flex flex-col border border-[#3f3f46] rounded-xl shadow-2xl z-50 overflow-hidden"
-                                    style={{ width: dropdownWidth, maxWidth: '90vw' }}>
-                                    {/* Header with search */}
-                                    <div className="px-3 py-2 border-b border-[#3f3f46] flex flex-wrap sm:flex-nowrap items-center gap-2 flex-none bg-[#18181b]">
-                                        <input
-                                            ref={modelSearchRef}
-                                            type="text"
-                                            value={modelSearch}
-                                            onChange={e => setModelSearch(e.target.value)}
-                                            placeholder="Search..."
-                                            className="flex-1 min-w-[80px] bg-[#27272a] border border-[#3f3f46] rounded-lg px-2.5 py-1 text-[12px] text-[#e4e4e7] placeholder-[#71717a] outline-none focus:border-[#52525b] transition-colors"
-                                        />
-                                        <div className="flex-none">
-                                            <select
-                                                value={modelCategory}
-                                                onChange={e => setModelCategory(e.target.value)}
-                                                className="w-auto bg-[#27272a] border border-[#3f3f46] rounded-lg px-2 py-1 text-[11px] text-[#e4e4e7] outline-none focus:border-[#52525b] transition-colors cursor-pointer"
-                                            >
-                                                {["All", "Web Search", "Input: Image", "Input: Audio", "Input: Video", "Input: Others", "Output: Image", "Output: Audio", "Output: Video", "Output: Others"].map(cat => (
-                                                    <option key={cat} value={cat}>{cat}</option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                        <div className="flex items-center justify-center w-[26px] h-[26px] flex-none ml-auto">
-                                            {!isCheckingModels ? (
-                                                <button
-                                                    title="Re-check model availability"
-                                                    onClick={() => {
-                                                        modelsFetchedRef.current = false;
-                                                        setAvailableModels([]);
-                                                        setIsCheckingModels(true);
-                                                        window.electron.invoke('list-available-models').then(models => {
-                                                            if (models?.length > 0) {
-                                                                const customModels = getCustomModels() || {};
-                                                                const orModels = (customModels.openrouter || []).map(m => ({
-                                                                    id: m.id,
-                                                                    displayName: m.displayName || m.id,
-                                                                    provider: 'openrouter',
-                                                                    providerName: 'OpenRouter',
-                                                                    inputTokenLimit: m.inputTokenLimit || null,
-                                                                    outputTokenLimit: m.outputTokenLimit || null,
-                                                                    supportsVision: !!m.supportsVision,
-                                                                    description: m.description || null,
-                                                                    webSearch: !!m.webSearch,
-                                                                    mediaImageIn: !!m.mediaImageIn || !!m.supportsVision,
-                                                                    mediaImageOut: !!m.mediaImageOut,
-                                                                    mediaOtherIn: m.mediaOtherIn || false,
-                                                                    mediaOtherOut: m.mediaOtherOut || false,
-                                                                }));
-                                                                
-                                                                const allModels = [...models];
-                                                                for (const cm of orModels) {
-                                                                    if (!allModels.find(x => x.id === cm.id)) {
-                                                                        allModels.push(cm);
-                                                                    }
-                                                                }
-                                                                setAvailableModels(allModels);
-                                                            }
-                                                        }).finally(() => setIsCheckingModels(false));
-                                                    }}
-                                                    className="bg-zinc-700/50 hover:bg-zinc-600/50 text-[#a1a1aa] hover:text-[#e4e4e7] transition-colors p-1.5 rounded-md flex items-center justify-center border border-zinc-600/30"
-                                                ><RefreshCw size={12} /></button>
-                                            ) : (
-                                                <div className="w-3 h-3 border border-white/30 border-t-white/70 rounded-full animate-spin" />
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    {/* Search results OR full column layout */}
-                                    {searchResults ? (
-                                        // — Search results mode —
-                                        <div className="overflow-y-auto" style={{ maxHeight: 280, scrollbarWidth: 'thin', scrollbarColor: '#3f3f46 transparent' }}>
-                                            {searchResults.length === 0 ? (
-                                                <div className="px-4 py-4 text-xs text-[#a1a1aa] text-center">No models match your search.</div>
-                                            ) : searchResults.map(m => {
-                                                const pmeta = PROVIDER_META[m.provider] || { name: m.provider };
-                                                return (
-                                                    <button
-                                                        key={`${m.provider}-${m.id}`}
-                                                        id={`model-btn-${m.id.replace(/[^a-zA-Z0-9-]/g, '-')}`}
-                                                        onClick={() => { handleSelectModel(m.id, m, m.provider); setModelSearch(''); }}
-                                                        className={cn(
-                                                            'w-full px-3 py-2 flex items-center gap-3 hover:bg-[#27272a] transition-colors text-left',
-                                                            m.id === activeModel && 'bg-[#2563eb]/20'
-                                                        )}
-                                                    >
-                                                        {pmeta.logo && <img src={pmeta.logo} alt={pmeta.name} className="w-4 h-4 rounded-[3px] object-cover flex-none" />}
-                                                        <div className="flex-1 min-w-0 flex items-center gap-2">
-                                                            <div className="flex-1 min-w-0">
-                                                                <p className={cn('text-[12px] font-medium truncate', m.id === activeModel ? 'text-[#60a5fa]' : 'text-[#d4d4d8]')}>
-                                                                    {m.displayName || m.id}
-                                                                </p>
-                                                                <p className="text-[10px] text-[#71717a] truncate">{pmeta.name} · {m.inputTokenLimit ? `${(m.inputTokenLimit / 1000).toFixed(0)}K ctx` : 'N/A'}</p>
-                                                            </div>
-                                                            <div className="relative group/info ml-auto flex-none p-1 text-[#71717a] hover:text-[#d4d4d8] transition-colors">
-                                                                <Info size={14} />
-                                                                <CapabilityTooltip model={m} />
-                                                            </div>
-                                                        </div>
-                                                        {m.id === activeModel && <span className="text-[#60a5fa] text-[10px] flex-none">✓</span>}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    ) : (
-                                        // — Default column layout —
-                                        <div className="overflow-x-auto overflow-y-hidden" style={{ scrollbarWidth: 'thin', scrollbarColor: '#3f3f46 transparent' }}>
-                                            {categoryFilteredModels.length === 0 ? (
-                                                isCheckingModels ? (
-                                                    <div className="px-4 py-8 flex flex-col items-center justify-center gap-3 w-full opacity-80">
-                                                        <Loader2 size={22} className="text-[#3b82f6] animate-[spin_1.5s_linear_infinite]" />
-                                                        <div className="text-[10px] text-[#a1a1aa] font-semibold uppercase tracking-widest text-center">Probing models...</div>
-                                                    </div>
-                                                ) : (
-                                                    <div className="px-4 py-8 text-xs text-[#a1a1aa] whitespace-nowrap text-center">
-                                                        No Models Available in The Category
-                                                    </div>
-                                                )
-                                            ) : (
-                                                <div className="flex divide-x divide-[#27272a]" style={{ width: '100%' }}>
-                                                    {orderedProviders.map(providerId => {
-                                                        const meta = PROVIDER_META[providerId] || { name: providerId };
-                                                        const models = grouped[providerId];
-                                                        const isFixed = orderedProviders.length >= 3;
-                                                        return (
-                                                            <div key={providerId} className="flex flex-col bg-[#18181b] flex-none" style={{ width: isFixed ? 185 : `${100 / orderedProviders.length}%` }}>
-                                                                {/* Provider header */}
-                                                                <div className="px-3 py-2.5 flex items-center justify-center border-b border-[#27272a] flex-none relative bg-[#1f1f22]">
-                                                                    <div className="flex items-center justify-center gap-1.5 min-w-0">
-                                                                        {meta.logo ? (
-                                                                            <img src={meta.logo} alt={meta.name} className="w-[18px] h-[18px] rounded-[4px] object-cover flex-none" />
-                                                                        ) : (
-                                                                            <div className="w-[10px] h-[10px] rounded-[3px] bg-[#888] flex-none" />
-                                                                        )}
-                                                                        <span className="text-[11px] font-bold tracking-wider text-[#ececec] truncate">
-                                                                            {meta.name}
-                                                                        </span>
-                                                                    </div>
-                                                                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[#71717a]">{models.length}</span>
-                                                                </div>
-                                                                {/* Model list */}
-                                                                <div className="overflow-y-auto py-1" style={{ maxHeight: 224, scrollbarWidth: 'thin', scrollbarColor: '#3f3f46 transparent' }}>
-                                                                    {models.map(m => (
-                                                                        <button
-                                                                            key={`${m.provider}-${m.id}`}
-                                                                            id={`model-btn-${m.id.replace(/[^a-zA-Z0-9-]/g, '-')}`}
-                                                                            onClick={() => handleSelectModel(m.id, m, m.provider)}
-                                                                            className={cn(
-                                                                                'w-full px-3 py-2.5 flex flex-col items-center justify-center text-center gap-0.5 hover:bg-[#27272a] transition-colors',
-                                                                                m.id === activeModel && 'bg-[#2563eb]/20'
-                                                                            )}
-                                                                        >
-                                                                            <span className={cn('text-[12px] font-medium leading-tight flex items-center justify-center gap-1 w-full', m.id === activeModel ? 'text-[#60a5fa]' : 'text-[#d4d4d8]')}>
-                                                                                <span style={{ wordBreak: 'break-word', whiteSpace: 'normal', lineClamp: 2 }}>
-                                                                                    {m.displayName || m.id}
-                                                                                </span>
-                                                                                <div className="relative group/info flex-none p-1 text-[#52525b] hover:text-[#d4d4d8] transition-colors ml-1" onClick={e => e.stopPropagation()}>
-                                                                                    <Info size={12} />
-                                                                                    <CapabilityTooltip model={m} />
-                                                                                </div>
-                                                                            </span>
-                                                                            <span className="text-[10px] text-[#71717a] mt-0.5 flex items-center justify-center gap-1">
-                                                                                {m.inputTokenLimit ? `${(m.inputTokenLimit / 1000).toFixed(0)}K ctx` : 'N/A'}
-                                                                                {m.id === activeModel && <span className="text-[#60a5fa]">✓</span>}
-                                                                            </span>
-                                                                        </button>
-                                                                    ))}
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            );
-                        })()}
-
-                    </div>
 
                     <button
                         onClick={() => { setShowHistory(v => !v); if (!showHistory) loadSessions(); }}
@@ -1890,21 +1581,20 @@ const GeminiChat = ({ isOpen, onClose }) => {
             )}
 
             {/* Input Area */}
-            <div className="flex-none p-4 bg-black/20 border-t border-white/10 backdrop-blur-md">
+            <div className="flex-none p-0 rounded-b-2xl z-10 relative bg-[#111113] border-t border-white/10 flex flex-col">
                 {/* Attachment previews */}
                 {attachments.length > 0 && (
-                    <div className="flex gap-2 flex-wrap mb-3 px-1">
+                    <div className="flex gap-2 flex-wrap px-3 py-2 border-b border-white/5">
                         {attachments.map((att, i) => (
                             <AttachmentPreview key={i} att={att} onRemove={() => setAttachments(prev => prev.filter((_, j) => j !== i))} />
                         ))}
                     </div>
                 )}
                 {attachments.length > 0 && activeProvider !== 'gemini' && (() => {
-                    // Show warning if provider doesn't support vision
                     const providerVision = { groq: true, mistral: true };
                     if (!providerVision[activeProvider]) {
                         return (
-                            <div className="mb-2 px-2 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300/80 text-xs flex items-center gap-2">
+                            <div className="mx-2 mt-2 px-2 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300/80 text-xs flex items-center gap-2">
                                 <span>⚠</span>
                                 <span><b>{activeProvider}</b> doesn't support file attachments — files will be noted as text.</span>
                             </div>
@@ -1913,103 +1603,418 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     return null;
                 })()}
 
-                <div className="relative flex items-end rounded-xl bg-white/5 border border-white/10 focus-within:border-blue-500/50 focus-within:bg-white/10 transition-all">
-                    {/* Attach button */}
-                    <button
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex-none p-2.5 m-1 rounded-lg text-white/40 hover:text-blue-400 hover:bg-white/5 transition-colors"
-                        title="Attach file"
-                    >
-                        <Paperclip size={16} />
-                    </button>
+                <textarea
+                    ref={inputRef}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    onPaste={handlePaste}
+                    placeholder={
+                        editingIndex !== null ? 'Finish editing above before sending…' :
+                        isGeneratingMindMap ? 'Generating mind map…' :
+                        isStreaming ? (agentMode ? 'Agent is thinking/acting…' : 'AI is typing…') :
+                        webSearchMode ? 'Ask anything — I\'ll search the web…' :
+                        agentMode ? 'Command the Agent to do something…' :
+                        'Message Orbit AI… (or paste/drop files)'
+                    }
+                    disabled={isStreaming || isGeneratingMindMap || editingIndex !== null}
+                    className="w-full bg-transparent text-white placeholder-white/30 px-4 py-3 outline-none resize-none max-h-32 min-h-[44px] text-sm"
+                    style={{ fieldSizing: 'content' }}
+                    rows={1}
+                />
+                
+                <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept={ACCEPTED_TYPES}
+                    className="hidden"
+                    onChange={e => { if (e.target.files?.length) processFiles(e.target.files); e.target.value = ''; }}
+                />
 
-                    {/* Web Search mode toggle conditionally based on model capability */}
-                    {(() => {
-                        const activeModelObj = availableModels.find(m => m.id === activeModel);
-                        const canWebSearch = activeModelObj ? !!activeModelObj.webSearch : false;
-                        return (
-                            <button
-                                onClick={() => { if (canWebSearch) { setWebSearchMode(v => !v); if (!webSearchMode) { setAgentMode(false); } } }}
-                                className={`flex-none p-2.5 m-1 rounded-lg transition-colors ${
-                                    !canWebSearch
-                                        ? 'text-white/20 bg-transparent cursor-not-allowed'
-                                        : webSearchMode
-                                            ? 'text-blue-300 bg-blue-500/20 hover:bg-blue-500/30'
-                                            : 'text-white/40 hover:text-blue-400 hover:bg-white/5'
-                                }`}
-                                title={!canWebSearch ? "This Model can't Search the Web" : webSearchMode ? 'Web Search mode ON — click to disable' : 'Enable Web Search'}
-                                disabled={!canWebSearch}
+                <div className="flex items-center justify-between px-2 pb-2">
+                    <div className="flex items-center gap-2">
+                        {/* Plus Menu Button */}
+                        <div className="relative">
+                            <button 
+                                onClick={() => setShowPlusMenu(v => !v)} 
+                                className="w-[30px] h-[30px] rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 text-white/50 hover:text-white transition-colors ml-1"
                             >
-                                <Globe size={16} />
+                                <Plus size={16} />
                             </button>
-                        );
-                    })()}
-                    {/* Agent mode toggle */}
-                    <button
-                        onClick={() => { setAgentMode(v => !v); if (!agentMode) { setWebSearchMode(false); } }}
-                        className={`flex-none p-2.5 m-1 rounded-lg transition-colors ${agentMode
-                            ? 'text-amber-300 bg-amber-500/20 hover:bg-amber-500/30'
-                            : 'text-white/40 hover:text-amber-400 hover:bg-white/5'
-                            }`}
-                        title={agentMode ? 'Autonomous Agent Mode ON — click to disable' : 'Switch to Autonomous Agent Mode'}
-                    >
-                        <Wand2 size={16} />
-                    </button>
-                    <input
-                        ref={fileInputRef}
-                        type="file"
-                        multiple
-                        accept={ACCEPTED_TYPES}
-                        className="hidden"
-                        onChange={e => { if (e.target.files?.length) processFiles(e.target.files); e.target.value = ''; }}
-                    />
-
-                    <textarea
-                        ref={inputRef}
-                        value={input}
-                        onChange={(e) => setInput(e.target.value)}
-                        onKeyDown={handleKeyDown}
-                        onPaste={handlePaste}
-                        placeholder={
-                            editingIndex !== null ? 'Finish editing above before sending…'
-                                : isGeneratingMindMap ? 'Generating mind map…'
-                                    : isStreaming ? (agentMode ? 'Agent is thinking/acting…' : 'AI is typing…')
-                                        : webSearchMode ? 'Ask anything — I\'ll search the web…'
-                                            : agentMode ? 'Command the Agent to do something…'
-                                                : 'Message Orbit AI… (or paste/drop files)'
-                        }
-                        disabled={isStreaming || isGeneratingMindMap || editingIndex !== null}
-                        className="flex-1 bg-transparent text-white placeholder-white/30 py-2.5 px-1 outline-none resize-none max-h-32 min-h-[44px] text-sm"
-                        style={{ fieldSizing: 'content' }}
-                        rows={1}
-                    />
-                    {isStreaming ? (
-                        <button
-                            onClick={() => window.electron.send('cancel-gemini-message')}
-                            className="flex-none m-1 p-2 rounded-lg transition-all duration-200 flex items-center justify-center bg-red-600/80 text-white hover:bg-red-500 shadow-md shadow-red-900/40"
-                            title="Stop generating"
-                        >
-                            <Pause size={18} fill="currentColor" />
-                        </button>
-                    ) : (
-                        <button
-                            onClick={handleSend}
-                            disabled={(!input.trim() && attachments.length === 0) || isGeneratingMindMap}
-                            className={cn(
-                                "flex-none m-1 p-2 rounded-lg transition-all duration-200 flex items-center justify-center",
-                                (!input.trim() && attachments.length === 0) || isGeneratingMindMap
-                                    ? "bg-white/5 text-white/20"
-                                    : agentMode
-                                        ? "bg-amber-600 text-white hover:bg-amber-500 shadow-md shadow-amber-900/50"
-                                        : "bg-blue-600 text-white hover:bg-blue-500 shadow-md shadow-blue-900/50"
+                            {showPlusMenu && (
+                                <div className="absolute bottom-full left-0 mb-2 p-1.5 bg-[#18181b] border border-[#3f3f46] rounded-xl shadow-2xl flex flex-col gap-1 z-50 min-w-[160px]">
+                                    <button 
+                                        className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 rounded-lg text-white/70 hover:text-white text-xs transition-colors" 
+                                        onClick={() => { fileInputRef.current?.click(); setShowPlusMenu(false); }}
+                                    >
+                                        <Paperclip size={14} /> Attach Files
+                                    </button>
+                                    {(() => {
+                                        const activeModelObj = availableModels.find(m => m.id === activeModel);
+                                        const canWebSearch = activeModelObj ? !!activeModelObj.webSearch : false;
+                                        return (
+                                            <button 
+                                                className={"flex items-center gap-2 px-3 py-2 rounded-lg text-xs transition-colors " + (!canWebSearch ? "text-white/20 cursor-not-allowed" : "hover:bg-white/5 text-white/70 hover:text-white")}
+                                                onClick={() => { 
+                                                    if (canWebSearch) { 
+                                                        setWebSearchMode(v => !v); 
+                                                        if (!webSearchMode) setAgentMode(false); 
+                                                    }
+                                                    setShowPlusMenu(false); 
+                                                }}
+                                                disabled={!canWebSearch}
+                                            >
+                                                <Globe size={14} className={webSearchMode ? "text-blue-400" : ""} /> Web Search {webSearchMode ? '(ON)' : ''}
+                                            </button>
+                                        );
+                                    })()}
+                                    <button 
+                                        className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 rounded-lg text-white/70 hover:text-white text-xs transition-colors" 
+                                        onClick={() => { setAgentMode(v => !v); if (!agentMode) setWebSearchMode(false); setShowPlusMenu(false); }}
+                                    >
+                                        <Wand2 size={14} className={agentMode ? "text-amber-400" : ""} /> Agent Mode {agentMode ? '(ON)' : ''}
+                                    </button>
+                                </div>
                             )}
-                        >
-                            {isGeneratingMindMap ? <Loader2 size={18} className="animate-spin" /> : agentMode ? <Wand2 size={18} /> : <ArrowUp size={18} strokeWidth={2.5} />}
-                        </button>
-                    )}
-                </div>
+                        </div>
 
-                <div ref={messagesEndRef} className="h-4" />
+                        {/* Model Selector */}
+                        <div className="relative" ref={dropdownRef}>
+                            <button
+                                onClick={() => setShowModelDropdown(v => !v)}
+                                className="flex items-center justify-between w-[160px] px-3 py-1.5 rounded-full text-xs font-medium text-white/60 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-all"
+                            >
+                                <span className="truncate flex-1 text-left mr-2">
+                                    {(() => {
+                                        const m = availableModels.find(m => m.id === activeModel);
+                                        if (!m) return activeModel;
+                                        let shortName = '';
+                                        if (m.provider === 'gemini') shortName = 'Google AI Studio';
+                                        else if (m.provider === 'groq') shortName = 'Groq';
+                                        else if (m.provider === 'mistral') shortName = 'Mistral';
+                                        else if (m.provider === 'openrouter') shortName = 'OpenRouter';
+                                        else shortName = m.providerName;
+                                        return shortName ? `${m.displayName || m.id} (${shortName})` : (m.displayName || m.id);
+                                    })()}
+                                </span>
+                                <ChevronUp size={10} className={cn("transition-transform flex-none", showModelDropdown && "rotate-180")} />
+                            </button>
+                            {showModelDropdown && (() => {
+                                // Group models by provider, preserving provider order
+                                const PROVIDER_ORDER = ['gemini', 'groq', 'mistral', 'openrouter'];
+                                const PROVIDER_META = {
+                                    gemini:    { name: 'Google AI Studio', logo: '/googleaistudio.png' },
+                                    groq:      { name: 'Groq',             logo: '/groq.png' },
+                                    mistral:   { name: 'Mistral AI',       logo: '/mistralai.png' },
+                                    openrouter:{ name: 'OpenRouter',       logo: '/openrouter.png' },
+                                };
+                                // Filter available models based on selected category before processing fuzzy search and grouping
+                                let categoryFilteredModels = availableModels;
+                                if (modelCategory !== 'All') {
+                                    categoryFilteredModels = availableModels.filter(m => {
+                                        switch (modelCategory) {
+                                            case 'Web Search': return !!m.webSearch;
+                                            case 'Input: Image': return !!m.mediaImageIn;
+                                            case 'Input: Audio': return typeof m.mediaOtherIn === 'string' && m.mediaOtherIn.includes('Audio');
+                                            case 'Input: Video': return typeof m.mediaOtherIn === 'string' && m.mediaOtherIn.includes('Video');
+                                            case 'Input: Others': return !!m.mediaOtherIn && (typeof m.mediaOtherIn !== 'string' || (!m.mediaOtherIn.includes('Audio') && !m.mediaOtherIn.includes('Video')));
+                                            case 'Output: Image': return !!m.mediaImageOut;
+                                            case 'Output: Audio': return typeof m.mediaOtherOut === 'string' && m.mediaOtherOut.includes('Audio');
+                                            case 'Output: Video': return typeof m.mediaOtherOut === 'string' && m.mediaOtherOut.includes('Video');
+                                            case 'Output: Others': return !!m.mediaOtherOut && (typeof m.mediaOtherOut !== 'string' || (!m.mediaOtherOut.includes('Audio') && !m.mediaOtherOut.includes('Video')));
+                                            default: return true;
+                                        }
+                                    });
+                                }
+    
+                                // Build ordered list of providers that have models
+                                const grouped = {};
+                                for (const m of categoryFilteredModels) {
+                                    const p = m.provider || 'gemini';
+                                    if (!grouped[p]) grouped[p] = [];
+                                    grouped[p].push(m);
+                                }
+                                const orderedProviders = [
+                                    ...PROVIDER_ORDER.filter(p => grouped[p]?.length),
+                                    ...Object.keys(grouped).filter(p => !PROVIDER_ORDER.includes(p) && grouped[p]?.length),
+                                ];
+    
+                                // Fuzzy search: score each model by how well query matches displayName/id
+                                const searchQuery = modelSearch.trim().toLowerCase();
+                                const fuzzyScore = (text, q) => {
+                                    if (!q) return 0;
+                                    const t = text.toLowerCase();
+                                    if (t === q) return 100;
+                                    if (t.startsWith(q)) return 80;
+                                    if (t.includes(q)) return 60;
+                                    // character-by-character subsequence score
+                                    let qi = 0, score = 0;
+                                    for (let ti = 0; ti < t.length && qi < q.length; ti++) {
+                                        if (t[ti] === q[qi]) { score++; qi++; }
+                                    }
+                                    return qi === q.length ? (score / t.length) * 40 : 0;
+                                };
+                                const searchResults = searchQuery
+                                    ? categoryFilteredModels
+                                        .map(m => {
+                                            let baseScore = Math.max(
+                                                fuzzyScore(m.displayName || m.id, searchQuery),
+                                                fuzzyScore(m.id, searchQuery),
+                                                fuzzyScore((PROVIDER_META[m.provider] || {}).name || m.provider, searchQuery)
+                                            );
+    
+                                            // Smart Attribute Boosting
+                                            if (baseScore === 0) {
+                                                const attrs = [];
+                                                if (m.supportsVision || m.mediaImageIn) attrs.push('vision', 'image', 'picture');
+                                                if (typeof m.mediaOtherIn === 'string' && m.mediaOtherIn.includes('Audio')) attrs.push('audio', 'voice', 'sound', 'listen');
+                                                if (typeof m.mediaOtherIn === 'string' && m.mediaOtherIn.includes('Video')) attrs.push('video');
+                                                if (m.webSearch) attrs.push('search', 'web', 'internet', 'online', 'google');
+                                                
+                                                // Context matching like '128k'
+                                                if (m.inputTokenLimit) {
+                                                    const kVal = Math.floor(m.inputTokenLimit / 1000) + 'k';
+                                                    const mVal = (m.inputTokenLimit / 1000000).toFixed(1).replace('.0', '') + 'm';
+                                                    attrs.push(kVal, mVal, 'context', 'memory');
+                                                }
+                                                
+                                                // Semantic speed/size synonyms
+                                                const idLower = m.id.toLowerCase();
+                                                if (idLower.includes('flash') || idLower.includes('haiku') || idLower.includes('mini') || idLower.includes('lite') || idLower.includes('8b') || idLower.includes('7b') || idLower.includes('1.5b') || idLower.includes('3b')) {
+                                                    attrs.push('fast', 'small', 'quick', 'cheap');
+                                                }
+                                                if (idLower.includes('pro') || idLower.includes('opus') || idLower.includes('large') || idLower.includes('70b') || idLower.includes('72b') || idLower.includes('max') || idLower.includes('sonnet')) {
+                                                    attrs.push('large', 'smart', 'best', 'huge', 'capable', 'code', 'coding');
+                                                }
+                                                
+                                                if (attrs.some(a => a === searchQuery || a.includes(searchQuery) || searchQuery.includes(a))) {
+                                                    baseScore = 50; // Semantic fallback score
+                                                }
+                                            }
+    
+                                            return { ...m, _score: baseScore };
+                                        })
+                                        .filter(m => m._score > 0)
+                                        .sort((a, b) => (b._score - a._score) || (b.inputTokenLimit || 0) - (a.inputTokenLimit || 0)) // Also sort large contexts if score is equal
+                                    : null;
+    
+                                let dropdownWidth = undefined; 
+                                if (orderedProviders.length <= 1) {
+                                    dropdownWidth = 260; // Tightest fit for 1 column + header UI
+                                } else if (orderedProviders.length === 2) {
+                                    dropdownWidth = 360; // Tightest fit for 2 columns + header UI
+                                } else if (orderedProviders.length >= 3) {
+                                    dropdownWidth = 185 * 2 + 60; // Fixed width to trigger horizontal scroll when 3+
+                                }
+    
+                                return (
+                                    <div className="absolute left-0 bottom-full mb-2 bg-[#18181b] flex flex-col border border-[#3f3f46] rounded-xl shadow-2xl z-50 overflow-hidden"
+                                        style={{ width: dropdownWidth, maxWidth: '90vw' }}>
+                                        {/* Header with search */}
+                                        <div className="px-3 py-2 border-b border-[#3f3f46] flex flex-wrap sm:flex-nowrap items-center gap-2 flex-none bg-[#18181b]">
+                                            <input
+                                                ref={modelSearchRef}
+                                                type="text"
+                                                value={modelSearch}
+                                                onChange={e => setModelSearch(e.target.value)}
+                                                placeholder="Search..."
+                                                className="flex-1 min-w-[80px] bg-[#27272a] border border-[#3f3f46] rounded-lg px-2.5 py-1 text-[12px] text-[#e4e4e7] placeholder-[#71717a] outline-none focus:border-[#52525b] transition-colors"
+                                            />
+                                            <div className="flex-none">
+                                                <select
+                                                    value={modelCategory}
+                                                    onChange={e => setModelCategory(e.target.value)}
+                                                    className="w-auto bg-[#27272a] border border-[#3f3f46] rounded-lg px-2 py-1 text-[11px] text-[#e4e4e7] outline-none focus:border-[#52525b] transition-colors cursor-pointer"
+                                                >
+                                                    {["All", "Web Search", "Input: Image", "Input: Audio", "Input: Video", "Input: Others", "Output: Image", "Output: Audio", "Output: Video", "Output: Others"].map(cat => (
+                                                        <option key={cat} value={cat}>{cat}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div className="flex items-center justify-center w-[26px] h-[26px] flex-none ml-auto">
+                                                {!isCheckingModels ? (
+                                                    <button
+                                                        title="Re-check model availability"
+                                                        onClick={() => {
+                                                            modelsFetchedRef.current = false;
+                                                            setAvailableModels([]);
+                                                            setIsCheckingModels(true);
+                                                            window.electron.invoke('list-available-models').then(models => {
+                                                                if (models?.length > 0) {
+                                                                    const customModels = getCustomModels() || {};
+                                                                    const orModels = (customModels.openrouter || []).map(m => ({
+                                                                        id: m.id,
+                                                                        displayName: m.displayName || m.id,
+                                                                        provider: 'openrouter',
+                                                                        providerName: 'OpenRouter',
+                                                                        inputTokenLimit: m.inputTokenLimit || null,
+                                                                        outputTokenLimit: m.outputTokenLimit || null,
+                                                                        supportsVision: !!m.supportsVision,
+                                                                        description: m.description || null,
+                                                                        webSearch: !!m.webSearch,
+                                                                        mediaImageIn: !!m.mediaImageIn || !!m.supportsVision,
+                                                                        mediaImageOut: !!m.mediaImageOut,
+                                                                        mediaOtherIn: m.mediaOtherIn || false,
+                                                                        mediaOtherOut: m.mediaOtherOut || false,
+                                                                    }));
+                                                                    
+                                                                    const allModels = [...models];
+                                                                    for (const cm of orModels) {
+                                                                        if (!allModels.find(x => x.id === cm.id)) {
+                                                                            allModels.push(cm);
+                                                                        }
+                                                                    }
+                                                                    setAvailableModels(allModels);
+                                                                }
+                                                            }).finally(() => setIsCheckingModels(false));
+                                                        }}
+                                                        className="bg-zinc-700/50 hover:bg-zinc-600/50 text-[#a1a1aa] hover:text-[#e4e4e7] transition-colors p-1.5 rounded-md flex items-center justify-center border border-zinc-600/30"
+                                                    ><RefreshCw size={12} /></button>
+                                                ) : (
+                                                    <div className="w-3 h-3 border border-white/30 border-t-white/70 rounded-full animate-spin" />
+                                                )}
+                                            </div>
+                                        </div>
+    
+                                        {/* Search results OR full column layout */}
+                                        {searchResults ? (
+                                            // — Search results mode —
+                                            <div className="overflow-y-auto" style={{ maxHeight: 280, scrollbarWidth: 'thin', scrollbarColor: '#3f3f46 transparent' }}>
+                                                {searchResults.length === 0 ? (
+                                                    <div className="px-4 py-4 text-xs text-[#a1a1aa] text-center">No models match your search.</div>
+                                                ) : searchResults.map(m => {
+                                                    const pmeta = PROVIDER_META[m.provider] || { name: m.provider };
+                                                    return (
+                                                        <button
+                                                            key={`${m.provider}-${m.id}`}
+                                                            id={`model-btn-${m.id.replace(/[^a-zA-Z0-9-]/g, '-')}`}
+                                                            onClick={() => { handleSelectModel(m.id, m, m.provider); setModelSearch(''); }}
+                                                            className={cn(
+                                                                'w-full px-3 py-2 flex items-center gap-3 hover:bg-[#27272a] transition-colors text-left',
+                                                                m.id === activeModel && 'bg-[#2563eb]/20'
+                                                            )}
+                                                        >
+                                                            {pmeta.logo && <img src={pmeta.logo} alt={pmeta.name} className="w-4 h-4 rounded-[3px] object-cover flex-none" />}
+                                                            <div className="flex-1 min-w-0 flex items-center gap-2">
+                                                                <div className="flex-1 min-w-0">
+                                                                    <p className={cn('text-[12px] font-medium truncate', m.id === activeModel ? 'text-[#60a5fa]' : 'text-[#d4d4d8]')}>
+                                                                        {m.displayName || m.id}
+                                                                    </p>
+                                                                    <p className="text-[10px] text-[#71717a] truncate">{pmeta.name} · {m.inputTokenLimit ? `${(m.inputTokenLimit / 1000).toFixed(0)}K ctx` : 'N/A'}</p>
+                                                                </div>
+                                                                <div className="relative group/info ml-auto flex-none p-1 text-[#71717a] hover:text-[#d4d4d8] transition-colors">
+                                                                    <Info size={14} />
+                                                                    <CapabilityTooltip model={m} />
+                                                                </div>
+                                                            </div>
+                                                            {m.id === activeModel && <span className="text-[#60a5fa] text-[10px] flex-none">✓</span>}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        ) : (
+                                            // — Default column layout —
+                                            <div className="overflow-x-auto overflow-y-hidden" style={{ scrollbarWidth: 'thin', scrollbarColor: '#3f3f46 transparent' }}>
+                                                {categoryFilteredModels.length === 0 ? (
+                                                    isCheckingModels ? (
+                                                        <div className="px-4 py-8 flex flex-col items-center justify-center gap-3 w-full opacity-80">
+                                                            <Loader2 size={22} className="text-[#3b82f6] animate-[spin_1.5s_linear_infinite]" />
+                                                            <div className="text-[10px] text-[#a1a1aa] font-semibold uppercase tracking-widest text-center">Probing models...</div>
+                                                        </div>
+                                                    ) : (
+                                                        <div className="px-4 py-8 text-xs text-[#a1a1aa] whitespace-nowrap text-center">
+                                                            No Models Available in The Category
+                                                        </div>
+                                                    )
+                                                ) : (
+                                                    <div className="flex divide-x divide-[#27272a]" style={{ width: '100%' }}>
+                                                        {orderedProviders.map(providerId => {
+                                                            const meta = PROVIDER_META[providerId] || { name: providerId };
+                                                            const models = grouped[providerId];
+                                                            const isFixed = orderedProviders.length >= 3;
+                                                            return (
+                                                                <div key={providerId} className="flex flex-col bg-[#18181b] flex-none" style={{ width: isFixed ? 185 : `${100 / orderedProviders.length}%` }}>
+                                                                    {/* Provider header */}
+                                                                    <div className="px-3 py-2.5 flex items-center justify-center border-b border-[#27272a] flex-none relative bg-[#1f1f22]">
+                                                                        <div className="flex items-center justify-center gap-1.5 min-w-0">
+                                                                            {meta.logo ? (
+                                                                                <img src={meta.logo} alt={meta.name} className="w-[18px] h-[18px] rounded-[4px] object-cover flex-none" />
+                                                                            ) : (
+                                                                                <div className="w-[10px] h-[10px] rounded-[3px] bg-[#888] flex-none" />
+                                                                            )}
+                                                                            <span className="text-[11px] font-bold tracking-wider text-[#ececec] truncate">
+                                                                                {meta.name}
+                                                                            </span>
+                                                                        </div>
+                                                                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[#71717a]">{models.length}</span>
+                                                                    </div>
+                                                                    {/* Model list */}
+                                                                    <div className="overflow-y-auto py-1" style={{ maxHeight: 224, scrollbarWidth: 'thin', scrollbarColor: '#3f3f46 transparent' }}>
+                                                                        {models.map(m => (
+                                                                            <button
+                                                                                key={`${m.provider}-${m.id}`}
+                                                                                id={`model-btn-${m.id.replace(/[^a-zA-Z0-9-]/g, '-')}`}
+                                                                                onClick={() => handleSelectModel(m.id, m, m.provider)}
+                                                                                className={cn(
+                                                                                    'w-full px-3 py-2.5 flex flex-col items-center justify-center text-center gap-0.5 hover:bg-[#27272a] transition-colors',
+                                                                                    m.id === activeModel && 'bg-[#2563eb]/20'
+                                                                                )}
+                                                                            >
+                                                                                <span className={cn('text-[12px] font-medium leading-tight flex items-center justify-center gap-1 w-full', m.id === activeModel ? 'text-[#60a5fa]' : 'text-[#d4d4d8]')}>
+                                                                                    <span style={{ wordBreak: 'break-word', whiteSpace: 'normal', lineClamp: 2 }}>
+                                                                                        {m.displayName || m.id}
+                                                                                    </span>
+                                                                                    <div className="relative group/info flex-none p-1 text-[#52525b] hover:text-[#d4d4d8] transition-colors ml-1" onClick={e => e.stopPropagation()}>
+                                                                                        <Info size={12} />
+                                                                                        <CapabilityTooltip model={m} />
+                                                                                    </div>
+                                                                                </span>
+                                                                                <span className="text-[10px] text-[#71717a] mt-0.5 flex items-center justify-center gap-1">
+                                                                                    {m.inputTokenLimit ? `${(m.inputTokenLimit / 1000).toFixed(0)}K ctx` : 'N/A'}
+                                                                                    {m.id === activeModel && <span className="text-[#60a5fa]">✓</span>}
+                                                                                </span>
+                                                                            </button>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })()}
+    
+                        </div>
+    
+                    </div>
+                    
+                    <div className="flex items-center gap-1 mr-1">
+                        <button className="p-2 text-white/40 hover:text-white transition-colors" title="Voice Input (Coming Soon)">
+                            <Mic size={18} />
+                        </button>
+                        {isStreaming ? (
+                            <button
+                                onClick={() => window.electron.send('cancel-gemini-message')}
+                                className="p-2 rounded-full transition-all duration-200 flex items-center justify-center bg-red-600/80 text-white hover:bg-red-500 shadow-md shadow-red-900/40"
+                                title="Stop generating"
+                            >
+                                <Pause size={18} fill="currentColor" />
+                            </button>
+                        ) : (
+                            <button
+                                onClick={handleSend}
+                                disabled={(!input.trim() && attachments.length === 0) || isGeneratingMindMap}
+                                className={"p-2 rounded-full transition-all duration-200 flex items-center justify-center " + (((!input.trim() && attachments.length === 0) || isGeneratingMindMap) ? "bg-white/10 text-white/20" : agentMode ? "bg-amber-600 text-white hover:bg-amber-500 shadow-md shadow-amber-900/50" : "bg-blue-600 text-white hover:bg-blue-500 shadow-md shadow-blue-900/50")}
+                            >
+                                {isGeneratingMindMap ? <Loader2 size={18} className="animate-spin" /> : agentMode ? <Wand2 size={18} /> : <ArrowUp size={18} strokeWidth={2.5} />}
+                            </button>
+                        )}
+                    </div>
+                </div>
             </div>
 
         </div>
