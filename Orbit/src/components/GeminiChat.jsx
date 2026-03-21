@@ -1385,16 +1385,11 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                     contextBoundaryIdx > 0 && idx < contextBoundaryIdx && "opacity-30 pointer-events-none"
                                 )}>
                                     <div className={cn("flex items-end gap-2", msg.role === 'user' ? "flex-row-reverse" : "flex-row")}>
-                                        <div className={cn("flex-none w-7 h-7 rounded-full flex items-center justify-center text-[10px]",
-                                            msg.role === 'user' && "bg-white/10 border border-white/20")}>
-                                            {msg.role === 'user' ? 'YOU' : (
-                                                (isStreaming || isGeneratingMindMap) && idx === messages.length - 1 ? (
-                                                    <img src="/Active AI.png" alt="Active AI" className="w-full h-full object-cover rounded-full animate-ai-breathe pointer-events-none" />
-                                                ) : (
-                                                    <img src="/AI Logo.png" alt="Orbit AI" className="w-full h-full object-cover rounded-full pointer-events-none" />
-                                                )
-                                            )}
-                                        </div>
+                                        {msg.role === 'user' && (
+                                            <div className="flex-none w-7 h-7 rounded-full flex items-center justify-center text-[10px] bg-white/10 border border-white/20">
+                                                YOU
+                                            </div>
+                                        )}
                                         {/* User message: wrap with relative group for edit button */}
                                         {msg.role === 'user' ? (
                                             <div className="relative group/msg">
