@@ -1331,9 +1331,17 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                     contextBoundaryIdx > 0 && idx < contextBoundaryIdx && "opacity-30 pointer-events-none"
                                 )}>
                                     <div className={cn("flex items-end gap-2", msg.role === 'user' ? "flex-row-reverse" : "flex-row")}>
-                                        {msg.role === 'user' && (
+                                        {msg.role === 'user' ? (
                                             <div className="flex-none w-7 h-7 rounded-full flex items-center justify-center text-[10px] bg-white/10 border border-white/20">
                                                 YOU
+                                            </div>
+                                        ) : (
+                                            <div className="flex-none w-7 h-7 flex items-center justify-center">
+                                                <img 
+                                                    src={(isStreaming || isGeneratingMindMap) && idx === messages.length - 1 ? "/Active AI.png" : "/AI Logo.png"} 
+                                                    alt="AI" 
+                                                    className={cn("w-full h-full object-cover rounded-full pointer-events-none", (isStreaming || isGeneratingMindMap) && idx === messages.length - 1 ? "ai-thinking" : "")} 
+                                                />
                                             </div>
                                         )}
                                         {/* User message: wrap with relative group for edit button */}
