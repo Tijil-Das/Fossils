@@ -3,8 +3,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import SyntaxHighlighter from 'react-syntax-highlighter';
+import { vs2015 as vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/hljs';
 import 'katex/dist/katex.min.css';
 import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, ChevronUp, Copy } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -608,7 +608,10 @@ const GeminiChat = ({ isOpen, onClose }) => {
         const handlePrimingProgress = ({ step, total, phase }) => setPrimingProgress({ step, total, phase });
         const handlePrimingDone = ({ inContextCount: n }) => {
             setPrimingProgress(null);
-            setInContextCount(n ?? null); // null means all in context
+            // Only update the divider when the backend explicitly reports a new boundary.
+            // A null value means "nothing was trimmed this send" — we must NOT clear
+            // an existing divider because the context boundary hasn't changed.
+            if (n !== null && n !== undefined) setInContextCount(n);
         };
         const handleSessionTitleUpdate = ({ sessionId, title }) => {
             setChatSessions(prev => {
@@ -1485,8 +1488,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                     </div>
                                 )}
                                 <div className={cn(
-                                    "flex flex-col max-w-[90%] transition-opacity duration-300",
-                                    msg.role === 'user' ? "items-end ml-auto" : "items-start mr-auto",
+                                    "flex flex-col transition-opacity duration-300",
+                                    msg.role === 'user' ? "max-w-[90%] items-end ml-auto" : "w-full items-start mr-auto",
                                     contextBoundaryIdx > 0 && idx < contextBoundaryIdx && "opacity-30 pointer-events-none"
                                 )}>
                                     <div className={cn("flex items-end gap-2", msg.role === 'user' ? "flex-row-reverse" : "flex-row", "w-full")}>
@@ -1760,23 +1763,38 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                         )}
                                     </div>
                                     {msg.sources?.length > 0 && (
-                                        <div className="mt-3 ml-9 pt-3 border-t border-white/10">
+                                        <div className="mt-3 pt-3 border-t border-white/10">
                                             <p className="text-[10px] text-white/40 uppercase tracking-wider font-semibold mb-2 flex items-center gap-1.5"><Globe size={10} /> Sources</p>
                                             <div className="flex flex-wrap gap-2">
                                                 {msg.sources.map((s, i) => {
                                                     let domain = s.uri;
                                                     try { domain = new URL(s.uri).hostname.replace(/^www\./, ''); } catch (e) {}
+                                                    
+                                                    let hash = 0;
+                                                    for (let j = 0; j < domain.length; j++) hash = domain.charCodeAt(j) + ((hash << 5) - hash);
+                                                    hash = Math.abs(hash);
+                                                    
+                                                    const COLORS = [
+                                                        { bg: "bg-purple-500/10", border: "border-purple-500/20", hover: "hover:bg-purple-500/20", textMain: "text-purple-200", textSub: "text-purple-400" },
+                                                        { bg: "bg-emerald-500/10", border: "border-emerald-500/20", hover: "hover:bg-emerald-500/20", textMain: "text-emerald-200", textSub: "text-emerald-400" },
+                                                        { bg: "bg-rose-500/10", border: "border-rose-500/20", hover: "hover:bg-rose-500/20", textMain: "text-rose-200", textSub: "text-rose-400" },
+                                                        { bg: "bg-amber-500/10", border: "border-amber-500/20", hover: "hover:bg-amber-500/20", textMain: "text-amber-200", textSub: "text-amber-400" },
+                                                        { bg: "bg-cyan-500/10", border: "border-cyan-500/20", hover: "hover:bg-cyan-500/20", textMain: "text-cyan-200", textSub: "text-cyan-400" },
+                                                        { bg: "bg-fuchsia-500/10", border: "border-fuchsia-500/20", hover: "hover:bg-fuchsia-500/20", textMain: "text-fuchsia-200", textSub: "text-fuchsia-400" },
+                                                    ];
+                                                    const c = COLORS[hash % COLORS.length];
+
                                                     return (
                                                         <button 
                                                             key={i} 
                                                             onClick={e => { e.preventDefault(); window.electron?.openExternal?.(s.uri); }}
-                                                            className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/5 transition-colors text-left max-w-[200px]" 
+                                                            className={cn("flex items-center gap-2 px-2.5 py-1.5 rounded-md border transition-colors text-left max-w-[200px]", c.bg, c.border, c.hover)}
                                                             title={s.uri}
                                                         >
-                                                            <Globe size={12} className="text-white/40 flex-none" />
+                                                            <Globe size={12} className={cn("flex-none", c.textSub)} />
                                                             <div className="flex flex-col min-w-0">
-                                                                <span className="text-[11px] text-white/70 font-medium truncate leading-none mb-0.5">{s.title || domain}</span>
-                                                                <span className="text-[9px] text-white/40 truncate leading-none">{domain}</span>
+                                                                <span className={cn("text-[11px] font-medium truncate leading-none mb-0.5", c.textMain)}>{s.title || domain}</span>
+                                                                <span className={cn("text-[9px] truncate leading-none", c.textSub)}>{domain}</span>
                                                             </div>
                                                         </button>
                                                     );

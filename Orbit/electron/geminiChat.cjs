@@ -1007,9 +1007,10 @@ function setupGeminiChat() {
                             db.saveSessionSummary(sessionId, summaryText);
                             if (cutoffIndex !== null) db.saveSummaryCutoff(sessionId, cutoffIndex);
                         }
-                        entry.history = trimmedHistory;
+                        // NOTE: intentionally NOT mutating entry.history here — full history
+                        // is preserved so switching to a larger model later can use it.
                         entry.pendingSummary = false;
-                        history = trimmedHistory;
+                        history = trimmedHistory; // only the API call sees the trimmed view
                         inContextCount = trimmedHistory.length + 2;
                         primedChunks = 1;
                     }
@@ -1190,7 +1191,9 @@ function setupGeminiChat() {
                     format: providerCfg.format || 'openai',
                 });
                 if (summaryText) db.saveSessionSummary(sessionId, summaryText);
-                entry.history = trimmedHistory;
+                // NOTE: intentionally NOT mutating entry.history — full history stays intact
+                // so the user can switch back to a model with a larger context window later.
+                // The trimmed view is used only for this API call via injectContext below.
                 entry.pendingSummary = false;
             }
 
@@ -1531,6 +1534,7 @@ function setupGeminiChat() {
             success: true,
             history: (history || []).map(msg => ({
                 role: msg.role,
+                sources: msg.sources || [],
                 parts: (msg.parts || []).map(p => {
                     if (p.text !== undefined) return { text: p.text };
                     if (p.inline_data) return { inline_data: { mime_type: p.inline_data.mime_type, data: p.inline_data.data } };
