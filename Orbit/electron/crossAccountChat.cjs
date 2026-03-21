@@ -320,6 +320,16 @@ function deleteSessionForAccount(targetAccountName, sessionId) {
     return true;
 }
 
+/**
+ * Rename a session in a target account's DB.
+ */
+function renameSessionForAccount(targetAccountName, sessionId, newTitle) {
+    const db = _getTargetDb(targetAccountName);
+    if (!db) return false;
+    db.prepare('UPDATE sessions SET title = ? WHERE id = ?').run(newTitle, sessionId);
+    return true;
+}
+
 module.exports = {
     init,
     getPrefs,
@@ -332,5 +342,6 @@ module.exports = {
     loadSessionForAccount,
     saveSessionForAccount,
     deleteSessionForAccount,
+    renameSessionForAccount,
     closeDbForAccount,
 };

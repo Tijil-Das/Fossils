@@ -373,7 +373,20 @@ function buildExponentialBackoff(attempt) {
 async function generateSessionTitle(providerCfg, apiKey, firstUserMsg, firstModelReply) {
     const prompt = `Summarize this conversation opener in 4-6 words (title case, no punctuation):\nUser: ${(firstUserMsg || '').slice(0, 300)}\nAssistant: ${(firstModelReply || '').slice(0, 300)}`;
     try {
-        if (providerCfg.format === 'anthropic') {
+        if (providerCfg.format === 'gemini') {
+            const res = await fetch(`${providerCfg.baseURL}/models/${providerCfg.defaultModel}:generateContent?key=${apiKey}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+                    generationConfig: { temperature: 0, maxOutputTokens: 20 },
+                }),
+                signal: AbortSignal.timeout(8000),
+            });
+            if (!res.ok) return null;
+            const data = await res.json();
+            return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
+        } else if (providerCfg.format === 'anthropic') {
             const res = await fetch(`${providerCfg.baseURL}/v1/messages`, {
                 method: 'POST',
                 headers: {

@@ -101,6 +101,12 @@ const GeminiChat = ({ isOpen, onClose }) => {
     const [agentLogs, setAgentLogs] = useState([]);
     const [showAgentLogs, setShowAgentLogs] = useState(false);
 
+    // Topbar renaming state
+    const [isEditingTitle, setIsEditingTitle] = useState(false);
+    const [titleDraft, setTitleDraft] = useState('');
+    const [editingSidebarId, setEditingSidebarId] = useState(null);
+    const [sidebarTitleDraft, setSidebarTitleDraft] = useState('');
+
     // Draggable and Resizable state
     const [position, setPosition] = useState({ x: null, y: null });
     const [dimensions, setDimensions] = useState({ w: null, h: null });
@@ -877,6 +883,55 @@ const GeminiChat = ({ isOpen, onClose }) => {
         }
     };
 
+    const activeSessionTitle = chatSessions.find(s => s.id === activeSessionId)?.title 
+        || (activeOwnerAccount && crossSessions[activeOwnerAccount]?.find(s => s.id === activeSessionId)?.title)
+        || 'New Chat';
+
+    const handleRenameSubmit = async () => {
+        if (!titleDraft.trim() || !activeSessionId) {
+            setIsEditingTitle(false);
+            return;
+        }
+        await window.electron.invoke('rename-chat-session', { sessionId: activeSessionId, title: titleDraft.trim() });
+        setIsEditingTitle(false);
+        if (activeOwnerAccount) {
+            setCrossSessions(prev => {
+                const acctSessions = prev[activeOwnerAccount];
+                if (!acctSessions) return prev;
+                return {
+                    ...prev,
+                    [activeOwnerAccount]: acctSessions.map(s => s.id === activeSessionId ? { ...s, title: titleDraft.trim() } : s)
+                };
+            });
+        } else {
+            setChatSessions(prev => prev.map(s => s.id === activeSessionId ? { ...s, title: titleDraft.trim() } : s));
+        }
+        loadSessions();
+    };
+
+    const handleSidebarRenameSubmit = async (sessionId, accountName) => {
+        if (!sidebarTitleDraft.trim() || !sessionId) {
+            setEditingSidebarId(null);
+            return;
+        }
+        if (accountName) {
+            await window.electron.invoke('rename-session-for-account', { accountName, sessionId, title: sidebarTitleDraft.trim() });
+            setCrossSessions(prev => {
+                const acctSessions = prev[accountName];
+                if (!acctSessions) return prev;
+                return {
+                    ...prev,
+                    [accountName]: acctSessions.map(s => s.id === sessionId ? { ...s, title: sidebarTitleDraft.trim() } : s)
+                };
+            });
+        } else {
+            await window.electron.invoke('rename-chat-session', { sessionId, title: sidebarTitleDraft.trim() });
+            setChatSessions(prev => prev.map(s => s.id === sessionId ? { ...s, title: sidebarTitleDraft.trim() } : s));
+        }
+        setEditingSidebarId(null);
+        loadSessions();
+    };
+
     const handleToggleIncludeAccount = async (accountName, hasPassword, currentlyIncluded) => {
         if (currentlyIncluded) {
             // Remove from included list
@@ -1047,9 +1102,41 @@ const GeminiChat = ({ isOpen, onClose }) => {
                             <img src="/AI Logo.png" alt="Orbit AI" className="w-full h-full object-cover rounded-full pointer-events-none" />
                         )}
                     </div>
-                    <div>
-                        <h2 className="text-white font-medium text-[15px]">Orbit AI</h2>
-                        <p className="text-white/40 text-xs">Professional Assistant</p>
+                    <div className="flex flex-col flex-1 min-w-0 mr-4 shrink" style={{ WebkitAppRegion: 'no-drag' }}>
+                        {isEditingTitle ? (
+                            <div className="flex items-center gap-2">
+                                <input
+                                    autoFocus
+                                    className="bg-white/10 border border-white/20 text-white text-[15px] font-medium px-2 py-0.5 rounded outline-none w-full max-w-[300px]"
+                                    value={titleDraft}
+                                    onChange={(e) => setTitleDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') handleRenameSubmit();
+                                        if (e.key === 'Escape') setIsEditingTitle(false);
+                                    }}
+                                    onBlur={() => handleRenameSubmit()}
+                                />
+                                <button onMouseDown={(e) => { e.preventDefault(); handleRenameSubmit(); }} className="p-1 rounded text-white/50 hover:text-green-400 hover:bg-white/10 transition-colors">
+                                    <Check size={14} />
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="flex items-center gap-2 group w-max max-w-full">
+                                <h2 className="text-white font-medium text-[15px] truncate cursor-default" title={activeSessionTitle}>
+                                    {activeSessionTitle}
+                                </h2>
+                                {activeSessionId && (
+                                    <button 
+                                        onClick={() => { setTitleDraft(activeSessionTitle); setIsEditingTitle(true); }}
+                                        className="p-1 rounded text-white/0 group-hover:text-white/40 hover:!text-white hover:bg-white/10 transition-colors"
+                                        title="Rename chat"
+                                    >
+                                        <Pencil size={12} />
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                        <p className="text-white/40 text-xs cursor-default">Orbit AI Assistant</p>
                     </div>
                     {activeOwnerAccount && (
                         <span className="ml-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/20 flex-none">
@@ -1111,9 +1198,25 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                 )}
                             >
                                 <div className="flex-1 min-w-0">
-                                    <p className={cn("text-sm font-medium truncate", session.id === activeSessionId && !activeOwnerAccount ? "text-blue-300" : "text-white/80")}>
-                                        {session.title}
-                                    </p>
+                                    {editingSidebarId === session.id ? (
+                                        <div className="flex items-center gap-1 mb-0.5" onClick={e => e.stopPropagation()}>
+                                            <input
+                                                autoFocus
+                                                className="bg-white/10 border border-white/20 text-white text-sm font-medium px-1.5 py-0.5 rounded outline-none w-full"
+                                                value={sidebarTitleDraft}
+                                                onChange={(e) => setSidebarTitleDraft(e.target.value)}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') handleSidebarRenameSubmit(session.id, null);
+                                                    if (e.key === 'Escape') setEditingSidebarId(null);
+                                                }}
+                                                onBlur={() => handleSidebarRenameSubmit(session.id, null)}
+                                            />
+                                        </div>
+                                    ) : (
+                                        <p className={cn("text-sm font-medium truncate", session.id === activeSessionId && !activeOwnerAccount ? "text-blue-300" : "text-white/80")}>
+                                            {session.title}
+                                        </p>
+                                    )}
                                     <div className="flex items-center gap-2 mt-0.5">
                                         <span className="text-[11px] text-white/30">{formatSessionDate(session.updatedAt)}</span>
                                         <span className="text-[11px] text-white/20">·</span>
@@ -1121,10 +1224,18 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                         {session.model && (<><span className="text-[11px] text-white/20">·</span><span className="text-[11px] text-white/20 truncate max-w-[80px]">{session.model.replace('gemini-', '')}</span></>)}
                                     </div>
                                 </div>
-                                <button onClick={(e) => handleDeleteSession(e, session.id, null)}
-                                    className="flex-none p-1 rounded text-white/0 group-hover:text-white/30 hover:!text-red-400 hover:bg-red-500/10 transition-colors mt-0.5" title="Delete this chat">
-                                    <Trash2 size={13} />
-                                </button>
+                                {editingSidebarId !== session.id && (
+                                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity mt-0.5">
+                                        <button onClick={(e) => { e.stopPropagation(); setSidebarTitleDraft(session.title); setEditingSidebarId(session.id); }}
+                                            className="flex-none p-1 rounded text-white/40 hover:text-white hover:bg-white/10 transition-colors" title="Rename this chat">
+                                            <Pencil size={13} />
+                                        </button>
+                                        <button onClick={(e) => handleDeleteSession(e, session.id, null)}
+                                            className="flex-none p-1 rounded text-white/40 hover:text-red-400 hover:bg-red-500/10 transition-colors" title="Delete this chat">
+                                            <Trash2 size={13} />
+                                        </button>
+                                    </div>
+                                )}
                             </div>
                         ))}
 
@@ -1150,19 +1261,43 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                         )}
                                     >
                                         <div className="flex-1 min-w-0">
-                                            <p className={cn("text-sm font-medium truncate", session.id === activeSessionId && activeOwnerAccount === accountName ? "text-purple-300" : "text-white/80")}>
-                                                {session.title}
-                                            </p>
+                                            {editingSidebarId === session.id ? (
+                                                <div className="flex items-center gap-1 mb-0.5" onClick={e => e.stopPropagation()}>
+                                                    <input
+                                                        autoFocus
+                                                        className="bg-white/10 border border-white/20 text-white text-sm font-medium px-1.5 py-0.5 rounded outline-none w-full"
+                                                        value={sidebarTitleDraft}
+                                                        onChange={(e) => setSidebarTitleDraft(e.target.value)}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') handleSidebarRenameSubmit(session.id, accountName);
+                                                            if (e.key === 'Escape') setEditingSidebarId(null);
+                                                        }}
+                                                        onBlur={() => handleSidebarRenameSubmit(session.id, accountName)}
+                                                    />
+                                                </div>
+                                            ) : (
+                                                <p className={cn("text-sm font-medium truncate", session.id === activeSessionId && activeOwnerAccount === accountName ? "text-purple-300" : "text-white/80")}>
+                                                    {session.title}
+                                                </p>
+                                            )}
                                             <div className="flex items-center gap-2 mt-0.5">
                                                 <span className="text-[11px] text-white/30">{formatSessionDate(session.updatedAt)}</span>
                                                 <span className="text-[11px] text-white/20">·</span>
                                                 <span className="text-[11px] text-white/30">{session.messageCount} msg</span>
                                             </div>
                                         </div>
-                                        <button onClick={(e) => handleDeleteSession(e, session.id, accountName)}
-                                            className="flex-none p-1 rounded text-white/0 group-hover:text-white/30 hover:!text-red-400 hover:bg-red-500/10 transition-colors mt-0.5" title="Delete this chat">
-                                            <Trash2 size={13} />
-                                        </button>
+                                        {editingSidebarId !== session.id && (
+                                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity mt-0.5">
+                                                <button onClick={(e) => { e.stopPropagation(); setSidebarTitleDraft(session.title); setEditingSidebarId(session.id); }}
+                                                    className="flex-none p-1 rounded text-white/40 hover:text-white hover:bg-white/10 transition-colors" title="Rename this chat">
+                                                    <Pencil size={13} />
+                                                </button>
+                                                <button onClick={(e) => handleDeleteSession(e, session.id, accountName)}
+                                                    className="flex-none p-1 rounded text-white/40 hover:text-red-400 hover:bg-red-500/10 transition-colors" title="Delete this chat">
+                                                    <Trash2 size={13} />
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                 ))}
                             </div>

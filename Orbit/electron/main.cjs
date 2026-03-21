@@ -990,6 +990,15 @@ app.whenReady().then(async () => {
         return { success: ok };
     });
 
+    /** Rename a session from another account's DB */
+    ipcMain.handle('rename-session-for-account', async (_, { accountName, sessionId, title }) => {
+        const status = await crossAccountChat.checkUnlockStatus(accountName);
+        if (status !== 'unlocked') return { success: false, error: 'Account is locked' };
+
+        const ok = crossAccountChat.renameSessionForAccount(accountName, sessionId, title);
+        return { success: ok };
+    });
+
     ipcMain.handle('copy-google-auth-to-current', async (_, { fromAccount, password }) => {
         const id = getOrCreateAccountId(fromAccount);
         const hasPwd = await accPwd.hasPassword(id);
