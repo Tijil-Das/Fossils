@@ -9,7 +9,7 @@
  *   buildVisionContent(...)   — constructs user content with optional attachments
  *   parseRetryAfterMs(...)    — parses Retry-After header or error body
  *   parseUniversalRateLimitHeaders() — parses x-ratelimit-* headers
- *   generateSessionTitle(...) — generates a 4-6 word session title
+ *   parseUniversalRateLimitHeaders() — parses x-ratelimit-* headers
  */
 
 'use strict';
@@ -364,70 +364,7 @@ function buildExponentialBackoff(attempt) {
     return Math.min(1000 * Math.pow(2, attempt), 30000);
 }
 
-// ── Auto-title generation ─────────────────────────────────────────────────────
-
-/**
- * Fire a cheap non-streaming call to generate a 4-6 word session title.
- * Returns the title string, or null on failure.
- */
-async function generateSessionTitle(providerCfg, apiKey, firstUserMsg, firstModelReply) {
-    const prompt = `Summarize this conversation opener in 4-6 words (title case, no punctuation):\nUser: ${(firstUserMsg || '').slice(0, 300)}\nAssistant: ${(firstModelReply || '').slice(0, 300)}`;
-    try {
-        if (providerCfg.format === 'gemini') {
-            const res = await fetch(`${providerCfg.baseURL}/models/${providerCfg.defaultModel}:generateContent?key=${apiKey}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                    generationConfig: { temperature: 0, maxOutputTokens: 20 },
-                }),
-                signal: AbortSignal.timeout(8000),
-            });
-            if (!res.ok) return null;
-            const data = await res.json();
-            return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
-        } else if (providerCfg.format === 'anthropic') {
-            const res = await fetch(`${providerCfg.baseURL}/v1/messages`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-api-key': apiKey,
-                    'anthropic-version': '2023-06-01',
-                },
-                body: JSON.stringify({
-                    model: providerCfg.defaultModel,
-                    messages: [{ role: 'user', content: prompt }],
-                    max_tokens: 20,
-                }),
-                signal: AbortSignal.timeout(8000),
-            });
-            if (!res.ok) return null;
-            const data = await res.json();
-            return data?.content?.[0]?.text?.trim() || null;
-        } else {
-            const res = await fetch(`${providerCfg.baseURL}/chat/completions`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${apiKey}`,
-                },
-                body: JSON.stringify({
-                    model: providerCfg.defaultModel,
-                    messages: [{ role: 'user', content: prompt }],
-                    max_tokens: 20,
-                    temperature: 0,
-                    stream: false,
-                }),
-                signal: AbortSignal.timeout(8000),
-            });
-            if (!res.ok) return null;
-            const data = await res.json();
-            return data?.choices?.[0]?.message?.content?.trim() || null;
-        }
-    } catch (_) {
-        return null;
-    }
-}
+// ── Auto-title generation removed in favor of lazy in-prompt JSON schema ──────
 
 module.exports = {
     geminiHistoryToMessages,
@@ -437,5 +374,4 @@ module.exports = {
     parseRetryAfterMs,
     parseUniversalRateLimitHeaders,
     buildExponentialBackoff,
-    generateSessionTitle,
 };

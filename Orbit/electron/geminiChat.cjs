@@ -11,9 +11,11 @@ const {
     injectContext, summarizeAndTrim,
     buildVisionContent, geminiHistoryToMessages,
     parseRetryAfterMs, parseUniversalRateLimitHeaders,
-    buildExponentialBackoff, generateSessionTitle,
+    buildExponentialBackoff,
 } = require('./universalContext.cjs');
 const { runAgentLoop } = require('./agent/AgentLoop.cjs');
+
+const TITLE_INSTRUCTION = '\n\n---\nBased on this conversation, generate a concise 4-5 word title for this chat. Append it at the very end of your response as a JSON block in this exact format: {"chat_title": "..."}';
 
 // ── Per-account config store (lazy) ──────────────────────────────────────────
 let _getAccount = () => 'Account 1';
@@ -931,6 +933,26 @@ function setupGeminiChat() {
     });
 
 
+// ── Lazy Title Extraction Helper ──────────────────────────────────────────────
+function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn) {
+    if (!fullResponse || entry.titleExtracted) return fullResponse;
+    const titleMatch = fullResponse.match(/```(?:json)?\s*(\{[\s\S]*?"chat_title"\s*:\s*"[^"]+"[\s\S]*?\})\s*```\s*$/i) || 
+                       fullResponse.match(/(\{[\s\S]*?"chat_title"\s*:\s*"[^"]+"[\s\S]*?\})\s*$/i);
+    if (titleMatch) {
+        try {
+            const parsed = JSON.parse(titleMatch[1]);
+            if (parsed.chat_title) {
+                entry.titleExtracted = true;
+                const stripped = fullResponse.substring(0, titleMatch.index).trim();
+                saveCurrentSession(sessionId, tokenCount, parsed.chat_title);
+                sendFn('gemini-session-title-update', { sessionId, title: parsed.chat_title });
+                return stripped;
+            }
+        } catch (e) {}
+    }
+    return fullResponse;
+}
+
     // ── Send message: routes to Gemini or Universal path ─────────────────────
     // Captured in module-level var so edit-message can re-invoke without duplication.
     let _sendMessageHandler;
@@ -957,10 +979,16 @@ function setupGeminiChat() {
                 }
                 activeSessionId = sessionId;
                 const entry = sessionHistories.get(sessionId);
+                entry.titleExtracted = entry.titleExtracted || false;
                 let history = entry.history;
 
                 const supportsSystemInstruction = !model.startsWith('gemma');
-                const effectiveText = supportsSystemInstruction ? text : `${SYSTEM_INSTRUCTION}\n\n${text}`;
+                let effectiveText = supportsSystemInstruction ? text : `${SYSTEM_INSTRUCTION}\n\n${text}`;
+                
+                const userMsgCount = history.filter(m => m.role === 'user').length + 1;
+                const appendTitleReq = !entry.titleExtracted && userMsgCount >= 3;
+                if (appendTitleReq) effectiveText += TITLE_INSTRUCTION;
+
                 const userParts = buildUserParts(effectiveText, attachments);
 
                 const systemInstruction = supportsSystemInstruction
@@ -1120,29 +1148,34 @@ function setupGeminiChat() {
                 } catch (_) { }
 
                 // 8) Auto session title after first exchange
-                if (isFirstExchange && fullResponse) {
-                    // Use a lightweight non-streaming Gemini call via generateSessionTitle
-                    // We pass a minimal providerCfg-like object (Gemini path ignores format/baseURL)
-                    const geminiProviderFake = { format: 'gemini', baseURL: GEMINI_API_BASE, defaultModel: model };
-                    generateSessionTitle(geminiProviderFake, apiKey, text, fullResponse)
-                        .then(t => {
-                            if (t) {
-                                saveCurrentSession(sessionId, sessionTokenCount, t);
-                                send('gemini-session-title-update', { sessionId, title: t });
-                            }
-                        })
-                        .catch(() => { });
+                if (isFirstExchange && text) {
+                    const quickTitle = text.split(/\s+/).slice(0, 6).join(' ') + (text.split(/\s+/).length > 6 ? '...' : '');
+                    saveCurrentSession(sessionId, sessionTokenCount, quickTitle);
+                    send('gemini-session-title-update', { sessionId, title: quickTitle });
                 }
 
                 saveCurrentSession(sessionId, sessionTokenCount);
                 activeAbortController = null;
-                send('gemini-chat-chunk', { text: '', isDone: true, sources: groundingSources });
+                
+                // 9) Lazy Title Extraction
+                const finalResponse = tryExtractLazyTitle(fullResponse, entry, sessionId, sessionTokenCount, send);
+                if (finalResponse !== fullResponse) {
+                    send('gemini-chat-chunk', { text: finalResponse, isDone: true, replaceText: true, sources: groundingSources });
+                } else {
+                    send('gemini-chat-chunk', { text: '', isDone: true, sources: groundingSources });
+                }
 
             } catch (error) {
                 activeAbortController = null;
                 console.error('[Gemini] Streaming error:', error);
                 if (error.name === 'AbortError') {
-                    send('gemini-chat-chunk', { text: '', isDone: true, cancelled: true });
+                    // Pre-declare tokenCount as 0 for aborts to gracefully persist the stripped text title Extraction
+                    const finalResponse = tryExtractLazyTitle(fullResponse, entry, sessionId, 0, send);
+                    if (finalResponse !== fullResponse) {
+                        send('gemini-chat-chunk', { text: finalResponse, isDone: true, replaceText: true, cancelled: true });
+                    } else {
+                        send('gemini-chat-chunk', { text: '', isDone: true, cancelled: true });
+                    }
                     return;
                 }
                 const structured = error.structured || { friendly: 'Something went wrong while communicating with Orbit AI. Please try again.', raw: error.message || String(error) };
@@ -1174,13 +1207,20 @@ function setupGeminiChat() {
             }
             activeSessionId = sessionId;
             const entry = sessionHistories.get(sessionId);
+            entry.titleExtracted = entry.titleExtracted || false;
 
             const isFirstExchange = entry.history.length === 0;
 
             // 1) Context injection — trim oldest pairs until history fits budget
             const modelVision = getActiveModelVision();
             const effectiveSupportsVision = modelVision !== null ? modelVision : providerCfg.supportsVision;
-            const newUserParts = buildUserParts(text, attachments);
+            
+            const userMsgCount = entry.history.filter(m => m.role === 'user').length + 1;
+            const appendTitleReq = !entry.titleExtracted && userMsgCount >= 3;
+            let effectiveText = text;
+            if (appendTitleReq) effectiveText += TITLE_INSTRUCTION;
+
+            const newUserParts = buildUserParts(effectiveText, attachments);
 
             // Check for pending summary from model switch
             if (entry.pendingSummary) {
@@ -1437,24 +1477,32 @@ function setupGeminiChat() {
             send('gemini-token-count-update', { count: finalTokenCount, exact: isExact });
 
             // 8) Auto session title — cheap non-streaming call after first exchange
-            if (isFirstExchange && fullResponse) {
-                generateSessionTitle(providerCfg, apiKey, text, fullResponse)
-                    .then(t => {
-                        if (t) {
-                            saveCurrentSession(sessionId, finalTokenCount, t);
-                            send('gemini-session-title-update', { sessionId, title: t });
-                        }
-                    })
-                    .catch(() => { });
+            if (isFirstExchange && text) {
+                const quickTitle = text.split(/\s+/).slice(0, 6).join(' ') + (text.split(/\s+/).length > 6 ? '...' : '');
+                saveCurrentSession(sessionId, finalTokenCount, quickTitle);
+                send('gemini-session-title-update', { sessionId, title: quickTitle });
             }
 
             saveCurrentSession(sessionId, finalTokenCount);
-            send('gemini-chat-chunk', { text: '', isDone: true, sources: [] });
+            
+            // 9) Lazy Title Extraction
+            const extractedResponse = tryExtractLazyTitle(fullResponse, entry, sessionId, finalTokenCount, send);
+            if (extractedResponse !== fullResponse) {
+                send('gemini-chat-chunk', { text: extractedResponse, isDone: true, replaceText: true, sources: [] });
+            } else {
+                send('gemini-chat-chunk', { text: '', isDone: true, sources: [] });
+            }
 
         } catch (error) {
             activeAbortController = null;
             if (error.name === 'AbortError') {
-                send('gemini-chat-chunk', { text: '', isDone: true, sources: [], cancelled: true });
+                const entry = sessionHistories.get(sessionId);
+                const extractedResponse = tryExtractLazyTitle(fullResponse, entry, sessionId, 0, send);
+                if (extractedResponse !== fullResponse) {
+                    send('gemini-chat-chunk', { text: extractedResponse, isDone: true, replaceText: true, sources: [], cancelled: true });
+                } else {
+                    send('gemini-chat-chunk', { text: '', isDone: true, sources: [], cancelled: true });
+                }
                 return;
             }
             console.error('[AI] Universal streaming error:', error);

@@ -560,13 +560,14 @@ const GeminiChat = ({ isOpen, onClose }) => {
 
     // IPC listeners
     useEffect(() => {
-        const handleChunk = ({ text, isDone, sources, cancelled }) => {
+        const handleChunk = ({ text, isDone, sources, cancelled, replaceText }) => {
             setMessages(prev => {
                 const arr = [...prev];
                 const last = arr[arr.length - 1];
                 if (last?.role === 'model') {
                     // Once real text arrives, clear the priming flag on the placeholder
-                    const updated = { ...last, content: last.content + text, parts: [{ text: last.content + text }], priming: false };
+                    const newContent = replaceText ? text : last.content + text;
+                    const updated = { ...last, content: newContent, parts: [{ text: newContent }], priming: false };
                     if (isDone && sources?.length) updated.sources = sources;
                     arr[arr.length - 1] = updated;
                 } else {

@@ -1269,7 +1269,10 @@ const Settings = () => {
                                                 </button>
                                             </div>
                                             {showProbeInfo && (
-                                                <p className="text-xs text-zinc-400">AI Models accessed through the API Key from the Google AI Studio can be 'Probed'. 'Probing' here means sending a short request(request which consumes the minimum possible tokens) to all AI Models available through the API key. Those Models which respond are included in the available Models' list in the Chat. This is done to improve user experience so that, the users don't choose those models which aren't aren't even available. Probing is done with every refresh or loading of the AI Models' list. Probing may be a bit time consuming, consumes some tokens(the least possible tokens) and may not be so useful if you restart the App and AI Chat frequently, as each opening of the AI Chat after an App restart loads the AI Models' list. But, Opening the AI Chat multiple times without restarting the App, doesn't refresh the Models unless manually refreshed.</p>
+                                                <div className="space-y-2 mt-1">
+                                                    <p className="text-xs text-zinc-400">AI Models accessed through your Google AI Studio API Key can be Probed. Probing means sending a minimal request to every available model to check which ones actually respond — those that do are added to your models list in the Chat. This ensures you only see models that are accessible to you, so you never pick one that doesn't work.</p>
+                                                    <p className="text-xs text-zinc-400">Keep in mind that probing takes a little time and consumes a small number of tokens. It also runs on every app restart, so if you frequently restart Orbit and reopen the AI Chat, you'll be probed each time. However, reopening the AI Chat multiple times without restarting the app won't trigger a re-probe — the list stays cached until you restart or manually refresh it.</p>
+                                                </div>
                                             )}
                                         </div>
                                         <div className="flex gap-4">
