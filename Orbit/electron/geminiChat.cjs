@@ -1022,13 +1022,15 @@ function setupGeminiChat() {
                 const effectiveHistory = storedSummary
                     ? [{ role: 'user', parts: [{ text: `[Context Summary from earlier in this conversation]\n${storedSummary}` }] }, { role: 'model', parts: [{ text: 'Understood, I have that context.' }] }, ...history]
                     : history;
-                const contents = [...effectiveHistory, { role: 'user', parts: userParts }];
+                // Strip custom properties like 'sources' before sending to Gemini API
+                const mappedHistory = effectiveHistory.map(m => ({ role: m.role, parts: m.parts }));
+                const contents = [...mappedHistory, { role: 'user', parts: userParts }];
 
                 // 4) Send to Gemini API
                 const body = {
                     contents,
                     ...(systemInstruction && { systemInstruction }),
-                    ...(useWebSearch && { tools: [{ google_search: {} }] }),
+                    tools: [{ google_search: {} }],
                     generationConfig: { temperature: 0.7, maxOutputTokens: 8192 },
                 };
 
@@ -1098,7 +1100,7 @@ function setupGeminiChat() {
                 // 6) Append response to session history in Map
                 entry.history.push(
                     { role: 'user', parts: buildUserParts(text, attachments) },
-                    { role: 'model', parts: [{ text: fullResponse }] }
+                    { role: 'model', parts: [{ text: fullResponse }], sources: groundingSources }
                 );
 
                 // 7) Post-call: exact token count for updated history (feeds learner again)
@@ -1467,6 +1469,7 @@ function setupGeminiChat() {
         const history = (activeSessionId && sessionHistories.get(activeSessionId)?.history) || [];
         return history.map(msg => ({
             role: msg.role,
+            sources: msg.sources || [],
             parts: (msg.parts || []).map(p => {
                 if (p.text !== undefined) return { text: p.text };
                 if (p.inline_data) return { inline_data: { mime_type: p.inline_data.mime_type, data: p.inline_data.data } };

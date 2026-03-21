@@ -611,9 +611,17 @@ const GeminiChat = ({ isOpen, onClose }) => {
             setInContextCount(n ?? null); // null means all in context
         };
         const handleSessionTitleUpdate = ({ sessionId, title }) => {
-            setChatSessions(prev => prev.map(s =>
-                s.id === sessionId ? { ...s, title } : s
-            ));
+            setChatSessions(prev => {
+                if (prev.some(s => s.id === sessionId)) {
+                    return prev.map(s => s.id === sessionId ? { ...s, title } : s);
+                } else {
+                    return [{ id: sessionId, title, updatedAt: new Date().toISOString(), messageCount: 2 }, ...prev];
+                }
+            });
+            // Refresh to ensure full DB sync
+            window.electron.invoke('list-chat-sessions').then(sessions => {
+                if (sessions) setChatSessions(sessions);
+            });
         };
         const handleAgentChunk = (text) => {
             setMessages(prev => {
@@ -1117,16 +1125,19 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                 </button>
                             </div>
                         ) : (
-                            <div 
-                                className={cn(
-                                    "flex items-center gap-2 group w-max max-w-full",
-                                    activeSessionId ? "cursor-pointer hover:bg-white/5 px-2 py-0.5 -ml-2 rounded-lg transition-colors" : "cursor-default"
-                                )}
-                                onClick={() => { if (activeSessionId) { setTitleDraft(activeSessionTitle); setIsEditingTitle(true); } }}
-                            >
-                                <h2 className="text-white font-medium text-[15px] truncate pointer-events-none" title={activeSessionTitle}>
+                            <div className="flex items-center gap-2 group w-max max-w-full">
+                                <h2 className="text-white font-medium text-[15px] truncate cursor-default" title={activeSessionTitle}>
                                     {activeSessionTitle}
                                 </h2>
+                                {activeSessionId && (
+                                    <button 
+                                        onClick={() => { setTitleDraft(activeSessionTitle); setIsEditingTitle(true); }}
+                                        className="p-1 rounded text-white/0 group-hover:text-white/40 hover:!text-white hover:bg-white/10 transition-colors"
+                                        title="Rename chat"
+                                    >
+                                        <Pencil size={12} />
+                                    </button>
+                                )}
                             </div>
                         )}
                         <p className="text-white/40 text-xs cursor-default">Orbit AI Assistant</p>
@@ -1700,15 +1711,28 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                         )}
                                     </div>
                                     {msg.sources?.length > 0 && (
-                                        <div className="mt-2 ml-9 flex flex-col gap-1">
-                                            <p className="text-[10px] text-white/30 uppercase tracking-wider flex items-center gap-1"><Globe size={9} /> Sources</p>
-                                            {msg.sources.map((s, i) => (
-                                                <a key={i} href={s.uri} onClick={e => { e.preventDefault(); window.electron?.openExternal?.(s.uri); }}
-                                                    className="text-[11px] text-blue-400/70 hover:text-blue-300 flex items-center gap-1 truncate cursor-pointer transition-colors" title={s.uri}>
-                                                    <ExternalLink size={9} className="flex-none" />
-                                                    <span className="truncate">{s.title}</span>
-                                                </a>
-                                            ))}
+                                        <div className="mt-3 ml-9 pt-3 border-t border-white/10">
+                                            <p className="text-[10px] text-white/40 uppercase tracking-wider font-semibold mb-2 flex items-center gap-1.5"><Globe size={10} /> Sources</p>
+                                            <div className="flex flex-wrap gap-2">
+                                                {msg.sources.map((s, i) => {
+                                                    let domain = s.uri;
+                                                    try { domain = new URL(s.uri).hostname.replace(/^www\./, ''); } catch (e) {}
+                                                    return (
+                                                        <button 
+                                                            key={i} 
+                                                            onClick={e => { e.preventDefault(); window.electron?.openExternal?.(s.uri); }}
+                                                            className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/5 transition-colors text-left max-w-[200px]" 
+                                                            title={s.uri}
+                                                        >
+                                                            <Globe size={12} className="text-white/40 flex-none" />
+                                                            <div className="flex flex-col min-w-0">
+                                                                <span className="text-[11px] text-white/70 font-medium truncate leading-none mb-0.5">{s.title || domain}</span>
+                                                                <span className="text-[9px] text-white/40 truncate leading-none">{domain}</span>
+                                                            </div>
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
                                         </div>
                                     )}
                                 </div>
