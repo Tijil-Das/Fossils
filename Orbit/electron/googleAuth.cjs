@@ -611,21 +611,24 @@ function cancelAuthentication() {
 
 async function getUserProfile(accountName) {
     const client = getOAuthClient(accountName);
-    const hasToken = client.credentials && (client.credentials.access_token || client.credentials.refresh_token);
-    if (!hasToken) return null;
+    const hasToken = !!(client.credentials && (client.credentials.access_token || client.credentials.refresh_token));
     
+    if (!hasToken) return { connected: false, profile: null };
+
     // 1. Try to extract email from id_token first (No Network Call needed)
     const cachedEmail = extractEmailFromToken(client);
     if (cachedEmail) {
-        return { email: cachedEmail };
+        return { connected: true, profile: { email: cachedEmail } };
     }
 
     // 2. Fallback to network request
     try {
         const oauth2 = google.oauth2({ version: 'v2', auth: client });
         const { data } = await oauth2.userinfo.get();
-        return data;
-    } catch { return null; }
+        return { connected: true, profile: data };
+    } catch { 
+        return { connected: true, profile: null }; // Network failed but tokens exist
+    }
 }
 
 async function logout(accountName) {

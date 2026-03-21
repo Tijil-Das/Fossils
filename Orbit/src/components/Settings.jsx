@@ -476,47 +476,47 @@ const Settings = () => {
 
             <div className="flex gap-6">
                 {/* Sidebar */}
-                <div className="w-52 flex-shrink-0">
+                <div className="w-48 flex-shrink-0">
                     <div className="bg-surface border border-zinc-800 rounded-xl overflow-hidden">
                         <button
                             onClick={() => setActiveTab('account')}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors whitespace-nowrap ${activeTab === 'account' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'account' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
                         >
                             <Users size={18} className="shrink-0" />
-                            Student Account
+                            Accounts
                         </button>
                         <button
                             onClick={() => setActiveTab('ai')}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors whitespace-nowrap ${activeTab === 'ai' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'ai' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
                         >
                             <img src="/brain.svg" alt="" className={`w-[18px] h-[18px] shrink-0 object-contain brightness-0 invert ${activeTab === 'ai' ? 'opacity-100' : 'opacity-70'}`} />
                             AI Centre
                         </button>
                         <button
                             onClick={() => setActiveTab('general')}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors whitespace-nowrap ${activeTab === 'general' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'general' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
                         >
                             <SettingsIcon size={18} className="shrink-0" />
                             General
                         </button>
                         <button
                             onClick={() => setActiveTab('theme')}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors whitespace-nowrap ${activeTab === 'theme' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'theme' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
                         >
                             <Palette size={18} className="shrink-0" />
                             Theme
                         </button>
                         <button
                             onClick={() => setActiveTab('data')}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors whitespace-nowrap ${activeTab === 'data' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'data' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
                         >
                             <Database size={18} className="shrink-0" />
-                            Data Management
+                            Data Control
                         </button>
                         {/* DEV TOOLS - SAFELY REMOVABLE */}
                         <button
                             onClick={() => setActiveTab('devtools')}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors whitespace-nowrap ${activeTab === 'devtools' ? 'bg-orange-500/10 text-orange-400 border-l-2 border-orange-500' : 'text-zinc-500 hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'devtools' ? 'bg-orange-500/10 text-orange-400 border-l-2 border-orange-500' : 'text-zinc-500 hover:bg-zinc-800'}`}
                         >
                             <AlertTriangle size={18} className="shrink-0" />
                             Dev Tools
@@ -1549,7 +1549,7 @@ const Settings = () => {
                                     <p className="text-secondary text-sm">Backup your data to your personal Google Drive for safe keeping.</p>
                                     <div className="flex items-start gap-2 mt-2 p-2.5 bg-blue-500/8 border border-blue-500/20 rounded-lg">
                                         <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-blue-400 mt-0.5 shrink-0"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
-                                        <span className="text-xs text-blue-300">Backs up <strong>Every Account's Data</strong>. When restored, the app opens into the account from which the backup was taken.</span>
+                                        <span className="text-xs text-blue-300"><strong className="font-semibold">Backup Current Account's Data</strong></span>
                                     </div>
                                 </div>
 
@@ -2008,6 +2008,20 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
     const [showRestoreList, setShowRestoreList] = useState(false);
     const [isDeleteMode, setIsDeleteMode] = useState(false);
 
+    // Network connectivity state
+    const [isOnline, setIsOnline] = useState(navigator.onLine);
+
+    useEffect(() => {
+        const handleOnline = () => setIsOnline(true);
+        const handleOffline = () => setIsOnline(false);
+        window.addEventListener('online', handleOnline);
+        window.addEventListener('offline', handleOffline);
+        return () => {
+            window.removeEventListener('online', handleOnline);
+            window.removeEventListener('offline', handleOffline);
+        };
+    }, []);
+
     // Data Size State
     const [dataSize, setDataSize] = useState('0 B');
 
@@ -2033,17 +2047,21 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                 setPendingSession(pendingRes.session);
             }
 
-            // Check Google Drive connection
-            const res = await ipcRenderer.invoke('get-backups');
-            if (res.success) {
+            // Check connection FIRST via get-google-user
+            const userRes = await ipcRenderer.invoke('get-google-user');
+            if (userRes.success && userRes.connected) {
                 setDriveConnected(true);
-                setBackups(res.backups);
-
-                const userRes = await ipcRenderer.invoke('get-google-user');
-                if (userRes.success && userRes.profile) setUserEmail(userRes.profile.email);
-
+                setUserEmail(userRes.profile?.email || null);
+                
+                // Fetch Google Drive backups now that we're verified to be connected
+                const res = await ipcRenderer.invoke('get-backups');
+                if (res.success) {
+                    setBackups(res.backups);
+                }
             } else {
                 setDriveConnected(false);
+                setUserEmail(null);
+                setBackups([]);
             }
         } catch {
             setDriveConnected(false);
@@ -2059,13 +2077,15 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
             const res = await ipcRenderer.invoke('google-login');
             if (res.success) {
                 setDriveConnected(true);
-                // Refresh list
+                // Fetch user info first to get email
+                const userRes = await ipcRenderer.invoke('get-google-user');
+                if (userRes.success && userRes.connected) {
+                    setUserEmail(userRes.profile?.email || null);
+                }
+
+                // Refresh Backup list
                 const listRes = await ipcRenderer.invoke('get-backups');
                 if (listRes.success) setBackups(listRes.backups);
-
-                // Fetch user info
-                const userRes = await ipcRenderer.invoke('get-google-user');
-                if (userRes.success && userRes.profile) setUserEmail(userRes.profile.email);
 
                 // Fetch Data Size
                 const size = await ipcRenderer.invoke('get-data-size');
@@ -2078,7 +2098,6 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
         } catch (e) {
             setIsConnecting(false);
             const msg = e.message || '';
-            const isGoogleError = msg.includes('Google OAuth Error') || msg.includes('CANCELLED') || msg.includes('Timeout waiting');
             if (!isGoogleError) {
                 setError(e.message);
             }
@@ -2311,7 +2330,10 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                 <div className={`flex flex-col ${isConnecting ? 'items-start pt-2' : 'items-center justify-center p-8 rounded-xl border border-zinc-700/50 bg-zinc-900/50'}`}>
                     {!isConnecting && (
                         <p className="text-zinc-400 text-sm mb-5 text-center">
-                            Connect your Google Drive Account to Enable Cloud Backups & Restores
+                            {!isOnline ? "Internet access not available" : 
+                            (error === "Error: Can't Complete the Process!" ? "Error: Can't Complete the Process!" : 
+                            error === "Internet access not available" ? "Internet access not available" : 
+                            "Connect your Google Drive Account to Enable Cloud Backups & Restores")}
                         </p>
                     )}
 
@@ -2371,12 +2393,14 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                                         if (res.success) {
                                             setGoogleDetection(null);
                                             // Refresh connection status
-                                            const listRes = await ipcRenderer.invoke('get-backups');
-                                            if (listRes.success) {
+                                            const userRes = await ipcRenderer.invoke('get-google-user');
+                                            if (userRes.success && userRes.connected) {
                                                 setDriveConnected(true);
-                                                setBackups(listRes.backups);
-                                                const userRes = await ipcRenderer.invoke('get-google-user');
-                                                if (userRes.success && userRes.profile) setUserEmail(userRes.profile.email);
+                                                setUserEmail(userRes.profile?.email || null);
+                                                const listRes = await ipcRenderer.invoke('get-backups');
+                                                if (listRes.success) setBackups(listRes.backups);
+                                            } else {
+                                                setDriveConnected(false);
                                             }
                                             showStatus('Google account linked!');
                                         } else {

@@ -90,6 +90,17 @@ async function executeAccountAction(type, accountName, newName = null, options =
     try {
         if (type === 'DELETE' || type === 'RESET') {
             const targetDir = path.join(userDataPath, 'Data', accountName);
+
+            // CLEAR GOOGLE AUTH CACHE BEFORE FILE DELETION
+            if (type === 'DELETE' || (type === 'RESET' && options.googleAccount !== false)) {
+                try {
+                    const { logout } = require('./googleAuth.cjs');
+                    await logout(accountName);
+                    console.log(`[Main] Cleared Google Auth cache for ${accountName}`);
+                } catch (e) {
+                    console.warn(`[Main] Failed to clear Google Auth cache for ${accountName}:`, e);
+                }
+            }
             if (fs.existsSync(targetDir)) {
                 if (type === 'DELETE') {
                     try {
@@ -2995,8 +3006,8 @@ ipcMain.handle('google-logout', async () => {
 
 ipcMain.handle('get-google-user', async () => {
     try {
-        const profile = await getUserProfile();
-        return { success: true, profile };
+        const result = await getUserProfile();
+        return { success: true, ...result };
     } catch (error) {
         console.error('Get User Error:', error);
         return { success: false, error: error.message };
