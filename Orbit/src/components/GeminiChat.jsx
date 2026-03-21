@@ -761,10 +761,12 @@ const GeminiChat = ({ isOpen, onClose }) => {
             {/* Header */}
             <div className="flex-none h-16 px-4 flex items-center justify-between border-b border-white/10 bg-white/5" style={{ WebkitAppRegion: 'drag' }}>
                 <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-500 to-purple-500 flex items-center justify-center p-[2px]">
-                        <div className="w-full h-full rounded-full bg-black/50 backdrop-blur-sm flex items-center justify-center">
-                            <Sparkles className="w-4 h-4 text-white" />
-                        </div>
+                    <div className="w-9 h-9 flex items-center justify-center flex-none">
+                        {isStreaming || isGeneratingMindMap ? (
+                            <img src="/Active AI.png" alt="Active AI" className="w-full h-full object-cover rounded-full animate-ai-breathe pointer-events-none" />
+                        ) : (
+                            <img src="/AI Logo.png" alt="Orbit AI" className="w-full h-full object-cover rounded-full pointer-events-none" />
+                        )}
                     </div>
                     <div>
                         <h2 className="text-white font-medium text-[15px]">Orbit AI</h2>
@@ -1384,8 +1386,14 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                 )}>
                                     <div className={cn("flex items-end gap-2", msg.role === 'user' ? "flex-row-reverse" : "flex-row")}>
                                         <div className={cn("flex-none w-7 h-7 rounded-full flex items-center justify-center text-[10px]",
-                                            msg.role === 'user' ? "bg-white/10 border border-white/20" : "bg-gradient-to-tr from-blue-500 to-purple-500")}>
-                                            {msg.role === 'user' ? 'YOU' : <Sparkles className="w-3.5 h-3.5 text-white" />}
+                                            msg.role === 'user' && "bg-white/10 border border-white/20")}>
+                                            {msg.role === 'user' ? 'YOU' : (
+                                                (isStreaming || isGeneratingMindMap) && idx === messages.length - 1 ? (
+                                                    <img src="/Active AI.png" alt="Active AI" className="w-full h-full object-cover rounded-full animate-ai-breathe pointer-events-none" />
+                                                ) : (
+                                                    <img src="/AI Logo.png" alt="Orbit AI" className="w-full h-full object-cover rounded-full pointer-events-none" />
+                                                )
+                                            )}
                                         </div>
                                         {/* User message: wrap with relative group for edit button */}
                                         {msg.role === 'user' ? (

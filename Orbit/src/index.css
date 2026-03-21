@@ -105,3 +105,20 @@ body {
   background: #27272a;
   border-radius: 2px;
 }
+
+/* AI Breathing Animation */
+@keyframes ai-breathe {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 1;
+    filter: drop-shadow(0 0 10px rgba(59, 130, 246, 0.4));
+  }
+}
+
+.animate-ai-breathe {
+  animation: ai-breathe 2s ease-in-out infinite;
+}

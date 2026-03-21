@@ -38,6 +38,7 @@ const Settings = () => {
 
     const [modelChangeAction, setModelChangeAction] = useState(() => getModelChangeAction());
     const [probeModels, setProbeModels] = useState(true);
+    const [showProbeInfo, setShowProbeInfo] = useState(false);
 
     // ─ Orbit AI — multi-provider state (one key per provider simultaneously) ───────────
     const [aiProviderList, setAiProviderList] = useState([]);
@@ -1258,8 +1259,18 @@ const Settings = () => {
                                 {providerHasKey['gemini'] && (
                                     <div className="space-y-3 mt-6">
                                         <div className="flex flex-col gap-1 mb-2">
-                                            <label className="block text-sm font-medium text-secondary">Gemini Model Probing</label>
-                                            <p className="text-xs text-zinc-400">Models accessed through the API Key from the Google AI Studio can be 'Probed' to improve user experience. Probing here means sending a Short Request(Request which will consume the minimum possible tokens) to all AI models. Those Models which Respond are included in the Available models list in the chat. This is done to improve User Experience.</p>
+                                            <div className="flex items-center gap-3">
+                                                <label className="block text-sm font-medium text-secondary">Gemini Model Probing</label>
+                                                <button
+                                                    onClick={() => setShowProbeInfo(!showProbeInfo)}
+                                                    className="text-[11px] font-medium text-blue-400 hover:text-blue-300 transition-colors pt-0.5"
+                                                >
+                                                    {showProbeInfo ? '(Hide Info)' : '(Show Info)'}
+                                                </button>
+                                            </div>
+                                            {showProbeInfo && (
+                                                <p className="text-xs text-zinc-400">AI Models accessed through the API Key from the Google AI Studio can be 'Probed'. 'Probing' here means sending a short request(request which consumes the minimum possible tokens) to all AI Models available through the API key. Those Models which respond are included in the available Models' list in the Chat. This is done to improve user experience so that, the users don't choose those models which aren't aren't even available. Probing is done with every refresh or loading of the AI Models' list. Probing may be a bit time consuming and consumes some tokens(the least possible tokens).</p>
+                                            )}
                                         </div>
                                         <div className="flex gap-4">
                                             <button
@@ -1273,7 +1284,7 @@ const Settings = () => {
                                                     <div className={`w-4 h-4 flex items-center justify-center flex-none rounded-full border-2 ${probeModels === true ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
                                                         {probeModels === true && <Check size={10} strokeWidth={2.5} className="text-white" />}
                                                     </div>
-                                                    <span className="text-sm font-medium text-left">Probe Models (default)</span>
+                                                    <span className="text-sm font-medium text-left">Probe Models</span>
                                                 </div>
                                             </button>
                                             <button
@@ -1546,11 +1557,8 @@ const Settings = () => {
                             <div className="bg-surface border border-zinc-800 rounded-xl p-6">
                                 <div className="mb-3">
                                     <h2 className="text-xl font-semibold mb-1">Google Drive Backup</h2>
-                                    <p className="text-secondary text-sm">Backup your data to your personal Google Drive for safe keeping.</p>
-                                    <div className="flex items-start gap-2 mt-2 p-2.5 bg-blue-500/8 border border-blue-500/20 rounded-lg">
-                                        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-blue-400 mt-0.5 shrink-0"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
-                                        <span className="text-xs text-blue-300"><strong className="font-semibold">Backup Current Account's Data</strong></span>
-                                    </div>
+                                    <p className="text-secondary text-sm">Backup your Current Account's Data to your personal Google Drive for safe keeping.</p>
+
                                 </div>
 
                                 <CloudBackupManager showStatus={showStatus} googleDetection={googleDetection} setGoogleDetection={setGoogleDetection} requirePassword={requirePassword} currentAccountName={currentAccountName} accountPasswords={accountPasswords} />
@@ -2497,7 +2505,7 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                                 </div>
                             </div>
                         )}
-                        <div className={`grid grid-cols-3 gap-4 ${pendingSession ? 'opacity-50 pointer-events-none' : ''}`}>
+                        <div className={`grid grid-cols-3 gap-4 max-w-[680px] ${pendingSession ? 'opacity-50 pointer-events-none' : ''}`}>
                             <button
                                 onClick={handleStartBackup}
                                 disabled={status !== 'idle' || !!pendingSession}
