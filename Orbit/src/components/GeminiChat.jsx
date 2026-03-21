@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Send, Bot, X, Loader2, Sparkles, Trash2, Maximize2, Minimize2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil } from 'lucide-react';
+import { Send, Bot, X, Loader2, Sparkles, Trash2, Maximize2, Minimize2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { getCustomModels, getModelChangeAction } from '../utils/store';
@@ -1989,7 +1989,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                             className="flex-none m-1 p-2 rounded-lg transition-all duration-200 flex items-center justify-center bg-red-600/80 text-white hover:bg-red-500 shadow-md shadow-red-900/40"
                             title="Stop generating"
                         >
-                            <X size={18} />
+                            <Pause size={18} fill="currentColor" />
                         </button>
                     ) : (
                         <button
@@ -2004,41 +2004,11 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                         : "bg-blue-600 text-white hover:bg-blue-500 shadow-md shadow-blue-900/50"
                             )}
                         >
-                            {isGeneratingMindMap ? <Loader2 size={18} className="animate-spin" /> : agentMode ? <Wand2 size={18} /> : <Send size={18} className="ml-0.5" />}
+                            {isGeneratingMindMap ? <Loader2 size={18} className="animate-spin" /> : agentMode ? <Wand2 size={18} /> : <ArrowUp size={18} strokeWidth={2.5} />}
                         </button>
                     )}
                 </div>
 
-                {/* Token + quota footer */}
-                {(messages.length > 0 || localCount > 0) && (
-                    <div className="mt-2 space-y-1.5">
-                        {/* Token bar */}
-                        {messages.length > 0 && (
-                            <div>
-                                <div className="flex items-center justify-between text-[10px] text-white/30 mb-1">
-                                    <span>{tokenCount.toLocaleString()} / {modelLimit ? `${(modelLimit / 1000).toFixed(0)}K tokens in context` : 'N/A limit'}</span>
-                                    {modelLimit ? <span style={{ color: tokenBarColor }}>{tokenPct.toFixed(1)}%</span> : null}
-                                </div>
-                                <div className="w-full h-0.5 bg-white/5 rounded-full overflow-hidden">
-                                    {modelLimit ? <div className="h-full rounded-full transition-all duration-500" style={{ width: `${tokenPct}%`, backgroundColor: tokenBarColor }} /> : null}
-                                </div>
-                            </div>
-                        )}
-                        {/* Quota row */}
-                        <div className="flex items-center justify-between text-[10px]">
-                            <span className="text-white/25">
-                                {hasApiQuota
-                                    ? <>{requestsRemaining !== null ? <span className={requestsRemaining < 5 ? 'text-red-400' : 'text-white/40'}>{requestsRemaining}/{requestsLimit} requests left</span> : null}
-                                        {quota.resetRequests && <span className="text-white/20 ml-1">· {formatReset(quota.resetRequests)}</span>}</>
-                                    : <span className="text-white/25">{localCount} request{localCount !== 1 ? 's' : ''} sent today · resets midnight UTC</span>
-                                }
-                            </span>
-                            {hasApiQuota && quota.remainingTokens !== null && !isNaN(quota.remainingTokens) && (
-                                <span className="text-white/20">{(Number(quota.remainingTokens) / 1000).toFixed(0)}K tokens/min left</span>
-                            )}
-                        </div>
-                    </div>
-                )}
                 <div ref={messagesEndRef} className="h-4" />
             </div>
 
