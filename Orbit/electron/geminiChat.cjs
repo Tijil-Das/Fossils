@@ -970,7 +970,8 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
 
                 const text = typeof payload === 'string' ? payload : (payload.text || '');
                 const attachments = typeof payload === 'object' && payload.attachments ? payload.attachments : [];
-                const useWebSearch = typeof payload === 'object' && !!payload.useWebSearch;
+                const supportsWebSearch = !(model || '').includes('gemma');
+                const useWebSearch = typeof payload === 'object' && !!payload.useWebSearch && supportsWebSearch;
                 const sessionId = (typeof payload === 'object' && payload.sessionId) || activeSessionId || generateId();
 
                 // Ensure session entry exists
@@ -1059,7 +1060,7 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
                 const body = {
                     contents,
                     ...(systemInstruction && { systemInstruction }),
-                    tools: [{ google_search: {} }],
+                    ...(useWebSearch && { tools: [{ google_search: {} }] }),
                     generationConfig: { temperature: 0.7, maxOutputTokens: 8192 },
                 };
 

@@ -6,7 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import SyntaxHighlighter from 'react-syntax-highlighter';
 import { vs2015 as vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/hljs';
 import 'katex/dist/katex.min.css';
-import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, ChevronUp, Copy } from 'lucide-react';
+import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, ChevronUp, Copy, MessageCircleQuestion } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { getCustomModels, getModelChangeAction } from '../utils/store';
@@ -112,6 +112,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
     const [dimensions, setDimensions] = useState({ w: null, h: null });
     const [isDraggingUI, setIsDraggingUI] = useState(false);
     const [isResizing, setIsResizing] = useState(false);
+    const [inlineDraft, setInlineDraft] = useState('');
     
     const dragPosRef = useRef({ startX: 0, startY: 0, initialX: 0, initialY: 0 });
     const resizeRef = useRef({ startX: 0, startY: 0, startW: 0, startH: 0, startPosX: 0, startPosY: 0, edge: '' });
@@ -662,21 +663,22 @@ const GeminiChat = ({ isOpen, onClose }) => {
                 setSelectionTooltip(null);
                 return;
             }
-            // Check if the selection anchor is inside an AI message bubble
-            let node = sel.anchorNode;
+            // Check if the selection is inside an AI message bubble
+            const range = sel.getRangeAt(0);
+            let node = range.commonAncestorContainer;
             let insideAI = false;
             while (node && node !== document.body) {
-                if (node.classList && node.classList.contains('ai-message-bubble')) { insideAI = true; break; }
+                if (node.nodeType === 1 && node.classList.contains('ai-message-bubble')) { insideAI = true; break; }
                 node = node.parentNode;
             }
             if (!insideAI) { setSelectionTooltip(null); return; }
             try {
-                const range = sel.getRangeAt(0);
                 const rect = range.getBoundingClientRect();
                 setSelectionTooltip({
-                    text: sel.toString(),
+                    text: sel.toString().trim(),
                     x: rect.left + rect.width / 2,
                     y: rect.top,
+                    showInput: false,
                 });
             } catch { setSelectionTooltip(null); }
         };
@@ -1585,7 +1587,20 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                     <>
                                                         <div className={cn("px-4 py-3 rounded-2xl text-[14px] leading-relaxed bg-blue-600 text-white rounded-br-sm shadow-md overflow-x-auto min-w-0 break-words")}>
                                                             <MessageAttachments parts={msg.parts} />
-                                                            {msg.content && <div className="whitespace-pre-wrap">{msg.content}</div>}
+                                                            {msg.content && (
+                                                                (() => {
+                                                                    const match = typeof msg.content === 'string' ? msg.content.match(/^Referring to this part of one of your previous responses: "([\s\S]*?)"\n\n([\s\S]*)$/) : null;
+                                                                    if (match) {
+                                                                        return (
+                                                                            <div className="flex flex-col gap-2">
+                                                                                <div className="text-xs italic text-blue-200 border-l-[3px] border-blue-400 pl-3 py-1 opacity-90 break-words max-h-32 overflow-y-auto custom-scrollbar">"{match[1]}"</div>
+                                                                                <div className="whitespace-pre-wrap">{match[2]}</div>
+                                                                            </div>
+                                                                        );
+                                                                    }
+                                                                    return <div className="whitespace-pre-wrap">{msg.content}</div>;
+                                                                })()
+                                                            )}
                                                         </div>
                                                         {/* Edit button — hover-only, hidden when streaming this exchange */}
                                                         {!(isStreaming && idx === messages.length - 2) && (
@@ -1814,58 +1829,96 @@ const GeminiChat = ({ isOpen, onClose }) => {
             {/* Selection Questioning Tooltip */}
             {selectionTooltip && (
                 <div
-                    className="selection-tooltip-pill"
+                    className="selection-tooltip-pill flex items-center justify-center gap-2"
                     style={{
                         position: 'fixed',
                         zIndex: 9000,
-                        top: selectionTooltip.y - 44,
+                        top: selectionTooltip.y - (selectionTooltip.showInput ? 60 : 44),
                         left: selectionTooltip.x,
                         transform: 'translateX(-50%)',
                         background: '#18181b',
                         border: '1px solid #3f3f46',
-                        borderRadius: 9999,
-                        padding: '5px 14px',
+                        borderRadius: selectionTooltip.showInput ? 12 : 9999,
+                        padding: selectionTooltip.showInput ? '8px' : '5px 14px',
                         boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
                         pointerEvents: 'auto',
-                        userSelect: 'none',
                     }}
                 >
-                    <button
-                        onClick={() => {
-                            let quote = selectionTooltip.text;
-                            if (quote.length > 500) quote = quote.slice(0, 500) + '...';
-                            // Format as blockquote (> prefix per line)
-                            const blockquote = quote
-                                .split('\n')
-                                .map(line => `> ${line}`)
-                                .join('\n');
-                            window.getSelection()?.removeAllRanges();
-                            setSelectionTooltip(null);
-                            setInput(blockquote + '\n\n');
-                            // Focus + move cursor to end
-                            setTimeout(() => {
-                                if (inputRef.current) {
-                                    inputRef.current.focus();
-                                    inputRef.current.setSelectionRange(inputRef.current.value.length, inputRef.current.value.length);
-                                }
-                            }, 10);
-                        }}
-                        style={{
-                            fontSize: 12,
-                            fontWeight: 500,
-                            color: '#e4e4e7',
-                            background: 'none',
-                            border: 'none',
-                            cursor: 'pointer',
-                            padding: 0,
-                            whiteSpace: 'nowrap',
-                        }}
-                    >
-                        💬 Ask about this
-                    </button>
+                    {!selectionTooltip.showInput ? (
+                        <button
+                            onClick={() => {
+                                setSelectionTooltip(prev => ({ ...prev, showInput: true }));
+                                setInlineDraft('');
+                                // Auto-focus the input
+                                setTimeout(() => {
+                                    const inputNode = document.getElementById('inline-question-input');
+                                    if (inputNode) inputNode.focus();
+                                }, 50);
+                            }}
+                            className="flex items-center gap-1.5 text-xs font-medium text-zinc-200 bg-transparent border-none cursor-pointer whitespace-nowrap p-0 m-0 hover:text-white"
+                        >
+                            <MessageCircleQuestion size={14} className="text-blue-400" />
+                            <span>Ask Question</span>
+                        </button>
+                    ) : (
+                        <div className="flex flex-col gap-2 min-w-[280px]">
+                            <div className="text-[10px] text-zinc-400 truncate italic border-l-2 border-blue-500/50 pl-2">
+                                "{selectionTooltip.text.length > 60 ? selectionTooltip.text.slice(0, 60) + '...' : selectionTooltip.text}"
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <input
+                                    id="inline-question-input"
+                                    type="text"
+                                    placeholder="Follow up question..."
+                                    value={inlineDraft}
+                                    onChange={(e) => setInlineDraft(e.target.value)}
+                                    onKeyDown={async (e) => {
+                                        if (e.key === 'Escape') {
+                                            setSelectionTooltip(null);
+                                        } else if (e.key === 'Enter') {
+                                            if (!inlineDraft.trim() || isStreaming) return;
+                                            const quote = selectionTooltip.text;
+                                            const draft = inlineDraft.trim();
+                                            const finalPrompt = `Referring to this part of one of your previous responses: "${quote}"\n\n${draft}`;
+                                            
+                                            window.getSelection()?.removeAllRanges();
+                                            setSelectionTooltip(null);
+                                            
+                                            const useWebSearch = false; // Add activeLearner.webSearchEnabled if exposed
+                                            
+                                            setMessages(prev => [...prev, { role: 'user', content: finalPrompt, attachments: [] }]);
+                                            setIsStreaming(true);
+                                            setStreamStartTime(Date.now());
+                                            setError(null);
+                                            setMessages(prev => [...prev, { role: 'model', content: '', parts: [], priming: true }]);
+                                            
+                                            const result = await window.electron.invoke('send-gemini-message', {
+                                                text: finalPrompt,
+                                                attachments: [],
+                                                sessionId: activeSessionId,
+                                                useWebSearch
+                                            });
+                                            
+                                            if (!result?.success) {
+                                                setIsStreaming(false);
+                                                setError({ friendly: result?.error || 'Failed to send message.', raw: result?.error || '' });
+                                                setMessages(prev => prev.slice(0, -1));
+                                            }
+                                        }
+                                    }}
+                                    className="flex-1 bg-zinc-800/50 text-white text-xs px-2.5 py-1.5 rounded outline-none focus:ring-1 border border-zinc-700/50 focus:border-blue-500/50 ring-blue-500/50 placeholder:text-zinc-500"
+                                    autoComplete="off"
+                                />
+                                <button 
+                                    onClick={() => setSelectionTooltip(null)}
+                                    className="text-zinc-400 hover:text-white p-1 bg-transparent border-none cursor-pointer"
+                                    title="Cancel"
+                                >
+                                    <X size={12} />
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </div>
             )}
 
