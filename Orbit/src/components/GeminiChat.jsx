@@ -404,6 +404,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
 
     // Feature 2: Selection questioning tooltip
     const [selectionTooltip, setSelectionTooltip] = useState(null); // { text, x, y } | null
+    const [activeQuote, setActiveQuote] = useState(null); // String | null
 
     // Update 'now' every second while streaming to drive cold-start UI
     useEffect(() => {
@@ -623,6 +624,10 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     return [{ id: sessionId, title, updatedAt: new Date().toISOString(), messageCount: 2 }, ...prev];
                 }
             });
+            // If we are currently in a "New Chat" state (null), adopt the newly generated session ID
+            if (!activeSessionIdRef.current) {
+                setActiveSessionId(sessionId);
+            }
             // Refresh to ensure full DB sync
             window.electron.invoke('list-chat-sessions').then(sessions => {
                 if (sessions) setChatSessions(sessions);
@@ -701,7 +706,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
             document.removeEventListener('mousedown', handleMouseDown);
             document.removeEventListener('keydown', handleKeyDown);
         };
-    }, [editingIndex, selectionTooltip]);
+    }, [editingIndex, selectionTooltip, isOpen]);
 
     // Dropdown outside click
     useEffect(() => {
@@ -807,17 +812,19 @@ const GeminiChat = ({ isOpen, onClose }) => {
             return;
         }
         window.electron.send('send-gemini-message', {
-            text: userText,
+            text: activeQuote ? `Referring to this part of one of your previous responses: "${activeQuote}"\n\n${userText}` : userText,
             attachments: userAtts.map(a => ({ mimeType: a.mimeType, data: a.data })),
             useWebSearch: webSearchMode
         });
+        setActiveQuote(null);
     };
 
     const handleClearChat = async () => {
         await window.electron.invoke('clear-gemini-chat');
         setMessages([]); setTokenCount(0); setAttachments([]); setError(null); setAgentLogs([]);
         setActiveSessionId(null); setPrimingProgress(null); setStreamStartTime(null); setInContextCount(null);
-        setEditingIndex(null); setEditDraft(''); setSelectionTooltip(null);
+        setEditingIndex(null); setEditDraft(''); setSelectionTooltip(null); setActiveQuote(null);
+
         loadedMsgCountRef.current = 0;
     };
 
@@ -1847,78 +1854,17 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     {!selectionTooltip.showInput ? (
                         <button
                             onClick={() => {
-                                setSelectionTooltip(prev => ({ ...prev, showInput: true }));
-                                setInlineDraft('');
-                                // Auto-focus the input
-                                setTimeout(() => {
-                                    const inputNode = document.getElementById('inline-question-input');
-                                    if (inputNode) inputNode.focus();
-                                }, 50);
+                                setActiveQuote(selectionTooltip.text);
+                                setSelectionTooltip(null);
+                                // Auto-focus the main input
+                                setTimeout(() => inputRef.current?.focus(), 50);
                             }}
                             className="flex items-center gap-1.5 text-xs font-medium text-zinc-200 bg-transparent border-none cursor-pointer whitespace-nowrap p-0 m-0 hover:text-white"
                         >
                             <MessageCircleQuestion size={14} className="text-blue-400" />
                             <span>Ask Question</span>
                         </button>
-                    ) : (
-                        <div className="flex flex-col gap-2 min-w-[280px]">
-                            <div className="text-[10px] text-zinc-400 truncate italic border-l-2 border-blue-500/50 pl-2">
-                                "{selectionTooltip.text.length > 60 ? selectionTooltip.text.slice(0, 60) + '...' : selectionTooltip.text}"
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <input
-                                    id="inline-question-input"
-                                    type="text"
-                                    placeholder="Follow up question..."
-                                    value={inlineDraft}
-                                    onChange={(e) => setInlineDraft(e.target.value)}
-                                    onKeyDown={async (e) => {
-                                        if (e.key === 'Escape') {
-                                            setSelectionTooltip(null);
-                                        } else if (e.key === 'Enter') {
-                                            if (!inlineDraft.trim() || isStreaming) return;
-                                            const quote = selectionTooltip.text;
-                                            const draft = inlineDraft.trim();
-                                            const finalPrompt = `Referring to this part of one of your previous responses: "${quote}"\n\n${draft}`;
-                                            
-                                            window.getSelection()?.removeAllRanges();
-                                            setSelectionTooltip(null);
-                                            
-                                            const useWebSearch = false; // Add activeLearner.webSearchEnabled if exposed
-                                            
-                                            setMessages(prev => [...prev, { role: 'user', content: finalPrompt, attachments: [] }]);
-                                            setIsStreaming(true);
-                                            setStreamStartTime(Date.now());
-                                            setError(null);
-                                            setMessages(prev => [...prev, { role: 'model', content: '', parts: [], priming: true }]);
-                                            
-                                            const result = await window.electron.invoke('send-gemini-message', {
-                                                text: finalPrompt,
-                                                attachments: [],
-                                                sessionId: activeSessionId,
-                                                useWebSearch
-                                            });
-                                            
-                                            if (!result?.success) {
-                                                setIsStreaming(false);
-                                                setError({ friendly: result?.error || 'Failed to send message.', raw: result?.error || '' });
-                                                setMessages(prev => prev.slice(0, -1));
-                                            }
-                                        }
-                                    }}
-                                    className="flex-1 bg-zinc-800/50 text-white text-xs px-2.5 py-1.5 rounded outline-none focus:ring-1 border border-zinc-700/50 focus:border-blue-500/50 ring-blue-500/50 placeholder:text-zinc-500"
-                                    autoComplete="off"
-                                />
-                                <button 
-                                    onClick={() => setSelectionTooltip(null)}
-                                    className="text-zinc-400 hover:text-white p-1 bg-transparent border-none cursor-pointer"
-                                    title="Cancel"
-                                >
-                                    <X size={12} />
-                                </button>
-                            </div>
-                        </div>
-                    )}
+                    ) : null}
                 </div>
             )}
 
@@ -1981,6 +1927,22 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     }
                     return null;
                 })()}
+
+                {activeQuote && (
+                    <div className="mx-4 mt-2 px-3 py-2 bg-black/20 border-l-2 border-blue-500/50 rounded flex items-start gap-2 relative group-quote">
+                        <div className="flex-1 min-w-0">
+                            <span className="text-[10px] text-blue-400 font-bold uppercase tracking-wider block mb-0.5">Quoting Response</span>
+                            <p className="text-xs text-white/60 italic truncate">"{activeQuote}"</p>
+                        </div>
+                        <button 
+                            onClick={() => setActiveQuote(null)}
+                            className="text-white/20 hover:text-white/60 transition-colors"
+                            title="Remove quote"
+                        >
+                            <X size={14} />
+                        </button>
+                    </div>
+                )}
 
                 <textarea
                     ref={inputRef}

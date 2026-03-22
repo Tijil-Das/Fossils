@@ -15,7 +15,75 @@ const {
 } = require('./universalContext.cjs');
 const { runAgentLoop } = require('./agent/AgentLoop.cjs');
 
-const TITLE_INSTRUCTION = '\n\n---\nBased on this conversation, generate a concise 4-5 word title for this chat. Append it at the very end of your response as a JSON block in this exact format: {"chat_title": "..."}';
+// ── AI-powered chat title generation (dedicated non-streaming call) ────────────────
+// Fires after the first exchange completes. Fire-and-forget (async, non-blocking).
+async function generateChatTitle(sessionId, userPrompt, aiReply, sendFn, provider, model, apiKey) {
+    try {
+        const titlePrompt = `You are a chat title generator. Given the user's first message and the AI's first reply below, generate a concise, 4-5 word title that captures the essence of the conversation. Reply with ONLY the title text, no quotes, no punctuation at the end, no extra words.\n\nUser: ${userPrompt.slice(0, 500)}\nAI: ${aiReply.slice(0, 500)}\n\nTitle:`;
+
+        let titleText = '';
+
+        if (provider === 'gemini') {
+            const res = await fetch(
+                `${GEMINI_API_BASE}/models/${model}:generateContent?key=${apiKey}`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ role: 'user', parts: [{ text: titlePrompt }] }],
+                        generationConfig: { temperature: 0.4, maxOutputTokens: 32 },
+                    }),
+                }
+            );
+            if (!res.ok) throw new Error('Gemini title fetch failed');
+            const data = await res.json();
+            titleText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+        } else {
+            const providerCfg = getProvider(provider);
+
+            if (providerCfg.format === 'anthropic') {
+                const res = await fetch(`${providerCfg.baseURL}/v1/messages`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+                    body: JSON.stringify({ model, messages: [{ role: 'user', content: titlePrompt }], max_tokens: 32 }),
+                });
+                if (!res.ok) throw new Error('Anthropic title fetch failed');
+                const data = await res.json();
+                titleText = data?.content?.[0]?.text?.trim() || '';
+            } else {
+                const res = await fetch(`${providerCfg.baseURL}/chat/completions`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+                    body: JSON.stringify({
+                        model,
+                        messages: [{ role: 'user', content: titlePrompt }],
+                        max_tokens: 32,
+                        temperature: 0.4,
+                    }),
+                });
+                if (!res.ok) {
+                    const text = await res.text();
+                    throw new Error('Provider title fetch failed: ' + text);
+                }
+                const data = await res.json();
+                titleText = data?.choices?.[0]?.message?.content?.trim() || '';
+            }
+        }
+
+        // Clean up: strip surrounding quotes, trailing punctuation
+        titleText = titleText.replace(/^["'\u201c\u201d]+|["'\u201c\u201d]+$/g, '').replace(/[.!?,]+$/, '').trim();
+        if (!titleText || titleText.length < 2) throw new Error('Empty title returned');
+
+        // Cap at 60 chars
+        if (titleText.length > 60) titleText = titleText.slice(0, 57) + '\u2026';
+
+        saveCurrentSession(sessionId, 0, titleText);
+        sendFn('gemini-session-title-update', { sessionId, title: titleText });
+    } catch (e) {
+        console.error('[Title Gen] ERROR FULL:', e);
+        try { sendFn('agent:log', '[Title Gen Error] ' + e.message); } catch (_) {}
+    }
+}
 
 // ── Per-account config store (lazy) ──────────────────────────────────────────
 let _getAccount = () => 'Account 1';
@@ -96,9 +164,13 @@ function saveCurrentSession(sessionId, tokenCount = 0, overrideTitle = null) {
 
     let rawTitle = overrideTitle;
     if (!rawTitle) {
-        const firstUser = history.find(m => m.role === 'user');
-        const firstUserText = firstUser?.parts?.find(p => p.text)?.text;
-        rawTitle = firstUserText || existing?.title || 'Untitled chat';
+        // Only fall back to firstUserText if there's absolutely NO existing title in the DB
+        rawTitle = existing?.title;
+        if (!rawTitle || rawTitle === 'New Chat') {
+            const firstUser = history.find(m => m.role === 'user');
+            const firstUserText = firstUser?.parts?.find(p => p.text)?.text;
+            rawTitle = firstUserText || 'Untitled chat';
+        }
     }
     const title = rawTitle.length > 60 ? rawTitle.slice(0, 57) + '\u2026' : rawTitle;
     const now = new Date().toISOString();
@@ -986,14 +1058,29 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
                 const supportsSystemInstruction = !model.startsWith('gemma');
                 let effectiveText = supportsSystemInstruction ? text : `${SYSTEM_INSTRUCTION}\n\n${text}`;
                 
-                const userMsgCount = history.filter(m => m.role === 'user').length + 1;
-                const appendTitleReq = !entry.titleExtracted && userMsgCount >= 3;
-                if (appendTitleReq) effectiveText += TITLE_INSTRUCTION;
-
-                const userParts = buildUserParts(effectiveText, attachments);
+                const userParts = buildUserParts(text, attachments);
 
                 const systemInstruction = supportsSystemInstruction
                     ? { parts: [{ text: SYSTEM_INSTRUCTION }] } : null;
+
+                // ── Instant title on first message ────────────────────────────────────
+                const isFirstExchange = history.length === 0;
+                if (isFirstExchange && text && !entry.titleExtracted) {
+                    const quickTitle = text.split(/\s+/).slice(0, 6).join(' ') + (text.split(/\s+/).length > 6 ? '...' : '');
+                    // Save a stub session to DB immediately so the frontend can find it by sessionId
+                    db.saveSession({
+                        id: sessionId,
+                        title: quickTitle,
+                        model: getActiveModel(),
+                        provider: getActiveProvider(),
+                        createdAt: new Date().toISOString(),
+                        updatedAt: new Date().toISOString(),
+                        tokenCount: 0,
+                        messageCount: 0,
+                        contextWindow: getActiveModelLimit(),
+                    }, []);
+                    send('gemini-session-title-update', { sessionId, title: quickTitle });
+                }
 
                 // Set up cancellation controller for this request
                 activeAbortController = new AbortController();
@@ -1094,7 +1181,7 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
                 let groundingSources = [];
                 const thinkStripper = new ThinkStripper();
                 let streamBuffer = '';
-                let isFirstExchange = history.length === 0;
+
 
                 while (true) {
                     const { done, value } = await reader.read();
@@ -1148,35 +1235,21 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
                     send('gemini-token-count-update', { count: sessionTokenCount, exact: true });
                 } catch (_) { }
 
-                // 8) Auto session title after first exchange
-                if (isFirstExchange && text) {
-                    const quickTitle = text.split(/\s+/).slice(0, 6).join(' ') + (text.split(/\s+/).length > 6 ? '...' : '');
-                    saveCurrentSession(sessionId, sessionTokenCount, quickTitle);
-                    send('gemini-session-title-update', { sessionId, title: quickTitle });
+                // 8) AI-generated title after first exchange (fire-and-forget)
+                if (isFirstExchange) {
+                    generateChatTitle(sessionId, text, fullResponse, send, provider, model, apiKey).catch(() => {});
                 }
 
                 saveCurrentSession(sessionId, sessionTokenCount);
                 activeAbortController = null;
-                
-                // 9) Lazy Title Extraction
-                const finalResponse = tryExtractLazyTitle(fullResponse, entry, sessionId, sessionTokenCount, send);
-                if (finalResponse !== fullResponse) {
-                    send('gemini-chat-chunk', { text: finalResponse, isDone: true, replaceText: true, sources: groundingSources });
-                } else {
-                    send('gemini-chat-chunk', { text: '', isDone: true, sources: groundingSources });
-                }
+
+                send('gemini-chat-chunk', { text: '', isDone: true, sources: groundingSources });
 
             } catch (error) {
                 activeAbortController = null;
                 console.error('[Gemini] Streaming error:', error);
                 if (error.name === 'AbortError') {
-                    // Pre-declare tokenCount as 0 for aborts to gracefully persist the stripped text title Extraction
-                    const finalResponse = tryExtractLazyTitle(fullResponse, entry, sessionId, 0, send);
-                    if (finalResponse !== fullResponse) {
-                        send('gemini-chat-chunk', { text: finalResponse, isDone: true, replaceText: true, cancelled: true });
-                    } else {
-                        send('gemini-chat-chunk', { text: '', isDone: true, cancelled: true });
-                    }
+                    send('gemini-chat-chunk', { text: '', isDone: true, cancelled: true });
                     return;
                 }
                 const structured = error.structured || { friendly: 'Something went wrong while communicating with Orbit AI. Please try again.', raw: error.message || String(error) };
@@ -1212,16 +1285,23 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
 
             const isFirstExchange = entry.history.length === 0;
 
+            // ── Instant title on first message ────────────────────────────────────
+            if (isFirstExchange && text && !entry.titleExtracted) {
+                const quickTitle = text.split(/\s+/).slice(0, 6).join(' ') + (text.split(/\s+/).length > 6 ? '...' : '');
+                db.saveSession({
+                    id: sessionId, title: quickTitle,
+                    model: getActiveModel(), provider: getActiveProvider(),
+                    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+                    tokenCount: 0, messageCount: 0, contextWindow: getActiveModelLimit(),
+                }, []);
+                send('gemini-session-title-update', { sessionId, title: quickTitle });
+            }
+
             // 1) Context injection — trim oldest pairs until history fits budget
             const modelVision = getActiveModelVision();
             const effectiveSupportsVision = modelVision !== null ? modelVision : providerCfg.supportsVision;
             
-            const userMsgCount = entry.history.filter(m => m.role === 'user').length + 1;
-            const appendTitleReq = !entry.titleExtracted && userMsgCount >= 3;
-            let effectiveText = text;
-            if (appendTitleReq) effectiveText += TITLE_INSTRUCTION;
-
-            const newUserParts = buildUserParts(effectiveText, attachments);
+            const newUserParts = buildUserParts(text, attachments);
 
             // Check for pending summary from model switch
             if (entry.pendingSummary) {
@@ -1477,33 +1557,19 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
             }
             send('gemini-token-count-update', { count: finalTokenCount, exact: isExact });
 
-            // 8) Auto session title — cheap non-streaming call after first exchange
-            if (isFirstExchange && text) {
-                const quickTitle = text.split(/\s+/).slice(0, 6).join(' ') + (text.split(/\s+/).length > 6 ? '...' : '');
-                saveCurrentSession(sessionId, finalTokenCount, quickTitle);
-                send('gemini-session-title-update', { sessionId, title: quickTitle });
+            // 8) AI-generated title after first exchange (fire-and-forget)
+            if (isFirstExchange) {
+                generateChatTitle(sessionId, text, fullResponse, send, provider, model, apiKey).catch(() => {});
             }
 
             saveCurrentSession(sessionId, finalTokenCount);
-            
-            // 9) Lazy Title Extraction
-            const extractedResponse = tryExtractLazyTitle(fullResponse, entry, sessionId, finalTokenCount, send);
-            if (extractedResponse !== fullResponse) {
-                send('gemini-chat-chunk', { text: extractedResponse, isDone: true, replaceText: true, sources: [] });
-            } else {
-                send('gemini-chat-chunk', { text: '', isDone: true, sources: [] });
-            }
+
+            send('gemini-chat-chunk', { text: '', isDone: true, sources: [] });
 
         } catch (error) {
             activeAbortController = null;
             if (error.name === 'AbortError') {
-                const entry = sessionHistories.get(sessionId);
-                const extractedResponse = tryExtractLazyTitle(fullResponse, entry, sessionId, 0, send);
-                if (extractedResponse !== fullResponse) {
-                    send('gemini-chat-chunk', { text: extractedResponse, isDone: true, replaceText: true, sources: [], cancelled: true });
-                } else {
-                    send('gemini-chat-chunk', { text: '', isDone: true, sources: [], cancelled: true });
-                }
+                send('gemini-chat-chunk', { text: '', isDone: true, sources: [], cancelled: true });
                 return;
             }
             console.error('[AI] Universal streaming error:', error);
@@ -1829,4 +1895,4 @@ function forceSaveCurrentSession(tokenCount = 0) {
     if (activeSessionId) saveCurrentSession(activeSessionId, tokenCount);
 }
 
-module.exports = { setupGeminiChat, init, clearChatContext, getSessionState, forceSaveCurrentSession };
+module.exports = { setupGeminiChat, init, clearChatContext, getSessionState, forceSaveCurrentSession, generateChatTitle };
