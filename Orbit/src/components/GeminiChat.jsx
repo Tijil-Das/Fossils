@@ -1215,7 +1215,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     <div className="w-8 h-8 flex items-center justify-center flex-none">
                         <img src="/AI Logo.png" alt="Orbit AI" className="w-full h-full object-cover rounded-full pointer-events-none" />
                     </div>
-                    <div className="flex flex-col flex-1 min-w-0 mr-4 shrink" style={{ WebkitAppRegion: 'no-drag' }}>
+                    <div className="flex flex-col gap-0.5 flex-1 min-w-0 mr-4 shrink" style={{ WebkitAppRegion: 'no-drag' }}>
                         {isEditingTitle ? (
                             <div className="flex items-center gap-2">
                                 <input
@@ -1440,15 +1440,14 @@ const GeminiChat = ({ isOpen, onClose }) => {
             <div
                 ref={chatAreaRef}
                 className={cn(
-                    "flex-1 overflow-y-auto p-4 space-y-2 custom-scrollbar",
+                    "flex-1 custom-scrollbar",
+                    messages.length > 0 ? "overflow-y-auto p-4 space-y-2" : "overflow-hidden p-0",
                     !isStreaming && "scroll-smooth"
                 )}
             >
                 {messages.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center px-6 text-white/40">
-                        <div className="w-16 h-16 rounded-3xl bg-gradient-to-tr from-blue-600/20 to-purple-600/20 flex items-center justify-center mb-6 shadow-2xl shadow-blue-500/10 border border-white/5">
-                            <img src="/AI Logo.png" alt="Orbit Logo" className="w-8 h-8 object-contain opacity-80" />
-                        </div>
+                        <img src="/AI Logo.png" alt="Orbit Logo" className="w-14 h-14 object-contain rounded-full mb-6 opacity-90 shadow-[0_0_20px_rgba(59,130,246,0.3)]" />
                         <h3 className="text-[17px] font-medium text-white/80 mb-2">How can I help you today?</h3>
                         <p className="text-[13px] opacity-70">Ask questions, analyze images, or paste a file — I'm here to help.</p>
                         <div className="mt-8 flex flex-wrap justify-center gap-2">
@@ -1935,7 +1934,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                         'Message Orbit AI… (or paste/drop files)'
                     }
                     disabled={isStreaming || isGeneratingMindMap || editingIndex !== null}
-                    className="w-full bg-transparent text-white placeholder-white/30 px-4 py-3 outline-none resize-none max-h-32 min-h-[44px] text-sm"
+                    className="w-full bg-transparent text-white placeholder-white/30 px-4 py-2 outline-none resize-none max-h-32 min-h-[40px] text-[13px]"
                     style={{ fieldSizing: 'content' }}
                     rows={1}
                 />
@@ -1949,16 +1948,16 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     onChange={e => { if (e.target.files?.length) processFiles(e.target.files); e.target.value = ''; }}
                 />
 
-                <div className="flex items-center justify-between px-2 pb-2">
+                <div className="flex items-center justify-between px-2 pb-1.5">
                     <div className="flex items-center gap-2">
                         {/* Interactive Tools Pill */}
-                        <div className="flex items-center gap-0.5 px-1.5 py-1.5 rounded-full bg-white/5 border border-white/10 ml-1 shadow-sm h-[32px]">
+                        <div className="flex items-center gap-0.5 px-1 py-1 rounded-full bg-white/5 border border-white/10 ml-1 shadow-sm h-[28px]">
                             <button
                                 onClick={() => fileInputRef.current?.click()}
                                 className={cn("p-1 rounded-full transition-all duration-200", attachments.length > 0 ? "text-blue-400 bg-blue-400/10 shadow-[0_0_10px_rgba(96,165,250,0.2)]" : "text-white/40 hover:text-white hover:bg-white/10")}
                                 title="Attach Files (Media)"
                             >
-                                <Paperclip size={14} />
+                                <Paperclip size={13} />
                             </button>
                             <button
                                 onClick={() => {
@@ -1971,7 +1970,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                 className={cn("p-1 rounded-full transition-all duration-200", webSearchMode ? "text-blue-400 bg-blue-400/10 shadow-[0_0_10px_rgba(96,165,250,0.2)]" : "text-white/40 hover:text-white hover:bg-white/10")}
                                 title="Web Search"
                             >
-                                <Globe size={14} />
+                                <Globe size={13} />
                             </button>
                             <button
                                 onClick={() => {
@@ -1981,7 +1980,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                 className={cn("p-1 rounded-full transition-all duration-200", agentMode ? "text-amber-400 bg-amber-400/10 shadow-[0_0_10px_rgba(251,191,36,0.2)]" : "text-white/40 hover:text-white hover:bg-white/10")}
                                 title="Agent Mode"
                             >
-                                <Wand2 size={14} />
+                                <Wand2 size={13} />
                             </button>
                         </div>
 
@@ -1989,7 +1988,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                         <div className="relative" ref={dropdownRef}>
                             <button
                                 onClick={() => setShowModelDropdown(v => !v)}
-                                className="flex items-center justify-between w-[160px] px-3 py-1.5 rounded-full text-xs font-medium text-white/60 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-all"
+                                className="flex items-center justify-between w-[145px] px-2 py-1 rounded-full text-[11px] font-medium text-white/60 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-all"
                             >
                                 <span className="truncate flex-1 text-left mr-2">
                                     {(() => {
@@ -2004,7 +2003,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                         return shortName ? `${m.displayName || m.id} (${shortName})` : (m.displayName || m.id);
                                     })()}
                                 </span>
-                                <ChevronUp size={10} className={cn("transition-transform flex-none", showModelDropdown && "rotate-180")} />
+                                <ChevronUp size={9} className={cn("transition-transform flex-none", showModelDropdown && "rotate-180")} />
                             </button>
                             {showModelDropdown && (() => {
                                 // Group models by provider, preserving provider order
@@ -2302,18 +2301,18 @@ const GeminiChat = ({ isOpen, onClose }) => {
                         {isStreaming ? (
                             <button
                                 onClick={() => window.electron.send('cancel-gemini-message')}
-                                className="p-2 rounded-full transition-all duration-200 flex items-center justify-center bg-red-600/80 text-white hover:bg-red-500 shadow-md shadow-red-900/40"
+                                className="p-1.5 rounded-full transition-all duration-200 flex items-center justify-center bg-red-600/80 text-white hover:bg-red-500 shadow-md shadow-red-900/40"
                                 title="Stop generating"
                             >
-                                <Square size={14} fill="currentColor" />
+                                <Square size={13} fill="currentColor" />
                             </button>
                         ) : (
                             <button
                                 onClick={handleSend}
                                 disabled={(!input.trim() && attachments.length === 0) || isGeneratingMindMap}
-                                className={"p-2 rounded-full transition-all duration-200 flex items-center justify-center " + (((!input.trim() && attachments.length === 0) || isGeneratingMindMap) ? "bg-white/10 text-white/20" : agentMode ? "bg-amber-600 text-white hover:bg-amber-500 shadow-md shadow-amber-900/50" : "bg-blue-600 text-white hover:bg-blue-500 shadow-md shadow-blue-900/50")}
+                                className={"p-1.5 rounded-full transition-all duration-200 flex items-center justify-center " + (((!input.trim() && attachments.length === 0) || isGeneratingMindMap) ? "bg-white/10 text-white/20" : agentMode ? "bg-amber-600 text-white hover:bg-amber-500 shadow-md shadow-amber-900/50" : "bg-blue-600 text-white hover:bg-blue-500 shadow-md shadow-blue-900/50")}
                             >
-                                {isGeneratingMindMap ? <Loader2 size={18} className="animate-spin" /> : agentMode ? <Wand2 size={18} /> : <ArrowUp size={18} strokeWidth={2.5} />}
+                                {isGeneratingMindMap ? <Loader2 size={16} className="animate-spin" /> : agentMode ? <Wand2 size={16} /> : <ArrowUp size={16} strokeWidth={2.5} />}
                             </button>
                         )}
                     </div>
