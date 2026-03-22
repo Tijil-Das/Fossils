@@ -393,6 +393,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const chatAreaRef = useRef(null);  // ref for selection tooltip detection
     const settingsDropdownRef = useRef(null);
     const settingsCogRef = useRef(null);
+    const logoRef = useRef(null);
     const activeOwnerAccountRef = useRef(null); // kept in sync with activeOwnerAccount for IPC closures
     const activeSessionIdRef = useRef(null);     // kept in sync with activeSessionId
     // Deferred live-counting: skip API call until the user completes their
@@ -872,6 +873,8 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         setEditingIndex(null); setEditDraft(''); setSelectionTooltip(null); setActiveQuote(null);
 
         loadedMsgCountRef.current = 0;
+        // Explicitly trigger spin animation for the new chat greeting
+        setTimeout(replaySpin, 50);
     };
 
     const loadSessions = async () => {
@@ -1143,6 +1146,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             setEditingIndex(null); setEditDraft(''); setSelectionTooltip(null);
             loadedMsgCountRef.current = 0;
             setActiveSessionId(null);
+            setTimeout(replaySpin, 50);
         }
     };
 
@@ -1227,6 +1231,24 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         return () => window.removeEventListener('resize', updatePositions);
     }, [showModelDropdown, showSettingsDropdown, position, availableModels.length]);
 
+    const replaySpin = () => {
+        const el = logoRef.current;
+        if (!el) return;
+        el.style.animation = 'none';
+        // Logo stays visible (default opacity from class)
+        setTimeout(() => {
+            if (!logoRef.current) return;
+            void logoRef.current.offsetWidth; // force reflow
+            logoRef.current.style.animation = 'spin 1.4s cubic-bezier(1, 1, 0.02, 1) 1 forwards';
+        }, 600);
+    };
+
+    useEffect(() => {
+        if (isOpen && messages.length === 0) {
+            replaySpin();
+        }
+    }, [isOpen, messages.length]);
+
     useEffect(() => {
         const handleClickOutside = (e) => {
             if (settingsDropdownRef.current && !settingsDropdownRef.current.contains(e.target) && !e.target.closest('.settings-cog-btn')) {
@@ -1243,6 +1265,14 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
 
     return (
         <>
+            <style>
+                {`
+                    @keyframes spin {
+                        from { transform: rotate(0deg); }
+                        to   { transform: rotate(360deg); }
+                    }
+                `}
+            </style>
             {/* Invisible backdrop to dismiss on click outside */}
             <div 
                 className="fixed inset-0 z-40 bg-transparent" 
@@ -1567,7 +1597,12 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             >
                 {messages.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center px-6 text-white/40">
-                        <img src="/AI Logo.png" alt="Orbit Logo" className="w-14 h-14 object-contain rounded-full mb-6 opacity-90 shadow-[0_0_20px_rgba(59,130,246,0.3)]" />
+                        <img 
+                            ref={logoRef}
+                            src="/AI Logo.png" 
+                            alt="Orbit Logo" 
+                            className="w-14 h-14 object-contain rounded-full mb-6 opacity-90 shadow-[0_0_20px_rgba(59,130,246,0.3)]" 
+                        />
                         <h3 className="text-[17px] font-medium text-white/80 mb-2">How can I help you today?</h3>
                         <p className="text-[13px] opacity-70">Ask questions, analyze images, or paste a file — I'm here to help.</p>
                         <div className="mt-8 flex flex-wrap justify-center gap-2">
