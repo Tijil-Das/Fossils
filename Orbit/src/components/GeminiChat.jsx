@@ -660,52 +660,88 @@ const GeminiChat = ({ isOpen, onClose }) => {
         return () => { u1(); u2(); u3(); u4(); u5(); u6(); u7(); u8(); u9(); };
     }, []);
 
-    // Selection tooltip: mouseup detection + dismiss handlers
+    // Selection tooltip logic
     useEffect(() => {
-        const handleMouseUp = (e) => {
+        const updateTooltip = () => {
             if (editingIndex !== null) return;
             const sel = window.getSelection();
             if (!sel || sel.isCollapsed || !sel.toString().trim()) {
-                setSelectionTooltip(null);
+                if (selectionTooltip) setSelectionTooltip(null);
                 return;
             }
-            // Check if the selection is inside an AI message bubble
+
+            // Check if selection is inside an AI message
             const range = sel.getRangeAt(0);
             let node = range.commonAncestorContainer;
             let insideAI = false;
             while (node && node !== document.body) {
-                if (node.nodeType === 1 && node.classList.contains('ai-message-bubble')) { insideAI = true; break; }
+                if (node.nodeType === 1 && node.classList.contains('ai-message-bubble')) {
+                    insideAI = true;
+                    break;
+                }
                 node = node.parentNode;
             }
-            if (!insideAI) { setSelectionTooltip(null); return; }
+
+            if (!insideAI) {
+                if (selectionTooltip) setSelectionTooltip(null);
+                return;
+            }
+
             try {
                 const rect = range.getBoundingClientRect();
+                const area = chatAreaRef.current;
+                if (!area) return;
+                const areaRect = area.getBoundingClientRect();
+
+                // Visibility boundaries (clamping Y)
+                const tooltipHeight = 44; 
+                const padding = 12;
+                // Clamp Y to stay within visible chat area, accounting for tooltip height
+                // The button is drawn at y - height, so we clamp y to at least (top + height + padding)
+                const minY = areaRect.top + tooltipHeight + padding;
+                const maxY = areaRect.bottom - padding;
+                const clampedY = Math.max(minY, Math.min(rect.top, maxY));
+
                 setSelectionTooltip({
                     text: sel.toString().trim(),
                     x: rect.left + rect.width / 2,
-                    y: rect.top,
+                    y: clampedY,
                     showInput: false,
                 });
-            } catch { setSelectionTooltip(null); }
-        };
-        const handleMouseDown = (e) => {
-            // Dismiss if click is outside the tooltip pill
-            if (selectionTooltip && !(e.target.closest && e.target.closest('.selection-tooltip-pill'))) {
+            } catch {
                 setSelectionTooltip(null);
             }
         };
-        const handleKeyDown = (e) => { if (e.key === 'Escape') setSelectionTooltip(null); };
-        const handleScroll = () => setSelectionTooltip(null);
-        const area = chatAreaRef.current;
-        if (area) area.addEventListener('mouseup', handleMouseUp);
-        if (area) area.addEventListener('scroll', handleScroll);
+
+        const handleMouseDown = (e) => {
+            if (selectionTooltip && !e.target.closest('.selection-tooltip-pill')) {
+                setSelectionTooltip(null);
+            }
+        };
+
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape') setSelectionTooltip(null);
+        };
+
+        // Listen for selection changes globally for persistence issues
+        document.addEventListener('selectionchange', updateTooltip);
         document.addEventListener('mousedown', handleMouseDown);
         document.addEventListener('keydown', handleKeyDown);
+
+        const area = chatAreaRef.current;
+        if (area) {
+            area.addEventListener('mouseup', updateTooltip);
+            area.addEventListener('scroll', updateTooltip); // Update while scrolling
+        }
+
         return () => {
-            if (area) area.removeEventListener('mouseup', handleMouseUp);
-            if (area) area.removeEventListener('scroll', handleScroll);
+            document.removeEventListener('selectionchange', updateTooltip);
             document.removeEventListener('mousedown', handleMouseDown);
             document.removeEventListener('keydown', handleKeyDown);
+            if (area) {
+                area.removeEventListener('mouseup', updateTooltip);
+                area.removeEventListener('scroll', updateTooltip);
+            }
         };
     }, [editingIndex, selectionTooltip, isOpen]);
 
@@ -1173,8 +1209,12 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     >
                         <Clock size={16} />
                     </button>
-                    <button onClick={handleClearChat} className="p-2 rounded-lg text-white/50 hover:text-red-400 hover:bg-white/10 transition-colors" title="Clear history">
-                        <Trash2 size={16} />
+                    <button 
+                        onClick={handleClearChat} 
+                        className="p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/10 transition-colors" 
+                        title="New chat"
+                    >
+                        <Plus size={16} />
                     </button>
                 </div>
             </div>
@@ -1818,8 +1858,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                         >
                                                             <Globe size={12} className={cn("flex-none", c.textSub)} />
                                                             <div className="flex flex-col min-w-0">
-                                                                <span className={cn("text-[11px] font-medium truncate leading-none mb-0.5", c.textMain)}>{s.title || domain}</span>
-                                                                <span className={cn("text-[9px] truncate leading-none", c.textSub)}>{domain}</span>
+                                                                <span className={cn("text-[11px] font-medium truncate mb-0.5", c.textMain)}>{s.title || domain}</span>
+                                                                <span className={cn("text-[9px] truncate", c.textSub)}>{domain}</span>
                                                             </div>
                                                         </button>
                                                     );
