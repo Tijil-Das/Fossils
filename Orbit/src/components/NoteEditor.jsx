@@ -10893,31 +10893,31 @@ const NoteEditor = memo(({ noteData, onClose }) => {
 
                                 {/* FORMATTING SHORTCUT PILL */}
                                 {isFormattingShortcutEnabled && (
-                                    <div className="flex items-center gap-1 mx-1 bg-zinc-800/80 border border-zinc-700 rounded-full p-1 shadow-inner">
+                                    <div className="flex items-center gap-1 mx-1 bg-zinc-800/80 border border-zinc-700 rounded-full p-0.5 shadow-inner">
                                         <button
                                             onClick={(e) => { e.stopPropagation(); applyTextStyle('bold', !isBold); }}
-                                            className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold transition-colors ${isBold ? 'bg-indigo-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700 font-medium'}`}
+                                            className={`w-7 h-6 rounded-full flex items-center justify-center text-sm font-bold transition-colors ${isBold ? 'bg-indigo-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700 font-medium'}`}
                                             title="Bold"
                                         >
                                             B
                                         </button>
                                         <button
                                             onClick={(e) => { e.stopPropagation(); applyTextStyle('italic', !isItalic); }}
-                                            className={`w-7 h-7 rounded-full flex items-center justify-center text-sm italic transition-colors ${isItalic ? 'bg-purple-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700 font-medium'}`}
+                                            className={`w-7 h-6 rounded-full flex items-center justify-center text-sm italic transition-colors ${isItalic ? 'bg-purple-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700 font-medium'}`}
                                             title="Italic"
                                         >
                                             I
                                         </button>
                                         <button
                                             onClick={(e) => { e.stopPropagation(); applyTextStyle('underline', !isUnderline); }}
-                                            className={`w-7 h-7 rounded-full flex items-center justify-center text-sm transition-colors ${isUnderline ? 'bg-rose-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700 font-medium'}`}
+                                            className={`w-7 h-6 rounded-full flex items-center justify-center text-sm transition-colors ${isUnderline ? 'bg-rose-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700 font-medium'}`}
                                             title="Underline"
                                         >
                                             <span className="underline decoration-2 underline-offset-2">U</span>
                                         </button>
                                         <button
                                             onClick={(e) => { e.stopPropagation(); applyTextStyle('highlight', !isHighlight); }}
-                                            className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold transition-colors ${isHighlight ? 'bg-amber-500 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700 font-medium'}`}
+                                            className={`w-7 h-6 rounded-full flex items-center justify-center text-sm font-bold transition-colors ${isHighlight ? 'bg-amber-500 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700 font-medium'}`}
                                             title="Highlight"
                                         >
                                             H
