@@ -347,6 +347,10 @@ export const setBlockWarningDismissed = (dismissed) => stores.profile?.set('bloc
 export const getCustomModels = () => stores.profile?.get('customModels') || {}; // { bytez: [], openrouter: [] }
 export const setCustomModels = (models) => stores.profile?.set('customModels', models);
 
+// Custom Model Priority
+export const getCustomModelPriority = () => stores.profile?.get('customModelPriority') || null;
+export const setCustomModelPriority = (orderArray) => stores.profile?.set('customModelPriority', orderArray);
+
 // Model Change Action (new_chat or keep_context)
 export const getModelChangeAction = () => stores.profile?.get('modelChangeAction') || 'new_chat';
 export const setModelChangeAction = (action) => stores.profile?.set('modelChangeAction', action);

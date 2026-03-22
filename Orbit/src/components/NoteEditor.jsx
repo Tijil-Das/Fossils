@@ -339,7 +339,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
     useEffect(() => {
         if (noteData?.id && noteData?.notebookId) {
             try {
-                const freshContent = getNoteContent(, );
+                const freshContent = getNoteContent(noteData.notebookId, noteData.id);
                 if (freshContent && freshContent.content && Array.isArray(freshContent.content.objects)) {
                     console.log('[NoteEditor] Rehydrated fresh content from disk:', freshContent.content.objects.length, 'objects');
                     setNoteContent(freshContent); // Ensure noteContent is updated as well
@@ -626,9 +626,9 @@ const NoteEditor = memo(({ noteData, onClose }) => {
         };
 
         if (isSync) {
-            saveNoteContent(, , contentToSave);
+            saveNoteContent(noteData.notebookId, noteData.id, contentToSave);
         } else {
-            saveNoteContentAsync(, , contentToSave);
+            saveNoteContentAsync(noteData.notebookId, noteData.id, contentToSave);
         }
 
         if (force) {
@@ -710,7 +710,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
                         modifiedAt: new Date().toISOString()
                     };
 
-                    saveNoteContent(, , finalSaveData);
+                    saveNoteContent(noteData.notebookId, noteData.id, finalSaveData);
                     console.log('[NoteEditor] Final synchronous save completed successfully');
                 } catch (e) {
                     console.error('[NoteEditor] Final Save Failed:', e);
@@ -1152,7 +1152,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
     // Save Snapshots (Debounced via Store logic or Direct)
     useEffect(() => {
         if (noteId && snapshots) {
-            saveNoteSnapshots(, , snapshots);
+            saveNoteSnapshots(noteData.notebookId, noteData.id, snapshots);
         }
     }, [snapshots, noteId, noteData]);
 
@@ -1932,7 +1932,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
         // which triggered a full reload of stale data from disk on every zoom step.
 
         try {
-            const content = getNoteContent(, );
+            const content = getNoteContent(noteData.notebookId, noteData.id);
             if (content) {
                 isJustLoadedRef.current = true; // Signal that we are loading data
                 setNoteContent(content);
@@ -10067,7 +10067,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
 
         // Auto-save before close
         if (noteContent && noteData) {
-            saveNoteContent(, , {
+            saveNoteContent(noteData.notebookId, noteData.id, {
                 ...noteContent,
                 backgroundColor,
                 fontSize,

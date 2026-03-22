@@ -1619,6 +1619,7 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
             createdAt: s.created_at, updatedAt: s.updated_at,
             messageCount: s.message_count, tokenCount: s.token_count,
             lastUserMessage: s.last_user_message,
+            isPinned: s.is_pinned === 1,
             ownerAccount: null,
         }));
     });
@@ -1668,6 +1669,7 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
             model: session.model,
             title: session.title,
             tokenCount: session.token_count || 0,
+            isPinned: session.is_pinned === 1,
         };
     });
 
@@ -1682,6 +1684,12 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
     // ── Rename session ─────────────────────────────────────────────────────
     ipcMain.handle('rename-chat-session', (_, { sessionId, title }) => {
         db.renameSession(sessionId, title);
+        return { success: true };
+    });
+
+    // ── Toggle session pin ─────────────────────────────────────────────────
+    ipcMain.handle('toggle-chat-pin', (_, { sessionId, isPinned }) => {
+        db.pinSession(sessionId, isPinned);
         return { success: true };
     });
 

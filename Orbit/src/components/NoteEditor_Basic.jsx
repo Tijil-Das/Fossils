@@ -94,7 +94,7 @@ const NoteEditor_Basic = memo(({ noteData }) => {
             fontFamily,
             modifiedAt: new Date().toISOString()
         };
-        saveNoteContentAsync(, , {
+        saveNoteContentAsync(noteData.notebookId, noteData.noteId, {
             ...noteData,
             title,
             content
@@ -213,7 +213,7 @@ const NoteEditor_Basic = memo(({ noteData }) => {
     useEffect(() => {
         const loadContent = async () => {
             try {
-                const saved = getNoteContent(, );
+                const saved = getNoteContent(noteData.notebookId, noteData.noteId);
                 if (saved) {
                     const initialText = saved.content?.typedText || '';
                     const initialObjects = saved.content?.objects || [];

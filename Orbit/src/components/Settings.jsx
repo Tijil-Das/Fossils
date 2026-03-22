@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3 } from 'lucide-react';
+import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
 
@@ -16,12 +16,15 @@ import {
     getTimeRules, setTimeRules,
     getStreakSettings, setStreakSettings,
     getCustomModels, setCustomModels,
+    getCustomModelPriority, setCustomModelPriority,
     getModelChangeAction, setModelChangeAction as saveModelChangeAction
 } from '../utils/store';
 import { useUIStore } from '../utils/uiStore';
 import { useTransferStore } from '../store/transferStore';
 // DEV TOOLS - SAFELY REMOVABLE
 import { generateRandomTestData, clearTestData, getTestDataStats } from '../utils/testDataGenerator';
+import { MODEL_PRIORITY } from '../../public/Chatbot_Model_Priority';
+import PriorityOrderEditor from './PriorityOrderEditor';
 
 const Settings = () => {
     const [activeTab, setActiveTab] = useState('account');
@@ -110,7 +113,10 @@ const Settings = () => {
     const [showModelManager, setShowModelManager] = useState(null); // provider id when open
 
     const [availableModelsList, setAvailableModelsList] = useState([]);
-    const prioritizedModels = useMemo(() => resolveModelPriorities(availableModelsList), [availableModelsList]);
+    const [customModelPriority, setCustomModelPriorityState] = useState(() => getCustomModelPriority());
+    const [isPriorityEditorOpen, setIsPriorityEditorOpen] = useState(false);
+    
+    const prioritizedModels = useMemo(() => resolveModelPriorities(availableModelsList, customModelPriority), [availableModelsList, customModelPriority]);
 
     useEffect(() => {
         if (activeTab === 'ai' && window.electron) {
@@ -1372,8 +1378,17 @@ const Settings = () => {
                                                 Models are automatically selected based on this priority list. 
                                             </p>
                                         </div>
-                                        <div className="px-2.5 py-1 bg-zinc-800 rounded-lg border border-zinc-700">
-                                            <span className="text-xs font-medium text-zinc-300">{prioritizedModels.length} Models Ready</span>
+                                        <div className="flex gap-2">
+                                            <button
+                                                onClick={() => setIsPriorityEditorOpen(true)}
+                                                className="px-3 py-1 bg-primary/20 hover:bg-primary/30 text-primary rounded-lg border border-primary/20 text-xs font-semibold transition-colors flex items-center gap-1.5"
+                                            >
+                                                <ListOrdered size={14} />
+                                                Customize Order
+                                            </button>
+                                            <div className="px-2.5 py-1 bg-zinc-800 rounded-lg border border-zinc-700 flex flex-col justify-center">
+                                                <span className="text-xs font-medium text-zinc-300">{prioritizedModels.length} Models Ready</span>
+                                            </div>
                                         </div>
                                     </div>
                                     
@@ -1382,10 +1397,8 @@ const Settings = () => {
                                             <table className="w-full text-left border-collapse">
                                                 <thead className="bg-zinc-800/50 sticky top-0 z-10 backdrop-blur-sm shadow-sm shadow-black/20">
                                                     <tr>
-                                                        <th className="py-2.5 px-4 text-xs font-semibold text-zinc-400 w-16">Rank</th>
-                                                        <th className="py-2.5 px-4 text-xs font-semibold text-zinc-400">Display Name</th>
-                                                        <th className="py-2.5 px-4 text-xs font-semibold text-zinc-400">Model ID</th>
-                                                        <th className="py-2.5 px-4 text-xs font-semibold text-zinc-400 text-right">Match Strategy</th>
+                                                        <th className="py-2.5 px-4 text-xs font-semibold text-zinc-400 w-16">#</th>
+                                                        <th className="py-2.5 px-4 text-xs font-semibold text-zinc-400">Model Name</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody className="divide-y divide-zinc-800/50">
@@ -1393,21 +1406,10 @@ const Settings = () => {
                                                         <tr key={pm.id} className="hover:bg-zinc-800/30 transition-colors group">
                                                             <td className="py-2.5 px-4">
                                                                 <div className={`w-6 h-6 rounded flex items-center justify-center text-xs font-bold transition-colors ${i === 0 ? 'bg-primary/20 text-primary shadow-sm shadow-primary/20 group-hover:bg-primary/30' : 'bg-zinc-800 text-zinc-400 group-hover:bg-zinc-700'}`}>
-                                                                    #{pm.rank}
+                                                                    {i + 1}
                                                                 </div>
                                                             </td>
                                                             <td className="py-2.5 px-4 text-xs font-medium text-white">{pm.priorityName}</td>
-                                                            <td className="py-2.5 px-4 text-[11px] text-zinc-400 font-mono tracking-tight">{pm.id}</td>
-                                                            <td className="py-2.5 px-4 text-right">
-                                                                <span className={`inline-flex items-center px-1.5 py-0.5 rounded-[4px] text-[9px] font-bold uppercase tracking-wider border ${
-                                                                    pm.matchStrategy === 'exact' ? 'bg-green-500/10 text-green-400 border-green-500/20' :
-                                                                    pm.matchStrategy.includes('normalized') ? 'bg-blue-500/10 text-blue-400 border-blue-500/20' :
-                                                                    pm.matchStrategy === 'keyword' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' :
-                                                                    'bg-purple-500/10 text-purple-400 border-purple-500/20'
-                                                                }`}>
-                                                                    {pm.matchStrategy.replace('-', ' ')}
-                                                                </span>
-                                                            </td>
                                                         </tr>
                                                     ))}
                                                 </tbody>
@@ -1419,6 +1421,17 @@ const Settings = () => {
                                         </div>
                                     )}
                                 </div>
+                                {isPriorityEditorOpen && (
+                                    <PriorityOrderEditor
+                                        defaultItems={MODEL_PRIORITY.map(m => ({ id: m, label: m, category: 'Model' }))}
+                                        onClose={() => setIsPriorityEditorOpen(false)}
+                                        onSave={(newOrderIds) => {
+                                            setCustomModelPriority(newOrderIds);
+                                            setCustomModelPriorityState(newOrderIds);
+                                            setIsPriorityEditorOpen(false);
+                                        }}
+                                    />
+                                )}
                             </div>
 
                         </div>

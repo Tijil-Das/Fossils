@@ -165,19 +165,21 @@ function getMatchStrategy(priorityName, modelId, modelDisplayName) {
  * Resolves available models against the MODEL_PRIORITY list.
  * 
  * @param {Array<Object>} availableModels Flat array of model objects from the backend
+ * @param {Array<string>} customPriorityList Optional array of strings overriding the default priority
  * @returns {Array<Object>} Array of prioritized model entries
  */
-export function resolveModelPriorities(availableModels) {
+export function resolveModelPriorities(availableModels, customPriorityList = null) {
     if (!availableModels || !Array.isArray(availableModels) || availableModels.length === 0) {
         return [];
     }
 
     const matchedModels = [];
     const usedModelIds = new Set();
+    const priorityListToUse = customPriorityList && customPriorityList.length > 0 ? customPriorityList : MODEL_PRIORITY;
     
     // Run through the priority list from top to bottom
-    for (let i = 0; i < MODEL_PRIORITY.length; i++) {
-        const priorityName = MODEL_PRIORITY[i];
+    for (let i = 0; i < priorityListToUse.length; i++) {
+        const priorityName = priorityListToUse[i];
         
         // Find all potential matches in the available models
         let bestMatch = null;

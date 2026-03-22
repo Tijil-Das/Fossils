@@ -65,7 +65,8 @@ function _initSchema() {
             updated_at      TEXT NOT NULL,
             message_count   INTEGER NOT NULL DEFAULT 0,
             token_count     INTEGER NOT NULL DEFAULT 0,
-            context_window  INTEGER NOT NULL DEFAULT 1000000
+            context_window  INTEGER NOT NULL DEFAULT 1000000,
+            is_pinned       INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS messages (
@@ -117,6 +118,14 @@ function _initSchema() {
             console.log('[DB] Migrated messages table to include sources column');
         }
     } catch (e) { console.warn('[DB] Messages schema migration failed', e.message); }
+
+    try {
+        const tableInfo = _db.prepare("PRAGMA table_info(sessions)").all();
+        if (!tableInfo.some(col => col.name === 'is_pinned')) {
+            _db.exec('ALTER TABLE sessions ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0');
+            console.log('[DB] Migrated sessions table to include is_pinned column');
+        }
+    } catch (e) { console.warn('[DB] is_pinned schema migration failed', e.message); }
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -239,10 +248,10 @@ function loadSession(sessionId) {
 function listSessions() {
     return getDb()
         .prepare(`
-            SELECT s.id, s.title, s.model, s.created_at, s.updated_at, s.message_count, s.token_count,
+            SELECT s.id, s.title, s.model, s.created_at, s.updated_at, s.message_count, s.token_count, s.is_pinned,
                    (SELECT text FROM messages WHERE session_id = s.id AND role = 'user' ORDER BY sequence DESC LIMIT 1) as last_user_message
             FROM sessions s
-            ORDER BY s.updated_at DESC LIMIT 200
+            ORDER BY s.is_pinned DESC, s.updated_at DESC LIMIT 200
         `)
         .all();
 }
@@ -262,6 +271,10 @@ function renameSession(sessionId, title) {
 
 function updateSessionTokens(sessionId, tokenCount) {
     getDb().prepare('UPDATE sessions SET token_count = ? WHERE id = ?').run(tokenCount, sessionId);
+}
+
+function pinSession(sessionId, isPinned) {
+    getDb().prepare('UPDATE sessions SET is_pinned = ? WHERE id = ?').run(isPinned ? 1 : 0, sessionId);
 }
 
 /** Returns the stored context summary string for a session, or null if none. */
@@ -319,4 +332,4 @@ function migrateFromStore(storeSessions) {
     return count;
 }
 
-module.exports = { init, saveSession, loadSession, listSessions, deleteSession, renameSession, updateSessionTokens, getSessionSummary, saveSessionSummary, getSummaryCutoff, saveSummaryCutoff, migrateFromStore };
+module.exports = { init, saveSession, loadSession, listSessions, deleteSession, renameSession, updateSessionTokens, getSessionSummary, saveSessionSummary, getSummaryCutoff, saveSummaryCutoff, migrateFromStore, pinSession };
