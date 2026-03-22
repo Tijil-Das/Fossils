@@ -35,7 +35,8 @@ registerTool('run_js', {
       'window.__orbit.getMusicLibrary(), window.__orbit.playMusic(query), ' +
       'window.__orbit.pauseMusic(), window.__orbit.stopMusic(), ' +
       'window.__orbit.ipcInvoke(channel, ...args), ' +
-      'window.__orbit.writeToBasicNote(notebookId, chapterId, noteId, text, replace=false).',
+      'window.__orbit.writeToBasicNote(notebookId, chapterId, noteId, text, replace=false), ' +
+      'window.__orbit.executeNoteCommand(\'(async () => { /* code using window.__noteAgentAPI.* */ })()\').',
     parameters: {
       type: 'object',
       properties: {
@@ -45,7 +46,38 @@ registerTool('run_js', {
             'JavaScript code to execute. Must use window.__orbit.* methods. ' +
             'Example: "return window.__orbit.createNotebook(\'My Notes\')" ' +
             'Example: "return window.__orbit.playMusic(\'Rain\')" ' +
-            'Example: "const nbs = window.__orbit.getNotebooks(); window.__orbit.navigate(\'notebook\'); return nbs;"',
+            'Example: "const nbs = window.__orbit.getNotebooks(); window.__orbit.navigate(\'notebook\'); return nbs;" ' +
+            'Example: "return window.__orbit.executeNoteCommand(\'return window.__noteAgentAPI.drawShape({ type: \\\'triangle\\\', x: 100, y: 100, width: 200, height: 200, fill: \\\'#ff0000\\\' })\');"',
+        },
+      },
+      required: ['code'],
+    },
+  },
+});
+
+// ── Note-Specific JS Execution ───────────────────────────────────────────────
+// Dedicated tool to execute code inside an Advanced Note Window without double-escaping.
+
+registerTool('run_note_js', {
+  type: 'function',
+  function: {
+    name: 'run_note_js',
+    description:
+      'Execute JavaScript securely inside the active Advanced Note window. ' +
+      'Use this INSTEAD of run_js + executeNoteCommand when you are manipulating the canvas. ' +
+      'Available API: window.__noteAgentAPI.* ' +
+      'Methods: addPage(), insertPage(idx), deletePage(idx), writeText({text, x, y...}), ' +
+      'drawShape({type, x, y, ...}), drawPath({points, ...}), updateObject(id, upd), ' +
+      'deleteObject(id), setPageBackground(idx, opts). ' +
+      'CRITICAL: DO NOT write massive scripts exceeding 50 lines in a single call! Break large note creations (like an essay with many drawings) into MULTIPLE sequential or parallel `run_note_js` calls to avoid JSON grammar crashes.',
+    parameters: {
+      type: 'object',
+      properties: {
+        code: {
+          type: 'string',
+          description:
+            'JavaScript code to execute in the note window. Keep it SHORT (under 50 lines per call). ' +
+            'Example: "window.__noteAgentAPI.drawShape({ type: \\\'rect\\\', x: 50, y: 50, width: 100, height: 100, fill: \\\'yellow\\\' });"'
         },
       },
       required: ['code'],

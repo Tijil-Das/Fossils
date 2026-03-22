@@ -1431,6 +1431,46 @@ ipcMain.on('close-note-window', (event) => {
     win?.close();
 });
 
+// Advanced Agentic Note Control IPC
+ipcMain.handle('agent-execute-note-command', async (event, { code }) => {
+    try {
+        // If there is an active note window, execute the JS in its context
+        if (noteWindowsByNoteId.size === 0) {
+            return { success: false, error: "No Advanced Note window is currently open." };
+        }
+        
+        // Grab the first active Note Window (assuming the user is looking at it)
+        const targetWin = Array.from(noteWindowsByNoteId.values())[0];
+        
+        if (!targetWin || targetWin.isDestroyed()) {
+             return { success: false, error: "Note window is destroyed." };
+        }
+
+        const wrappedCode = `
+            (async () => {
+                try {
+                    if (typeof window.__noteAgentAPI === 'undefined') {
+                        throw new Error("This note window is not an Advanced Note or the Agent API hasn't initialized yet.");
+                    }
+                    const __result = await (async () => { ${code} })();
+                    return { success: true, result: __result };
+                } catch (e) {
+                    return { success: false, error: e.message };
+                }
+            })()
+        `;
+
+        const executionResult = await targetWin.webContents.executeJavaScript(wrappedCode, true);
+        
+        if (executionResult && executionResult.success === false) {
+             return { success: false, error: executionResult.error };
+        }
+        return { success: true, result: executionResult?.result };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
 // Game window handler
 let gameWindow = null;
 

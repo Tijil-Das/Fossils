@@ -45,6 +45,32 @@ async function executeAgentAction(mainWindow, toolName, args) {
         break;
       }
 
+      // ── Dedicated Note Window Execution ────────────────────────────────────
+      case 'run_note_js': {
+        const code = String(args.code || '');
+        const wrapped = `
+          (async () => {
+            try {
+              if (typeof window.__orbit === 'undefined' || typeof window.__orbit.executeNoteCommand === 'undefined') {
+                 throw new Error("Orbit API not loaded in main window.");
+              }
+              return await window.__orbit.executeNoteCommand(${JSON.stringify(code)});
+            } catch (e) {
+              return { success: false, error: e.message };
+            }
+          })()
+        `;
+        const execResult = await mainWindow.webContents.executeJavaScript(wrapped, true);
+        if (execResult && execResult.success === false) {
+           throw new Error(execResult.error);
+        }
+        if (execResult && execResult.result && execResult.result.success === false) {
+           throw new Error("Note Error: " + execResult.result.error);
+        }
+        result = execResult?.result?.result !== undefined ? execResult.result.result : "Done.";
+        break;
+      }
+
       // ── Context (kept for backwards compat / simplicity) ──────────────────
       case 'read_current_context':
         result = await sendToRendererWithReply(mainWindow, 'agent:get-context', null, 'agent:get-context-reply');

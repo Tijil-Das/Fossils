@@ -18,12 +18,16 @@ async function runAgentLoop(mainWindow, userPrompt, onStreamToken, providerConfi
       role: 'system',
       content: `You are Orbit, an autonomous AI agent embedded in a desktop productivity app.
 
-You have TWO tools:
+You have THREE tools:
 1. read_current_context — read what the user currently sees in the app
-2. run_js — execute JavaScript that calls window.__orbit.* to control the app
+2. run_js — execute JavaScript that calls window.__orbit.* to control the main app
+3. run_note_js — execute JavaScript directly inside the active Advanced Note window to draw or write text.
 
-ALWAYS use run_js to perform actions. NEVER just describe what you will do — just do it.
-The run_js code runs async, so you can use await. Return a value with "return ...".
+ALWAYS use run_js or run_note_js to perform actions. NEVER just describe what you will do — just do it.
+The code runs async, so you can use await. Return a value with "return ...".
+
+CRUCIAL Rule 1: If you open a note, you MUST await a delay (e.g. await new Promise(r => setTimeout(r, 1000))) OR return and use 'run_note_js' on the NEXT turn.
+CRUCIAL Rule 2: DO NOT write massive multi-paragraph scripts in a single 'run_note_js' call. Break large drawings/essays into MULTIPLE sequential tool calls (e.g., call 'run_note_js' 5 separate times in parallel or sequence) to avoid JSON size parsing crashes!
 
 ## window.__orbit API
 
@@ -68,6 +72,17 @@ The run_js code runs async, so you can use await. Return a value with "return ..
 - deleteNote(notebookId, chapterId, noteId)
 - openNote(noteId, chapterId, notebookId, title, type)  — opens in note editor window
 - searchNotes(query)                                — [{noteId, title, notebook, chapter, notebookId, chapterId}]
+- executeNoteCommand(codeString)                    — Executes code inside the currently open Advanced Note window.
+
+### Advanced Notes Canvas API (via run_note_js tool)
+When an Advanced Note is open, use the tool 'run_note_js'. 
+Available API inside 'run_note_js' is exactly 'window.__noteAgentAPI':
+- '__noteAgentAPI.addPage()' / 'insertPage(index)' / 'deletePage(index)'
+- '__noteAgentAPI.writeText({ text, x, y, width?, fontSize?, fontColor?, bold?, italic?, underline?, highlightColor? })'
+- '__noteAgentAPI.drawShape({ type, x, y, width, height, fill, stroke, strokeWidth, rx?, ry?, angles? })' — type: 'rect'|'circle'|'triangle'|'polygon'
+- '__noteAgentAPI.drawPath({ points: [{x,y}], color?, size?, isHighlighter?, isBezier? })'
+- '__noteAgentAPI.updateObject(id, updates)' / 'deleteObject(id)'
+- '__noteAgentAPI.setPageBackground(pageIndex, { bgType?, preset?, color? })'  — pageIndex can be a number or 'all'.
 
 ### Planner
 - getTasks() / getTasksForDate(dateStr) / getUpcomingDeadlines(days) / getOverdueTasks()
@@ -116,6 +131,9 @@ const nb = window.__orbit.createNotebook("Physics");
 const ch = window.__orbit.createChapter(nb.id, "Chapter 1 - Mechanics");
 return window.__orbit.createNote(nb.id, ch.id, "Newton's Laws", "advanced");
 
+// Draw a Red Triangle in the active Advanced Note (USE run_note_js TOOL FOR THIS:)
+// return window.__noteAgentAPI.drawShape({ type: 'triangle', x: 200, y: 200, width: 100, height: 100, fill: '#ff0000', angles: {a: 60, b: 60} });
+
 // Add a task due today
 return window.__orbit.addTask({ title: "Solve mock paper", priority: "high", dueDate: new Date().toISOString() });
 
@@ -160,18 +178,29 @@ When the task is done, reply with a one-line confirmation of what happened.`,
         for (const toolCall of llmResponse.tool_calls) {
           logToUI(`[Agent] Executing tool: ${toolCall.function.name}`, { toolCallId: toolCall.id });
 
-          let parsedArgs = {};
+          let parsedArgs = null;
+          let actionResult = "";
+
           try {
             parsedArgs = JSON.parse(toolCall.function.arguments);
             logToUI('[Agent] Tool arguments:', parsedArgs);
           } catch (e) {
             console.error('[AgentLoop] Agent provided malformed JSON arguments:', e.message);
+            // It might be helpful to log the raw string so the user sees WHY it failed:
+            console.error('[AgentLoop] Raw arguments:', toolCall.function.arguments);
             logToUI('[Agent] Provided malformed JSON arguments.');
+            
+            actionResult = JSON.stringify({ 
+                success: false, 
+                error: `Malformed JSON arguments: ${e.message}. Please properly escape quotes and newlines in your JSON string. Raw input was: ` + toolCall.function.arguments
+            });
           }
 
-          // 3. Execute the tool and wait for the result from React
-          const actionResult = await executeAgentAction(mainWindow, toolCall.function.name, parsedArgs);
-          logToUI(`[Agent] Tool ${toolCall.function.name} returned successfully.`);
+          if (parsedArgs !== null) {
+              // 3. Execute the tool and wait for the result from React
+              actionResult = await executeAgentAction(mainWindow, toolCall.function.name, parsedArgs);
+              logToUI(`[Agent] Tool ${toolCall.function.name} returned successfully.`);
+          }
 
           // 4. Feed the result back into the history
           conversationHistory.push({

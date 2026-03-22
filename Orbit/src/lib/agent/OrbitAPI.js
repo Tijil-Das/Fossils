@@ -86,10 +86,10 @@ export function initOrbitAPI(deps) {
         try {
           const parsed = JSON.parse(decodeURIComponent(noteDataParam));
           state.activeNoteEditor = parsed;
-        } catch (e) {
+        } catch (_e) {
           try {
              state.activeNoteEditor = JSON.parse(noteDataParam);
-          } catch(e2) {
+          } catch(_e2) {
              // pass
           }
         }
@@ -227,6 +227,12 @@ export function initOrbitAPI(deps) {
         }
       }
       return `No note found matching "${title}"`;
+    },
+
+    /** Evaluate JavaScript securely on the active Advanced Note window's canvas. */
+    async executeNoteCommand(codeString) {
+      if (!ipc) return 'IPC unavailable';
+      return await ipc.invoke('agent-execute-note-command', { code: codeString });
     },
 
     /** Search notes across all notebooks/chapters by keyword. */

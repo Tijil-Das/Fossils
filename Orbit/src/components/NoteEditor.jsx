@@ -10461,6 +10461,114 @@ const NoteEditor = memo(({ noteData, onClose }) => {
         }
     }, [getPageDimensions, redrawCanvas, zoomLevel, noteData]);
 
+    // ============================================
+    // AGENTIC API (Exposed to AI Agent via IPC)
+    // ============================================
+    useEffect(() => {
+        window.__noteAgentAPI = {
+            addPage: () => {
+                setMinPages(prev => Math.min(MAX_PAGES, prev + 1));
+                return "Page added.";
+            },
+            insertPage: (pageIndex) => {
+                const shiftY = PAGE_HEIGHT + PAGE_GAP;
+                const pageStartY = pageIndex * (PAGE_HEIGHT + PAGE_GAP);
+                setObjects(prev => prev.map(obj => {
+                    const bounds = getObjectBounds(obj);
+                    if (bounds.minY >= pageStartY) {
+                        if (obj.type === 'path') {
+                            return { ...obj, points: obj.points.map(p => ({ ...p, y: p.y + shiftY })) };
+                        }
+                        return { ...obj, y: obj.y + shiftY };
+                    }
+                    return obj;
+                }));
+                setMinPages(prev => Math.min(MAX_PAGES, prev + 1));
+                return `Inserted page at index ${pageIndex}.`;
+            },
+            deletePage: (pageIndex) => {
+                const shiftY = -(PAGE_HEIGHT + PAGE_GAP);
+                const pageStartY = pageIndex * (PAGE_HEIGHT + PAGE_GAP);
+                const pageEndY = pageStartY + PAGE_HEIGHT;
+                setObjects(prev => {
+                    const remaining = prev.filter(obj => {
+                        const bounds = getObjectBounds(obj);
+                        return !(bounds.minY >= pageStartY && bounds.maxY <= pageEndY);
+                    });
+                    return remaining.map(obj => {
+                        const bounds = getObjectBounds(obj);
+                        if (bounds.minY >= pageEndY) {
+                            if (obj.type === 'path') {
+                                return { ...obj, points: obj.points.map(p => ({ ...p, y: p.y + shiftY })) };
+                            }
+                            return { ...obj, y: obj.y + shiftY };
+                        }
+                        return obj;
+                    });
+                });
+                setMinPages(prev => Math.max(1, prev - 1));
+                return `Deleted page at index ${pageIndex}.`;
+            },
+            writeText: ({ text, x, y, width = 200, fontSize = "18", fontColor = "#fff", bold = false, italic = false, underline = false, highlightColor = null }) => {
+                const newObj = {
+                    id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
+                    type: 'textbox',
+                    x, y, width,
+                    text,
+                    fontSize,
+                    color: fontColor,
+                    bold, italic, underline,
+                    highlightColor,
+                    fontFamily: 'system-ui, sans-serif'
+                };
+                setObjects(prev => [...prev, newObj]);
+                return newObj.id;
+            },
+            drawShape: ({ type, x, y, width = 100, height = 100, fill = 'transparent', stroke = '#fff', strokeWidth = 2, rx = 0, ry = 0, angles }) => {
+                const newObj = {
+                    id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
+                    type: 'shape',
+                    shapeType: type, // 'rect', 'circle', 'triangle', 'polygon'
+                    x, y, width, height,
+                    fill, stroke, strokeWidth, rx, ry, angles
+                };
+                setObjects(prev => [...prev, newObj]);
+                return newObj.id;
+            },
+            drawPath: ({ points, color = '#fff', size = 2, isHighlighter = false, isBezier = false }) => {
+                const newObj = {
+                    id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
+                    type: 'path',
+                    points, 
+                    color, 
+                    size,
+                    isHighlighter,
+                    isBezier
+                };
+                setObjects(prev => [...prev, newObj]);
+                return newObj.id;
+            },
+            updateObject: (id, updates) => {
+                setObjects(prev => prev.map(obj => obj.id === id ? { ...obj, ...updates } : obj));
+                return `Updated object ${id}`;
+            },
+            deleteObject: (id) => {
+                setObjects(prev => prev.filter(obj => obj.id !== id));
+                return `Deleted object ${id}`;
+            },
+            setPageBackground: (pageIndex, options) => {
+                if (pageIndex === 'all') {
+                    if (options.bgType) setBgStyle(options.bgType);
+                    setPageBackgrounds({}); 
+                } else {
+                    setPageBackgrounds(prev => ({ ...prev, [pageIndex]: { ...prev[pageIndex], ...options } }));
+                }
+                return `Background set for page ${pageIndex}`;
+            }
+        };
+        return () => { delete window.__noteAgentAPI; };
+    }, [setMinPages, setObjects, setPageBackgrounds, setBgStyle, getObjectBounds]);
+
     return (
         <ErrorBoundary>
             {/* Loading screen is handled by note-loader.html */}
