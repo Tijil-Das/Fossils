@@ -348,6 +348,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
     const [activeSessionId, setActiveSessionId] = useState(null);
     const [historySearch, setHistorySearch] = useState('');
     const [focusedIndex, setFocusedIndex] = useState(-1);
+    const [expandedSessionId, setExpandedSessionId] = useState(null);
 
     // Cross-account chat inclusion
     const [otherAccounts, setOtherAccounts] = useState([]); // [{ accountName, hasPassword }]
@@ -914,7 +915,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
         setActiveSessionId(sessionId);
         setActiveOwnerAccount(ownerAccount || null);
         setError(null); setPrimingProgress(null); setStreamStartTime(null); setInContextCount(null); setAgentLogs([]);
-        setShowHistory(false);
+        setShowHistory(false); setExpandedSessionId(null);
         setTokenCount(result.tokenCount || 0);
         loadedMsgCountRef.current = msgs.length;
         if (result.model) setActiveModel(result.model);
@@ -952,7 +953,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
     ].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
 
     const filteredSessions = allSessionsComp.filter(s => 
-        s.title.toLowerCase().includes(historySearch.toLowerCase())
+        s.title.toLowerCase().includes(historySearch.toLowerCase()) ||
+        (s.lastUserMessage && s.lastUserMessage.toLowerCase().includes(historySearch.toLowerCase()))
     );
 
     const groupSessionsByDate = (sessions) => {
@@ -1260,10 +1262,10 @@ const GeminiChat = ({ isOpen, onClose }) => {
 
                     <button
                         onClick={() => { setShowHistory(v => !v); if (!showHistory) loadSessions(); }}
-                        className={cn("p-2 rounded-lg transition-colors", showHistory ? "text-blue-300 bg-blue-500/20" : "text-white/50 hover:text-white hover:bg-white/10")}
+                        className={cn("p-2 rounded-lg transition-colors", showHistory ? "text-white/80 bg-white/10" : "text-white/40 hover:text-white hover:bg-white/10")}
                         title="Chat history"
                     >
-                        <Clock size={16} />
+                        <MessageSquare size={16} />
                     </button>
                     <button 
                         onClick={handleClearChat} 
@@ -1278,8 +1280,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
             {/* Chat History Modal */}
             {showHistory && (
                 <div 
-                    className="absolute inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-md p-4 animate-in fade-in duration-300"
-                    onClick={() => setShowHistory(false)}
+                    className="absolute inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-md animate-in fade-in duration-300 pointer-events-auto"
+                    onClick={() => { setShowHistory(false); setExpandedSessionId(null); }}
                 >
                     <div 
                         className="relative w-[85%] h-[85%] max-w-md max-h-[580px] bg-[#111113] border border-white/10 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-300"
@@ -1333,7 +1335,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                         key={`${s.ownerAccount || 'me'}-${s.id}`}
                                                         onClick={() => handleLoadSession(s.id, s.ownerAccount)}
                                                         className={cn(
-                                                            "mx-2 px-4 py-3 rounded-2xl text-left flex items-start gap-3 transition-all cursor-pointer group",
+                                                            "mx-6 px-4 py-3 rounded-2xl text-left flex items-start gap-3 transition-all cursor-pointer group",
                                                             isActive ? "bg-blue-600/10 border-blue-500/20 shadow-[inset_0_0_0_1px_rgba(59,130,246,0.2)]" : "hover:bg-white/5",
                                                             isFocused && !isActive && "bg-white/5 ring-1 ring-white/10"
                                                         )}
@@ -1345,10 +1347,26 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                             )}>
                                                                 {s.title}
                                                             </p>
-                                                            <p className="text-[11px] text-white/30 mt-0.5">
-                                                                {formatSessionDate(s.updatedAt)} • {s.messageCount} {s.messageCount === 1 ? 'message' : 'messages'}
-                                                                {s.ownerAccount && ` • ${s.ownerAccount}`}
-                                                            </p>
+                                                            <div className="flex items-center flex-nowrap gap-x-4 mt-0.5">
+                                                                <p className="text-[11px] text-white/30 whitespace-nowrap">
+                                                                    {formatSessionDate(s.updatedAt)} • {s.messageCount} {s.messageCount === 1 ? 'message' : 'messages'}
+                                                                    {s.ownerAccount && ` • ${s.ownerAccount}`}
+                                                                </p>
+                                                                {s.lastUserMessage && (
+                                                                    <button 
+                                                                        onClick={(e) => { e.stopPropagation(); setExpandedSessionId(expandedSessionId === s.id ? null : s.id); }}
+                                                                        className="text-[10px] font-bold text-blue-400 hover:text-blue-300 uppercase tracking-wider flex items-center gap-1 shrink-0 transition-colors"
+                                                                    >
+                                                                        <ChevronDown size={11} className={cn("transition-transform duration-200", expandedSessionId === s.id && "rotate-180")} />
+                                                                        LAST MESSAGE
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                            {s.lastUserMessage && expandedSessionId === s.id && (
+                                                                <p className="text-[11px] text-white/50 leading-relaxed max-w-full animate-in fade-in slide-in-from-top-1 duration-200 line-clamp-4 mt-2.5 pl-3 border-l-2 border-blue-500/20">
+                                                                    {s.lastUserMessage}
+                                                                </p>
+                                                            )}
                                                         </div>
                                                         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity translate-x-1 group-hover:translate-x-0">
                                                             <button 

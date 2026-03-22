@@ -1606,6 +1606,7 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
             id: s.id, title: s.title, model: s.model,
             createdAt: s.created_at, updatedAt: s.updated_at,
             messageCount: s.message_count, tokenCount: s.token_count,
+            lastUserMessage: s.last_user_message,
             ownerAccount: null,
         }));
     });

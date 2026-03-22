@@ -238,7 +238,12 @@ function loadSession(sessionId) {
 /** Returns session metadata (no history/assets) for the sidebar list. */
 function listSessions() {
     return getDb()
-        .prepare('SELECT id, title, model, created_at, updated_at, message_count, token_count FROM sessions ORDER BY updated_at DESC LIMIT 200')
+        .prepare(`
+            SELECT s.id, s.title, s.model, s.created_at, s.updated_at, s.message_count, s.token_count,
+                   (SELECT text FROM messages WHERE session_id = s.id AND role = 'user' ORDER BY sequence DESC LIMIT 1) as last_user_message
+            FROM sessions s
+            ORDER BY s.updated_at DESC LIMIT 200
+        `)
         .all();
 }
 
