@@ -262,9 +262,10 @@ const Settings = () => {
 
     useEffect(() => {
         if (settingsNavigation) {
-            const { tab, expandAccount } = settingsNavigation;
+            const { tab, expandAccount, activeThemeTab: targetAiThemeTab } = settingsNavigation;
             if (tab) setActiveTab(tab);
             if (expandAccount) setExpandedAccount(expandAccount);
+            if (targetAiThemeTab) setActiveThemeTab(targetAiThemeTab);
 
             // Clear navigation after applying to prevent re-expansion on manual navigation
             setSettingsNavigation(null);
@@ -1544,7 +1545,7 @@ const Settings = () => {
                                         onClick={() => setActiveThemeTab('app')}
                                         className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${activeThemeTab === 'app' ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300 transition-colors'}`}
                                     >
-                                        App Theme
+                                        App
                                     </button>
                                     <button 
                                         onClick={() => setActiveThemeTab('ai')}
@@ -1619,8 +1620,8 @@ const Settings = () => {
                                 ) : (
                                     <div className="flex flex-col lg:flex-row gap-8 animate-in fade-in slide-in-from-right-2 duration-300">
                                         {/* Left - Controls */}
-                                        <div className="flex-1 space-y-4 max-w-md">
-                                            <div className="p-4 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-4">
+                                        <div className="flex-1 space-y-4 max-w-md flex flex-col">
+                                            <div className="p-4 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-4 flex-1 flex flex-col justify-between h-[500px]">
                                                 <div className="space-y-4">
                                                     <AiColorRow label="Top-Bar" themeKey="topBar" value={aiThemeConfig.topBar} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
                                                     <AiColorRow label="User Message" themeKey="userBubble" value={aiThemeConfig.userBubble} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
@@ -1635,21 +1636,21 @@ const Settings = () => {
                                                     <button 
                                                         onClick={() => {
                                                             const defaultAiTheme = {
-                                                                topBar: "rgba(5, 5, 5, 1)",
-                                                                userBubble: "rgba(35, 35, 35, 1)",
-                                                                aiBg: "rgba(0, 0, 0, 0)",
-                                                                inputArea: "rgba(9, 9, 9, 1)",
-                                                                pillOptions: "rgba(20, 20, 20, 1)",
-                                                                modelPill: "rgba(30, 30, 30, 1)",
-                                                                sendButton: "rgba(255, 255, 255, 0.1)"
+                                                                topBar: "#000000",
+                                                                userBubble: "#001a66",
+                                                                aiBg: "#111111",
+                                                                inputArea: "#000000",
+                                                                pillOptions: "#1e1e1e",
+                                                                modelPill: "#1e1e1e",
+                                                                sendButton: "#038212"
                                                             };
                                                             setAiThemeConfig(defaultAiTheme);
                                                             setAiTheme(defaultAiTheme);
                                                             window.location.reload();
                                                         }} 
-                                                        className="px-6 py-2 bg-red-600/20 hover:bg-red-600 text-red-500 hover:text-white border border-red-500/20 rounded-lg transition-colors flex items-center gap-2 text-sm font-medium w-full justify-center"
+                                                        className="px-6 py-2 bg-red-600/20 hover:bg-red-600 text-red-500 hover:text-white border border-red-500/20 rounded-lg transition-colors flex items-center gap-6 text-sm font-medium w-full justify-center overflow-visible"
                                                     >
-                                                        <RefreshCw size={16} />
+                                                        <RefreshCw size={16} strokeWidth={2.5} className="transform scale-[2.2]" />
                                                         Reset AI Chat Theme to Defaults and Reload
                                                     </button>
                                                 </div>
@@ -1658,7 +1659,7 @@ const Settings = () => {
 
                                         {/* Right - Live Preview */}
                                         <div className="flex-1">
-                                            <div className="sticky top-0 translate-y-4">
+                                            <div className="sticky top-0">
                                                 <ChatPreview theme={aiThemeConfig} />
                                             </div>
                                         </div>
@@ -3401,7 +3402,7 @@ const aiChatPreviewStyles = {
     flexDirection: "column",
     border: "1px solid #222",
     width: "420px",
-    height: "460px",
+    height: "500px",
     boxShadow: "0 20px 50px rgba(0,0,0,0.3)",
   },
   topBar: {
