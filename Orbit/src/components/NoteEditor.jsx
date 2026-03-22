@@ -12,7 +12,7 @@ import {
 import { useUndoRedo } from '../hooks/useUndoRedo';
 
 const CLIPBOARD_OBJ_MARKER = '::JSM_OBJ::';
-import { getNoteContent, saveNoteContent, saveNoteContentAsync, flushSave, saveNoteSnapshots, getNoteDir } from '../utils/store';
+import { getNoteContent, saveNoteContent, saveNoteContentAsync, flushSave, saveNoteSnapshots, getNoteDir, updateNote } from '../utils/store';
 import fixWebmDuration from 'fix-webm-duration';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { PdfCanvasAdapter } from '../utils/PdfCanvasAdapter';
@@ -190,6 +190,21 @@ const getPresetDefaultTheme = (preset) => {
         pastelDream: '#e89ca8' // Original: hsl(350, 75%, 75%)
     };
     return defaults[preset] || '#667eea';
+};
+
+// Helper: Create linear gradient matching CSS angles
+const createCSSGradient = (ctx, x, y, width, height, angleInDegrees) => {
+    // CSS gradient angles start from bottom-to-top (0deg) and go clockwise
+    const angleRad = (angleInDegrees - 90) * (Math.PI / 180);
+    const halfWidth = width / 2;
+    const halfHeight = height / 2;
+    // Calculate distance from center to corner to ensure gradient covers entirely
+    const length = Math.abs(halfWidth * Math.cos(angleRad)) + Math.abs(halfHeight * Math.sin(angleRad));
+    const startX = x + halfWidth - Math.cos(angleRad) * length;
+    const startY = y + halfHeight - Math.sin(angleRad) * length;
+    const endX = x + halfWidth + Math.cos(angleRad) * length;
+    const endY = y + halfHeight + Math.sin(angleRad) * length;
+    return ctx.createLinearGradient(startX, startY, endX, endY);
 };
 
 // mm-to-px conversion at 96 DPI (web standard): 1mm ≈ 3.7795px
@@ -413,6 +428,18 @@ const NoteEditor = memo(({ noteData, onClose }) => {
     const [isUnderline, setIsUnderline] = useState(false);
     const [isHighlight, setIsHighlight] = useState(false);
     const [isFormattingShortcutEnabled, setIsFormattingShortcutEnabled] = useState(false);
+
+    const [isEditingTitle, setIsEditingTitle] = useState(false);
+    const [editableTitle, setEditableTitle] = useState(noteData.title);
+    useEffect(() => { setEditableTitle(noteData.title); }, [noteData.title]);
+
+    const handleTitleSave = () => {
+        if (editableTitle.trim() && editableTitle !== noteData.title) {
+            updateNote(noteData.notebookId, noteData.chapterId, noteId, { title: editableTitle.trim() });
+        }
+        setIsEditingTitle(false);
+    };
+
     const [bgStyle, setBgStyle] = useState('solid');
     const [patternType, setPatternType] = useState('none');
     const [patternColor, setPatternColor] = useState('#333333');
@@ -5473,6 +5500,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
                             targetCtx.fillStyle = gradient;
                             targetCtx.fillRect(0, yOffset, PAGE_WIDTH, PAGE_HEIGHT);
                         } catch (e) {
+                            console.error("GRADIENT ERROR (bg):", e, "preset:", gradientPreset, "colours:", colours, "stops:", stops);
                             targetCtx.fillStyle = gradientStart || '#cccccc';
                             targetCtx.fillRect(0, yOffset, PAGE_WIDTH, PAGE_HEIGHT);
                         }
@@ -5494,7 +5522,10 @@ const NoteEditor = memo(({ noteData, onClose }) => {
                                     colours.forEach((color, i) => gradient.addColorStop(stops[i] || i / (colours.length - 1), color));
                                 }
                                 targetCtx.fillStyle = gradient;
-                            } catch (e) { targetCtx.fillStyle = patternGradientStart || '#ffffff'; }
+                            } catch (e) { 
+                                console.error("GRADIENT ERROR (pattern):", e);
+                                targetCtx.fillStyle = patternGradientStart || '#ffffff'; 
+                            }
                         } else {
                             targetCtx.fillStyle = patternBgColor;
                         }
@@ -10557,9 +10588,30 @@ const NoteEditor = memo(({ noteData, onClose }) => {
                                     )}
                                 </div>
 
-                                <span className="font-medium truncate max-w-[200px] text-sm text-zinc-300 ml-2 border-l border-zinc-700 pl-3">
-                                    {noteData.title.length > 15 ? noteData.title.substring(0, 15) + '...' : noteData.title}
-                                </span>
+                                {isEditingTitle ? (
+                                    <input
+                                        autoFocus
+                                        className="ml-2 border-l border-zinc-700 pl-3 bg-transparent text-sm font-medium text-zinc-100 outline-none w-32 focus:w-48 transition-all"
+                                        value={editableTitle}
+                                        onChange={(e) => setEditableTitle(e.target.value)}
+                                        onBlur={handleTitleSave}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') handleTitleSave();
+                                            if (e.key === 'Escape') {
+                                                setEditableTitle(noteData.title);
+                                                setIsEditingTitle(false);
+                                            }
+                                        }}
+                                    />
+                                ) : (
+                                    <span 
+                                        onClick={() => setIsEditingTitle(true)}
+                                        className="font-medium truncate max-w-[200px] text-sm text-zinc-300 ml-2 border-l border-zinc-700 pl-3 cursor-pointer hover:text-white transition-colors"
+                                        title="Click to rename"
+                                    >
+                                        {editableTitle.length > 15 ? editableTitle.substring(0, 15) + '...' : editableTitle}
+                                    </span>
+                                )}
                                 <div className="flex items-center gap-2 ml-2 border-l border-zinc-700/50 pl-2">
                                     <span className={`text-[10px] font-bold uppercase tracking-wider select-none ${saveStatus === 'saving' ? 'text-yellow-500' : 'text-emerald-400'}`}>
                                         {saveStatus === 'saving' ? 'Saving...' : 'Saved'}
@@ -10841,31 +10893,31 @@ const NoteEditor = memo(({ noteData, onClose }) => {
 
                                 {/* FORMATTING SHORTCUT PILL */}
                                 {isFormattingShortcutEnabled && (
-                                    <div className="flex items-center gap-1 mx-1 bg-zinc-800/80 border border-zinc-700 rounded-lg p-1 shadow-inner">
+                                    <div className="flex items-center gap-1 mx-1 bg-zinc-800/80 border border-zinc-700 rounded-full p-1 shadow-inner">
                                         <button
                                             onClick={(e) => { e.stopPropagation(); applyTextStyle('bold', !isBold); }}
-                                            className={`w-7 h-7 rounded flex items-center justify-center text-sm font-bold transition-colors ${isBold ? 'bg-indigo-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700'}`}
+                                            className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold transition-colors ${isBold ? 'bg-indigo-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700 font-medium'}`}
                                             title="Bold"
                                         >
                                             B
                                         </button>
                                         <button
                                             onClick={(e) => { e.stopPropagation(); applyTextStyle('italic', !isItalic); }}
-                                            className={`w-7 h-7 rounded flex items-center justify-center text-sm italic transition-colors ${isItalic ? 'bg-purple-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700'}`}
+                                            className={`w-7 h-7 rounded-full flex items-center justify-center text-sm italic transition-colors ${isItalic ? 'bg-purple-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700 font-medium'}`}
                                             title="Italic"
                                         >
                                             I
                                         </button>
                                         <button
                                             onClick={(e) => { e.stopPropagation(); applyTextStyle('underline', !isUnderline); }}
-                                            className={`w-7 h-7 rounded flex items-center justify-center text-sm transition-colors ${isUnderline ? 'bg-rose-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700'}`}
+                                            className={`w-7 h-7 rounded-full flex items-center justify-center text-sm transition-colors ${isUnderline ? 'bg-rose-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700 font-medium'}`}
                                             title="Underline"
                                         >
                                             <span className="underline decoration-2 underline-offset-2">U</span>
                                         </button>
                                         <button
                                             onClick={(e) => { e.stopPropagation(); applyTextStyle('highlight', !isHighlight); }}
-                                            className={`w-7 h-7 rounded flex items-center justify-center text-sm font-bold transition-colors ${isHighlight ? 'bg-amber-500 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700'}`}
+                                            className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold transition-colors ${isHighlight ? 'bg-amber-500 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700 font-medium'}`}
                                             title="Highlight"
                                         >
                                             H
