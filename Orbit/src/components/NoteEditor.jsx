@@ -412,6 +412,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
     const [isItalic, setIsItalic] = useState(false);
     const [isUnderline, setIsUnderline] = useState(false);
     const [isHighlight, setIsHighlight] = useState(false);
+    const [isFormattingShortcutEnabled, setIsFormattingShortcutEnabled] = useState(false);
     const [bgStyle, setBgStyle] = useState('solid');
     const [patternType, setPatternType] = useState('none');
     const [patternColor, setPatternColor] = useState('#333333');
@@ -10838,6 +10839,40 @@ const NoteEditor = memo(({ noteData, onClose }) => {
                                     </div>
                                 )}
 
+                                {/* FORMATTING SHORTCUT PILL */}
+                                {isFormattingShortcutEnabled && (
+                                    <div className="flex items-center gap-1 mx-1 bg-zinc-800/80 border border-zinc-700 rounded-lg p-1 shadow-inner">
+                                        <button
+                                            onClick={(e) => { e.stopPropagation(); applyTextStyle('bold', !isBold); }}
+                                            className={`w-7 h-7 rounded flex items-center justify-center text-sm font-bold transition-colors ${isBold ? 'bg-indigo-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700'}`}
+                                            title="Bold"
+                                        >
+                                            B
+                                        </button>
+                                        <button
+                                            onClick={(e) => { e.stopPropagation(); applyTextStyle('italic', !isItalic); }}
+                                            className={`w-7 h-7 rounded flex items-center justify-center text-sm italic transition-colors ${isItalic ? 'bg-purple-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700'}`}
+                                            title="Italic"
+                                        >
+                                            I
+                                        </button>
+                                        <button
+                                            onClick={(e) => { e.stopPropagation(); applyTextStyle('underline', !isUnderline); }}
+                                            className={`w-7 h-7 rounded flex items-center justify-center text-sm transition-colors ${isUnderline ? 'bg-rose-600 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700'}`}
+                                            title="Underline"
+                                        >
+                                            <span className="underline decoration-2 underline-offset-2">U</span>
+                                        </button>
+                                        <button
+                                            onClick={(e) => { e.stopPropagation(); applyTextStyle('highlight', !isHighlight); }}
+                                            className={`w-7 h-7 rounded flex items-center justify-center text-sm font-bold transition-colors ${isHighlight ? 'bg-amber-500 text-white shadow-md' : 'text-zinc-400 hover:text-white hover:bg-zinc-700'}`}
+                                            title="Highlight"
+                                        >
+                                            H
+                                        </button>
+                                    </div>
+                                )}
+
                                 {/* Objects Panel Toggle */}
                                 <div className="relative" data-objects-panel>
                                     <button
@@ -11395,9 +11430,17 @@ const NoteEditor = memo(({ noteData, onClose }) => {
 
                                                 {/* Text Formatting */}
                                                 <div className="mb-5 p-4 rounded-xl bg-white/[0.03] border border-white/[0.06] hover:border-white/10 transition-colors">
-                                                    <div className="flex items-center gap-2 mb-3">
-                                                        <div className="w-1 h-4 rounded-full bg-gradient-to-b from-indigo-400 to-purple-500" />
-                                                        <span className="text-sm font-semibold text-zinc-200">Text Formatting</span>
+                                                    <div className="flex items-center justify-between mb-3">
+                                                        <div className="flex items-center gap-2">
+                                                            <div className="w-1 h-4 rounded-full bg-gradient-to-b from-indigo-400 to-purple-500" />
+                                                            <span className="text-sm font-semibold text-zinc-200">Text Formatting</span>
+                                                        </div>
+                                                        <button 
+                                                            onClick={() => setIsFormattingShortcutEnabled(!isFormattingShortcutEnabled)}
+                                                            className="text-xs px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors border border-white/5 hover:border-white/10"
+                                                        >
+                                                            {isFormattingShortcutEnabled ? "Remove Shortcut from Toolbar" : "Add Shortcut to Toolbar"}
+                                                        </button>
                                                     </div>
                                                     <div className="flex gap-3">
                                                         <button
