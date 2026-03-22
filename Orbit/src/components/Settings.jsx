@@ -1,6 +1,7 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3 } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
+import { resolveModelPriorities } from '../utils/modelPriority.js';
 
 import {
     getUserProfile, setUserProfile as saveUserProfile,
@@ -107,6 +108,15 @@ const Settings = () => {
     const [validatingProvider, setValidatingProvider] = useState(null);
     const [customModels, setCustomModelsState] = useState(() => getCustomModels());
     const [showModelManager, setShowModelManager] = useState(null); // provider id when open
+
+    const [availableModelsList, setAvailableModelsList] = useState([]);
+    const prioritizedModels = useMemo(() => resolveModelPriorities(availableModelsList), [availableModelsList]);
+
+    useEffect(() => {
+        if (activeTab === 'ai' && window.electron) {
+            window.electron.invoke('list-available-models').then(models => setAvailableModelsList(models || []));
+        }
+    }, [activeTab]);
 
     // Legacy aliases — preserve cross-account detection logic that references these names
     const selectedProvider = expandedProvider || 'gemini';
@@ -1352,6 +1362,63 @@ const Settings = () => {
                                         </div>
                                     </div>
                                 )}
+
+                                {/* Prioritized Models List */}
+                                <div className="mt-8 space-y-3 pt-6 border-t border-zinc-800/50">
+                                    <div className="flex items-center justify-between mb-4">
+                                        <div>
+                                            <h3 className="text-sm font-semibold text-white">Available Model Priority</h3>
+                                            <p className="text-xs text-zinc-400 mt-1">
+                                                Models are automatically selected based on this priority list. 
+                                            </p>
+                                        </div>
+                                        <div className="px-2.5 py-1 bg-zinc-800 rounded-lg border border-zinc-700">
+                                            <span className="text-xs font-medium text-zinc-300">{prioritizedModels.length} Models Ready</span>
+                                        </div>
+                                    </div>
+                                    
+                                    {prioritizedModels.length > 0 ? (
+                                        <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl overflow-hidden max-h-[350px] overflow-y-auto custom-scrollbar">
+                                            <table className="w-full text-left border-collapse">
+                                                <thead className="bg-zinc-800/50 sticky top-0 z-10 backdrop-blur-sm shadow-sm shadow-black/20">
+                                                    <tr>
+                                                        <th className="py-2.5 px-4 text-xs font-semibold text-zinc-400 w-16">Rank</th>
+                                                        <th className="py-2.5 px-4 text-xs font-semibold text-zinc-400">Display Name</th>
+                                                        <th className="py-2.5 px-4 text-xs font-semibold text-zinc-400">Model ID</th>
+                                                        <th className="py-2.5 px-4 text-xs font-semibold text-zinc-400 text-right">Match Strategy</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-zinc-800/50">
+                                                    {prioritizedModels.map((pm, i) => (
+                                                        <tr key={pm.id} className="hover:bg-zinc-800/30 transition-colors group">
+                                                            <td className="py-2.5 px-4">
+                                                                <div className={`w-6 h-6 rounded flex items-center justify-center text-xs font-bold transition-colors ${i === 0 ? 'bg-primary/20 text-primary shadow-sm shadow-primary/20 group-hover:bg-primary/30' : 'bg-zinc-800 text-zinc-400 group-hover:bg-zinc-700'}`}>
+                                                                    #{pm.rank}
+                                                                </div>
+                                                            </td>
+                                                            <td className="py-2.5 px-4 text-xs font-medium text-white">{pm.priorityName}</td>
+                                                            <td className="py-2.5 px-4 text-[11px] text-zinc-400 font-mono tracking-tight">{pm.id}</td>
+                                                            <td className="py-2.5 px-4 text-right">
+                                                                <span className={`inline-flex items-center px-1.5 py-0.5 rounded-[4px] text-[9px] font-bold uppercase tracking-wider border ${
+                                                                    pm.matchStrategy === 'exact' ? 'bg-green-500/10 text-green-400 border-green-500/20' :
+                                                                    pm.matchStrategy.includes('normalized') ? 'bg-blue-500/10 text-blue-400 border-blue-500/20' :
+                                                                    pm.matchStrategy === 'keyword' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' :
+                                                                    'bg-purple-500/10 text-purple-400 border-purple-500/20'
+                                                                }`}>
+                                                                    {pm.matchStrategy.replace('-', ' ')}
+                                                                </span>
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    ) : (
+                                        <div className="p-6 bg-zinc-900/50 border border-zinc-800 rounded-xl text-center">
+                                            <p className="text-sm text-zinc-500">No models currently available. Configure an AI provider above.</p>
+                                        </div>
+                                    )}
+                                </div>
                             </div>
 
                         </div>
