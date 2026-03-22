@@ -309,6 +309,7 @@ const isPointInTriangle = (p, p0, p1, p2) => {
 };
 
 const isPointInPolygon = (px, py, polygon) => {
+    if (!polygon || !polygon.length || polygon.length < 3) return false;
     let inside = false;
     for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
         const xi = polygon[i].x, yi = polygon[i].y;
@@ -10508,6 +10509,15 @@ const NoteEditor = memo(({ noteData, onClose }) => {
                 });
                 setMinPages(prev => Math.max(1, prev - 1));
                 return `Deleted page at index ${pageIndex}.`;
+            },
+            writeNativeText: ({ text, append = true }) => {
+                if (!gapBufferRef.current) return "Error: Buffer not ready";
+                const pos = append ? gapBufferRef.current.text.length : 0;
+                // Add two newlines if appending to separate paragraphs nicely
+                const formattedText = append && gapBufferRef.current.text.length > 0 ? "\n\n" + text : text;
+                gapBufferRef.current.insert(pos, formattedText);
+                setTypedText(gapBufferRef.current.text);
+                return `Inserted ${text.length} characters into native editable text flow.`;
             },
             writeText: ({ text, x, y, width = 200, fontSize = "18", fontColor = "#fff", bold = false, italic = false, underline = false, highlightColor = null }) => {
                 const newObj = {

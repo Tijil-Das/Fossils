@@ -78,7 +78,8 @@ CRUCIAL Rule 2: DO NOT write massive multi-paragraph scripts in a single 'run_no
 When an Advanced Note is open, use the tool 'run_note_js'. 
 Available API inside 'run_note_js' is exactly 'window.__noteAgentAPI':
 - '__noteAgentAPI.addPage()' / 'insertPage(index)' / 'deletePage(index)'
-- '__noteAgentAPI.writeText({ text, x, y, width?, fontSize?, fontColor?, bold?, italic?, underline?, highlightColor? })'
+- '__noteAgentAPI.writeNativeText({ text, append? })' — USE THIS for the main essay or document body so the user can edit it normally!
+- '__noteAgentAPI.writeText({ text, x, y, width?, fontSize?, fontColor?, ... })' — Use this ONLY for floating captions near drawings.
 - '__noteAgentAPI.drawShape({ type, x, y, width, height, fill, stroke, strokeWidth, rx?, ry?, angles? })' — type: 'rect'|'circle'|'triangle'|'polygon'
 - '__noteAgentAPI.drawPath({ points: [{x,y}], color?, size?, isHighlighter?, isBezier? })'
 - '__noteAgentAPI.updateObject(id, updates)' / 'deleteObject(id)'
