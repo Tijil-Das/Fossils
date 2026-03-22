@@ -114,6 +114,15 @@ export const DEFAULT_ACCOUNT_CONFIG = {
         fontColor: '#ffffff',
         musicBarBg: 'rgba(9, 9, 9, 1)'
     },
+    aiTheme: {
+        topBar: "#111111",
+        userBubble: "#2563EB",
+        aiBg: "#111111",
+        inputArea: "#1a1a1a",
+        pillOptions: "#2a2a2a",
+        modelPill: "#2a2a2a",
+        sendButton: "#3b3b3b",
+    },
     timer: {
         workDuration: 25,
         breakDuration: 5,

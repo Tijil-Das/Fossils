@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare } from 'lucide-react';
+import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3 } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
 
 import {
@@ -7,6 +7,7 @@ import {
 
     resetAllData,
     getTheme, setTheme,
+    getAiTheme, setAiTheme,
     getCurrentAccount, switchAccount, createAccount, getAccountList, getAccountCount, deleteAccount, renameAccount,
     getNavbarMode, setNavbarMode,
     getTimeRules, setTimeRules,
@@ -32,6 +33,8 @@ const Settings = () => {
 
 
     const [themeConfig, setThemeConfig] = useState(getTheme);
+    const [aiThemeConfig, setAiThemeConfig] = useState(getAiTheme);
+    const [activeThemeTab, setActiveThemeTab] = useState('app'); // 'app' or 'ai'
 
     const [navbarMode, setNavbarModeState] = useState(getNavbarMode);
     const [streakSettings, setStreakSettingsState] = useState(getStreakSettings);
@@ -350,6 +353,14 @@ const Settings = () => {
         setTimeout(() => window.location.reload(), 500);
     };
 
+    const handleSaveAiTheme = () => {
+        setAiTheme(aiThemeConfig);
+        alert('AI Chat Theme settings saved successfully!');
+    };
+
+    const handleResetAiTheme = () => {
+        setAiThemeConfig(getAiTheme());
+    };
 
 
     const handleCreateAccount = () => {
@@ -1470,19 +1481,75 @@ const Settings = () => {
                     {activeTab === 'theme' && (
                         <div className="bg-surface border border-zinc-800 rounded-xl p-6">
                             <h2 className="text-xl font-semibold mb-6">Theme Customization</h2>
-                            <div className="space-y-6">
-                                <ColorPickerRow label="Primary Color" color={themeConfig.primary} onChange={(hex) => setThemeConfig({ ...themeConfig, primary: hex })} />
-                                <ColorPickerRow label="Accent Color" color={themeConfig.accent} onChange={(hex) => setThemeConfig({ ...themeConfig, accent: hex })} />
-                                <ColorPickerRow label="Background Color" color={themeConfig.background} onChange={(hex) => setThemeConfig({ ...themeConfig, background: hex })} />
-                                <ColorPickerRow label="Surface Color" color={themeConfig.surface} onChange={(hex) => setThemeConfig({ ...themeConfig, surface: hex })} />
-                                <ColorPickerRow label="Navbar Color" color={themeConfig.navbarBg} onChange={(hex) => setThemeConfig({ ...themeConfig, navbarBg: hex })} />
-                                <ColorPickerRow label="Music Bar Color" color={themeConfig.musicBarBg || 'rgba(9, 9, 9, 1)'} onChange={(hex) => setThemeConfig({ ...themeConfig, musicBarBg: hex })} />
-                                <FontColorPickerRow label="Font Color" color={themeConfig.fontColor || '#ffffff'} onChange={(hex) => setThemeConfig({ ...themeConfig, fontColor: hex })} />
+                            
+                            {/* Segmented Control / Tabs */}
+                            <div className="flex gap-1 p-1 bg-zinc-900 border border-zinc-800 rounded-xl mb-6 w-fit">
+                                <button 
+                                    onClick={() => setActiveThemeTab('app')}
+                                    className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${activeThemeTab === 'app' ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300 transition-colors'}`}
+                                >
+                                    App Theme
+                                </button>
+                                <button 
+                                    onClick={() => setActiveThemeTab('ai')}
+                                    className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${activeThemeTab === 'ai' ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300 transition-colors'}`}
+                                >
+                                    AI Chat
+                                </button>
                             </div>
-                            <button onClick={handleSaveTheme} className="mt-6 px-6 py-2 bg-primary hover:bg-blue-600 text-white rounded-lg transition-colors flex items-center gap-2">
-                                <Save size={18} />
-                                Save Theme
-                            </button>
+
+                            <div className="space-y-6">
+                                {activeThemeTab === 'app' ? (
+                                    <div className="space-y-6 animate-in fade-in slide-in-from-left-2 duration-300">
+                                        <ColorPickerRow label="Primary Color" color={themeConfig.primary} onChange={(hex) => setThemeConfig({ ...themeConfig, primary: hex })} />
+                                        <ColorPickerRow label="Accent Color" color={themeConfig.accent} onChange={(hex) => setThemeConfig({ ...themeConfig, accent: hex })} />
+                                        <ColorPickerRow label="Background Color" color={themeConfig.background} onChange={(hex) => setThemeConfig({ ...themeConfig, background: hex })} />
+                                        <ColorPickerRow label="Surface Color" color={themeConfig.surface} onChange={(hex) => setThemeConfig({ ...themeConfig, surface: hex })} />
+                                        <ColorPickerRow label="Navbar Color" color={themeConfig.navbarBg} onChange={(hex) => setThemeConfig({ ...themeConfig, navbarBg: hex })} />
+                                        <ColorPickerRow label="Music Bar Color" color={themeConfig.musicBarBg || 'rgba(9, 9, 9, 1)'} onChange={(hex) => setThemeConfig({ ...themeConfig, musicBarBg: hex })} />
+                                        <FontColorPickerRow label="Font Color" color={themeConfig.fontColor || '#ffffff'} onChange={(hex) => setThemeConfig({ ...themeConfig, fontColor: hex })} />
+                                    </div>
+                                ) : (
+                                    <div className="flex flex-col lg:flex-row gap-8 animate-in fade-in slide-in-from-right-2 duration-300">
+                                        {/* Left - Controls */}
+                                        <div className="flex-1 space-y-4 max-w-md">
+                                            <div className="p-4 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-4">
+                                                <div className="space-y-4">
+                                                    <AiColorRow label="Top Bar Background" themeKey="topBar" value={aiThemeConfig.topBar} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="User Message Bubble" themeKey="userBubble" value={aiThemeConfig.userBubble} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="AI Response Area" themeKey="aiBg" value={aiThemeConfig.aiBg} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="Bottom Input Area" themeKey="inputArea" value={aiThemeConfig.inputArea} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="Options Pills (attach / web / misc)" themeKey="pillOptions" value={aiThemeConfig.pillOptions} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="Model Selector Pill" themeKey="modelPill" value={aiThemeConfig.modelPill} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="Send Button Circle" themeKey="sendButton" value={aiThemeConfig.sendButton} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                </div>
+                                                <div className="flex gap-2 pt-4">
+                                                    <button onClick={handleSaveAiTheme} className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2">
+                                                        <Save size={16} /> Save AI Theme
+                                                    </button>
+                                                    <button onClick={handleResetAiTheme} className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-sm font-medium transition-colors">
+                                                        Reset
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Right - Live Preview */}
+                                        <div className="flex-1">
+                                            <div className="sticky top-0 translate-y-4">
+                                                <ChatPreview theme={aiThemeConfig} />
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {activeThemeTab === 'app' && (
+                                <button onClick={handleSaveTheme} className="mt-8 px-6 py-2 bg-primary hover:bg-blue-600 text-white rounded-lg transition-colors flex items-center gap-2 shadow-lg shadow-primary/10">
+                                    <Save size={18} />
+                                    Save Theme
+                                </button>
+                            )}
                         </div>
                     )}
 
@@ -3034,5 +3101,313 @@ function InlineModelManager({ provider, apiKey, savedModels, onSave }) {
         </div>
     );
 }
+// ─── SVG icons (inline, no external deps) for AI Chat Preview ─────────────────
+const IconPaperclip = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.41 17.41a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+  </svg>
+);
+const IconGlobe = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" />
+    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+  </svg>
+);
+const IconZap = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+  </svg>
+);
+const IconChevronUpSVG = () => (
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="18 15 12 9 6 15" />
+  </svg>
+);
+const IconSendSVG = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" />
+  </svg>
+);
+const IconSettingsSVG = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+  </svg>
+);
+const IconEditSVG = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+  </svg>
+);
+const IconPlusSVG = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+  </svg>
+);
+
+const AiColorRow = ({ label, themeKey, value, onChange }) => (
+  <div style={aiChatPreviewStyles.colorRow}>
+    <style>{`
+      .ai-color-input {
+        -webkit-appearance: none;
+        border: none;
+        padding: 0;
+        overflow: hidden;
+      }
+      .ai-color-input::-webkit-color-swatch-wrapper {
+        padding: 0;
+      }
+      .ai-color-input::-webkit-color-swatch {
+        border: none;
+        border-radius: 50%;
+      }
+    `}</style>
+    <label style={aiChatPreviewStyles.colorLabel}>{label}</label>
+    <div style={aiChatPreviewStyles.colorInputWrap}>
+      <input
+        type="color"
+        value={value}
+        onChange={(e) => onChange(themeKey, e.target.value)}
+        style={aiChatPreviewStyles.colorSwatch}
+        className="ai-color-input"
+      />
+    </div>
+  </div>
+);
+
+const ChatPreview = ({ theme }) => {
+  return (
+    <div style={{ ...aiChatPreviewStyles.chatWindow, background: theme.aiBg }}>
+      {/* Top bar */}
+      <div style={{ ...aiChatPreviewStyles.topBar, background: theme.topBar }}>
+        <div style={aiChatPreviewStyles.topBarLeft}>
+          <img src="./AI Logo.png" alt="Orbit" width={28} height={28} style={{ borderRadius: "6px", objectFit: "contain" }} />
+          <div>
+            <div style={aiChatPreviewStyles.topBarTitle}>New Chat</div>
+            <div style={aiChatPreviewStyles.topBarSub}>Orbit AI Assistant</div>
+          </div>
+        </div>
+        <div style={aiChatPreviewStyles.topBarActions}>
+          <button style={aiChatPreviewStyles.iconBtn}><IconSettingsSVG /></button>
+          <button style={aiChatPreviewStyles.iconBtn}><IconEditSVG /></button>
+          <button style={aiChatPreviewStyles.iconBtn}><IconPlusSVG /></button>
+        </div>
+      </div>
+
+      {/* Messages */}
+      <div style={aiChatPreviewStyles.messages}>
+        {/* User bubble */}
+        <div style={aiChatPreviewStyles.userRow}>
+          <div style={{ ...aiChatPreviewStyles.userBubble, background: theme.userBubble }}>
+            do apps really listen to us
+          </div>
+        </div>
+
+        {/* AI response */}
+        <div style={aiChatPreviewStyles.aiRow}>
+          <span style={aiChatPreviewStyles.aiText}>no</span>
+        </div>
+
+        {/* User bubble 2 */}
+        <div style={aiChatPreviewStyles.userRow}>
+          <div style={{ ...aiChatPreviewStyles.userBubble, background: theme.userBubble }}>
+            then why do ads show things i just talked about
+          </div>
+        </div>
+
+        {/* AI response 2 */}
+        <div style={aiChatPreviewStyles.aiRow}>
+          <span style={aiChatPreviewStyles.aiText}>coincidence</span>
+        </div>
+      </div>
+
+      {/* Bottom input area */}
+      <div style={{ ...aiChatPreviewStyles.inputArea, background: theme.inputArea }}>
+        <div style={aiChatPreviewStyles.inputField}>
+          <span style={aiChatPreviewStyles.inputTyped}>hey why is my microphone icon glowing!!!</span>
+        </div>
+        <div style={aiChatPreviewStyles.inputControls}>
+          {/* Left side: icon trio pill + model pill */}
+          <div style={aiChatPreviewStyles.leftControls}>
+            <div style={{ ...aiChatPreviewStyles.iconTrioPill, background: theme.pillOptions }}>
+              <span style={aiChatPreviewStyles.pillLabel}>Options</span>
+            </div>
+            <div style={{ ...aiChatPreviewStyles.iconTrioPill, background: theme.modelPill }}>
+              <span style={aiChatPreviewStyles.pillLabel}>Model</span>
+            </div>
+          </div>
+          {/* Send button — uses sendButton color from theme */}
+          <button style={{ ...aiChatPreviewStyles.sendBtn, background: theme.sendButton, color: "#ffffff" }}>
+            <IconSendSVG />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const aiChatPreviewStyles = {
+  colorRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: "12px",
+  },
+  colorLabel: {
+    fontSize: "14px",
+    color: "#aaa",
+    maxWidth: "200px",
+    lineHeight: 1.35,
+  },
+  colorInputWrap: {
+    display: "flex",
+    alignItems: "center",
+    gap: "12px",
+  },
+  colorSwatch: {
+    width: "36px",
+    height: "36px",
+    border: "1px solid rgba(255,255,255,0.8)",
+    borderRadius: "50%",
+    cursor: "pointer",
+    padding: 0,
+    background: "none",
+  },
+  colorHex: {
+    fontSize: "12px",
+    color: "#555",
+    fontFamily: "monospace",
+    width: "60px",
+  },
+  chatWindow: {
+    borderRadius: "16px",
+    overflow: "hidden",
+    display: "flex",
+    flexDirection: "column",
+    border: "1px solid #222",
+    width: "420px",
+    height: "460px",
+    boxShadow: "0 20px 50px rgba(0,0,0,0.3)",
+  },
+  topBar: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: "12px 16px",
+    borderBottom: "1px solid #1e1e1e",
+  },
+  topBarLeft: {
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+  },
+  topBarTitle: {
+    fontSize: "14px",
+    fontWeight: 600,
+    color: "#e8e8e8",
+    lineHeight: 1.2,
+  },
+  topBarSub: {
+    fontSize: "11px",
+    color: "#555",
+    lineHeight: 1.2,
+  },
+  topBarActions: {
+    display: "flex",
+    gap: "4px",
+  },
+  iconBtn: {
+    background: "none",
+    border: "none",
+    color: "#555",
+    cursor: "pointer",
+    padding: "6px",
+    borderRadius: "6px",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  messages: {
+    flex: 1,
+    display: "flex",
+    flexDirection: "column",
+    gap: "20px",
+    padding: "20px 16px",
+    overflowY: "auto",
+  },
+  userRow: {
+    display: "flex",
+    justifyContent: "flex-end",
+  },
+  userBubble: {
+    borderRadius: "14px",
+    padding: "9px 14px",
+    fontSize: "14px",
+    color: "#fff",
+    maxWidth: "75%",
+    lineHeight: 1.4,
+  },
+  aiRow: {
+    display: "flex",
+    justifyContent: "flex-start",
+    paddingLeft: "2px",
+  },
+  aiText: {
+    fontSize: "14px",
+    color: "#c8c8c8",
+    lineHeight: 1.55,
+    maxWidth: "88%",
+  },
+  inputArea: {
+    padding: "6px 12px 8px",
+    borderTop: "1px solid #1e1e1e",
+    display: "flex",
+    flexDirection: "column",
+    gap: "8px",
+  },
+  inputField: {
+    padding: "4px 4px 2px",
+  },
+  inputTyped: {
+    fontSize: "13px",
+    color: "#d0d0d0",
+  },
+  inputControls: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  leftControls: {
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+  },
+  iconTrioPill: {
+    display: "flex",
+    alignItems: "center",
+    borderRadius: "999px",
+    padding: "1px 20px",
+    gap: "2px",
+  },
+  pillLabel: {
+    fontSize: "12px",
+    color: "#aaa",
+    padding: "2px 6px",
+    userSelect: "none",
+  },
+  sendBtn: {
+    border: "none",
+    borderRadius: "999px",
+    width: "34px",
+    height: "34px",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    cursor: "pointer",
+    color: "#888",
+    flexShrink: 0,
+    transition: "opacity 0.15s",
+  },
+};
 
 export default Settings;

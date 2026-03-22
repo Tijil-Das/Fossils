@@ -63,7 +63,13 @@ export const initAccountStore = (accountName) => {
             // Use defaults (including name: 'Aspirant') instead of accountName
             stores.profile.set('userProfile', { ...DEFAULT_ACCOUNT_CONFIG.profile });
             stores.profile.set('theme', DEFAULT_ACCOUNT_CONFIG.theme);
+            stores.profile.set('aiTheme', DEFAULT_ACCOUNT_CONFIG.aiTheme);
             stores.profile.set('timerSettings', DEFAULT_ACCOUNT_CONFIG.timer);
+        }
+
+        // 1a. Ensure AI Theme exists for older accounts
+        if (!stores.profile.get('aiTheme')) {
+            stores.profile.set('aiTheme', DEFAULT_ACCOUNT_CONFIG.aiTheme);
         }
 
         // 2. Syllabus Store
@@ -288,6 +294,9 @@ export const setUserProfile = (d) => stores.profile?.set('userProfile', d);
 
 export const getTheme = () => stores.profile?.get('theme') || getDefaultTheme();
 export const setTheme = (t) => stores.profile?.set('theme', t);
+
+export const getAiTheme = () => stores.profile?.get('aiTheme') || DEFAULT_ACCOUNT_CONFIG.aiTheme;
+export const setAiTheme = (t) => stores.profile?.set('aiTheme', t);
 
 export const getTimerSettings = () => stores.profile?.get('timerSettings') || getDefaultTimer();
 export const setTimerSettings = (s) => stores.profile?.set('timerSettings', { ...getTimerSettings(), ...s });
