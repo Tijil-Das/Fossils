@@ -7592,6 +7592,14 @@ const NoteEditor = memo(({ noteData, onClose }) => {
 
                         // Use currentHeight for Y positioning
                         const sharpY = Math.round(cursorY - currentHeight * 0.85);
+
+                        if (isItalic) {
+                            // Slant the cursor if the text is italicized
+                            ctx.translate(sharpX, sharpY + cursorHeight);
+                            ctx.transform(1, 0, -0.25, 1, 0, 0); // Shear X by -0.25 (approx 14 degrees)
+                            ctx.translate(-sharpX, -(sharpY + cursorHeight));
+                        }
+
                         ctx.fillRect(sharpX, sharpY, exactThickness, cursorHeight);
                         ctx.restore();
                     }
@@ -9231,6 +9239,9 @@ const NoteEditor = memo(({ noteData, onClose }) => {
     }, [typedText]);
 
     const handleTextChange = (e) => {
+        const prevTextSelectStart = textSelectStart;
+        const prevTextSelectEnd = textSelectEnd;
+
         targetXPositionRef.current = null;
         // Text Selection Dismissal: Clear selection on text change
         if (textSelectStart !== null || textSelectEnd !== null) {
@@ -9251,6 +9262,12 @@ const NoteEditor = memo(({ noteData, onClose }) => {
         // The change *must* have happened near the cursor.
         const prevCursor = cursorIndexRef.current;
 
+        // Bound the diff to not accidentally overshoot the cursor if identical characters are typed
+        let changeStart = Math.min(prevCursor, cursorPos);
+        if (prevTextSelectStart !== null && prevTextSelectEnd !== null) {
+            changeStart = Math.min(prevTextSelectStart, prevTextSelectEnd);
+        }
+
         let deletionCount = 0;
         let insertionCount = 0;
         let commonStart = 0;
@@ -9261,6 +9278,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
         // This is much safer than relying purely on lengths and cursor positions which can drift
         // during rapid typing, mobile autocorrects, or multiline pastes.
         while (commonStart < oldText.length && commonStart < newText.length && oldText[commonStart] === newText[commonStart]) {
+            if (commonStart >= changeStart) break;
             commonStart++;
         }
 
