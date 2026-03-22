@@ -1633,7 +1633,7 @@ export const initMusicDefaults = async () => {
 // ============================================
 
 const generateId = () => Date.now().toString(36) + Math.random().toString(36).substr(2, 9);
-export const getNoteDir = (nid, cid, noteId) => path.join(getAccountDir(currentAccountName), 'notes', nid, cid, noteId);
+export const getNoteDir = (nid, noteId) => path.join(getAccountDir(currentAccountName), 'notes', nid, noteId);
 
 export const getNotebooks = () => {
     const notebooks = stores.notebooks?.get('structure') || [];
@@ -1650,7 +1650,7 @@ export const addNotebook = (name) => {
         pinnedAt: null,
         createdAt: new Date().toISOString(),
         modifiedAt: new Date().toISOString(),
-        chapters: []
+        notes: []
     };
     setNotebooks([...n, newN]);
     return newN;
@@ -1694,157 +1694,90 @@ const sortItems = (items) => {
     });
 };
 
-export const getChapters = (nid) => {
+export const getNotes = (nid) => {
     const n = stores.notebooks?.get('structure') || [];
-    const chapters = n.find(x => x.id === nid)?.chapters || []; // Get raw
-    return sortItems(chapters);
+    const notes = n.find(x => x.id === nid)?.notes || [];
+    return sortItems(notes);
 };
 
-export const addChapter = (nid, name) => {
-    const n = stores.notebooks?.get('structure') || [];
-    const i = n.findIndex(x => x.id === nid);
-    if (i !== -1) {
-        const newC = {
-            id: generateId(),
-            name,
-            color: 'purple',
-            pinnedAt: null,
-            createdAt: new Date().toISOString(),
-            modifiedAt: new Date().toISOString(),
-            notes: []
-        };
-        n[i].chapters.push(newC);
-        n[i].modifiedAt = new Date().toISOString();
-        setNotebooks(n);
-        return newC;
-    }
-    return null;
-};
-export const updateChapter = (nid, cid, u) => {
+export const addNote = (nid, title, type = 'advanced') => {
     const n = stores.notebooks?.get('structure') || [];
     const ni = n.findIndex(x => x.id === nid);
     if (ni !== -1) {
-        const ci = n[ni].chapters.findIndex(c => c.id === cid);
-        if (ci !== -1) {
-            n[ni].chapters[ci] = { ...n[ni].chapters[ci], ...u, modifiedAt: new Date().toISOString() };
+        const newNote = {
+            id: generateId(),
+            title,
+            type,
+            color: type === 'basic' ? 'blue' : 'green',
+            pinnedAt: null,
+            createdAt: new Date().toISOString(),
+            modifiedAt: new Date().toISOString()
+        };
+        n[ni].notes.push(newNote);
+        n[ni].modifiedAt = new Date().toISOString();
+        setNotebooks(n);
+
+        // FS
+        const content = {
+            id: newNote.id,
+            title,
+            backgroundColor: '#000000',
+            fontSize: 18,
+            fontColor: '#ffffff',
+            lineHeight: 1.6,
+            content: { typedText: '', objects: [] }
+        };
+        saveNoteContent(nid, newNote.id, content);
+        return newNote;
+    }
+    return null;
+};
+export const updateNote = (nid, nId, u) => {
+    const n = stores.notebooks?.get('structure') || [];
+    const ni = n.findIndex(x => x.id === nid);
+    if (ni !== -1) {
+        const idx = n[ni].notes.findIndex(x => x.id === nId);
+        if (idx !== -1) {
+            n[ni].notes[idx] = { ...n[ni].notes[idx], ...u, modifiedAt: new Date().toISOString() };
+
             n[ni].modifiedAt = new Date().toISOString();
+
             setNotebooks(n);
-            return n[ni].chapters[ci];
+            return n[ni].notes[idx];
         }
     }
     return null;
 };
-export const deleteChapter = (nid, cid) => {
+export const deleteNote = (nid, nId) => {
     const n = stores.notebooks?.get('structure') || [];
     const ni = n.findIndex(x => x.id === nid);
     if (ni !== -1) {
-        n[ni].chapters = n[ni].chapters.filter(c => c.id !== cid);
+        n[ni].notes = n[ni].notes.filter(x => x.id !== nId);
         n[ni].modifiedAt = new Date().toISOString();
         setNotebooks(n);
         try {
-            const chapterDir = path.join(getAccountDir(currentAccountName), 'notes', nid, cid);
-            if (fs.existsSync(chapterDir)) fs.rmSync(chapterDir, { recursive: true, force: true });
+            const noteDir = getNoteDir(nid, nId);
+            if (fs.existsSync(noteDir)) fs.rmSync(noteDir, { recursive: true, force: true });
         } catch (e) { console.error(e); }
     }
 };
 
-export const getNotes = (nid, cid) => {
-    const n = stores.notebooks?.get('structure') || [];
-    const chapters = n.find(x => x.id === nid)?.chapters || [];
-    const notes = chapters.find(c => c.id === cid)?.notes || [];
-    return sortItems(notes);
-};
-
-export const addNote = (nid, cid, title, type = 'advanced') => {
-    const n = stores.notebooks?.get('structure') || [];
-    const ni = n.findIndex(x => x.id === nid);
-    if (ni !== -1) {
-        const ci = n[ni].chapters.findIndex(c => c.id === cid);
-        if (ci !== -1) {
-            const newNote = {
-                id: generateId(),
-                title,
-                type,
-                color: type === 'basic' ? 'blue' : 'green',
-                pinnedAt: null,
-                createdAt: new Date().toISOString(),
-                modifiedAt: new Date().toISOString()
-            };
-            n[ni].chapters[ci].notes.push(newNote);
-            n[ni].chapters[ci].modifiedAt = new Date().toISOString();
-            n[ni].modifiedAt = new Date().toISOString();
-            setNotebooks(n);
-
-            // FS
-            const content = {
-                id: newNote.id,
-                title,
-                backgroundColor: '#000000',
-                fontSize: 18,
-                fontColor: '#ffffff',
-                lineHeight: 1.6,
-                content: { typedText: '', objects: [] }
-            };
-            saveNoteContent(nid, cid, newNote.id, content);
-            return newNote;
-        }
-    }
-    return null;
-};
-export const updateNote = (nid, cid, nId, u) => {
-    const n = stores.notebooks?.get('structure') || [];
-    const ni = n.findIndex(x => x.id === nid);
-    if (ni !== -1) {
-        const ci = n[ni].chapters.findIndex(c => c.id === cid);
-        if (ci !== -1) {
-            const idx = n[ni].chapters[ci].notes.findIndex(x => x.id === nId);
-            if (idx !== -1) {
-                n[ni].chapters[ci].notes[idx] = { ...n[ni].chapters[ci].notes[idx], ...u, modifiedAt: new Date().toISOString() };
-
-                // Propagate modification to Chapter and Notebook
-                n[ni].chapters[ci].modifiedAt = new Date().toISOString();
-                n[ni].modifiedAt = new Date().toISOString();
-
-                setNotebooks(n);
-                return n[ni].chapters[ci].notes[idx];
-            }
-        }
-    }
-    return null;
-};
-export const deleteNote = (nid, cid, nId) => {
-    const n = stores.notebooks?.get('structure') || [];
-    const ni = n.findIndex(x => x.id === nid);
-    if (ni !== -1) {
-        const ci = n[ni].chapters.findIndex(c => c.id === cid);
-        if (ci !== -1) {
-            n[ni].chapters[ci].notes = n[ni].chapters[ci].notes.filter(x => x.id !== nId);
-            n[ni].chapters[ci].modifiedAt = new Date().toISOString();
-            setNotebooks(n);
-            try {
-                const noteDir = getNoteDir(nid, cid, nId);
-                if (fs.existsSync(noteDir)) fs.rmSync(noteDir, { recursive: true, force: true });
-            } catch (e) { console.error(e); }
-        }
-    }
-};
-
-export const getNoteContent = (nid, cid, noteId) => {
+export const getNoteContent = (nid, noteId) => {
     try {
-        const noteDir = getNoteDir(nid, cid, noteId);
+        const noteDir = getNoteDir(nid, noteId);
         const filePath = path.join(noteDir, 'content.json');
         if (fs.existsSync(filePath)) {
             const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-            const snapshots = getNoteSnapshots(nid, cid, noteId);
+            const snapshots = getNoteSnapshots(nid, noteId);
             return { ...data, snapshots };
         }
     } catch (e) { console.error(e); }
     return null;
 };
 
-export const saveNoteContent = (nid, cid, noteId, content, snapshots = null) => {
+export const saveNoteContent = (nid, noteId, content, snapshots = null) => {
     try {
-        const noteDir = getNoteDir(nid, cid, noteId);
+        const noteDir = getNoteDir(nid, noteId);
         if (!fs.existsSync(noteDir)) fs.mkdirSync(noteDir, { recursive: true });
 
         const filePath = path.join(noteDir, 'content.json');
@@ -1852,18 +1785,16 @@ export const saveNoteContent = (nid, cid, noteId, content, snapshots = null) => 
         contentToSave.modifiedAt = new Date().toISOString();
 
         fs.writeFileSync(filePath, JSON.stringify(contentToSave, null, 2));
-        if (snapshots) saveNoteSnapshots(nid, cid, noteId, snapshots);
+        if (snapshots) saveNoteSnapshots(nid, noteId, snapshots);
 
-        updateNote(nid, cid, noteId, {});
+        updateNote(nid, noteId, {});
     } catch (e) { console.error(e); }
 };
 
-export const saveNoteContentAsync = async (nid, cid, noteId, content, snapshots = null) => {
+export const saveNoteContentAsync = async (nid, noteId, content, snapshots = null) => {
     try {
-        if (!nid || !cid || !noteId) return;
-        const noteDir = getNoteDir(nid, cid, noteId);
-        // Use sync check/mkdir for safety or convert to async? Ideally fully async.
-        // But getNoteDir is synchronous helper. That's fine.
+        if (!nid || !noteId) return;
+        const noteDir = getNoteDir(nid, noteId);
         await fs.promises.mkdir(noteDir, { recursive: true });
 
         const filePath = path.join(noteDir, 'content.json');
@@ -1872,19 +1803,15 @@ export const saveNoteContentAsync = async (nid, cid, noteId, content, snapshots 
 
         await fs.promises.writeFile(filePath, JSON.stringify(contentToSave, null, 2), 'utf-8');
 
-        // snapshots saving is still sync for now, or should we make that async too?
-        // Let's assume snapshots are rare or small for now, but better to keep it safe.
-        // If snapshots are large, they block too. But typically they are not saved on every keystroke.
-        // The implementation_plan focused on saveNoteContent.
-        if (snapshots) saveNoteSnapshots(nid, cid, noteId, snapshots);
+        if (snapshots) saveNoteSnapshots(nid, noteId, snapshots);
 
-        updateNote(nid, cid, noteId, {}); // This updates the sidebar list (in-memory store)
+        updateNote(nid, noteId, {}); 
     } catch (e) { console.error('[Store] Async Save Failed:', e); }
 };
 
-export const getNoteSnapshots = (nid, cid, noteId) => {
+export const getNoteSnapshots = (nid, noteId) => {
     try {
-        const snapsDir = path.join(getNoteDir(nid, cid, noteId), 'snapshots');
+        const snapsDir = path.join(getNoteDir(nid, noteId), 'snapshots');
         if (!fs.existsSync(snapsDir)) return [];
         return fs.readdirSync(snapsDir)
             .filter(f => f.endsWith('.json'))
@@ -1896,9 +1823,9 @@ export const getNoteSnapshots = (nid, cid, noteId) => {
     } catch { return []; }
 };
 
-export const saveNoteSnapshots = (nid, cid, noteId, snapshotsArr) => {
+export const saveNoteSnapshots = (nid, noteId, snapshotsArr) => {
     try {
-        const snapsDir = path.join(getNoteDir(nid, cid, noteId), 'snapshots');
+        const snapsDir = path.join(getNoteDir(nid, noteId), 'snapshots');
         if (!fs.existsSync(snapsDir)) fs.mkdirSync(snapsDir, { recursive: true });
         const validIds = new Set();
         snapshotsArr.forEach(snap => {
@@ -1915,10 +1842,9 @@ export const saveNoteSnapshots = (nid, cid, noteId, snapshotsArr) => {
 };
 
 // Cleanup orphaned assets
-export const cleanupOrphanedAssets = async (nid, cid, noteId, usedAssets) => {
+export const cleanupOrphanedAssets = async (nid, noteId, usedAssets) => {
     try {
-        const noteDir = getNoteDir(nid, cid, noteId);
-        // Use invoke (async) instead of sendSync to prevent blocking UI
+        const noteDir = getNoteDir(nid, noteId);
         const result = await ipcRenderer.invoke('cleanup-orphaned-assets', {
             noteDir,
             usedAssets

@@ -62,16 +62,12 @@ CRUCIAL Rule 2: DO NOT write massive multi-paragraph scripts in a single 'run_no
 - createNotebook(name)                              — creates top-level notebook
 - renameNotebook(id, name)
 - deleteNotebook(id)
-- getChapters(notebookId)
-- createChapter(notebookId, name)
-- renameChapter(notebookId, chapterId, name)
-- deleteChapter(notebookId, chapterId)
-- getNotes(notebookId, chapterId)
-- createNote(notebookId, chapterId, title, type)    — type: 'advanced'|'basic'
-- renameNote(notebookId, chapterId, noteId, title)
-- deleteNote(notebookId, chapterId, noteId)
-- openNote(noteId, chapterId, notebookId, title, type)  — opens in note editor window
-- searchNotes(query)                                — [{noteId, title, notebook, chapter, notebookId, chapterId}]
+- getNotes(notebookId)
+- createNote(notebookId, title, type)    — type: 'advanced'|'basic'
+- renameNote(notebookId, noteId, title)
+- deleteNote(notebookId, noteId)
+- openNote(noteId, notebookId, title, type)  — opens in note editor window
+- searchNotes(query)                                — [{noteId, title, notebook, notebookId}]
 - executeNoteCommand(codeString)                    — Executes code inside the currently open Advanced Note window.
 
 ### Advanced Notes Canvas API (via run_note_js tool)

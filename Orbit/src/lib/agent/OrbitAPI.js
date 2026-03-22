@@ -17,7 +17,6 @@ import {
   getNavbarMode, setNavbarMode,
   // Notebooks
   getNotebooks, addNotebook, updateNotebook, deleteNotebook,
-  getChapters, addChapter, updateChapter, deleteChapter,
   getNotes, addNote, updateNote, deleteNote,
   saveNoteContentAsync, getNoteContent,
   // Planner — Tasks
@@ -141,39 +140,31 @@ export function initOrbitAPI(deps) {
     getNotebooks() {
       return getNotebooks().map(nb => ({
         id: nb.id, name: nb.name,
-        chapters: (getChapters(nb.id) || []).map(ch => ({
-          id: ch.id, name: ch.name,
-          noteCount: (getNotes(nb.id, ch.id) || []).length,
-        })),
+        noteCount: (getNotes(nb.id) || []).length,
       }));
     },
     createNotebook(name) { return addNotebook(name); },
     renameNotebook(id, name) { return updateNotebook(id, { name }); },
     deleteNotebook(id) { deleteNotebook(id); return `Notebook deleted`; },
 
-    getChapters(notebookId) { return getChapters(notebookId) || []; },
-    createChapter(notebookId, name) { return addChapter(notebookId, name); },
-    renameChapter(notebookId, chapterId, name) { return updateChapter(notebookId, chapterId, { name }); },
-    deleteChapter(notebookId, chapterId) { deleteChapter(notebookId, chapterId); return 'Chapter deleted'; },
-
-    getNotes(notebookId, chapterId) { return getNotes(notebookId, chapterId) || []; },
-    createNote(notebookId, chapterId, title, type = 'advanced') {
-      return addNote(notebookId, chapterId, title, type);
+    getNotes(notebookId) { return getNotes(notebookId) || []; },
+    createNote(notebookId, title, type = 'advanced') {
+      return addNote(notebookId, title, type);
     },
-    renameNote(notebookId, chapterId, noteId, title) {
-      return updateNote(notebookId, chapterId, noteId, { title });
+    renameNote(notebookId, noteId, title) {
+      return updateNote(notebookId, noteId, { title });
     },
-    deleteNote(notebookId, chapterId, noteId) {
-      deleteNote(notebookId, chapterId, noteId);
+    deleteNote(notebookId, noteId) {
+      deleteNote(notebookId, noteId);
       return 'Note deleted';
     },
 
-    /** Write or append to a Basic Note. Creates the note if it does not exist (assuming you provide valid nb/ch IDs). */
-    async writeToBasicNote(notebookId, chapterId, noteId, text, replace = false) {
+    /** Write or append to a Basic Note. Creates the note if it does not exist (assuming you provide valid nb IDs). */
+    async writeToBasicNote(notebookId, noteId, text, replace = false) {
       if (!text) return 'No text provided';
-      if (!notebookId || !chapterId || !noteId) return 'Missing ID parameter(s)';
+      if (!notebookId || !noteId) return 'Missing ID parameter(s)';
 
-      const existingData = getNoteContent(notebookId, chapterId, noteId);
+      const existingData = getNoteContent(notebookId, noteId);
       let content = existingData?.content || { typedText: '', objects: [], fontFamily: 'Cambria, serif' };
 
       if (replace) {
@@ -186,16 +177,16 @@ export function initOrbitAPI(deps) {
 
       try {
         const fullNoteData = {
-          notebookId, chapterId, id: noteId,
+          notebookId, id: noteId,
           title: existingData?.title || 'Untitled Note',
           type: 'basic',
           content
         };
-        await saveNoteContentAsync(notebookId, chapterId, noteId, fullNoteData);
+        await saveNoteContentAsync(notebookId, noteId, fullNoteData);
 
         // Notify active NoteEditors to reload the changed data
         if (ipc) {
-          ipc.send('broadcast-note-updated', { notebookId, chapterId, noteId, text, replace });
+          ipc.send('broadcast-note-updated', { notebookId, noteId, text, replace });
         }
 
         return `Successfully wrote to note ${noteId}`;
@@ -205,26 +196,24 @@ export function initOrbitAPI(deps) {
     },
 
     /** Open a note editor window. Searches by title if ids not provided. */
-    openNote(noteId, chapterId, notebookId, title, type) {
+    openNote(noteId, notebookId, title, type) {
       if (!ipc) return 'IPC unavailable';
-      if (noteId && chapterId && notebookId) {
-        ipc.invoke('open-note-window', { noteId, chapterId, notebookId, title, type });
-        return `Opened note "${title}". Note ID: ${noteId}, Chapter ID: ${chapterId}, Notebook ID: ${notebookId}`;
+      if (noteId && notebookId) {
+        ipc.invoke('open-note-window', { noteId, notebookId, title, type });
+        return `Opened note "${title}". Note ID: ${noteId}, Notebook ID: ${notebookId}`;
       }
       // Search by title keyword
       const hint = (title || '').toLowerCase();
       for (const nb of getNotebooks()) {
-        for (const ch of (getChapters(nb.id) || [])) {
-          for (const n of (getNotes(nb.id, ch.id) || [])) {
+          for (const n of (getNotes(nb.id) || [])) {
             if (n.title.toLowerCase().includes(hint)) {
               ipc.invoke('open-note-window', {
-                noteId: n.id, chapterId: ch.id, notebookId: nb.id,
+                noteId: n.id, notebookId: nb.id,
                 title: n.title, type: n.type,
               });
-              return `Opened note "${n.title}". Note ID: ${n.id}, Chapter ID: ${ch.id}, Notebook ID: ${nb.id}`;
+              return `Opened note "${n.title}". Note ID: ${n.id}, Notebook ID: ${nb.id}`;
             }
           }
-        }
       }
       return `No note found matching "${title}"`;
     },
@@ -235,22 +224,19 @@ export function initOrbitAPI(deps) {
       return await ipc.invoke('agent-execute-note-command', { code: codeString });
     },
 
-    /** Search notes across all notebooks/chapters by keyword. */
+    /** Search notes across all notebooks by keyword. */
     searchNotes(query) {
       const q = (query || '').toLowerCase();
       const results = [];
       for (const nb of getNotebooks()) {
-        for (const ch of (getChapters(nb.id) || [])) {
-          for (const n of (getNotes(nb.id, ch.id) || [])) {
+          for (const n of (getNotes(nb.id) || [])) {
             if (n.title.toLowerCase().includes(q)) {
               results.push({
                 noteId: n.id, title: n.title, type: n.type,
                 notebook: nb.name, notebookId: nb.id,
-                chapter: ch.name, chapterId: ch.id,
               });
             }
           }
-        }
       }
       return results;
     },

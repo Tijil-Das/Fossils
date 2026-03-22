@@ -28,14 +28,13 @@ registerTool('run_js', {
       'Available API: window.__orbit.navigate(view), ' +
       'window.__orbit.getContext(), ' +
       'window.__orbit.getNotebooks(), window.__orbit.createNotebook(name), ' +
-      'window.__orbit.getChapters(notebookId), window.__orbit.createChapter(notebookId, name), ' +
-      'window.__orbit.getNotes(notebookId, chapterId), window.__orbit.createNote(notebookId, chapterId, title, type), ' +
-      'window.__orbit.openNote(noteId, chapterId, notebookId, title, type), ' +
+      'window.__orbit.getNotes(notebookId), window.__orbit.createNote(notebookId, title, type), ' +
+      'window.__orbit.openNote(noteId, notebookId, title, type), ' +
       'window.__orbit.searchNotes(query), ' +
       'window.__orbit.getMusicLibrary(), window.__orbit.playMusic(query), ' +
       'window.__orbit.pauseMusic(), window.__orbit.stopMusic(), ' +
       'window.__orbit.ipcInvoke(channel, ...args), ' +
-      'window.__orbit.writeToBasicNote(notebookId, chapterId, noteId, text, replace=false), ' +
+      'window.__orbit.writeToBasicNote(notebookId, noteId, text, replace=false), ' +
       'window.__orbit.executeNoteCommand(\'(async () => { /* code using window.__noteAgentAPI.* */ })()\').',
     parameters: {
       type: 'object',

@@ -631,7 +631,7 @@ function createPDFWindow(bookData) {
 let noteWindowsByNoteId = new Map();
 
 function createNoteWindow(noteData) {
-    const noteKey = `${noteData.notebookId}/${noteData.chapterId}/${noteData.noteId}`;
+    const noteKey = `${noteData.notebookId}/${noteData.noteId}`;
 
     // Check if window for this note is already open
     const existingWindow = noteWindowsByNoteId.get(noteKey);
@@ -1968,7 +1968,7 @@ ipcMain.handle('hash-music-file', async (event, filePath) => {
 
 // Helper to get note assets directory (Account Aware)
 const getNoteAssetsDir = (userDataPath, noteData) => {
-    return path.join(userDataPath, 'Data', currentAccount, 'notes', noteData.notebookId, noteData.chapterId, noteData.noteId, 'assets');
+    return path.join(userDataPath, 'Data', currentAccount, 'notes', noteData.notebookId, noteData.noteId, 'assets');
 };
 
 // Ensure assets directory exists

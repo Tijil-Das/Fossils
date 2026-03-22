@@ -94,7 +94,7 @@ const NoteEditor_Basic = memo(({ noteData }) => {
             fontFamily,
             modifiedAt: new Date().toISOString()
         };
-        saveNoteContentAsync(noteData.notebookId, noteData.chapterId, noteData.noteId, {
+        saveNoteContentAsync(, , {
             ...noteData,
             title,
             content
@@ -213,7 +213,7 @@ const NoteEditor_Basic = memo(({ noteData }) => {
     useEffect(() => {
         const loadContent = async () => {
             try {
-                const saved = getNoteContent(noteData.notebookId, noteData.chapterId, noteData.noteId);
+                const saved = getNoteContent(, );
                 if (saved) {
                     const initialText = saved.content?.typedText || '';
                     const initialObjects = saved.content?.objects || [];
@@ -234,7 +234,6 @@ const NoteEditor_Basic = memo(({ noteData }) => {
         // Listen for remote updates (e.g., from Agentic AI writing)
         const handleNoteUpdated = (event, data) => {
             if (data.notebookId === noteData.notebookId &&
-                data.chapterId === noteData.chapterId &&
                 data.noteId === noteData.noteId) {
 
                 if (data.replace) {
@@ -253,7 +252,7 @@ const NoteEditor_Basic = memo(({ noteData }) => {
         return () => {
             if (unsubscribe) unsubscribe();
         };
-    }, [noteData.notebookId, noteData.chapterId, noteData.noteId, record]);
+    }, [noteData.notebookId, noteData.noteId, record]);
 
     // Handle initial loading overlay dismissal
     useEffect(() => {

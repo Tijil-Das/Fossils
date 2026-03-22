@@ -5,7 +5,6 @@ import {
 } from 'lucide-react';
 import {
     getNotebooks, addNotebook, updateNotebook, deleteNotebook,
-    getChapters, addChapter, updateChapter, deleteChapter,
     getNotes, addNote, deleteNote, updateNote
 } from '../utils/store';
 import { AgentCommandBus } from '../lib/agent/AgentCommandBus';
@@ -420,8 +419,6 @@ NoteCard.displayName = 'NoteCard';
 const Notebooks = memo(() => {
     const [notebooks, setNotebooks] = useState([]);
     const [currentNotebook, setCurrentNotebook] = useState(null);
-    const [currentChapter, setCurrentChapter] = useState(null);
-    const [chapters, setChapters] = useState([]);
     const [notes, setNotes] = useState([]);
 
     // Dialog states
@@ -434,12 +431,8 @@ const Notebooks = memo(() => {
         setNotebooks(getNotebooks());
     }, []);
 
-    const loadChapters = useCallback((notebookId) => {
-        setChapters(getChapters(notebookId));
-    }, []);
-
-    const loadNotes = useCallback((notebookId, chapterId) => {
-        setNotes(getNotes(notebookId, chapterId));
+    const loadNotes = useCallback((notebookId) => {
+        setNotes(getNotes(notebookId));
     }, []);
 
     useEffect(() => {
@@ -450,23 +443,14 @@ const Notebooks = memo(() => {
     useEffect(() => {
         if (currentNotebook) {
             // eslint-disable-next-line
-            loadChapters(currentNotebook.id);
+            loadNotes(currentNotebook.id);
         }
-    }, [currentNotebook, loadChapters]);
-
-    useEffect(() => {
-        if (currentNotebook && currentChapter) {
-            // eslint-disable-next-line
-            loadNotes(currentNotebook.id, currentChapter.id);
-        }
-    }, [currentNotebook, currentChapter, loadNotes]);
-
+    }, [currentNotebook, loadNotes]);
 
     // ── Agent Command Bus ──────────────────────────────────────────────────────
     useEffect(() => {
         const handleCommand = (command) => {
             if (command.type === 'CREATE_NOTE') {
-                // 'Create note/notebook' at the top level creates a Notebook
                 const name = command.payload.title || 'New Notebook';
                 addNotebook(name);
                 loadNotebooks();
@@ -475,35 +459,29 @@ const Notebooks = memo(() => {
             }
 
             if (command.type === 'OPEN_NOTE') {
-                // Search all notebooks → chapters → notes for a matching title
+                // Search all notebooks → notes for a matching title
                 const hint = (command.payload.title || '').toLowerCase();
                 const noteId = command.payload.noteId;
                 const allNbs = getNotebooks();
                 for (const nb of allNbs) {
-                    const chs = getChapters(nb.id);
-                    for (const ch of chs) {
-                        const ns = getNotes(nb.id, ch.id);
+                        const ns = getNotes(nb.id);
                         const match = noteId
                             ? ns.find(n => n.id === noteId)
                             : ns.find(n => n.title.toLowerCase().includes(hint));
                         if (match) {
-                            // Navigate into the notebook/chapter then open the note
                             setCurrentNotebook(nb);
-                            setCurrentChapter(ch);
                             setTimeout(() => {
                                 const { ipcRenderer } = window.require('electron');
                                 ipcRenderer.invoke('open-note-window', {
                                     noteId: match.id,
-                                    chapterId: ch.id,
                                     notebookId: nb.id,
                                     title: match.title,
                                     type: match.type,
                                 });
-                                AgentCommandBus.resolveCurrentCommand(`Opened note "${match.title}" in ${nb.name} / ${ch.name}.`);
+                                AgentCommandBus.resolveCurrentCommand(`Opened note "${match.title}" in ${nb.name}.`);
                             }, 200);
                             return true;
                         }
-                    }
                 }
                 AgentCommandBus.resolveCurrentCommand(`No note found matching "${hint || noteId}".`);
                 return true;
@@ -514,18 +492,15 @@ const Notebooks = memo(() => {
                 const results = [];
                 const allNbs = getNotebooks();
                 for (const nb of allNbs) {
-                    const chs = getChapters(nb.id);
-                    for (const ch of chs) {
-                        const ns = getNotes(nb.id, ch.id);
+                        const ns = getNotes(nb.id);
                         for (const n of ns) {
                             if (n.title.toLowerCase().includes(query)) {
-                                results.push({ noteId: n.id, title: n.title, notebook: nb.name, chapter: ch.name });
+                                results.push({ noteId: n.id, title: n.title, notebook: nb.name });
                             }
                         }
-                    }
                 }
                 const summary = results.length
-                    ? `Found ${results.length} note(s): ${results.map(r => `"${r.title}" (${r.notebook}/${r.chapter})`).join(', ')}`
+                    ? `Found ${results.length} note(s): ${results.map(r => `"${r.title}" (${r.notebook})`).join(', ')}`
                     : `No notes found matching "${query}".`;
                 AgentCommandBus.resolveCurrentCommand(summary);
                 return true;
@@ -541,28 +516,20 @@ const Notebooks = memo(() => {
     // Update AgentContext with notebook state
     useEffect(() => {
         AgentContext.set('notebook', {
-            view: !currentNotebook ? 'notebooks' : !currentChapter ? 'chapters' : 'notes',
+            view: !currentNotebook ? 'notebooks' : 'notes',
             currentNotebook: currentNotebook ? { id: currentNotebook.id, name: currentNotebook.name } : null,
-            currentChapter: currentChapter ? { id: currentChapter.id, name: currentChapter.name } : null,
             notebookCount: notebooks.length,
         });
         return () => AgentContext.clear('notebook');
-    }, [currentNotebook, currentChapter, notebooks]);
+    }, [currentNotebook, notebooks]);
 
     // Navigation
     const navigateToNotebook = (notebook) => {
         setCurrentNotebook(notebook);
-        setCurrentChapter(null);
-    };
-
-    const navigateToChapter = (chapter) => {
-        setCurrentChapter(chapter);
     };
 
     const navigateBack = () => {
-        if (currentChapter) {
-            setCurrentChapter(null);
-        } else if (currentNotebook) {
+        if (currentNotebook) {
             setCurrentNotebook(null);
             loadNotebooks();
         }
@@ -573,12 +540,9 @@ const Notebooks = memo(() => {
         if (createDialog.type === 'notebook') {
             addNotebook(name);
             loadNotebooks();
-        } else if (createDialog.type === 'chapter' && currentNotebook) {
-            addChapter(currentNotebook.id, name);
-            loadChapters(currentNotebook.id);
-        } else if (createDialog.type === 'note' && currentNotebook && currentChapter) {
-            addNote(currentNotebook.id, currentChapter.id, name, noteType);
-            loadNotes(currentNotebook.id, currentChapter.id);
+        } else if (createDialog.type === 'note' && currentNotebook) {
+            addNote(currentNotebook.id, name, noteType);
+            loadNotes(currentNotebook.id);
         }
         setCreateDialog({ open: false, type: null });
     };
@@ -591,12 +555,9 @@ const Notebooks = memo(() => {
         if (type === 'notebook') {
             updateNotebook(item.id, { pinnedAt: newPinnedAt });
             loadNotebooks();
-        } else if (type === 'chapter' && currentNotebook) {
-            updateChapter(currentNotebook.id, item.id, { pinnedAt: newPinnedAt });
-            loadChapters(currentNotebook.id);
-        } else if (type === 'note' && currentNotebook && currentChapter) {
-            updateNote(currentNotebook.id, currentChapter.id, item.id, { pinnedAt: newPinnedAt });
-            loadNotes(currentNotebook.id, currentChapter.id);
+        } else if (type === 'note' && currentNotebook) {
+            updateNote(currentNotebook.id, item.id, { pinnedAt: newPinnedAt });
+            loadNotes(currentNotebook.id);
         }
     };
 
@@ -605,12 +566,9 @@ const Notebooks = memo(() => {
         if (type === 'notebook') {
             updateNotebook(item.id, { color });
             loadNotebooks();
-        } else if (type === 'chapter' && currentNotebook) {
-            updateChapter(currentNotebook.id, item.id, { color });
-            loadChapters(currentNotebook.id);
-        } else if (type === 'note' && currentNotebook && currentChapter) {
-            updateNote(currentNotebook.id, currentChapter.id, item.id, { color });
-            loadNotes(currentNotebook.id, currentChapter.id);
+        } else if (type === 'note' && currentNotebook) {
+            updateNote(currentNotebook.id, item.id, { color });
+            loadNotes(currentNotebook.id);
         }
     };
 
@@ -619,12 +577,9 @@ const Notebooks = memo(() => {
         if (editDialog.type === 'notebook') {
             updateNotebook(editDialog.id, { name: newName });
             loadNotebooks();
-        } else if (editDialog.type === 'chapter' && currentNotebook) {
-            updateChapter(currentNotebook.id, editDialog.id, { name: newName });
-            loadChapters(currentNotebook.id);
-        } else if (editDialog.type === 'note' && currentNotebook && currentChapter) {
-            updateNote(currentNotebook.id, currentChapter.id, editDialog.id, { title: newName });
-            loadNotes(currentNotebook.id, currentChapter.id);
+        } else if (editDialog.type === 'note' && currentNotebook) {
+            updateNote(currentNotebook.id, editDialog.id, { title: newName });
+            loadNotes(currentNotebook.id);
         }
         setEditDialog({ open: false, type: null, id: null, value: '' });
     };
@@ -634,12 +589,9 @@ const Notebooks = memo(() => {
         if (deleteDialog.type === 'notebook') {
             deleteNotebook(deleteDialog.id);
             loadNotebooks();
-        } else if (deleteDialog.type === 'chapter' && currentNotebook) {
-            deleteChapter(currentNotebook.id, deleteDialog.id);
-            loadChapters(currentNotebook.id);
-        } else if (deleteDialog.type === 'note' && currentNotebook && currentChapter) {
-            deleteNote(currentNotebook.id, currentChapter.id, deleteDialog.id);
-            loadNotes(currentNotebook.id, currentChapter.id);
+        } else if (deleteDialog.type === 'note' && currentNotebook) {
+            deleteNote(currentNotebook.id, deleteDialog.id);
+            loadNotes(currentNotebook.id);
         }
         setDeleteDialog({ open: false, type: null, id: null, name: '' });
     };
@@ -649,7 +601,6 @@ const Notebooks = memo(() => {
         const { ipcRenderer } = window.require('electron');
         ipcRenderer.invoke('open-note-window', {
             noteId: note.id,
-            chapterId: currentChapter.id,
             notebookId: currentNotebook.id,
             title: note.title,
             type: note.type
@@ -666,7 +617,7 @@ const Notebooks = memo(() => {
     const renderBreadcrumb = () => (
         <div className="flex items-center gap-2 text-sm mb-6">
             <button
-                onClick={() => { setCurrentNotebook(null); setCurrentChapter(null); loadNotebooks(); }}
+                onClick={() => { setCurrentNotebook(null); loadNotebooks(); }}
                 className={`hover:text-white transition-colors ${!currentNotebook ? 'text-white font-medium' : 'text-zinc-400'}`}
             >
                 Notebooks
@@ -674,18 +625,7 @@ const Notebooks = memo(() => {
             {currentNotebook && (
                 <>
                     <ChevronRight size={16} className="text-zinc-600" />
-                    <button
-                        onClick={() => setCurrentChapter(null)}
-                        className={`hover:text-white transition-colors ${!currentChapter ? 'text-white font-medium' : 'text-zinc-400'}`}
-                    >
-                        {currentNotebook.name}
-                    </button>
-                </>
-            )}
-            {currentChapter && (
-                <>
-                    <ChevronRight size={16} className="text-zinc-600" />
-                    <span className="text-white font-medium">{currentChapter.name}</span>
+                    <span className="text-white font-medium">{currentNotebook.name}</span>
                 </>
             )}
         </div>
@@ -717,7 +657,7 @@ const Notebooks = memo(() => {
                             key={nb.id}
                             icon={Folder}
                             title={nb.name}
-                            subtitle={`${nb.chapters?.length || 0} chapters · Modified ${formatDate(nb.modifiedAt)}`}
+                            subtitle={`${nb.notes ? nb.notes.length : 0} notes · Modified ${formatDate(nb.modifiedAt)}`}
                             onClick={() => navigateToNotebook(nb)}
                             onEdit={() => setEditDialog({ open: true, type: 'notebook', id: nb.id, value: nb.name })}
                             onDelete={() => setDeleteDialog({ open: true, type: 'notebook', id: nb.id, name: nb.name })}
@@ -725,55 +665,6 @@ const Notebooks = memo(() => {
                             onColor={(c) => handleColor('notebook', nb, c)}
                             color={nb.color || 'blue'}
                             isPinned={!!nb.pinnedAt}
-                        />
-                    ))}
-                </div>
-            )}
-        </>
-    );
-
-    // Render chapters list
-    const renderChapters = () => (
-        <>
-            <div className="flex items-center justify-between mb-6">
-                <div className="flex items-center gap-3">
-                    <button
-                        onClick={navigateBack}
-                        className="p-2 rounded-lg hover:bg-zinc-800 transition-colors"
-                    >
-                        <ArrowLeft size={20} />
-                    </button>
-                    <h1 className="text-2xl font-bold">{currentNotebook.name}</h1>
-                </div>
-                <button
-                    onClick={() => setCreateDialog({ open: true, type: 'chapter' })}
-                    className="flex items-center gap-2 px-4 py-2 bg-purple-600 hover:bg-purple-500 rounded-lg transition-colors"
-                >
-                    <Plus size={18} /> New Chapter
-                </button>
-            </div>
-
-            {chapters.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-20 text-zinc-500">
-                    <Folder size={64} className="mb-4 opacity-50" />
-                    <p className="text-lg">No chapters yet</p>
-                    <p className="text-sm mt-1">Create your first chapter in this notebook</p>
-                </div>
-            ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {chapters.map((ch) => (
-                        <ItemCard
-                            key={ch.id}
-                            icon={Folder}
-                            title={ch.name}
-                            subtitle={`${ch.notes?.length || 0} notes · Modified ${formatDate(ch.modifiedAt)}`}
-                            onClick={() => navigateToChapter(ch)}
-                            onEdit={() => setEditDialog({ open: true, type: 'chapter', id: ch.id, value: ch.name })}
-                            onDelete={() => setDeleteDialog({ open: true, type: 'chapter', id: ch.id, name: ch.name })}
-                            onPin={() => handlePin('chapter', ch)}
-                            onColor={(c) => handleColor('chapter', ch, c)}
-                            color={ch.color || 'purple'}
-                            isPinned={!!ch.pinnedAt}
                         />
                     ))}
                 </div>
@@ -793,8 +684,7 @@ const Notebooks = memo(() => {
                         <ArrowLeft size={20} />
                     </button>
                     <div>
-                        <h1 className="text-2xl font-bold">{currentChapter.name}</h1>
-                        <p className="text-sm text-zinc-500">{currentNotebook.name}</p>
+                        <h1 className="text-2xl font-bold">{currentNotebook.name}</h1>
                     </div>
                 </div>
                 <button
@@ -809,7 +699,7 @@ const Notebooks = memo(() => {
                 <div className="flex flex-col items-center justify-center py-20 text-zinc-500">
                     <FileText size={64} className="mb-4 opacity-50" />
                     <p className="text-lg">No notes yet</p>
-                    <p className="text-sm mt-1">Create your first note in this chapter</p>
+                    <p className="text-sm mt-1">Create your first note in this notebook</p>
                 </div>
             ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -837,14 +727,13 @@ const Notebooks = memo(() => {
             {renderBreadcrumb()}
 
             {!currentNotebook && renderNotebooks()}
-            {currentNotebook && !currentChapter && renderChapters()}
-            {currentNotebook && currentChapter && renderNotes()}
+            {currentNotebook && renderNotes()}
 
             {/* Create Dialog */}
             <Dialog
                 isOpen={createDialog.open}
                 type={createDialog.type}
-                title={`Create New ${createDialog.type === 'notebook' ? 'Notebook' : createDialog.type === 'chapter' ? 'Chapter' : 'Note'}`}
+                title={`Create New ${createDialog.type === 'notebook' ? 'Notebook' : 'Note'}`}
                 placeholder={`Enter ${createDialog.type} name...`}
                 onConfirm={handleCreate}
                 onCancel={() => setCreateDialog({ open: false, type: null })}
@@ -868,7 +757,6 @@ const Notebooks = memo(() => {
                 onConfirm={handleDelete}
                 onCancel={() => setDeleteDialog({ open: false, type: null, id: null, name: '' })}
             />
-
 
         </div >
     );

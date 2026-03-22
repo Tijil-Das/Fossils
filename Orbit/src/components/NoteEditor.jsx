@@ -337,9 +337,9 @@ const NoteEditor = memo(({ noteData, onClose }) => {
     // If we are given initial data via props (from URL params), it might be STALE if usage continued in another window.
     // We must try to fetch the LATEST content from disk immediately on mount to be safe.
     useEffect(() => {
-        if (noteData?.id && noteData?.notebookId && noteData?.chapterId) {
+        if (noteData?.id && noteData?.notebookId) {
             try {
-                const freshContent = getNoteContent(noteData.notebookId, noteData.chapterId, noteData.id);
+                const freshContent = getNoteContent(, );
                 if (freshContent && freshContent.content && Array.isArray(freshContent.content.objects)) {
                     console.log('[NoteEditor] Rehydrated fresh content from disk:', freshContent.content.objects.length, 'objects');
                     setNoteContent(freshContent); // Ensure noteContent is updated as well
@@ -436,7 +436,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
 
     const handleTitleSave = () => {
         if (editableTitle.trim() && editableTitle !== noteData.title) {
-            updateNote(noteData.notebookId, noteData.chapterId, noteId, { title: editableTitle.trim() });
+            updateNote(noteData.notebookId, noteId, { title: editableTitle.trim() });
         }
         setIsEditingTitle(false);
     };
@@ -584,10 +584,9 @@ const NoteEditor = memo(({ noteData, onClose }) => {
         if (!currentNoteData) return;
 
         const notebookId = currentNoteData.notebookId;
-        const chapterId = currentNoteData.chapterId;
         const noteId = currentNoteData.noteId || currentNoteData.id;
 
-        if (!notebookId || !chapterId || !noteId) return;
+        if (!notebookId || !noteId) return;
 
         const contentToSave = {
             ...(noteContentRef.current || {}),
@@ -627,9 +626,9 @@ const NoteEditor = memo(({ noteData, onClose }) => {
         };
 
         if (isSync) {
-            saveNoteContent(notebookId, chapterId, noteId, contentToSave);
+            saveNoteContent(, , contentToSave);
         } else {
-            saveNoteContentAsync(notebookId, chapterId, noteId, contentToSave);
+            saveNoteContentAsync(, , contentToSave);
         }
 
         if (force) {
@@ -669,10 +668,9 @@ const NoteEditor = memo(({ noteData, onClose }) => {
             if (!currentNoteData) return;
 
             const notebookId = currentNoteData.notebookId;
-            const chapterId = currentNoteData.chapterId;
             const noteId = currentNoteData.noteId || currentNoteData.id;
 
-            if (notebookId && chapterId && noteId) {
+            if (notebookId && noteId) {
                 try {
                     // Construction of final payload using ONLY Ref-based values for window-close safety
                     const finalSaveData = {
@@ -712,7 +710,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
                         modifiedAt: new Date().toISOString()
                     };
 
-                    saveNoteContent(notebookId, chapterId, noteId, finalSaveData);
+                    saveNoteContent(, , finalSaveData);
                     console.log('[NoteEditor] Final synchronous save completed successfully');
                 } catch (e) {
                     console.error('[NoteEditor] Final Save Failed:', e);
@@ -1154,7 +1152,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
     // Save Snapshots (Debounced via Store logic or Direct)
     useEffect(() => {
         if (noteId && snapshots) {
-            saveNoteSnapshots(noteData.notebookId, noteData.chapterId, noteId, snapshots);
+            saveNoteSnapshots(, , snapshots);
         }
     }, [snapshots, noteId, noteData]);
 
@@ -1934,7 +1932,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
         // which triggered a full reload of stale data from disk on every zoom step.
 
         try {
-            const content = getNoteContent(noteData.notebookId, noteData.chapterId, noteData.noteId);
+            const content = getNoteContent(, );
             if (content) {
                 isJustLoadedRef.current = true; // Signal that we are loading data
                 setNoteContent(content);
@@ -10069,7 +10067,7 @@ const NoteEditor = memo(({ noteData, onClose }) => {
 
         // Auto-save before close
         if (noteContent && noteData) {
-            saveNoteContent(noteData.notebookId, noteData.chapterId, noteData.noteId, {
+            saveNoteContent(, , {
                 ...noteContent,
                 backgroundColor,
                 fontSize,
@@ -10102,17 +10100,16 @@ const NoteEditor = memo(({ noteData, onClose }) => {
 
         // --- EXPLICIT CLEANUP TRIGGER (Fix for unreliable beforeunload) ---
         try {
-            if (noteData && noteData.notebookId && noteData.chapterId && noteData.id) {
-                const { notebookId, chapterId, id: noteId } = noteData;
+            if (noteData && noteData.notebookId && noteData.id) {
+                const { notebookId, id: noteId } = noteData;
 
                 try {
                     // FORCE STRING IDs to prevent "path" type errors
                     const cleanNid = String(notebookId);
-                    const cleanCid = String(chapterId);
                     const cleanNoteId = String(noteId);
 
                     // Safe retrieval of Note Directory
-                    const noteDir = getNoteDir(cleanNid, cleanCid, cleanNoteId);
+                    const noteDir = getNoteDir(cleanNid, cleanNoteId);
 
                     if (noteDir) {
                         // Calculate used assets (source of truth)
