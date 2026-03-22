@@ -974,11 +974,20 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
         entry.titleExtracted = true;
         entry.title = title;
 
-        // Strip the JSON block (and any surrounding ``` fences or trailing ---)
-        const before = fullResponse.slice(0, match.index).replace(/\n*---\s*$/, '').trimEnd();
-        const after  = fullResponse.slice(match.index + match[0].length).trimStart();
-        const cleaned = before + (after ? '\n\n' + after : '');
+        // Clean response: find our separator "\n---" before the match and strip from there to the end.
+        // This removes the separator itself, any conversational filler ("Here is your title:"),
+        // the JSON block, AND any trailing text the model might have appended.
+        let cutIndex = match.index;
+        const lastSep = fullResponse.lastIndexOf('\n---', match.index);
+        
+        // Only strip from separator if it's reasonably close to the title block (within 500 chars)
+        // to avoid accidentally cutting off a real markdown horizontal rule from earlier.
+        if (lastSep !== -1 && (match.index - lastSep) < 500) {
+            cutIndex = lastSep;
+        }
 
+        const cleaned = fullResponse.slice(0, cutIndex).trim();
+        
         saveCurrentSession(sessionId, tokenCount, title);
         sendFn('gemini-session-title-update', { sessionId, title });
         return cleaned;
