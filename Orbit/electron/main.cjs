@@ -36,7 +36,7 @@ const keyManager = require('./keyManager.cjs');
 const googleAuth = require('./googleAuth.cjs');
 const dbModule = require('./db.cjs');
 const accPwd = require('./accountPassword.cjs');
-const crossAccountChat = require('./crossAccountChat.cjs');
+
 
 const isDev = process.env.NODE_ENV === 'development';
 
@@ -744,7 +744,7 @@ app.whenReady().then(async () => {
     googleAuth.init(getAccount);
     dbModule.init(getAccount);
     initGeminiChat(getAccount);
-    crossAccountChat.init(getAccount, getOrCreateAccountId, accPwd);
+
     // Migrate any legacy global data to the current account's folder (once)
     keyManager.migrateLegacyKey().catch(() => { });
     googleAuth.migrateLegacyTokens();
@@ -899,105 +899,7 @@ app.whenReady().then(async () => {
         return results;
     });
 
-    // ── Cross-account chat inclusion ──────────────────────────────────────────────
 
-    /** List other accounts that have chat history, with password status */
-    ipcMain.handle('list-accounts-for-chat-history', async () => {
-        const known = getKnownAccounts();
-        const current = getAccount();
-        return crossAccountChat.listAccountsWithChats(known, current);
-    });
-
-    /** Get current account's cross-account chat preferences, enriched with live unlock status */
-    ipcMain.handle('get-cross-account-chat-prefs', async () => {
-        const current = getAccount();
-        const prefs = crossAccountChat.getPrefs(current);
-
-        // Enrich each included account with current unlock status
-        const enriched = [];
-        for (const entry of (prefs.includedAccounts || [])) {
-            const status = await crossAccountChat.checkUnlockStatus(entry.accountName);
-            enriched.push({ ...entry, unlockStatus: status });
-        }
-
-        return { ...prefs, includedAccounts: enriched };
-    });
-
-    /** Save current account's cross-account chat preferences */
-    ipcMain.handle('set-cross-account-chat-prefs', async (_, { includedAccounts }) => {
-        const current = getAccount();
-        return crossAccountChat.setPrefs(current, { includedAccounts: includedAccounts || [] });
-    });
-
-    /** Verify password and unlock a target account for cross-account chat access */
-    ipcMain.handle('unlock-account-for-chat', async (_, { accountName, password }) => {
-        return crossAccountChat.unlockAccount(accountName, password || null);
-    });
-
-    /** List sessions from another account's DB (requires that account to be unlocked) */
-    ipcMain.handle('list-sessions-for-account', async (_, { accountName }) => {
-        const status = await crossAccountChat.checkUnlockStatus(accountName);
-        if (status === 'locked') return { success: false, error: 'locked', passwordChanged: false };
-        if (status === 'password_changed') return { success: false, error: 'locked', passwordChanged: true };
-
-        const sessions = crossAccountChat.listSessionsForAccount(accountName);
-        if (!sessions) return { success: false, error: 'No chat history found for this account' };
-        return { success: true, sessions };
-    });
-
-    /** Load a specific session from another account's DB */
-    ipcMain.handle('load-session-for-account', async (_, { accountName, sessionId }) => {
-        const status = await crossAccountChat.checkUnlockStatus(accountName);
-        if (status === 'locked') return { success: false, error: 'locked', passwordChanged: false };
-        if (status === 'password_changed') return { success: false, error: 'locked', passwordChanged: true };
-
-        const loaded = crossAccountChat.loadSessionForAccount(accountName, sessionId);
-        if (!loaded) return { success: false, error: 'Session not found' };
-
-        const { session, history } = loaded;
-        return {
-            success: true,
-            history: history.map(msg => ({
-                role: msg.role,
-                parts: msg.parts.map(p => {
-                    if (p.text !== undefined) return { text: p.text };
-                    if (p.inline_data) return { inline_data: { mime_type: p.inline_data.mime_type, data: p.inline_data.data } };
-                    return p;
-                })
-            })),
-            model: session.model,
-            title: session.title,
-            tokenCount: session.token_count || 0,
-            ownerAccount: accountName,
-        };
-    });
-
-    /** Save a session back to another account's DB (used when continuing a cross-account chat) */
-    ipcMain.handle('save-session-for-account', async (_, { accountName, sessionMeta, history }) => {
-        const status = await crossAccountChat.checkUnlockStatus(accountName);
-        if (status !== 'unlocked') return { success: false, error: 'Account is locked' };
-
-        const ok = crossAccountChat.saveSessionForAccount(accountName, sessionMeta, history);
-        return { success: ok };
-    });
-
-    /** Delete a session from another account's DB */
-    ipcMain.handle('delete-session-for-account', async (_, { accountName, sessionId }) => {
-        const status = await crossAccountChat.checkUnlockStatus(accountName);
-        if (status !== 'unlocked') return { success: false, error: 'Account is locked' };
-
-        const ok = crossAccountChat.deleteSessionForAccount(accountName, sessionId);
-        return { success: ok };
-    });
-
-    /** Rename a session from another account's DB */
-    ipcMain.handle('rename-session-for-account', async (_, { accountName, sessionId, title }) => {
-        const status = await crossAccountChat.checkUnlockStatus(accountName);
-        if (status !== 'unlocked') return { success: false, error: 'Account is locked' };
-
-        const ok = crossAccountChat.renameSessionForAccount(accountName, sessionId, title);
-        return { success: ok };
-    });
 
     ipcMain.handle('copy-google-auth-to-current', async (_, { fromAccount, password }) => {
         const id = getOrCreateAccountId(fromAccount);

@@ -1647,11 +1647,13 @@ const Settings = () => {
                                                             setAiThemeConfig(defaultAiTheme);
                                                             setAiTheme(defaultAiTheme);
                                                             window.location.reload();
-                                                        }} 
-                                                        className="px-6 py-2 bg-red-600/20 hover:bg-red-600 text-red-500 hover:text-white border border-red-500/20 rounded-lg transition-colors flex items-center gap-6 text-sm font-medium w-full justify-center overflow-visible"
+                                                        }}
+                                                        className="px-4 py-2 bg-red-600/20 hover:bg-red-600 text-red-500 hover:text-white border border-red-500/20 rounded-lg transition-colors flex items-center gap-3 text-sm font-medium w-full justify-center overflow-visible"
                                                     >
-                                                        <RefreshCw size={16} strokeWidth={2.5} className="transform scale-[2.2]" />
-                                                        Reset AI Chat Theme to Defaults and Reload
+                                                        <RefreshCw size={16} strokeWidth={2.5} className="transform scale-[1.25]" />
+                                                        <span className="text-center leading-tight text-[11px]">
+                                                            Reset AI Chat Theme<br />to Defaults & Reload
+                                                        </span>
                                                     </button>
                                                 </div>
                                             </div>

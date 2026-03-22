@@ -6,7 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import SyntaxHighlighter from 'react-syntax-highlighter';
 import { vs2015 as vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/hljs';
 import 'katex/dist/katex.min.css';
-import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, ChevronUp, Copy, MessageCircleQuestion, Settings } from 'lucide-react';
+import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, ChevronUp, Copy, MessageCircleQuestion, Settings } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { getCustomModels, getModelChangeAction, getAiTheme } from '../utils/store';
@@ -363,11 +363,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const [expandedSessionId, setExpandedSessionId] = useState(null);
 
     // Cross-account chat inclusion
-    const [otherAccounts, setOtherAccounts] = useState([]); // [{ accountName, hasPassword }]
-    const [includedAccounts, setIncludedAccounts] = useState([]); // [{ accountName, unlockStatus }]
-    const [crossSessions, setCrossSessions] = useState({}); // { [accountName]: [session, ...] }
-    const [showOtherAccounts, setShowOtherAccounts] = useState(false);
-    const [activeOwnerAccount, setActiveOwnerAccount] = useState(null); // null = current account
+
     // Per-account password prompt state (inline in history panel)
     const [crossPwdTarget, setCrossPwdTarget] = useState(null); // accountName being unlocked
     const [crossPwdInput, setCrossPwdInput] = useState('');
@@ -402,7 +398,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const settingsDropdownRef = useRef(null);
     const settingsCogRef = useRef(null);
     const logoRef = useRef(null);
-    const activeOwnerAccountRef = useRef(null); // kept in sync with activeOwnerAccount for IPC closures
+
     const activeSessionIdRef = useRef(null);     // kept in sync with activeSessionId
     // Deferred live-counting: skip API call until the user completes their
     // first exchange in the resumed session.
@@ -545,39 +541,8 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
 
 
     // Keep refs in sync so IPC listeners can access latest values without stale closures
-    useEffect(() => { activeOwnerAccountRef.current = activeOwnerAccount; }, [activeOwnerAccount]);
+
     useEffect(() => { activeSessionIdRef.current = activeSessionId; }, [activeSessionId]);
-
-    // After each reply completes: if a cross-account session is active, save back to that account's DB
-    useEffect(() => {
-        if (isStreaming) return; // still streaming
-        const ownerAccount = activeOwnerAccountRef.current;
-        const sessionId = activeSessionIdRef.current;
-        if (!ownerAccount || !sessionId || !window.electron) return;
-
-        // Fetch the full history from the backend (it's authoritative)
-        window.electron.invoke('get-gemini-history').then(history => {
-            if (!history?.length) return;
-            // Build session meta from what we know
-            const firstUser = history.find(m => m.role === 'user');
-            const titleText = firstUser?.parts?.find(p => p.text)?.text || 'Untitled chat';
-            const title = titleText.length > 60 ? titleText.slice(0, 57) + '\u2026' : titleText;
-            const msgCount = history.filter(m => m.role === 'user').length;
-            const now = new Date().toISOString();
-            const sessionMeta = {
-                id: sessionId,
-                title,
-                model: activeModel,
-                createdAt: now, // backend will use existing if session already exists
-                updatedAt: now,
-                tokenCount: tokenCount || 0,
-                messageCount: msgCount,
-                contextWindow: modelLimit || 1000000,
-            };
-            window.electron.invoke('save-session-for-account', { accountName: ownerAccount, sessionMeta, history }).catch(() => {});
-        }).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isStreaming]);
 
     // IPC listeners
     useEffect(() => {
@@ -888,38 +853,12 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const loadSessions = async () => {
         const sessions = await window.electron.invoke('list-chat-sessions');
         setChatSessions(sessions || []);
-
-        if (!window.electron) return;
-
-        // Load other accounts with chats
-        const accounts = await window.electron.invoke('list-accounts-for-chat-history').catch(() => []);
-        setOtherAccounts(accounts || []);
-
-        // Load saved prefs (which accounts are included + their unlock status)
-        const prefsResult = await window.electron.invoke('get-cross-account-chat-prefs').catch(() => ({ includedAccounts: [] }));
-        const included = prefsResult?.includedAccounts || [];
-        setIncludedAccounts(included);
-
-        // For each included+unlocked account, load their sessions
-        const newCrossSessions = {};
-        for (const entry of included) {
-            if (entry.unlockStatus === 'unlocked') {
-                const res = await window.electron.invoke('list-sessions-for-account', { accountName: entry.accountName }).catch(() => null);
-                if (res?.success) newCrossSessions[entry.accountName] = res.sessions;
-            }
-        }
-        setCrossSessions(newCrossSessions);
     };
 
-    const handleLoadSession = async (sessionId, ownerAccount = null) => {
+    const handleLoadSession = async (sessionId) => {
         setEditingIndex(null); setEditDraft(''); setSelectionTooltip(null);
 
-        let result;
-        if (ownerAccount) {
-            result = await window.electron.invoke('load-session-for-account', { accountName: ownerAccount, sessionId });
-        } else {
-            result = await window.electron.invoke('load-chat-session', sessionId);
-        }
+        const result = await window.electron.invoke('load-chat-session', sessionId);
         if (!result.success) return;
 
         const msgs = result.history.map(h => ({
@@ -930,7 +869,6 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         }));
         setMessages(msgs);
         setActiveSessionId(sessionId);
-        setActiveOwnerAccount(ownerAccount || null);
         setError(null); setPrimingProgress(null); setStreamStartTime(null); setInContextCount(null); setAgentLogs([]);
         setShowHistory(false); setExpandedSessionId(null);
         setTokenCount(result.tokenCount || 0);
@@ -940,33 +878,22 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         if (m) setModelLimit(m.inputTokenLimit);
     };
 
-    const handleDeleteSession = async (e, sessionId, ownerAccount = null) => {
+    const handleDeleteSession = async (e, sessionId) => {
         e.stopPropagation();
-        const confirmed = await window.electron.invoke('confirm-delete-session', { accountName: ownerAccount });
+        const confirmed = await window.electron.invoke('confirm-delete-session', { accountName: null });
         if (!confirmed) return;
-        if (ownerAccount) {
-            await window.electron.invoke('delete-session-for-account', { accountName: ownerAccount, sessionId });
-            setCrossSessions(prev => ({
-                ...prev,
-                [ownerAccount]: (prev[ownerAccount] || []).filter(s => s.id !== sessionId)
-            }));
-        } else {
-            await window.electron.invoke('delete-chat-session', sessionId);
-            setChatSessions(prev => prev.filter(s => s.id !== sessionId));
-        }
+        await window.electron.invoke('delete-chat-session', sessionId);
+        setChatSessions(prev => prev.filter(s => s.id !== sessionId));
         if (activeSessionId === sessionId) {
-            setMessages([]); setActiveSessionId(null); setActiveOwnerAccount(null);
+            setMessages([]); setActiveSessionId(null);
         }
     };
 
-    const activeSessionTitle = chatSessions.find(s => s.id === activeSessionId)?.title 
-        || (activeOwnerAccount && crossSessions[activeOwnerAccount]?.find(s => s.id === activeSessionId)?.title)
-        || 'New Chat';
+    const activeSessionTitle = chatSessions.find(s => s.id === activeSessionId)?.title || 'New Chat';
 
     // ---- History Filtering & Grouping UI logic ----
     const allSessionsComp = [
-        ...chatSessions.map(s => ({ ...s, ownerAccount: null })),
-        ...Object.entries(crossSessions).flatMap(([acc, sess]) => sess.map(s => ({ ...s, ownerAccount: acc })))
+        ...chatSessions.map(s => ({ ...s, ownerAccount: null }))
     ].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
 
     const filteredSessions = allSessionsComp.filter(s => 
@@ -1009,7 +936,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         } else if (e.key === 'Enter') {
             if (focusedIndex >= 0 && focusedIndex < filteredSessions.length) {
                 const s = filteredSessions[focusedIndex];
-                handleLoadSession(s.id, s.ownerAccount);
+                handleLoadSession(s.id);
             }
         } else if (e.key === 'Escape') {
             setShowHistory(false);
@@ -1028,94 +955,22 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         }
         await window.electron.invoke('rename-chat-session', { sessionId: activeSessionId, title: titleDraft.trim() });
         setIsEditingTitle(false);
-        if (activeOwnerAccount) {
-            setCrossSessions(prev => {
-                const acctSessions = prev[activeOwnerAccount];
-                if (!acctSessions) return prev;
-                return {
-                    ...prev,
-                    [activeOwnerAccount]: acctSessions.map(s => s.id === activeSessionId ? { ...s, title: titleDraft.trim() } : s)
-                };
-            });
-        } else {
-            setChatSessions(prev => prev.map(s => s.id === activeSessionId ? { ...s, title: titleDraft.trim() } : s));
-        }
+        setChatSessions(prev => prev.map(s => s.id === activeSessionId ? { ...s, title: titleDraft.trim() } : s));
         loadSessions();
     };
 
-    const handleSidebarRenameSubmit = async (sessionId, accountName) => {
+    const handleSidebarRenameSubmit = async (sessionId) => {
         if (!sidebarTitleDraft.trim() || !sessionId) {
             setEditingSidebarId(null);
             return;
         }
-        if (accountName) {
-            await window.electron.invoke('rename-session-for-account', { accountName, sessionId, title: sidebarTitleDraft.trim() });
-            setCrossSessions(prev => {
-                const acctSessions = prev[accountName];
-                if (!acctSessions) return prev;
-                return {
-                    ...prev,
-                    [accountName]: acctSessions.map(s => s.id === sessionId ? { ...s, title: sidebarTitleDraft.trim() } : s)
-                };
-            });
-        } else {
-            await window.electron.invoke('rename-chat-session', { sessionId, title: sidebarTitleDraft.trim() });
-            setChatSessions(prev => prev.map(s => s.id === sessionId ? { ...s, title: sidebarTitleDraft.trim() } : s));
-        }
+        await window.electron.invoke('rename-chat-session', { sessionId, title: sidebarTitleDraft.trim() });
+        setChatSessions(prev => prev.map(s => s.id === sessionId ? { ...s, title: sidebarTitleDraft.trim() } : s));
         setEditingSidebarId(null);
         loadSessions();
     };
 
-    const handleToggleIncludeAccount = async (accountName, hasPassword, currentlyIncluded) => {
-        if (currentlyIncluded) {
-            // Remove from included list
-            const newIncluded = includedAccounts.filter(e => e.accountName !== accountName);
-            setIncludedAccounts(newIncluded);
-            setCrossSessions(prev => { const n = { ...prev }; delete n[accountName]; return n; });
-            await window.electron.invoke('set-cross-account-chat-prefs', { includedAccounts: newIncluded });
-        } else {
-            // Need to unlock first if not already
-            const entry = includedAccounts.find(e => e.accountName === accountName);
-            const status = entry?.unlockStatus;
-            if (!status || status === 'locked' || status === 'password_changed') {
-                if (hasPassword) {
-                    // Show inline password prompt
-                    setCrossPwdTarget(accountName);
-                    setCrossPwdInput('');
-                    setCrossPwdError('');
-                    setShowCrossPwd(false);
-                    return; // wait for password submission
-                } else {
-                    // No password — unlock immediately
-                    await window.electron.invoke('unlock-account-for-chat', { accountName, password: null });
-                }
-            }
-            // Load sessions and add to included
-            const res = await window.electron.invoke('list-sessions-for-account', { accountName });
-            if (res?.success) setCrossSessions(prev => ({ ...prev, [accountName]: res.sessions }));
-            const newEntry = { accountName, unlockStatus: 'unlocked' };
-            const newIncluded = [...includedAccounts.filter(e => e.accountName !== accountName), newEntry];
-            setIncludedAccounts(newIncluded);
-            await window.electron.invoke('set-cross-account-chat-prefs', { includedAccounts: newIncluded });
-        }
-    };
 
-    const handleCrossPwdSubmit = async () => {
-        if (!crossPwdTarget) return;
-        setCrossPwdLoading(true); setCrossPwdError('');
-        const res = await window.electron.invoke('unlock-account-for-chat', { accountName: crossPwdTarget, password: crossPwdInput });
-        setCrossPwdLoading(false);
-        if (!res.success) { setCrossPwdError(res.error || 'Incorrect password'); return; }
-
-        // Load sessions and save prefs
-        const sessRes = await window.electron.invoke('list-sessions-for-account', { accountName: crossPwdTarget });
-        if (sessRes?.success) setCrossSessions(prev => ({ ...prev, [crossPwdTarget]: sessRes.sessions }));
-        const newEntry = { accountName: crossPwdTarget, unlockStatus: 'unlocked' };
-        const newIncluded = [...includedAccounts.filter(e => e.accountName !== crossPwdTarget), newEntry];
-        setIncludedAccounts(newIncluded);
-        await window.electron.invoke('set-cross-account-chat-prefs', { includedAccounts: newIncluded });
-        setCrossPwdTarget(null); setCrossPwdInput('');
-    };
 
     function formatSessionDate(iso) {
         const d = new Date(iso);
@@ -1365,11 +1220,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                         )}
                         <p className="text-white/40 text-[11px] cursor-default leading-tight">Orbit AI Assistant</p>
                     </div>
-                    {activeOwnerAccount && (
-                        <span className="ml-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/20 flex-none">
-                            {activeOwnerAccount}
-                        </span>
-                    )}
+
                 </div>
 
                 <div className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' }}>
@@ -1490,14 +1341,14 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                         <h3 className="px-5 text-[10px] font-bold text-white/20 uppercase tracking-widest mb-3">{label}</h3>
                                         <div className="space-y-0.5">
                                             {sessions.map(s => {
-                                                const globalIdx = filteredSessions.findIndex(fs => fs.id === s.id && fs.ownerAccount === s.ownerAccount);
+                                                const globalIdx = filteredSessions.findIndex(fs => fs.id === s.id);
                                                 const isFocused = focusedIndex === globalIdx;
-                                                const isActive = activeSessionId === s.id && activeOwnerAccount === s.ownerAccount;
+                                                const isActive = activeSessionId === s.id;
                                                 
                                                 return (
                                                     <div
-                                                        key={`${s.ownerAccount || 'me'}-${s.id}`}
-                                                        onClick={() => handleLoadSession(s.id, s.ownerAccount)}
+                                                        key={s.id}
+                                                        onClick={() => handleLoadSession(s.id)}
                                                         className={cn(
                                                             "mx-6 px-4 py-3 rounded-2xl text-left flex items-start gap-3 transition-all cursor-pointer group",
                                                             isActive ? "bg-blue-600/10 border-blue-500/20 shadow-[inset_0_0_0_1px_rgba(59,130,246,0.2)]" : "hover:bg-white/5",
@@ -1514,7 +1365,6 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                                             <div className="flex items-center flex-nowrap gap-x-4 mt-0.5">
                                                                 <p className="text-[11px] text-white/30 whitespace-nowrap">
                                                                     {formatSessionDate(s.updatedAt)} • {s.messageCount} {s.messageCount === 1 ? 'message' : 'messages'}
-                                                                    {s.ownerAccount && ` • ${s.ownerAccount}`}
                                                                 </p>
                                                                 {s.lastUserMessage && (
                                                                     <button 
@@ -1540,7 +1390,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                                                 <Pencil size={13} />
                                                             </button>
                                                             <button 
-                                                                onClick={(e) => handleDeleteSession(e, s.id, s.ownerAccount)}
+                                                                onClick={(e) => handleDeleteSession(e, s.id)}
                                                                 className="p-1.5 rounded-lg text-white/30 hover:text-red-400 hover:bg-red-500/10"
                                                             >
                                                                 <Trash2 size={13} />
