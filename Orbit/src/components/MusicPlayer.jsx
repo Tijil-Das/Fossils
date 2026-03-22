@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, memo, useCallback } from 'react';
 import {
     Play, Pause, SkipBack, SkipForward, Volume2, VolumeX,
     Repeat, Repeat1, Shuffle, ChevronDown, Clock, ListMusic,
-    Trash2, Save, GripVertical, Rewind, FastForward, Timer, Activity
+    Trash2, Save, GripVertical, Rewind, FastForward, Timer
 } from 'lucide-react';
 import { useMusic } from '../contexts/MusicContext';
 import { getMusicLibrary, createPlaylist, addToPlaylist } from '../utils/store';
@@ -71,9 +71,7 @@ const MusicPlayer = memo(({ onClose }) => {
         removeFromQueue,
         clearQueue,
         jumpToQueueIndex,
-        setSleepTimer,
-        normalizationEnabled,
-        setNormalizationEnabled
+        setSleepTimer
     } = useMusic();
 
     const [showQueue, setShowQueue] = useState(true);
@@ -300,15 +298,6 @@ const MusicPlayer = memo(({ onClose }) => {
 
                     {/* Secondary Controls */}
                     <div className="flex items-center gap-6">
-                        {/* Normalization Toggle */}
-                        <button
-                            onClick={() => setNormalizationEnabled(!normalizationEnabled)}
-                            className={`p-2 rounded-full transition-colors flex items-center justify-center ${normalizationEnabled ? 'text-primary' : 'text-zinc-400 hover:text-white'}`}
-                            title={normalizationEnabled ? 'Equalizer On (Loudness Normalization)' : 'Equalizer Off'}
-                            aria-label="Toggle Volume Equalization"
-                        >
-                            <Activity size={20} />
-                        </button>
 
                         {/* Volume */}
                         <div className="flex items-center gap-2">

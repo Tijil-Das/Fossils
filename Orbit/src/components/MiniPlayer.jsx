@@ -2,7 +2,7 @@ import { memo, useRef, useCallback, useState, useEffect } from 'react';
 import {
     Play, Pause, SkipBack, SkipForward, Volume2, VolumeX,
     ChevronUp, ChevronDown, Music, X, Shuffle, Repeat,
-    Rewind, FastForward, Timer, Gauge, Activity
+    Rewind, FastForward, Timer, Gauge
 } from 'lucide-react';
 import { useMusic } from '../contexts/MusicContext';
 
@@ -55,9 +55,7 @@ const MiniPlayer = memo(({ onExpand }) => {
         sleepTimer,
         setSleepTimer,
         isMiniPlayerCollapsed,
-        setIsMiniPlayerCollapsed,
-        normalizationEnabled,
-        setNormalizationEnabled
+        setIsMiniPlayerCollapsed
     } = useMusic();
 
     const isCollapsed = isMiniPlayerCollapsed;
@@ -361,14 +359,6 @@ const MiniPlayer = memo(({ onExpand }) => {
                         {speed}x
                     </button>
 
-                    {/* Normalization Toggle */}
-                    <button
-                        onClick={() => setNormalizationEnabled(!normalizationEnabled)}
-                        className={`p-1.5 rounded-lg transition-colors ${normalizationEnabled ? 'text-primary bg-primary/10' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}
-                        title={normalizationEnabled ? 'Equalizer On (Loudness Normalization)' : 'Equalizer Off'}
-                    >
-                        <Activity size={16} />
-                    </button>
 
                     {/* Sleep Timer */}
                     <button

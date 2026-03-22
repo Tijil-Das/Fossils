@@ -22,7 +22,6 @@ import {
     getNavbarMode
 } from '../utils/store';
 
-import { computeLufs, ensurePoolReady } from '../utils/lufs';
 
 // Format duration in mm:ss
 const formatDuration = (seconds) => {
@@ -229,10 +228,6 @@ const MusicLibrary = memo(({ onBack }) => {
             const { ipcRenderer } = window.require('electron');
             const pathModule = window.require('path');
 
-            // Pre-warm the LUFS worker pool while the user is browsing their OS file dialog.
-            // By the time they click "Open", the workers have completely initialized WASM.
-            ensurePoolReady();
-
             // Open file dialog
             const filePaths = await ipcRenderer.invoke('select-music-files');
             if (!filePaths || filePaths.length === 0) {
@@ -245,11 +240,9 @@ const MusicLibrary = memo(({ onBack }) => {
             let currentFileName = '';
 
             // Listen for per-chunk progress events from hashing stream
-            // Hashing represents 40% of the work for a single file.
-            // LUFS (Phase 2) represents 60%.
             const progressListener = (event, { progress }) => {
-                const baseProgress = (completedPhase1Files / totalFiles) * 40;
-                const currentFilePhase1Progress = (progress / 100) * (40 / totalFiles);
+                const baseProgress = (completedPhase1Files / totalFiles) * 100;
+                const currentFilePhase1Progress = (progress / 100) * (100 / totalFiles);
 
                 setValidating({
                     fileName: `Validating: ${currentFileName}`,
@@ -259,17 +252,14 @@ const MusicLibrary = memo(({ onBack }) => {
             ipcRenderer.on('hash-progress', progressListener);
 
             // ─────────────────────────────────────────────────
-            // PHASE 1: Sequential file ops (hash → copy → meta → addMusic without LUFS)
-            // Tracks are added to the library immediately; LUFS is filled in Phase 2.
+            // Phase: File Import (hash → copy → meta → addMusic)
             // ─────────────────────────────────────────────────
-            const pendingLufs = []; // [{ trackId, filePath }]
-
             for (const sourcePath of filePaths) {
                 const fileName = pathModule.basename(sourcePath);
                 currentFileName = fileName;
 
                 // Show validation overlay
-                const baseProgress = (completedPhase1Files / totalFiles) * 40;
+                const baseProgress = (completedPhase1Files / totalFiles) * 100;
                 setValidating({ fileName: `Validating: ${currentFileName}`, progress: Math.min(99, Math.round(baseProgress)) });
 
                 // --- SHA-256 content hash (stream-based) ---
@@ -286,6 +276,7 @@ const MusicLibrary = memo(({ onBack }) => {
                     } else if (existingByHash.isHidden) {
                         updateMusic(existingByHash.id, { isHidden: false });
                     }
+                    completedPhase1Files++;
                     continue; // Skip — no new copy needed
                 }
 
@@ -300,12 +291,16 @@ const MusicLibrary = memo(({ onBack }) => {
                     } else if (existingByName.isHidden) {
                         updateMusic(existingByName.id, { isHidden: false });
                     }
+                    completedPhase1Files++;
                     continue;
                 }
 
-                // --- New track: copy file and add to library (without LUFS yet) ---
+                // --- New track: copy file and add to library ---
                 const copyResult = await ipcRenderer.invoke('copy-music-file', sourcePath);
-                if (!copyResult.success) continue;
+                if (!copyResult.success) {
+                    completedPhase1Files++;
+                    continue;
+                }
 
                 const metaResult = await ipcRenderer.invoke('read-music-metadata', copyResult.path);
 
@@ -322,80 +317,17 @@ const MusicLibrary = memo(({ onBack }) => {
                     contentHash,
                 };
 
-                // Queue for Phase 2 (LUFS analysis) BEFORE adding to library
-                pendingLufs.push({ trackData, filePath: copyResult.path, fileName });
+                const result = addMusic(trackData);
+                if (activePlaylist && result?.success) {
+                    addToPlaylist(activePlaylist, [result.track.id]);
+                }
 
                 completedPhase1Files++;
-                // Update progress after completing Phase 1 for this file
+                // Update progress after completing this file
                 setValidating({
-                    fileName: `Validating: ${currentFileName}`,
-                    progress: Math.min(99, Math.round((completedPhase1Files / totalFiles) * 40))
+                    fileName: `Imported: ${currentFileName}`,
+                    progress: Math.min(100, Math.round((completedPhase1Files / totalFiles) * 100))
                 });
-            }
-
-            // ─────────────────────────────────────────────────
-            // PHASE 2: Parallel LUFS analysis for ALL new tracks simultaneously
-            // Each track dispatches to its own pool worker — on an 8-core CPU,
-            // 8 tracks analyze at the same time instead of sequentially.
-            // ─────────────────────────────────────────────────
-            if (pendingLufs.length > 0) {
-                console.log(`[LUFS-Import] Analyzing ${pendingLufs.length} track(s) in parallel...`);
-
-                const displayFileName = pendingLufs.length === 1
-                    ? `Validating: ${pendingLufs[0].fileName}`
-                    : `Validating: ${pendingLufs[0].fileName} (+${pendingLufs.length - 1} more)`;
-
-                // Phase 2 spans from 40% to 100%.
-                const totalLufs = pendingLufs.length;
-                let completedLufs = 0;
-
-                // Process tracks with limited concurrency to prevent memory overloads
-                // and crash-inducing WASM spikes on massive batch imports.
-                const maxConcurrent = Math.max(1, Math.min(((navigator.hardwareConcurrency) || 4) - 1, 6));
-                let currentIndex = 0;
-
-                const workerPromises = [];
-                for (let i = 0; i < Math.min(maxConcurrent, pendingLufs.length); i++) {
-                    workerPromises.push((async () => {
-                        while (true) {
-                            const idx = currentIndex++;
-                            if (idx >= pendingLufs.length) break;
-
-                            const { trackData, filePath, fileName } = pendingLufs[idx];
-
-                            // Update UI to show exact file being processed
-                            setValidating(prev => ({
-                                ...prev,
-                                fileName: fileName,
-                                progress: Math.max(prev?.progress || 0, Math.round((completedLufs / totalLufs) * 100))
-                            }));
-
-                            const lufs = await computeLufs(filePath);
-                            if (lufs !== null) {
-                                console.log(`[LUFS-Import] ${fileName}: ${lufs} LUFS`);
-                                trackData.integrated_lufs = lufs;
-                            } else {
-                                console.warn(`[LUFS-Import] ${fileName}: analysis failed, track will use runtime fallback`);
-                            }
-
-                            const result = addMusic(trackData);
-                            if (activePlaylist && result?.success) {
-                                addToPlaylist(activePlaylist, [result.track.id]);
-                            }
-
-                            completedLufs++;
-                            setValidating(prev => ({
-                                ...prev,
-                                fileName: fileName,
-                                progress: Math.round((completedLufs / totalLufs) * 100)
-                            }));
-                        }
-                    })());
-                }
-                await Promise.all(workerPromises);
-
-                // Snap to 100% when everything is truly done
-                setValidating({ fileName: displayFileName, progress: 100 });
             }
 
             // Cleanup

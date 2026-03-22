@@ -1526,7 +1526,7 @@ export const removeFromPlaylist = (pid, tid) => {
     }
 };
 
-export const getMusicPlayerState = () => stores.music?.get('playerState') || { volume: 0.7, repeatMode: 'off', shuffle: false, speed: 1, currentTrackId: null, currentPosition: 0, queue: [], crossfadeEnabled: false, crossfadeDuration: 3, isMiniPlayerCollapsed: false, normalizationEnabled: true };
+export const getMusicPlayerState = () => stores.music?.get('playerState') || { volume: 0.7, repeatMode: 'off', shuffle: false, speed: 1, currentTrackId: null, currentPosition: 0, queue: [], crossfadeEnabled: false, crossfadeDuration: 3, isMiniPlayerCollapsed: false };
 export const setMusicPlayerState = (s) => stores.music?.set('playerState', { ...getMusicPlayerState(), ...s });
 
 export const getRecentlyPlayed = () => stores.music?.get('recentlyPlayed') || [];

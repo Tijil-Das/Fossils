@@ -9,8 +9,6 @@ import {
     updateMusic
 } from '../utils/store';
 
-import { analyzeChannels } from '../utils/lufs';
-
 export const MusicProvider = ({ children }) => {
     // Load saved state once on mount
     const [savedState] = useState(() => getMusicPlayerState());
@@ -37,9 +35,6 @@ export const MusicProvider = ({ children }) => {
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState(null);
 
-    // Loudness Normalization Settings
-    const [normalizationEnabled, setNormalizationEnabled] = useState(savedState.normalizationEnabled ?? true);
-
     // Mini player visibility
     const [showMiniPlayer, setShowMiniPlayer] = useState(() => !!savedState.currentTrackId);
     const [showFullPlayer, setShowFullPlayer] = useState(false);
@@ -51,11 +46,6 @@ export const MusicProvider = ({ children }) => {
 
     // Audio element ref
     const audioRef = useRef(null);
-
-    // Web Audio API refs for LUFS Loudness Normalization
-    const audioContextRef = useRef(null);
-    const sourceNodeRef = useRef(null);
-    const gainNodeRef = useRef(null);
 
     // Blob URL ref to revoke
     const currentBlobUrl = useRef(null);
@@ -79,14 +69,6 @@ export const MusicProvider = ({ children }) => {
         console.log('Loading track source:', track.title);
         setIsLoading(true);
         setError(null);
-
-        // **Force mute the gain node instantly before the new track starts loading**
-        // This prevents the new track from blasting at the previous track's LUFS
-        // before the React useEffect has a chance to calculate and apply the new gain.
-        if (gainNodeRef.current && audioContextRef.current) {
-            gainNodeRef.current.gain.cancelScheduledValues(audioContextRef.current.currentTime);
-            gainNodeRef.current.gain.setValueAtTime(0, audioContextRef.current.currentTime);
-        }
 
         try {
             const fs = window.require('fs');
@@ -124,35 +106,6 @@ export const MusicProvider = ({ children }) => {
                 const blobUrl = URL.createObjectURL(blob);
                 currentBlobUrl.current = blobUrl;
 
-                // Runtime fallback: analyze LUFS for legacy tracks that were imported
-                // before pre-computation was added. Fires at most once per track.
-                console.log(`[Diagnostic] loadTrackSource for ${track.title}. track.integrated_lufs is:`, track.integrated_lufs, 'type:', typeof track.integrated_lufs);
-                if (typeof track.integrated_lufs !== 'number') {
-                    console.log(`[LUFS] Runtime fallback for legacy track: ${track.title}`);
-                    try {
-                        const offlineCtx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, 44100 * 40, 44100);
-                        offlineCtx.decodeAudioData(buffer.buffer.slice(0), async (decodedData) => {
-                            const channels = [];
-                            for (let c = 0; c < decodedData.numberOfChannels; c++) {
-                                channels.push(decodedData.getChannelData(c));
-                            }
-                            const lufs = await analyzeChannels(channels, decodedData.sampleRate);
-                            if (lufs !== null) {
-                                console.log(`[LUFS] Fallback calculated ${lufs} LUFS for ${track.title}. Saved for next playback.`);
-                                updateMusic(track.id, { integrated_lufs: lufs });
-                                // intentionally omitting setCurrentTrack update:
-                                // we DO NOT want to abruptly change the volume mid-song for a track the user is already listening to.
-                            } else {
-                                console.error(`[LUFS] Fallback analysis failed for ${track.title}`);
-                            }
-                        }, (e) => {
-                            console.error('[LUFS] Fallback decode failed:', e);
-                        });
-                    } catch (err) {
-                        console.error('[LUFS] Fallback OfflineAudioContext error:', err);
-                    }
-                }
-
                 // Setup event handlers
                 audio.onloadedmetadata = () => {
                     console.log('Audio loaded, duration:', audio.duration);
@@ -188,30 +141,13 @@ export const MusicProvider = ({ children }) => {
         }
     }, []);
 
-    // Initialize audio element and Web Audio graph
+    // Initialize audio element
     useEffect(() => {
         audioRef.current = new Audio();
         audioRef.current.preload = 'auto';
 
-        // Initialize Web Audio graph
-        try {
-            audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
-            const sourceInfo = audioContextRef.current.createMediaElementSource(audioRef.current);
-            const gainNode = audioContextRef.current.createGain();
-
-            sourceInfo.connect(gainNode);
-            gainNode.connect(audioContextRef.current.destination);
-
-            sourceNodeRef.current = sourceInfo;
-            gainNodeRef.current = gainNode;
-        } catch (e) {
-            console.error("Failed to initialize Web Audio API for normalization:", e);
-        }
-
         // Check if we have a current track to restore (from lazy init)
         if (currentTrack) {
-            // We need to wait a tick to ensure everything is ready, or just call directly
-            // Since audioRef.current is just assigned, it's ready.
             setTimeout(() => {
                 loadTrackSource(currentTrack, false);
             }, 0);
@@ -221,9 +157,6 @@ export const MusicProvider = ({ children }) => {
             if (audioRef.current) {
                 audioRef.current.pause();
                 audioRef.current.src = '';
-            }
-            if (audioContextRef.current) {
-                audioContextRef.current.close().catch(console.error);
             }
             if (currentBlobUrl.current) {
                 URL.revokeObjectURL(currentBlobUrl.current);
@@ -246,10 +179,9 @@ export const MusicProvider = ({ children }) => {
             shuffle,
             isMiniPlayerCollapsed,
             queue,
-            currentTrackId: currentTrack?.id || null,
-            normalizationEnabled
+            currentTrackId: currentTrack?.id || null
         });
-    }, [volume, speed, repeatMode, shuffle, isMiniPlayerCollapsed, queue, currentTrack, normalizationEnabled]);
+    }, [volume, speed, repeatMode, shuffle, isMiniPlayerCollapsed, queue, currentTrack]);
 
     // Handle audio events
     useEffect(() => {
@@ -291,52 +223,6 @@ export const MusicProvider = ({ children }) => {
             audioRef.current.volume = isMuted ? 0 : volume;
         }
     }, [volume, isMuted]);
-
-    // Resume AudioContext when playback starts (browser autoplay policy)
-    // This is separate from the gain effect so isPlaying doesn't cause gain re-application.
-    useEffect(() => {
-        if (!audioContextRef.current) return;
-        if (isPlaying && audioContextRef.current.state === 'suspended') {
-            audioContextRef.current.resume();
-        }
-    }, [isPlaying]);
-
-    // Apply Loudness Normalization changes dynamically
-    useEffect(() => {
-        if (!gainNodeRef.current || !audioContextRef.current) return;
-
-        const now = audioContextRef.current.currentTime;
-
-        // Cancel any lingering curves from previous tracks to prevent sweeping audio leaps
-        gainNodeRef.current.gain.cancelScheduledValues(now);
-
-        // If a new track is actively loading, keep output completely silent 
-        // so the old track's tail buffer doesn't blast when React batches the currentTrack state update.
-        if (isLoading) {
-            gainNodeRef.current.gain.setValueAtTime(0, now);
-            return;
-        }
-
-        if (normalizationEnabled && currentTrack && typeof currentTrack.integrated_lufs === 'number') {
-            console.log(`[Diagnostic] Applying LUFS Gain synchronously: target=-14, current=${currentTrack.integrated_lufs}`);
-            // Target LUFS is -14. Formula: Required Gain (dB) = Target - Current
-            const targetLUFS = -14;
-            const dbGain = targetLUFS - currentTrack.integrated_lufs;
-
-            // Limit boosting to +6dB to prevent clipping. 
-            // Attenuation (negative gain) is unbounded.
-            const safeGainDB = Math.min(dbGain, 6.0);
-
-            // Convert dB to Linear Gain Multiplier
-            const linearGain = Math.pow(10, safeGainDB / 20);
-
-            // Apply instantly for track transitions to avoid audible sweeps
-            gainNodeRef.current.gain.setValueAtTime(linearGain, now);
-        } else {
-            // Reset to 0dB offset (multiplier 1.0) instantly
-            gainNodeRef.current.gain.setValueAtTime(1.0, now);
-        }
-    }, [normalizationEnabled, currentTrack?.id, currentTrack?.integrated_lufs, isLoading]);
 
     // Apply speed changes
     useEffect(() => {
@@ -700,7 +586,6 @@ export const MusicProvider = ({ children }) => {
         queueIndex,
         isLoading,
         error,
-        normalizationEnabled,
         showMiniPlayer,
         showFullPlayer,
         sleepTimer,
@@ -717,7 +602,6 @@ export const MusicProvider = ({ children }) => {
         setSpeed,
         cycleRepeatMode,
         toggleShuffle,
-        setNormalizationEnabled,
         stop,
 
         // Queue
