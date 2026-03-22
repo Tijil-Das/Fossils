@@ -1602,7 +1602,19 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
     // ── Session list ───────────────────────────────────────────────────────
     ipcMain.handle('list-chat-sessions', () => {
         if (activeSessionId) saveCurrentSession(activeSessionId, 0);
-        return db.listSessions().map(s => ({
+        
+        const rawSessions = db.listSessions();
+        const validSessions = [];
+        for (const s of rawSessions) {
+            if (s.message_count === 0 && s.id !== activeSessionId) {
+                db.deleteSession(s.id);
+                sessionHistories.delete(s.id); // also clean up in-memory if present
+            } else {
+                validSessions.push(s);
+            }
+        }
+        
+        return validSessions.map(s => ({
             id: s.id, title: s.title, model: s.model,
             createdAt: s.created_at, updatedAt: s.updated_at,
             messageCount: s.message_count, tokenCount: s.token_count,

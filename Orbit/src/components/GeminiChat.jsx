@@ -1204,7 +1204,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
 
             {/* Header */}
             <div 
-                className="flex-none h-16 px-4 flex items-center justify-between border-b border-white/10 bg-white/5 select-none rounded-t-2xl z-10"
+                className="flex-none h-14 px-4 flex items-center justify-between border-b border-white/10 bg-white/5 select-none rounded-t-2xl z-10"
                 style={{ cursor: isDraggingUI ? 'grabbing' : 'grab' }}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
@@ -1212,7 +1212,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                 onPointerCancel={handlePointerUp}
             >
                 <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 flex items-center justify-center flex-none">
+                    <div className="w-8 h-8 flex items-center justify-center flex-none">
                         <img src="/AI Logo.png" alt="Orbit AI" className="w-full h-full object-cover rounded-full pointer-events-none" />
                     </div>
                     <div className="flex flex-col flex-1 min-w-0 mr-4 shrink" style={{ WebkitAppRegion: 'no-drag' }}>
@@ -1235,7 +1235,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                             </div>
                         ) : (
                             <div className="flex items-center gap-2 group w-max max-w-full">
-                                <h2 className="text-white font-medium text-[15px] truncate cursor-default" title={activeSessionTitle}>
+                                <h2 className="text-white font-medium text-[14px] truncate cursor-default" title={activeSessionTitle}>
                                     {activeSessionTitle}
                                 </h2>
                                 {activeSessionId && (
@@ -1244,12 +1244,12 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                         className="p-1 rounded text-white/0 group-hover:text-white/40 hover:!text-white hover:bg-white/10 transition-colors"
                                         title="Rename chat"
                                     >
-                                        <Pencil size={12} />
+                                        <Pencil size={11} />
                                     </button>
                                 )}
                             </div>
                         )}
-                        <p className="text-white/40 text-xs cursor-default">Orbit AI Assistant</p>
+                        <p className="text-white/40 text-[11px] cursor-default leading-tight">Orbit AI Assistant</p>
                     </div>
                     {activeOwnerAccount && (
                         <span className="ml-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/20 flex-none">
@@ -1446,20 +1446,20 @@ const GeminiChat = ({ isOpen, onClose }) => {
             >
                 {messages.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center px-6 text-white/40">
-                        <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-blue-500/20 to-purple-500/20 flex items-center justify-center mb-6">
-                            <Bot className="w-8 h-8 text-blue-400" />
+                        <div className="w-16 h-16 rounded-3xl bg-gradient-to-tr from-blue-600/20 to-purple-600/20 flex items-center justify-center mb-6 shadow-2xl shadow-blue-500/10 border border-white/5">
+                            <img src="/AI Logo.png" alt="Orbit Logo" className="w-8 h-8 object-contain opacity-80" />
                         </div>
-                        <h3 className="text-lg font-medium text-white/80 mb-2">How can I help you today?</h3>
-                        <p className="text-sm">Ask questions, analyze images, or paste a file — I'm here to help.</p>
+                        <h3 className="text-[17px] font-medium text-white/80 mb-2">How can I help you today?</h3>
+                        <p className="text-[13px] opacity-70">Ask questions, analyze images, or paste a file — I'm here to help.</p>
                         <div className="mt-8 flex flex-wrap justify-center gap-2">
                             {["Summarize the last topic", "Create a study plan", "Explain quantum physics", "Give me a motivation boost"].map(prompt => (
                                 <button key={prompt} onClick={() => setInput(prompt)}
-                                    className="text-xs px-3 py-1.5 rounded-full border border-white/10 bg-white/5 hover:bg-white/10 hover:border-white/20 transition-all">
+                                    className="px-4 py-2 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 transition-colors text-[11px] font-medium text-white/60">
                                     {prompt}
                                 </button>
                             ))}
                         </div>
-                        <p className="mt-6 text-[11px] text-white/20">Tip: Drop images or files directly into this window</p>
+                        <p className="mt-12 text-[11px] text-zinc-500/50">Tip: Drop images or files directly into this window</p>
                     </div>
                 ) : (
                     (() => {
