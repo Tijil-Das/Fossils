@@ -322,7 +322,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
     const [activeModel, setActiveModel] = useState('');
     const [modelLimit, setModelLimit] = useState(1000000);
     const [showModelDropdown, setShowModelDropdown] = useState(false);
-    const [showPlusMenu, setShowPlusMenu] = useState(false);
+
     const [isCheckingModels, setIsCheckingModels] = useState(false);
     const [modelSearch, setModelSearch] = useState('');
     const [modelCategory, setModelCategory] = useState('All');
@@ -2014,49 +2014,38 @@ const GeminiChat = ({ isOpen, onClose }) => {
 
                 <div className="flex items-center justify-between px-2 pb-2">
                     <div className="flex items-center gap-2">
-                        {/* Plus Menu Button */}
-                        <div className="relative">
-                            <button 
-                                onClick={() => setShowPlusMenu(v => !v)} 
-                                className="w-[30px] h-[30px] rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 text-white/50 hover:text-white transition-colors ml-1"
+                        {/* Interactive Tools Pill */}
+                        <div className="flex items-center gap-0.5 px-1.5 py-1.5 rounded-full bg-white/5 border border-white/10 ml-1 shadow-sm h-[32px]">
+                            <button
+                                onClick={() => fileInputRef.current?.click()}
+                                className={cn("p-1 rounded-full transition-all duration-200", attachments.length > 0 ? "text-blue-400 bg-blue-400/10 shadow-[0_0_10px_rgba(96,165,250,0.2)]" : "text-white/40 hover:text-white hover:bg-white/10")}
+                                title="Attach Files (Media)"
                             >
-                                <Plus size={16} />
+                                <Paperclip size={14} />
                             </button>
-                            {showPlusMenu && (
-                                <div className="absolute bottom-full left-0 mb-2 p-1.5 bg-[#18181b] border border-[#3f3f46] rounded-xl shadow-2xl flex flex-col gap-1 z-50 min-w-[160px]">
-                                    <button 
-                                        className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 rounded-lg text-white/70 hover:text-white text-xs transition-colors" 
-                                        onClick={() => { fileInputRef.current?.click(); setShowPlusMenu(false); }}
-                                    >
-                                        <Paperclip size={14} /> Attach Files
-                                    </button>
-                                    {(() => {
-                                        const activeModelObj = availableModels.find(m => m.id === activeModel);
-                                        const canWebSearch = activeModelObj ? !!activeModelObj.webSearch : false;
-                                        return (
-                                            <button 
-                                                className={"flex items-center gap-2 px-3 py-2 rounded-lg text-xs transition-colors " + (!canWebSearch ? "text-white/20 cursor-not-allowed" : "hover:bg-white/5 text-white/70 hover:text-white")}
-                                                onClick={() => { 
-                                                    if (canWebSearch) { 
-                                                        setWebSearchMode(v => !v); 
-                                                        if (!webSearchMode) setAgentMode(false); 
-                                                    }
-                                                    setShowPlusMenu(false); 
-                                                }}
-                                                disabled={!canWebSearch}
-                                            >
-                                                <Globe size={14} className={webSearchMode ? "text-blue-400" : ""} /> Web Search {webSearchMode ? '(ON)' : ''}
-                                            </button>
-                                        );
-                                    })()}
-                                    <button 
-                                        className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 rounded-lg text-white/70 hover:text-white text-xs transition-colors" 
-                                        onClick={() => { setAgentMode(v => !v); if (!agentMode) setWebSearchMode(false); setShowPlusMenu(false); }}
-                                    >
-                                        <Wand2 size={14} className={agentMode ? "text-amber-400" : ""} /> Agent Mode {agentMode ? '(ON)' : ''}
-                                    </button>
-                                </div>
-                            )}
+                            <button
+                                onClick={() => {
+                                    const activeModelObj = availableModels.find(m => m.id === activeModel);
+                                    if (activeModelObj?.webSearch) {
+                                        setWebSearchMode(v => !v);
+                                        if (!webSearchMode) setAgentMode(false);
+                                    }
+                                }}
+                                className={cn("p-1 rounded-full transition-all duration-200", webSearchMode ? "text-blue-400 bg-blue-400/10 shadow-[0_0_10px_rgba(96,165,250,0.2)]" : "text-white/40 hover:text-white hover:bg-white/10")}
+                                title="Web Search"
+                            >
+                                <Globe size={14} />
+                            </button>
+                            <button
+                                onClick={() => {
+                                    setAgentMode(v => !v);
+                                    if (!agentMode) setWebSearchMode(false);
+                                }}
+                                className={cn("p-1 rounded-full transition-all duration-200", agentMode ? "text-amber-400 bg-amber-400/10 shadow-[0_0_10px_rgba(251,191,36,0.2)]" : "text-white/40 hover:text-white hover:bg-white/10")}
+                                title="Agent Mode"
+                            >
+                                <Wand2 size={14} />
+                            </button>
                         </div>
 
                         {/* Model Selector */}
