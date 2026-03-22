@@ -1538,15 +1538,10 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                 )}
                                 <div className={cn(
                                     "flex flex-col transition-opacity duration-300",
-                                    msg.role === 'user' ? "max-w-[90%] items-end ml-auto" : "w-full items-start mr-auto",
+                                    msg.role === 'user' ? "max-w-[85%] items-end ml-auto" : "w-full items-start mr-auto",
                                     contextBoundaryIdx > 0 && idx < contextBoundaryIdx && "opacity-30 pointer-events-none"
                                 )}>
-                                    <div className={cn("flex items-end gap-2", msg.role === 'user' ? "flex-row-reverse" : "flex-row", "w-full")}>
-                                        {msg.role === 'user' && (
-                                            <div className="flex-none w-7 h-7 rounded-full flex items-center justify-center text-[10px] bg-white/10 border border-white/20">
-                                                YOU
-                                            </div>
-                                        )}
+                                    <div className={cn("flex items-center gap-3 group/msg", msg.role === 'user' ? "flex-row-reverse" : "flex-row", "w-full")}>
                                         {/* User message: wrap with relative group for edit button */}
                                         {msg.role === 'user' ? (
                                             <div className="relative group/msg min-w-0">
@@ -1631,7 +1626,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                 ) : (
                                                     // ── Normal display ──
                                                     <>
-                                                        <div className={cn("px-4 py-3 rounded-2xl text-[14px] leading-relaxed bg-blue-600 text-white rounded-br-sm shadow-md overflow-x-auto min-w-0 break-words")}>
+                                                        <div className={cn("px-4 py-3 rounded-2xl text-[14px] leading-relaxed bg-blue-600 text-white shadow-md overflow-x-auto min-w-0 break-words")}>
                                                             <MessageAttachments parts={msg.parts} />
                                                             {msg.content && (
                                                                 (() => {
@@ -1648,9 +1643,9 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                                 })()
                                                             )}
                                                         </div>
-                                                        {/* Edit button — hover-only, hidden when streaming this exchange */}
+                                                        {/* Tool buttons — hover-only, hidden when streaming this exchange */}
                                                         {!(isStreaming && idx === messages.length - 2) && (
-                                                            <div className="absolute -left-20 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover/msg:opacity-100 transition-opacity">
+                                                            <div className="flex-none flex items-center gap-0.5 opacity-0 group-hover/msg:opacity-100 transition-opacity whitespace-nowrap">
                                                                 <button
                                                                     onClick={() => {
                                                                         navigator.clipboard.writeText(msg.content || '');
