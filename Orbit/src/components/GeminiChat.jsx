@@ -1497,7 +1497,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
             <div
                 ref={chatAreaRef}
                 className={cn(
-                    "flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar",
+                    "flex-1 overflow-y-auto p-4 space-y-2 custom-scrollbar",
                     !isStreaming && "scroll-smooth"
                 )}
             >
@@ -1542,90 +1542,90 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                     contextBoundaryIdx > 0 && idx < contextBoundaryIdx && "opacity-30 pointer-events-none"
                                 )}>
                                     <div className={cn("flex items-center gap-3 group/msg", msg.role === 'user' ? "flex-row-reverse" : "flex-row", "w-full")}>
-                                        {/* User message: wrap with relative group for edit button */}
+                                        {/* User message: wrap with relative container for bubble */}
                                         {msg.role === 'user' ? (
-                                            <div className="relative group/msg min-w-0">
-                                                {editingIndex === idx ? (
-                                                    // ── Inline edit mode ──
-                                                    <div className="flex flex-col gap-2 min-w-[240px] max-w-full">
-                                                        <textarea
-                                                            autoFocus
-                                                            value={editDraft}
-                                                            onChange={e => setEditDraft(e.target.value)}
-                                                            onKeyDown={async e => {
-                                                                if (e.key === 'Escape') {
-                                                                    setEditingIndex(null);
-                                                                } else if (e.key === 'Enter' && !e.shiftKey) {
-                                                                    e.preventDefault();
-                                                                    if (!editDraft.trim() || isStreaming) return;
-                                                                    const histIdx = idx * 2;
-                                                                    const newText = editDraft.trim();
-                                                                    setEditingIndex(null);
-                                                                    const editedUserParts = [{ text: newText }];
-                                                                    setMessages(prev => [
-                                                                        ...prev.slice(0, idx),
-                                                                        { role: 'user', content: newText, parts: editedUserParts },
-                                                                    ]);
-                                                                    setIsStreaming(true);
-                                                                    setStreamStartTime(Date.now());
-                                                                    setError(null);
-                                                                    setMessages(prev => [...prev, { role: 'model', content: '', parts: [], priming: true }]);
-                                                                    const result = await window.electron.invoke('edit-message', {
-                                                                        sessionId: activeSessionId,
-                                                                        messageIndex: histIdx,
-                                                                        newContent: newText,
-                                                                    });
-                                                                    if (!result?.success) {
-                                                                        setIsStreaming(false);
-                                                                        setError({ friendly: result?.error || 'Edit failed. Please try again.', raw: result?.error || '' });
-                                                                        setMessages(prev => prev.slice(0, -1));
-                                                                    }
-                                                                }
-                                                            }}
-                                                            className="w-full px-3 py-2 rounded-xl bg-blue-700/80 text-white text-sm resize-none border border-blue-400/40 focus:outline-none focus:border-blue-300 min-h-[60px]"
-                                                            rows={3}
-                                                        />
-                                                        <div className="flex gap-2 justify-end">
-                                                            <button
-                                                                onClick={() => setEditingIndex(null)}
-                                                                className="px-3 py-1 text-xs rounded-lg bg-white/10 text-white/60 hover:bg-white/20 transition-colors"
-                                                            >Cancel</button>
-                                                            <button
-                                                                disabled={!editDraft.trim() || isStreaming}
-                                                                onClick={async () => {
-                                                                    if (!editDraft.trim() || isStreaming) return;
-                                                                    const histIdx = idx * 2; // UI idx → history array idx
-                                                                    const newText = editDraft.trim();
-                                                                    setEditingIndex(null);
-                                                                    // Optimistic UI: truncate messages after edited message
-                                                                    const editedUserParts = [{ text: newText }];
-                                                                    setMessages(prev => [
-                                                                        ...prev.slice(0, idx),
-                                                                        { role: 'user', content: newText, parts: editedUserParts },
-                                                                    ]);
-                                                                    setIsStreaming(true);
-                                                                    setStreamStartTime(Date.now());
-                                                                    setError(null);
-                                                                    setMessages(prev => [...prev, { role: 'model', content: '', parts: [], priming: true }]);
-                                                                    const result = await window.electron.invoke('edit-message', {
-                                                                        sessionId: activeSessionId,
-                                                                        messageIndex: histIdx,
-                                                                        newContent: newText,
-                                                                    });
-                                                                    if (!result?.success) {
-                                                                        setIsStreaming(false);
-                                                                        setError({ friendly: result?.error || 'Edit failed. Please try again.', raw: result?.error || '' });
-                                                                        // Roll back optimistic update
-                                                                        setMessages(prev => prev.slice(0, -1)); // remove priming placeholder
+                                            <>
+                                                <div className="relative min-w-0 max-w-fit flex flex-col">
+                                                    {editingIndex === idx ? (
+                                                        // ── Inline edit mode ──
+                                                        <div className="flex flex-col gap-2 min-w-[240px] max-w-full">
+                                                            <textarea
+                                                                autoFocus
+                                                                value={editDraft}
+                                                                onChange={e => setEditDraft(e.target.value)}
+                                                                onKeyDown={async e => {
+                                                                    if (e.key === 'Escape') {
+                                                                        setEditingIndex(null);
+                                                                    } else if (e.key === 'Enter' && !e.shiftKey) {
+                                                                        e.preventDefault();
+                                                                        if (!editDraft.trim() || isStreaming) return;
+                                                                        const histIdx = idx * 2;
+                                                                        const newText = editDraft.trim();
+                                                                        setEditingIndex(null);
+                                                                        const editedUserParts = [{ text: newText }];
+                                                                        setMessages(prev => [
+                                                                            ...prev.slice(0, idx),
+                                                                            { role: 'user', content: newText, parts: editedUserParts },
+                                                                        ]);
+                                                                        setIsStreaming(true);
+                                                                        setStreamStartTime(Date.now());
+                                                                        setError(null);
+                                                                        setMessages(prev => [...prev, { role: 'model', content: '', parts: [], priming: true }]);
+                                                                        const result = await window.electron.invoke('edit-message', {
+                                                                            sessionId: activeSessionId,
+                                                                            messageIndex: histIdx,
+                                                                            newContent: newText,
+                                                                        });
+                                                                        if (!result?.success) {
+                                                                            setIsStreaming(false);
+                                                                            setError({ friendly: result?.error || 'Edit failed. Please try again.', raw: result?.error || '' });
+                                                                            setMessages(prev => prev.slice(0, -1));
+                                                                        }
                                                                     }
                                                                 }}
-                                                                className="px-3 py-1 text-xs rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-40 transition-colors"
-                                                            >Send</button>
+                                                                className="w-full px-3 py-2 rounded-xl bg-blue-700/80 text-white text-sm resize-none border border-blue-400/40 focus:outline-none focus:border-blue-300 min-h-[60px]"
+                                                                rows={3}
+                                                            />
+                                                            <div className="flex gap-2 justify-end">
+                                                                <button
+                                                                    onClick={() => setEditingIndex(null)}
+                                                                    className="px-3 py-1 text-xs rounded-lg bg-white/10 text-white/60 hover:bg-white/20 transition-colors"
+                                                                >Cancel</button>
+                                                                <button
+                                                                    disabled={!editDraft.trim() || isStreaming}
+                                                                    onClick={async () => {
+                                                                        if (!editDraft.trim() || isStreaming) return;
+                                                                        const histIdx = idx * 2; // UI idx → history array idx
+                                                                        const newText = editDraft.trim();
+                                                                        setEditingIndex(null);
+                                                                        // Optimistic UI: truncate messages after edited message
+                                                                        const editedUserParts = [{ text: newText }];
+                                                                        setMessages(prev => [
+                                                                            ...prev.slice(0, idx),
+                                                                            { role: 'user', content: newText, parts: editedUserParts },
+                                                                        ]);
+                                                                        setIsStreaming(true);
+                                                                        setStreamStartTime(Date.now());
+                                                                        setError(null);
+                                                                        setMessages(prev => [...prev, { role: 'model', content: '', parts: [], priming: true }]);
+                                                                        const result = await window.electron.invoke('edit-message', {
+                                                                            sessionId: activeSessionId,
+                                                                            messageIndex: histIdx,
+                                                                            newContent: newText,
+                                                                        });
+                                                                        if (!result?.success) {
+                                                                            setIsStreaming(false);
+                                                                            setError({ friendly: result?.error || 'Edit failed. Please try again.', raw: result?.error || '' });
+                                                                            // Roll back optimistic update
+                                                                            setMessages(prev => prev.slice(0, -1)); // remove priming placeholder
+                                                                        }
+                                                                    }}
+                                                                    className="px-3 py-1 text-xs rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-40 transition-colors"
+                                                                >Send</button>
+                                                            </div>
                                                         </div>
-                                                    </div>
-                                                ) : (
-                                                    // ── Normal display ──
-                                                    <>
+                                                    ) : (
+                                                        // ── Normal display ──
                                                         <div className={cn("px-4 py-3 rounded-2xl text-[14px] leading-relaxed bg-blue-600 text-white shadow-md overflow-x-auto min-w-0 break-words")}>
                                                             <MessageAttachments parts={msg.parts} />
                                                             {msg.content && (
@@ -1643,61 +1643,60 @@ const GeminiChat = ({ isOpen, onClose }) => {
                                                                 })()
                                                             )}
                                                         </div>
-                                                        {/* Tool buttons — hover-only, hidden when streaming this exchange */}
-                                                        {!(isStreaming && idx === messages.length - 2) && (
-                                                            <div className="flex-none flex items-center gap-0.5 opacity-0 group-hover/msg:opacity-100 transition-opacity whitespace-nowrap">
-                                                                <button
-                                                                    onClick={() => {
-                                                                        navigator.clipboard.writeText(msg.content || '');
-                                                                        // Optional: Add a brief "Copied!" toast here if desired
-                                                                    }}
-                                                                    className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-all"
-                                                                    title="Copy message"
-                                                                >
-                                                                    <Copy size={13} />
-                                                                </button>
-                                                                <button
-                                                                    onClick={async () => {
-                                                                        if (isStreaming) return;
-                                                                        const histIdx = idx * 2;
-                                                                        const newText = msg.content || '';
-                                                                        const editedUserParts = [{ text: newText }];
-                                                                        setMessages(prev => [
-                                                                            ...prev.slice(0, idx),
-                                                                            { role: 'user', content: newText, parts: editedUserParts },
-                                                                        ]);
-                                                                        setIsStreaming(true);
-                                                                        setStreamStartTime(Date.now());
-                                                                        setError(null);
-                                                                        setMessages(prev => [...prev, { role: 'model', content: '', parts: [], priming: true }]);
-                                                                        const result = await window.electron.invoke('edit-message', {
-                                                                            sessionId: activeSessionId,
-                                                                            messageIndex: histIdx,
-                                                                            newContent: newText,
-                                                                        });
-                                                                        if (!result?.success) {
-                                                                            setIsStreaming(false);
-                                                                            setError({ friendly: result?.error || 'Retry failed. Please try again.', raw: result?.error || '' });
-                                                                            setMessages(prev => prev.slice(0, -1));
-                                                                        }
-                                                                    }}
-                                                                    className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-all"
-                                                                    title="Regenerate/Retry"
-                                                                >
-                                                                    <RefreshCw size={13} />
-                                                                </button>
-                                                                <button
-                                                                    onClick={() => { setEditingIndex(idx); setEditDraft(msg.content || ''); }}
-                                                                    className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-all"
-                                                                    title="Edit this message"
-                                                                >
-                                                                    <Pencil size={13} />
-                                                                </button>
-                                                            </div>
-                                                        )}
-                                                    </>
+                                                    )}
+                                                </div>
+                                                {/* Tool buttons — hover-only, hidden when streaming this exchange */}
+                                                {!(isStreaming && idx === messages.length - 2) && (
+                                                    <div className="flex-none flex items-center gap-0.5 opacity-0 group-hover/msg:opacity-100 transition-opacity whitespace-nowrap">
+                                                        <button
+                                                            onClick={() => {
+                                                                navigator.clipboard.writeText(msg.content || '');
+                                                            }}
+                                                            className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-all"
+                                                            title="Copy message"
+                                                        >
+                                                            <Copy size={13} />
+                                                        </button>
+                                                        <button
+                                                            onClick={async () => {
+                                                                if (isStreaming) return;
+                                                                const histIdx = idx * 2;
+                                                                const newText = msg.content || '';
+                                                                const editedUserParts = [{ text: newText }];
+                                                                setMessages(prev => [
+                                                                    ...prev.slice(0, idx),
+                                                                    { role: 'user', content: newText, parts: editedUserParts },
+                                                                ]);
+                                                                setIsStreaming(true);
+                                                                setStreamStartTime(Date.now());
+                                                                setError(null);
+                                                                setMessages(prev => [...prev, { role: 'model', content: '', parts: [], priming: true }]);
+                                                                const result = await window.electron.invoke('edit-message', {
+                                                                    sessionId: activeSessionId,
+                                                                    messageIndex: histIdx,
+                                                                    newContent: newText,
+                                                                });
+                                                                if (!result?.success) {
+                                                                    setIsStreaming(false);
+                                                                    setError({ friendly: result?.error || 'Retry failed. Please try again.', raw: result?.error || '' });
+                                                                    setMessages(prev => prev.slice(0, -1));
+                                                                }
+                                                            }}
+                                                            className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-all"
+                                                            title="Regenerate/Retry"
+                                                        >
+                                                            <RefreshCw size={13} />
+                                                        </button>
+                                                        <button
+                                                            onClick={() => { setEditingIndex(idx); setEditDraft(msg.content || ''); }}
+                                                            className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-all"
+                                                            title="Edit this message"
+                                                        >
+                                                            <Pencil size={13} />
+                                                        </button>
+                                                    </div>
                                                 )}
-                                            </div>
+                                            </>
                                         ) : (
                                             // ── AI message bubble ──
                                             <div className="ai-message-bubble py-3 text-[14px] leading-relaxed text-white/90 min-w-0 max-w-full">
