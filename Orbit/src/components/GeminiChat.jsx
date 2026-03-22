@@ -892,9 +892,6 @@ const GeminiChat = ({ isOpen, onClose }) => {
     };
 
     const handleLoadSession = async (sessionId, ownerAccount = null) => {
-        if (messages.length > 0 && activeSessionId !== sessionId) {
-            if (!window.confirm('Load this chat? Your current conversation will be saved and you can return to it later.')) return;
-        }
         setEditingIndex(null); setEditDraft(''); setSelectionTooltip(null);
 
         let result;
