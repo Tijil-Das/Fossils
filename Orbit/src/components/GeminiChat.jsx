@@ -6,10 +6,11 @@ import rehypeKatex from 'rehype-katex';
 import SyntaxHighlighter from 'react-syntax-highlighter';
 import { vs2015 as vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/hljs';
 import 'katex/dist/katex.min.css';
-import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, ChevronUp, Copy, MessageCircleQuestion } from 'lucide-react';
+import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, ChevronUp, Copy, MessageCircleQuestion, Settings } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { getCustomModels, getModelChangeAction } from '../utils/store';
+import { useUIStore } from '../utils/uiStore';
 
 function cn(...inputs) { return twMerge(clsx(inputs)); }
 
@@ -91,7 +92,7 @@ function MessageAttachments({ parts }) {
     );
 }
 
-const GeminiChat = ({ isOpen, onClose }) => {
+const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const [messages, setMessages] = useState([]);
     const [input, setInput] = useState('');
     const [isStreaming, setIsStreaming] = useState(false);
@@ -322,6 +323,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
     const [activeModel, setActiveModel] = useState('');
     const [modelLimit, setModelLimit] = useState(1000000);
     const [showModelDropdown, setShowModelDropdown] = useState(false);
+    const [showSettingsDropdown, setShowSettingsDropdown] = useState(false);
 
     const [isCheckingModels, setIsCheckingModels] = useState(false);
     const [modelSearch, setModelSearch] = useState('');
@@ -387,6 +389,7 @@ const GeminiChat = ({ isOpen, onClose }) => {
     const dropdownRef = useRef(null);
     const fileInputRef = useRef(null);
     const chatAreaRef = useRef(null);  // ref for selection tooltip detection
+    const settingsDropdownRef = useRef(null);
     const activeOwnerAccountRef = useRef(null); // kept in sync with activeOwnerAccount for IPC closures
     const activeSessionIdRef = useRef(null);     // kept in sync with activeSessionId
     // Deferred live-counting: skip API call until the user completes their
@@ -1164,6 +1167,18 @@ const GeminiChat = ({ isOpen, onClose }) => {
         return resetStr;
     }
 
+    useEffect(() => {
+        const handleClickOutside = (e) => {
+            if (settingsDropdownRef.current && !settingsDropdownRef.current.contains(e.target) && !e.target.closest('.settings-cog-btn')) {
+                setShowSettingsDropdown(false);
+            }
+        };
+        if (showSettingsDropdown) {
+            document.addEventListener('mousedown', handleClickOutside);
+        }
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, [showSettingsDropdown]);
+
     if (!isOpen) return null;
 
     return (
@@ -1177,7 +1192,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
                 className={cn(
                     "fixed z-50 flex flex-col shadow-2xl rounded-2xl",
                     (!isDraggingUI && !isResizing) && "transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
-                    "bg-[#111113] border border-white/10"
+                    "bg-[#111113] border border-white/10",
+                    showModelDropdown || showSettingsDropdown ? "overflow-visible" : "overflow-hidden"
                 )}
                 style={{
                     left: position.x !== null ? `${position.x}px` : undefined,
@@ -1261,6 +1277,14 @@ const GeminiChat = ({ isOpen, onClose }) => {
                 <div className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' }}>
 
                     <button
+                        onClick={() => setShowSettingsDropdown(v => !v)}
+                        className={cn("p-2 rounded-lg transition-colors settings-cog-btn", showSettingsDropdown ? "text-white/80 bg-white/10" : "text-white/40 hover:text-white hover:bg-white/10")}
+                        title="Settings"
+                    >
+                        <Settings size={16} />
+                    </button>
+
+                    <button
                         onClick={() => { setShowHistory(v => !v); if (!showHistory) loadSessions(); }}
                         className={cn("p-2 rounded-lg transition-colors", showHistory ? "text-white/80 bg-white/10" : "text-white/40 hover:text-white hover:bg-white/10")}
                         title="Chat history"
@@ -1276,6 +1300,35 @@ const GeminiChat = ({ isOpen, onClose }) => {
                     </button>
                 </div>
             </div>
+
+            {/* Settings Dropdown */}
+            {showSettingsDropdown && (
+                <div 
+                    ref={settingsDropdownRef}
+                    className="absolute top-12 right-12 w-44 bg-[#18181b] border border-white/10 rounded-xl shadow-2xl z-[70] overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+                >
+                    <button 
+                        onClick={() => {
+                            setShowSettingsDropdown(false);
+                            if (setCurrentView) setCurrentView('settings');
+                            useUIStore.getState().setSettingsNavigation({ tab: 'ai' });
+                        }}
+                        className="w-full px-4 py-2.5 text-left text-[13px] text-white/70 hover:text-white hover:bg-white/5 flex items-center gap-2 transition-colors group"
+                    >
+                        <Settings size={14} className="opacity-60 group-hover:opacity-100 transition-opacity" />
+                        Settings
+                    </button>
+                    <button 
+                        onClick={() => {
+                            setShowSettingsDropdown(false);
+                        }}
+                        className="w-full px-4 py-2.5 text-left text-[13px] text-white/70 hover:text-white hover:bg-white/5 flex items-center gap-2 transition-colors group"
+                    >
+                        <div className="w-3.5 h-3.5 rounded-full bg-gradient-to-tr from-blue-500 to-purple-500 opacity-60 group-hover:opacity-100 transition-opacity" />
+                        Colour theme
+                    </button>
+                </div>
+            )}
 
             {/* Chat History Modal */}
             {showHistory && (
@@ -1311,7 +1364,9 @@ const GeminiChat = ({ isOpen, onClose }) => {
                         </div>
 
                         {/* List Content */}
-                        <div className="flex-1 overflow-y-auto px-2 py-4 space-y-8 custom-scrollbar">
+                        <div
+                            className="flex-1 overflow-y-auto px-2 py-4 space-y-8 custom-scrollbar"
+                        >
                             {Object.entries(groupedSessions).length === 0 ? (
                                 <div className="text-center py-16 space-y-3">
                                     <div className="w-16 h-16 rounded-2xl bg-white/5 flex items-center justify-center mx-auto mb-4 border border-white/5">
@@ -1930,8 +1985,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
                         isGeneratingMindMap ? 'Generating mind map…' :
                         isStreaming ? (agentMode ? 'Agent is thinking/acting…' : 'AI is typing…') :
                         webSearchMode ? 'Ask anything — I\'ll search the web…' :
-                        agentMode ? 'Command the Agent to do something…' :
-                        'Message Orbit AI… (or paste/drop files)'
+                        agentMode ? 'Command the Agent(ex: Create a Note an Write an Essay in it...)' :
+                        'Ask Orbit AI Anything…'
                     }
                     disabled={isStreaming || isGeneratingMindMap || editingIndex !== null}
                     className="w-full bg-transparent text-white placeholder-white/30 px-4 py-2 outline-none resize-none max-h-32 min-h-[40px] text-[13px]"

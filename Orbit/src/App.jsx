@@ -320,7 +320,11 @@ function MainAppContent() {
         </div>
 
         <Suspense fallback={null}>
-          <GeminiChat isOpen={isGeminiOpen} onClose={() => setIsGeminiOpen(false)} />
+          <GeminiChat 
+            isOpen={isGeminiOpen} 
+            onClose={() => setIsGeminiOpen(false)} 
+            setCurrentView={setCurrentView}
+          />
         </Suspense>
 
         <Suspense fallback={null}>
