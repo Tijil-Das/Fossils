@@ -9,7 +9,7 @@ import 'katex/dist/katex.min.css';
 import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, Lock, Users, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, ChevronUp, Copy, MessageCircleQuestion, Settings } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { getCustomModels, getModelChangeAction } from '../utils/store';
+import { getCustomModels, getModelChangeAction, getAiTheme } from '../utils/store';
 import { useUIStore } from '../utils/uiStore';
 
 function cn(...inputs) { return twMerge(clsx(inputs)); }
@@ -94,10 +94,17 @@ function MessageAttachments({ parts }) {
 
 const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const [messages, setMessages] = useState([]);
+    const [aiTheme, setAiTheme] = useState(getAiTheme());
     const [input, setInput] = useState('');
     const [isStreaming, setIsStreaming] = useState(false);
     const [error, setError] = useState(null);
     const [showRawError, setShowRawError] = useState(false);
+
+    useEffect(() => {
+        if (isOpen) {
+            setAiTheme(getAiTheme());
+        }
+    }, [isOpen]);
     const [isExpanded, setIsExpanded] = useState(false);
     const [agentLogs, setAgentLogs] = useState([]);
     const [showAgentLogs, setShowAgentLogs] = useState(false);
@@ -1308,10 +1315,10 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                 </div>
             )}
 
-            {/* Header */}
+            {/* Top Header */}
             <div 
-                className="flex-none h-14 px-4 flex items-center justify-between border-b border-white/10 bg-white/5 select-none rounded-t-2xl z-10"
-                style={{ cursor: isDraggingUI ? 'grabbing' : 'grab' }}
+                className="flex-none h-14 px-4 flex items-center justify-between border-b border-white/10 select-none rounded-t-2xl z-10"
+                style={{ backgroundColor: aiTheme.topBar, cursor: isDraggingUI ? 'grabbing' : 'grab' }}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
@@ -1429,10 +1436,11 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             {showHistory && (
                 <div 
                     className="absolute inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-md animate-in fade-in duration-300 pointer-events-auto"
-                    onClick={() => { setShowHistory(false); setExpandedSessionId(null); }}
+                    onMouseDown={() => { setShowHistory(false); setExpandedSessionId(null); }}
                 >
                     <div 
-                        className="relative w-[85%] h-[85%] max-w-md max-h-[580px] bg-[#111113] border border-white/10 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-300"
+                        className="relative w-[85%] h-[85%] max-w-md max-h-[580px] border border-white/10 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-300"
+                        style={{ backgroundColor: aiTheme.aiBg }}
                         onClick={e => e.stopPropagation()}
                     >
                         {/* Search Header */}
@@ -1723,7 +1731,10 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                                         </div>
                                                     ) : (
                                                         // ── Normal display ──
-                                                        <div className={cn("px-4 py-3 rounded-2xl text-[14px] leading-relaxed bg-blue-600 text-white shadow-md overflow-x-auto min-w-0 break-words")}>
+                                                        <div 
+                                                            className={cn("px-4 py-3 rounded-2xl text-[14px] leading-relaxed text-white shadow-md overflow-x-auto min-w-0 break-words border border-white/5")}
+                                                            style={{ backgroundColor: aiTheme.userBubble }}
+                                                        >
                                                             <MessageAttachments parts={msg.parts} />
                                                             {msg.content && (
                                                                 (() => {
@@ -2036,7 +2047,10 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             )}
 
             {/* Input Area */}
-            <div className="flex-none p-0 rounded-b-2xl z-10 relative bg-[#111113] border-t border-white/10 flex flex-col">
+            <div 
+                className="flex-none p-0 rounded-b-2xl z-10 relative border-t border-white/10 flex flex-col"
+                style={{ backgroundColor: aiTheme.inputArea }}
+            >
                 {/* Attachment previews */}
                 {attachments.length > 0 && (
                     <div className="flex gap-2 flex-wrap px-3 py-2 border-b border-white/5">
@@ -2106,7 +2120,10 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                 <div className="flex items-center justify-between px-2 pb-1.5">
                     <div className="flex items-center gap-2">
                         {/* Interactive Tools Pill */}
-                        <div className="flex items-center gap-0.5 px-1 py-1 rounded-full bg-white/5 border border-white/10 ml-1 shadow-sm h-[28px]">
+                        <div 
+                            className="flex items-center gap-0.5 px-1 py-1 rounded-full border border-white/10 ml-1 shadow-sm h-[28px]"
+                            style={{ backgroundColor: aiTheme.pillOptions }}
+                        >
                             <button
                                 onClick={() => fileInputRef.current?.click()}
                                 className={cn("p-1 rounded-full transition-all duration-200", attachments.length > 0 ? "text-blue-400 bg-blue-400/10 shadow-[0_0_10px_rgba(96,165,250,0.2)]" : "text-white/40 hover:text-white hover:bg-white/10")}
@@ -2143,7 +2160,8 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                         <div className="relative" ref={dropdownRef}>
                             <button
                                 onClick={() => setShowModelDropdown(v => !v)}
-                                className="flex items-center justify-between w-[145px] px-2 py-1 rounded-full text-[11px] font-medium text-white/60 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-all"
+                                className="flex items-center justify-between w-[145px] px-2 py-1 rounded-full text-[11px] font-medium text-white/60 hover:text-white border border-white/10 transition-all hover:brightness-110"
+                                style={{ backgroundColor: aiTheme.modelPill }}
                             >
                                 <span className="truncate flex-1 text-left mr-2">
                                     {(() => {
@@ -2471,7 +2489,8 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                             <button
                                 onClick={handleSend}
                                 disabled={(!input.trim() && attachments.length === 0) || isGeneratingMindMap}
-                                className={"p-1.5 rounded-full transition-all duration-200 flex items-center justify-center " + (((!input.trim() && attachments.length === 0) || isGeneratingMindMap) ? "bg-white/10 text-white/20" : agentMode ? "bg-amber-600 text-white hover:bg-amber-500 shadow-md shadow-amber-900/50" : "bg-blue-600 text-white hover:bg-blue-500 shadow-md shadow-blue-900/50")}
+                                className={"p-1.5 rounded-full transition-all duration-200 flex items-center justify-center " + (((!input.trim() && attachments.length === 0) || isGeneratingMindMap) ? "bg-white/10 text-white/20" : agentMode ? "bg-amber-600 text-white hover:bg-amber-500 shadow-md shadow-amber-900/50" : "text-white shadow-md hover:brightness-110")}
+                                style={(!input.trim() && attachments.length === 0) || isGeneratingMindMap || agentMode ? {} : { backgroundColor: aiTheme.sendButton }}
                             >
                                 {isGeneratingMindMap ? <Loader2 size={16} className="animate-spin" /> : agentMode ? <Wand2 size={16} /> : <ArrowUp size={16} strokeWidth={2.5} />}
                             </button>

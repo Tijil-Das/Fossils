@@ -324,6 +324,13 @@ export const getThemeAutoScroll = () => {
 };
 export const setThemeAutoScroll = (enabled) => stores.profile?.set('themeAutoScroll', enabled);
 
+// Navigation Auto-Scroll Preference
+export const getNavAutoScroll = () => {
+    const val = stores.profile?.get('navAutoScroll');
+    return val !== undefined ? val : true;
+};
+export const setNavAutoScroll = (enabled) => stores.profile?.set('navAutoScroll', enabled);
+
 // Focus Selector Config (Time Tracking)
 export const getFocusSelectorConfig = () => stores.profile?.get('focusSelectorConfig') || { enabled: false, session: 'class11', subject: 'math', chapter: 'm11-06', chapterTracking: false };
 export const setFocusSelectorConfig = (cfg) => stores.profile?.set('focusSelectorConfig', { ...getFocusSelectorConfig(), ...cfg });

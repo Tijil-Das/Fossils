@@ -9,6 +9,7 @@ import {
     getTheme, setTheme,
     getAiTheme, setAiTheme,
     getThemeAutoScroll, setThemeAutoScroll,
+    getNavAutoScroll, setNavAutoScroll,
     getCurrentAccount, switchAccount, createAccount, getAccountList, getAccountCount, deleteAccount, renameAccount,
     getNavbarMode, setNavbarMode,
     getTimeRules, setTimeRules,
@@ -67,6 +68,26 @@ const Settings = () => {
     }, [needsReload, autoScrollTheme]);
 
     const [navbarMode, setNavbarModeState] = useState(getNavbarMode);
+    const [appliedNavbarString] = useState(() => getNavbarMode());
+    const [autoScrollNav, setAutoScrollNav] = useState(() => getNavAutoScroll());
+    const navReloadBtnRef = useRef(null);
+
+    const hasNavChange = navbarMode !== appliedNavbarString;
+
+    useEffect(() => {
+        setNavbarMode(navbarMode);
+    }, [navbarMode]);
+
+    useEffect(() => {
+        if (hasNavChange && autoScrollNav && navReloadBtnRef.current) {
+            const rect = navReloadBtnRef.current.getBoundingClientRect();
+            const isInView = (rect.top >= 0 && rect.bottom <= window.innerHeight);
+            if (!isInView) {
+                navReloadBtnRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+    }, [hasNavChange, autoScrollNav]);
+
     const [streakSettings, setStreakSettingsState] = useState(getStreakSettings);
 
     const [modelChangeAction, setModelChangeAction] = useState(() => getModelChangeAction());
@@ -1339,16 +1360,41 @@ const Settings = () => {
                         <div className="space-y-6">
                             {/* Navbar Mode */}
                             <div className="bg-surface border border-zinc-800 rounded-xl p-6">
-                                <h2 className="text-xl font-semibold mb-6">Navigation</h2>
+                                <div className="flex items-center gap-4 mb-6">
+                                    <h2 className="text-xl font-semibold">Navigation</h2>
+                                    {hasNavChange && (
+                                        <div className="flex items-center gap-3 animate-in fade-in slide-in-from-left-2 pl-4 border-l border-zinc-800">
+                                            <button
+                                                ref={navReloadBtnRef}
+                                                onClick={() => window.location.reload()}
+                                                className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg text-sm font-semibold animate-pulse shadow-lg shadow-green-500/20 transition-all"
+                                            >
+                                                <RefreshCw size={16} />
+                                                Reload to Apply
+                                            </button>
+                                            <button
+                                                onClick={() => {
+                                                    const newVal = !autoScrollNav;
+                                                    setAutoScrollNav(newVal);
+                                                    setNavAutoScroll(newVal);
+                                                }}
+                                                className={`text-xs px-2 py-1.5 flex items-center gap-1.5 rounded transition-colors border ${!autoScrollNav ? 'bg-zinc-800 border-zinc-700 text-zinc-300 shadow-sm' : 'bg-transparent border-transparent text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50'}`}
+                                            >
+                                                {!autoScrollNav ? (
+                                                    <><CheckCircle2 size={12} className="text-zinc-400" /> Auto-Scroll Disabled</>
+                                                ) : (
+                                                    "Don't Auto-Scroll to this"
+                                                )}
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
                                 <div className="space-y-4">
                                     <label className="block text-sm font-medium text-secondary mb-3">Navbar Mode</label>
                                     <div className="flex gap-4">
                                         <button
                                             onClick={() => {
                                                 setNavbarModeState('fixed');
-                                                setNavbarMode('fixed');
-                                                showStatus('Navbar mode set to Fixed. Reloading...');
-                                                setTimeout(() => window.location.reload(), 500);
                                             }}
                                             className={`flex-1 p-4 rounded-xl border-2 transition-all ${navbarMode === 'fixed'
                                                 ? 'border-primary bg-primary/10'
@@ -1365,9 +1411,6 @@ const Settings = () => {
                                         <button
                                             onClick={() => {
                                                 setNavbarModeState('auto-hide');
-                                                setNavbarMode('auto-hide');
-                                                showStatus('Navbar mode set to Auto-hide. Reloading...');
-                                                setTimeout(() => window.location.reload(), 500);
                                             }}
                                             className={`flex-1 p-4 rounded-xl border-2 transition-all ${navbarMode === 'auto-hide'
                                                 ? 'border-primary bg-primary/10'
@@ -1521,20 +1564,22 @@ const Settings = () => {
                                             <RefreshCw size={16} />
                                             Reload to Apply
                                         </button>
-                                        <button
-                                            onClick={() => {
-                                                const newVal = !autoScrollTheme;
-                                                setAutoScrollTheme(newVal);
-                                                setThemeAutoScroll(newVal);
-                                            }}
-                                            className={`text-xs px-2 py-1.5 flex items-center gap-1.5 rounded transition-colors border ${!autoScrollTheme ? 'bg-zinc-800 border-zinc-700 text-zinc-300 shadow-sm' : 'bg-transparent border-transparent text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50'}`}
-                                        >
-                                            {!autoScrollTheme ? (
-                                                <><CheckCircle2 size={12} className="text-zinc-400" /> Auto-Scroll Disabled</>
-                                            ) : (
-                                                "Don't Auto-Scroll to this"
-                                            )}
-                                        </button>
+                                        {activeThemeTab === 'app' && (
+                                            <button
+                                                onClick={() => {
+                                                    const newVal = !autoScrollTheme;
+                                                    setAutoScrollTheme(newVal);
+                                                    setThemeAutoScroll(newVal);
+                                                }}
+                                                className={`text-xs px-2 py-1.5 flex items-center gap-1.5 rounded transition-colors border ${!autoScrollTheme ? 'bg-zinc-800 border-zinc-700 text-zinc-300 shadow-sm' : 'bg-transparent border-transparent text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50'}`}
+                                            >
+                                                {!autoScrollTheme ? (
+                                                    <><CheckCircle2 size={12} className="text-zinc-400" /> Auto-Scroll Disabled</>
+                                                ) : (
+                                                    "Don't Auto-Scroll to this"
+                                                )}
+                                            </button>
+                                        )}
                                     </div>
                                 )}
                             </div>
@@ -1577,13 +1622,13 @@ const Settings = () => {
                                         <div className="flex-1 space-y-4 max-w-md">
                                             <div className="p-4 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-4">
                                                 <div className="space-y-4">
-                                                    <AiColorRow label="Top Bar Background" themeKey="topBar" value={aiThemeConfig.topBar} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
-                                                    <AiColorRow label="User Message Bubble" themeKey="userBubble" value={aiThemeConfig.userBubble} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
-                                                    <AiColorRow label="AI Response Area" themeKey="aiBg" value={aiThemeConfig.aiBg} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
-                                                    <AiColorRow label="Bottom Input Area" themeKey="inputArea" value={aiThemeConfig.inputArea} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
-                                                    <AiColorRow label="Options Pills (attach / web / misc)" themeKey="pillOptions" value={aiThemeConfig.pillOptions} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
-                                                    <AiColorRow label="Model Selector Pill" themeKey="modelPill" value={aiThemeConfig.modelPill} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
-                                                    <AiColorRow label="Send Button Circle" themeKey="sendButton" value={aiThemeConfig.sendButton} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="Top-Bar" themeKey="topBar" value={aiThemeConfig.topBar} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="User Message" themeKey="userBubble" value={aiThemeConfig.userBubble} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="Chat Area" themeKey="aiBg" value={aiThemeConfig.aiBg} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="Input Area" themeKey="inputArea" value={aiThemeConfig.inputArea} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="Options Pill" themeKey="pillOptions" value={aiThemeConfig.pillOptions} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="Model Pill" themeKey="modelPill" value={aiThemeConfig.modelPill} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
+                                                    <AiColorRow label="Send Button" themeKey="sendButton" value={aiThemeConfig.sendButton} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
                                                 </div>
                                                 
                                                 <div className="pt-4 mt-2 border-t border-zinc-800">
