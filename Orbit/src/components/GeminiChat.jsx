@@ -324,6 +324,8 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const [modelLimit, setModelLimit] = useState(1000000);
     const [showModelDropdown, setShowModelDropdown] = useState(false);
     const [showSettingsDropdown, setShowSettingsDropdown] = useState(false);
+    const [modelDropdownPosition, setModelDropdownPosition] = useState({ left: 0, bottom: '100%', top: 'auto' });
+    const [settingsDropdownPosition, setSettingsDropdownPosition] = useState({ right: 12, top: 48 });
 
     const [isCheckingModels, setIsCheckingModels] = useState(false);
     const [modelSearch, setModelSearch] = useState('');
@@ -390,6 +392,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const fileInputRef = useRef(null);
     const chatAreaRef = useRef(null);  // ref for selection tooltip detection
     const settingsDropdownRef = useRef(null);
+    const settingsCogRef = useRef(null);
     const activeOwnerAccountRef = useRef(null); // kept in sync with activeOwnerAccount for IPC closures
     const activeSessionIdRef = useRef(null);     // kept in sync with activeSessionId
     // Deferred live-counting: skip API call until the user completes their
@@ -1168,6 +1171,63 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     }
 
     useEffect(() => {
+        const updatePositions = () => {
+            const padding = 16;
+            
+            // Model Dropdown
+            if (showModelDropdown && dropdownRef.current) {
+                const rect = dropdownRef.current.getBoundingClientRect();
+                // Estimate widths based on current ordering logic
+                const providers = availableModels.reduce((acc, m) => {
+                    const p = m.provider || 'gemini';
+                    if (!acc.includes(p)) acc.push(p);
+                    return acc;
+                }, []);
+                
+                let dropdownWidth = 430; // Default
+                if (providers.length <= 1) dropdownWidth = 260;
+                else if (providers.length === 2) dropdownWidth = 360;
+
+                let left = 0;
+                let bottom = 'calc(100% + 8px)';
+                let top = 'auto';
+
+                // Horizontal clamping
+                if (rect.left + dropdownWidth > window.innerWidth - padding) {
+                    left = (window.innerWidth - padding) - (rect.left + dropdownWidth);
+                }
+                if (rect.left + left < padding) {
+                    left = padding - rect.left;
+                }
+
+                // Vertical flipping (simplified check)
+                if (rect.top < 450) { 
+                    bottom = 'auto';
+                    top = 'calc(100% + 8px)';
+                }
+                
+                setModelDropdownPosition({ left, bottom, top });
+            }
+
+            // Settings Dropdown - keep it simple as it's small
+            if (showSettingsDropdown && settingsCogRef.current) {
+                const rect = settingsCogRef.current.getBoundingClientRect();
+                const dropdownWidth = 176;
+                let right = 12;
+                
+                if (rect.right + 12 > window.innerWidth - padding) {
+                   // No-op for now as it's already tight
+                }
+                setSettingsDropdownPosition({ right, top: 48 });
+            }
+        };
+
+        updatePositions();
+        window.addEventListener('resize', updatePositions);
+        return () => window.removeEventListener('resize', updatePositions);
+    }, [showModelDropdown, showSettingsDropdown, position, availableModels.length]);
+
+    useEffect(() => {
         const handleClickOutside = (e) => {
             if (settingsDropdownRef.current && !settingsDropdownRef.current.contains(e.target) && !e.target.closest('.settings-cog-btn')) {
                 setShowSettingsDropdown(false);
@@ -1277,6 +1337,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                 <div className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' }}>
 
                     <button
+                        ref={settingsCogRef}
                         onClick={() => setShowSettingsDropdown(v => !v)}
                         className={cn("p-2 rounded-lg transition-colors settings-cog-btn", showSettingsDropdown ? "text-white/80 bg-white/10" : "text-white/40 hover:text-white hover:bg-white/10")}
                         title="Settings"
@@ -1305,7 +1366,11 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             {showSettingsDropdown && (
                 <div 
                     ref={settingsDropdownRef}
-                    className="absolute top-12 right-12 w-44 bg-[#18181b] border border-white/10 rounded-xl shadow-2xl z-[70] overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+                    className="absolute w-44 bg-[#18181b] border border-white/10 rounded-xl shadow-2xl z-[70] overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+                    style={{ 
+                        right: settingsDropdownPosition.right, 
+                        top: settingsDropdownPosition.top 
+                    }}
                 >
                     <button 
                         onClick={() => {
@@ -2169,8 +2234,14 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                 }
     
                                 return (
-                                    <div className="absolute left-0 bottom-full mb-2 bg-[#18181b] flex flex-col border border-[#3f3f46] rounded-xl shadow-2xl z-50 overflow-hidden"
-                                        style={{ width: dropdownWidth, maxWidth: '90vw' }}>
+                                    <div className="absolute bg-[#18181b] flex flex-col border border-[#3f3f46] rounded-xl shadow-2xl z-50 overflow-hidden"
+                                        style={{ 
+                                            width: dropdownWidth, 
+                                            maxWidth: '90vw',
+                                            left: modelDropdownPosition.left,
+                                            bottom: modelDropdownPosition.bottom,
+                                            top: modelDropdownPosition.top
+                                        }}>
                                         {/* Header with search */}
                                         <div className="px-3 py-2 border-b border-[#3f3f46] flex flex-wrap sm:flex-nowrap items-center gap-2 flex-none bg-[#18181b]">
                                             <input
