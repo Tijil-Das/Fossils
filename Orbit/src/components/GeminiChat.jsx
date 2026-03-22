@@ -499,7 +499,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
                 setMessages(history.map(h => ({
                     role: h.role,
                     content: (h.parts || []).find(p => p.text)?.text || '',
-                    parts: h.parts || []
+                    parts: h.parts || [],
+                    sources: h.sources || []
                 })));
             }
         });
@@ -871,7 +872,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
         const msgs = result.history.map(h => ({
             role: h.role,
             content: (h.parts || []).find(p => p.text)?.text || '',
-            parts: h.parts || []
+            parts: h.parts || [],
+            sources: h.sources || []
         }));
         setMessages(msgs);
         setActiveSessionId(sessionId);

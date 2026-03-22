@@ -245,7 +245,11 @@ function loadSessionForAccount(targetAccountName, sessionId) {
                 }
             } catch { /* skip unreadable assets */ }
         }
-        return { role: msg.role, parts };
+        let sources = [];
+        if (msg.sources) {
+            try { sources = JSON.parse(msg.sources); } catch (_) { }
+        }
+        return { role: msg.role, parts, sources };
     });
 
     return { session, history };
@@ -270,7 +274,7 @@ function saveSessionForAccount(targetAccountName, { id, title, model, createdAt,
 
     db.prepare('DELETE FROM messages WHERE session_id = ?').run(id);
 
-    const insMsg = db.prepare('INSERT INTO messages (id, session_id, sequence, role, text, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+    const insMsg = db.prepare('INSERT INTO messages (id, session_id, sequence, role, text, sources, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
     const insAsset = db.prepare('INSERT INTO assets   (id, message_id, sequence, mime_type, file_path, size_bytes) VALUES (?, ?, ?, ?, ?, ?)');
     const now = new Date().toISOString();
 
@@ -280,7 +284,8 @@ function saveSessionForAccount(targetAccountName, { id, title, model, createdAt,
         (history || []).forEach((msg, seq) => {
             const msgId = uid();
             const text = msg.parts?.find(p => p.text !== undefined)?.text || '';
-            insMsg.run(msgId, id, seq, msg.role, text, now);
+            const sourcesJson = (msg.sources && msg.sources.length) ? JSON.stringify(msg.sources) : null;
+            insMsg.run(msgId, id, seq, msg.role, text, sourcesJson, now);
 
             let assetSeq = 0;
             for (const part of (msg.parts || [])) {

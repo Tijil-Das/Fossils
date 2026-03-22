@@ -109,6 +109,14 @@ function _initSchema() {
             console.log('[DB] Migrated sessions table to include context_summary_cutoff column');
         }
     } catch (e) { console.warn('[DB] Schema migration failed', e.message); }
+
+    try {
+        const msgTableInfo = _db.prepare("PRAGMA table_info(messages)").all();
+        if (!msgTableInfo.some(col => col.name === 'sources')) {
+            _db.exec("ALTER TABLE messages ADD COLUMN sources TEXT");
+            console.log('[DB] Migrated messages table to include sources column');
+        }
+    } catch (e) { console.warn('[DB] Messages schema migration failed', e.message); }
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -165,7 +173,7 @@ function saveSession({ id, title, model, provider, createdAt, updatedAt, tokenCo
     // Full replace of messages
     d.prepare('DELETE FROM messages WHERE session_id = ?').run(id);
 
-    const insMsg = d.prepare('INSERT INTO messages (id, session_id, sequence, role, text, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+    const insMsg = d.prepare('INSERT INTO messages (id, session_id, sequence, role, text, sources, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
     const insAsset = d.prepare('INSERT INTO assets   (id, message_id, sequence, mime_type, file_path, size_bytes) VALUES (?, ?, ?, ?, ?, ?)');
     const now = new Date().toISOString();
 
@@ -173,7 +181,8 @@ function saveSession({ id, title, model, provider, createdAt, updatedAt, tokenCo
         (history || []).forEach((msg, seq) => {
             const msgId = _uid();
             const text = msg.parts?.find(p => p.text !== undefined)?.text || '';
-            insMsg.run(msgId, id, seq, msg.role, text, now);
+            const sourcesJson = (msg.sources && msg.sources.length) ? JSON.stringify(msg.sources) : null;
+            insMsg.run(msgId, id, seq, msg.role, text, sourcesJson, now);
 
             let assetSeq = 0;
             for (const part of (msg.parts || [])) {
@@ -216,7 +225,11 @@ function loadSession(sessionId) {
             const data = _readAssetBase64(a.file_path);
             if (data) parts.push({ inline_data: { mime_type: a.mime_type, data } });
         }
-        return { role: msg.role, parts };
+        let sources = [];
+        if (msg.sources) {
+            try { sources = JSON.parse(msg.sources); } catch (_) { }
+        }
+        return { role: msg.role, parts, sources };
     });
 
     return { session, history };
