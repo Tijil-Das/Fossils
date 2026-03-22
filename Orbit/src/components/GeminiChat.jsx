@@ -161,8 +161,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
 
     const handleResizeDown = (e, edge) => {
         setIsResizing(true);
-        const w = dimensions.w !== null ? dimensions.w : (isExpanded ? Math.min(window.innerWidth - 32, 800) : 360);
-        const h = dimensions.h !== null ? dimensions.h : (isExpanded ? Math.min(window.innerHeight - 32, 800) : 500);
+        const w = dimensions.w !== null ? dimensions.w : (isExpanded ? Math.min(window.innerWidth - 32, 800) : 400);
+        const h = dimensions.h !== null ? dimensions.h : (isExpanded ? Math.min(window.innerHeight - 32, 800) : 520);
         const posX = position.x !== null ? position.x : (window.innerWidth - w - 16);
         const posY = position.y !== null ? position.y : (window.innerHeight - h - 16);
         
@@ -190,8 +190,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
         let newX = startPosX;
         let newY = startPosY;
 
-        const MIN_W = 320;
-        const MIN_H = 400;
+        const MIN_W = 400;
+        const MIN_H = 520;
 
         if (edge.includes('e')) newW = Math.max(MIN_W, startW + dx);
         if (edge.includes('s')) newH = Math.max(MIN_H, startH + dy);
@@ -346,6 +346,8 @@ const GeminiChat = ({ isOpen, onClose }) => {
     const [showHistory, setShowHistory] = useState(false);
     const [chatSessions, setChatSessions] = useState([]);
     const [activeSessionId, setActiveSessionId] = useState(null);
+    const [historySearch, setHistorySearch] = useState('');
+    const [focusedIndex, setFocusedIndex] = useState(-1);
 
     // Cross-account chat inclusion
     const [otherAccounts, setOtherAccounts] = useState([]); // [{ accountName, hasPassword }]
@@ -943,6 +945,63 @@ const GeminiChat = ({ isOpen, onClose }) => {
         || (activeOwnerAccount && crossSessions[activeOwnerAccount]?.find(s => s.id === activeSessionId)?.title)
         || 'New Chat';
 
+    // ---- History Filtering & Grouping UI logic ----
+    const allSessionsComp = [
+        ...chatSessions.map(s => ({ ...s, ownerAccount: null })),
+        ...Object.entries(crossSessions).flatMap(([acc, sess]) => sess.map(s => ({ ...s, ownerAccount: acc })))
+    ].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+
+    const filteredSessions = allSessionsComp.filter(s => 
+        s.title.toLowerCase().includes(historySearch.toLowerCase())
+    );
+
+    const groupSessionsByDate = (sessions) => {
+        const groups = {};
+        const nowD = new Date();
+        const todayStr = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate()).getTime();
+        const yesterdayStr = todayStr - 86400000;
+
+        sessions.forEach(s => {
+            const updatedAtDate = s.updatedAt || new Date().toISOString();
+            const d = new Date(updatedAtDate);
+            const dateOnly = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+            let label;
+            if (dateOnly === todayStr) label = 'Today';
+            else if (dateOnly === yesterdayStr) label = 'Yesterday';
+            else if (nowD.getTime() - d.getTime() < 7 * 86400000) label = 'Past 7 Days';
+            else if (nowD.getTime() - d.getTime() < 30 * 86400000) label = 'Past 30 Days';
+            else label = d.toLocaleDateString([], { month: 'long', year: 'numeric' });
+            
+            if (!groups[label]) groups[label] = [];
+            groups[label].push(s);
+        });
+        return groups;
+    };
+
+    const groupedSessions = groupSessionsByDate(filteredSessions);
+
+    const handleHistoryKeyDown = (e) => {
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setFocusedIndex(prev => Math.min(prev + 1, filteredSessions.length - 1));
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setFocusedIndex(prev => Math.max(prev - 1, -1));
+        } else if (e.key === 'Enter') {
+            if (focusedIndex >= 0 && focusedIndex < filteredSessions.length) {
+                const s = filteredSessions[focusedIndex];
+                handleLoadSession(s.id, s.ownerAccount);
+            }
+        } else if (e.key === 'Escape') {
+            setShowHistory(false);
+        }
+    };
+
+    // Reset focus index when searching
+    useEffect(() => {
+        setFocusedIndex(-1);
+    }, [historySearch]);
+
     const handleRenameSubmit = async () => {
         if (!titleDraft.trim() || !activeSessionId) {
             setIsEditingTitle(false);
@@ -1216,240 +1275,106 @@ const GeminiChat = ({ isOpen, onClose }) => {
                 </div>
             </div>
 
-            {/* Chat History Panel */}
+            {/* Chat History Modal */}
             {showHistory && (
-                <div className="absolute inset-0 top-16 z-40 flex flex-col bg-black/60 backdrop-blur-xl">
-                    {/* Panel header */}
-                    <div className="flex-none px-4 py-3 border-b border-white/10 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                            <Clock size={14} className="text-blue-400" />
-                            <span className="text-sm font-medium text-white">Chat History</span>
-                            <span className="text-[11px] text-white/30 bg-white/10 px-2 py-0.5 rounded-full">
-                                {chatSessions.length + Object.values(crossSessions).reduce((a, s) => a + s.length, 0)}
-                            </span>
-                        </div>
-                        <button onClick={() => setShowHistory(false)} className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-colors">
-                            <X size={14} />
-                        </button>
-                    </div>
-
-                    {/* Session list */}
-                    <div className="flex-1 overflow-y-auto py-2">
-                        {/* Current account sessions */}
-                        {chatSessions.length === 0 && Object.keys(crossSessions).length === 0 ? (
-                            <div className="flex flex-col items-center justify-center py-12 gap-3 text-white/30">
-                                <MessageSquare size={32} className="opacity-40" />
-                                <p className="text-sm">No saved chats yet</p>
-                                <p className="text-xs">Your conversations will appear here</p>
-                            </div>
-                        ) : chatSessions.map(session => (
-                            <div
-                                key={session.id}
-                                onClick={() => handleLoadSession(session.id, null)}
-                                role="button" tabIndex={0}
-                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleLoadSession(session.id, null); }}
-                                className={cn(
-                                    "w-full px-4 py-3 text-left flex items-start justify-between gap-3 hover:bg-white/5 transition-colors group border-b border-white/5 cursor-pointer",
-                                    session.id === activeSessionId && !activeOwnerAccount && "bg-blue-500/10 border-l-2 border-l-blue-400"
-                                )}
-                            >
-                                <div className="flex-1 min-w-0">
-                                    {editingSidebarId === session.id ? (
-                                        <div className="flex items-center gap-1 mb-0.5" onClick={e => e.stopPropagation()}>
-                                            <input
-                                                autoFocus
-                                                className="bg-white/10 border border-white/20 text-white text-sm font-medium px-1.5 py-0.5 rounded outline-none w-full"
-                                                value={sidebarTitleDraft}
-                                                onChange={(e) => setSidebarTitleDraft(e.target.value)}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter') handleSidebarRenameSubmit(session.id, null);
-                                                    if (e.key === 'Escape') setEditingSidebarId(null);
-                                                }}
-                                                onBlur={() => handleSidebarRenameSubmit(session.id, null)}
-                                            />
-                                        </div>
-                                    ) : (
-                                        <p className={cn("text-sm font-medium truncate", session.id === activeSessionId && !activeOwnerAccount ? "text-blue-300" : "text-white/80")}>
-                                            {session.title}
-                                        </p>
-                                    )}
-                                    <div className="flex items-center gap-2 mt-0.5">
-                                        <span className="text-[11px] text-white/30">{formatSessionDate(session.updatedAt)}</span>
-                                        <span className="text-[11px] text-white/20">·</span>
-                                        <span className="text-[11px] text-white/30">{session.messageCount} {session.messageCount === 1 ? 'message' : 'messages'}</span>
-                                        {session.model && (<><span className="text-[11px] text-white/20">·</span><span className="text-[11px] text-white/20 truncate max-w-[80px]">{session.model.replace('gemini-', '')}</span></>)}
-                                    </div>
-                                </div>
-                                {editingSidebarId !== session.id && (
-                                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity mt-0.5">
-                                        <button onClick={(e) => { e.stopPropagation(); setSidebarTitleDraft(session.title); setEditingSidebarId(session.id); }}
-                                            className="flex-none p-1 rounded text-white/40 hover:text-white hover:bg-white/10 transition-colors" title="Rename this chat">
-                                            <Pencil size={13} />
-                                        </button>
-                                        <button onClick={(e) => handleDeleteSession(e, session.id, null)}
-                                            className="flex-none p-1 rounded text-white/40 hover:text-red-400 hover:bg-red-500/10 transition-colors" title="Delete this chat">
-                                            <Trash2 size={13} />
-                                        </button>
-                                    </div>
-                                )}
-                            </div>
-                        ))}
-
-                        {/* Cross-account sessions */}
-                        {Object.entries(crossSessions).map(([accountName, sessions]) => (
-                            <div key={accountName}>
-                                <div className="px-4 py-1.5 flex items-center gap-2 bg-white/3 border-y border-white/5">
-                                    <div className="w-4 h-4 rounded-full bg-purple-500/30 flex items-center justify-center flex-none">
-                                        <Users size={9} className="text-purple-300" />
-                                    </div>
-                                    <span className="text-[11px] font-medium text-purple-300/70 uppercase tracking-wider">{accountName}</span>
-                                    <span className="text-[10px] text-white/20 ml-auto">{sessions.length} chat{sessions.length !== 1 ? 's' : ''}</span>
-                                </div>
-                                {sessions.map(session => (
-                                    <div
-                                        key={session.id}
-                                        onClick={() => handleLoadSession(session.id, accountName)}
-                                        role="button" tabIndex={0}
-                                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleLoadSession(session.id, accountName); }}
-                                        className={cn(
-                                            "w-full px-4 py-3 pl-8 text-left flex items-start justify-between gap-3 hover:bg-white/5 transition-colors group border-b border-white/5 cursor-pointer",
-                                            session.id === activeSessionId && activeOwnerAccount === accountName && "bg-purple-500/10 border-l-2 border-l-purple-400"
-                                        )}
+                <div 
+                    className="absolute inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-md p-4 animate-in fade-in duration-300"
+                    onClick={() => setShowHistory(false)}
+                >
+                    <div 
+                        className="relative w-[85%] h-[85%] max-w-md max-h-[580px] bg-[#111113] border border-white/10 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-300"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        {/* Search Header */}
+                        <div className="p-5 border-b border-white/10">
+                            <div className="relative group">
+                                <MessageSquare className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20 group-focus-within:text-blue-400 transition-colors" size={18} />
+                                <input 
+                                    autoFocus
+                                    placeholder="Search your conversations..."
+                                    className="w-full pl-11 pr-4 py-3 bg-white/5 border border-white/10 rounded-2xl outline-none text-white text-[15px] focus:border-blue-500/50 focus:bg-white/8 transition-all"
+                                    value={historySearch}
+                                    onChange={e => setHistorySearch(e.target.value)}
+                                    onKeyDown={handleHistoryKeyDown}
+                                />
+                                {historySearch && (
+                                    <button 
+                                        onClick={() => setHistorySearch('')}
+                                        className="absolute right-4 top-1/2 -translate-y-1/2 text-white/20 hover:text-white transition-colors"
                                     >
-                                        <div className="flex-1 min-w-0">
-                                            {editingSidebarId === session.id ? (
-                                                <div className="flex items-center gap-1 mb-0.5" onClick={e => e.stopPropagation()}>
-                                                    <input
-                                                        autoFocus
-                                                        className="bg-white/10 border border-white/20 text-white text-sm font-medium px-1.5 py-0.5 rounded outline-none w-full"
-                                                        value={sidebarTitleDraft}
-                                                        onChange={(e) => setSidebarTitleDraft(e.target.value)}
-                                                        onKeyDown={(e) => {
-                                                            if (e.key === 'Enter') handleSidebarRenameSubmit(session.id, accountName);
-                                                            if (e.key === 'Escape') setEditingSidebarId(null);
-                                                        }}
-                                                        onBlur={() => handleSidebarRenameSubmit(session.id, accountName)}
-                                                    />
-                                                </div>
-                                            ) : (
-                                                <p className={cn("text-sm font-medium truncate", session.id === activeSessionId && activeOwnerAccount === accountName ? "text-purple-300" : "text-white/80")}>
-                                                    {session.title}
-                                                </p>
-                                            )}
-                                            <div className="flex items-center gap-2 mt-0.5">
-                                                <span className="text-[11px] text-white/30">{formatSessionDate(session.updatedAt)}</span>
-                                                <span className="text-[11px] text-white/20">·</span>
-                                                <span className="text-[11px] text-white/30">{session.messageCount} msg</span>
-                                            </div>
-                                        </div>
-                                        {editingSidebarId !== session.id && (
-                                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity mt-0.5">
-                                                <button onClick={(e) => { e.stopPropagation(); setSidebarTitleDraft(session.title); setEditingSidebarId(session.id); }}
-                                                    className="flex-none p-1 rounded text-white/40 hover:text-white hover:bg-white/10 transition-colors" title="Rename this chat">
-                                                    <Pencil size={13} />
-                                                </button>
-                                                <button onClick={(e) => handleDeleteSession(e, session.id, accountName)}
-                                                    className="flex-none p-1 rounded text-white/40 hover:text-red-400 hover:bg-red-500/10 transition-colors" title="Delete this chat">
-                                                    <Trash2 size={13} />
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-                                ))}
-                            </div>
-                        ))}
-
-                        {/* Other Accounts section */}
-                        {otherAccounts.length > 0 && (
-                            <div className="border-t border-white/10 mt-1">
-                                <button
-                                    onClick={() => setShowOtherAccounts(v => !v)}
-                                    className="w-full px-4 py-2.5 flex items-center gap-2 text-left hover:bg-white/5 transition-colors"
-                                >
-                                    <Users size={13} className="text-white/40" />
-                                    <span className="text-xs font-medium text-white/40">Other Accounts</span>
-                                    <span className="text-[10px] text-white/20 bg-white/8 px-1.5 py-0.5 rounded-full ml-0.5">{otherAccounts.length}</span>
-                                    <ChevronRight size={12} className={cn("text-white/30 ml-auto transition-transform", showOtherAccounts && "rotate-90")} />
-                                </button>
-
-                                {showOtherAccounts && (
-                                    <div className="pb-2">
-                                        {otherAccounts.map(acc => {
-                                            const includedEntry = includedAccounts.find(e => e.accountName === acc.accountName);
-                                            const isIncluded = !!includedEntry && includedEntry.unlockStatus === 'unlocked';
-                                            const isPasswordChanged = includedEntry?.unlockStatus === 'password_changed';
-                                            const isPrompting = crossPwdTarget === acc.accountName;
-
-                                            return (
-                                                <div key={acc.accountName} className="px-4">
-                                                    <div className="flex items-center gap-2 py-2">
-                                                        <div className="w-6 h-6 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center flex-none">
-                                                            <Users size={11} className="text-zinc-400" />
-                                                        </div>
-                                                        <span className="text-sm text-white/70 flex-1 truncate">{acc.accountName}</span>
-                                                        {acc.hasPassword && (
-                                                            <Lock size={11} className={cn("flex-none", isPasswordChanged ? "text-amber-400" : "text-zinc-500")} title={isPasswordChanged ? 'Password changed — re-enter to unlock' : 'Password protected'} />
-                                                        )}
-                                                        {isPasswordChanged && (
-                                                            <span className="text-[10px] text-amber-400/80 bg-amber-500/10 px-1.5 py-0.5 rounded-full">Re-auth</span>
-                                                        )}
-                                                        <button
-                                                            onClick={() => handleToggleIncludeAccount(acc.accountName, acc.hasPassword, isIncluded)}
-                                                            className={cn(
-                                                                "flex-none text-[11px] px-2.5 py-1 rounded-full font-medium transition-all",
-                                                                isIncluded
-                                                                    ? "bg-purple-500/20 text-purple-300 hover:bg-purple-500/30"
-                                                                    : "bg-white/8 text-white/40 hover:bg-white/15 hover:text-white/70"
-                                                            )}
-                                                        >
-                                                            {isIncluded ? 'Included' : (isPasswordChanged ? 'Unlock' : 'Include')}
-                                                        </button>
-                                                    </div>
-
-                                                    {/* Inline password prompt */}
-                                                    {isPrompting && (
-                                                        <div className="ml-8 mb-2 p-2 bg-zinc-900/80 border border-white/10 rounded-lg space-y-2">
-                                                            <p className="text-[11px] text-white/50">Enter password for <strong className="text-white/80">{acc.accountName}</strong></p>
-                                                            <div className="relative">
-                                                                <input
-                                                                    type={showCrossPwd ? 'text' : 'password'}
-                                                                    value={crossPwdInput}
-                                                                    onChange={e => { setCrossPwdInput(e.target.value); setCrossPwdError(''); }}
-                                                                    onKeyDown={e => { if (e.key === 'Enter') handleCrossPwdSubmit(); if (e.key === 'Escape') setCrossPwdTarget(null); }}
-                                                                    placeholder="Password…"
-                                                                    autoFocus
-                                                                    className="w-full pr-8 px-2.5 py-1.5 bg-zinc-800 border border-zinc-700 rounded text-xs text-white focus:outline-none focus:border-blue-500"
-                                                                />
-                                                                <button onClick={() => setShowCrossPwd(v => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 text-white/30 hover:text-white/60">
-                                                                    {showCrossPwd ? <EyeOff size={12} /> : <Eye size={12} />}
-                                                                </button>
-                                                            </div>
-                                                            {crossPwdError && <p className="text-[11px] text-red-400">{crossPwdError}</p>}
-                                                            <div className="flex gap-1.5">
-                                                                <button onClick={handleCrossPwdSubmit} disabled={crossPwdLoading || !crossPwdInput}
-                                                                    className="flex-1 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs rounded font-medium transition-colors">
-                                                                    {crossPwdLoading ? '…' : 'Unlock'}
-                                                                </button>
-                                                                <button onClick={() => setCrossPwdTarget(null)} className="px-2 py-1 bg-zinc-700 hover:bg-zinc-600 text-white/60 text-xs rounded transition-colors">
-                                                                    Cancel
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
+                                        <X size={14} />
+                                    </button>
                                 )}
                             </div>
-                        )}
-                    </div>
+                        </div>
 
-                    {/* Footer */}
-                    <div className="flex-none px-4 py-2 border-t border-white/5">
-                        <button onClick={() => { handleClearChat(); setShowHistory(false); }} className="text-xs text-white/30 hover:text-red-400 transition-colors">
-                            Clear current chat
-                        </button>
+                        {/* List Content */}
+                        <div className="flex-1 overflow-y-auto px-2 py-4 space-y-8 custom-scrollbar">
+                            {Object.entries(groupedSessions).length === 0 ? (
+                                <div className="text-center py-16 space-y-3">
+                                    <div className="w-16 h-16 rounded-2xl bg-white/5 flex items-center justify-center mx-auto mb-4 border border-white/5">
+                                        <MessageSquare className="text-white/10" size={32} />
+                                    </div>
+                                    <p className="text-white/40 font-medium">No results found</p>
+                                    <p className="text-white/20 text-xs px-12">We couldn't find any chats matching "{historySearch}"</p>
+                                </div>
+                            ) : (
+                                Object.entries(groupedSessions).map(([label, sessions]) => (
+                                    <div key={label} className="space-y-1">
+                                        <h3 className="px-5 text-[10px] font-bold text-white/20 uppercase tracking-widest mb-3">{label}</h3>
+                                        <div className="space-y-0.5">
+                                            {sessions.map(s => {
+                                                const globalIdx = filteredSessions.findIndex(fs => fs.id === s.id && fs.ownerAccount === s.ownerAccount);
+                                                const isFocused = focusedIndex === globalIdx;
+                                                const isActive = activeSessionId === s.id && activeOwnerAccount === s.ownerAccount;
+                                                
+                                                return (
+                                                    <div
+                                                        key={`${s.ownerAccount || 'me'}-${s.id}`}
+                                                        onClick={() => handleLoadSession(s.id, s.ownerAccount)}
+                                                        className={cn(
+                                                            "mx-2 px-4 py-3 rounded-2xl text-left flex items-start gap-3 transition-all cursor-pointer group",
+                                                            isActive ? "bg-blue-600/10 border-blue-500/20 shadow-[inset_0_0_0_1px_rgba(59,130,246,0.2)]" : "hover:bg-white/5",
+                                                            isFocused && !isActive && "bg-white/5 ring-1 ring-white/10"
+                                                        )}
+                                                    >
+                                                        <div className="flex-1 min-w-0">
+                                                            <p className={cn(
+                                                                "text-[14px] font-medium truncate",
+                                                                isActive ? "text-blue-400" : "text-white/90 group-hover:text-white"
+                                                            )}>
+                                                                {s.title}
+                                                            </p>
+                                                            <p className="text-[11px] text-white/30 mt-0.5">
+                                                                {formatSessionDate(s.updatedAt)} • {s.messageCount} {s.messageCount === 1 ? 'message' : 'messages'}
+                                                                {s.ownerAccount && ` • ${s.ownerAccount}`}
+                                                            </p>
+                                                        </div>
+                                                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity translate-x-1 group-hover:translate-x-0">
+                                                            <button 
+                                                                onClick={(e) => { e.stopPropagation(); setSidebarTitleDraft(s.title); setEditingSidebarId(s.id); }}
+                                                                className="p-1.5 rounded-lg text-white/30 hover:text-white hover:bg-white/10"
+                                                            >
+                                                                <Pencil size={13} />
+                                                            </button>
+                                                            <button 
+                                                                onClick={(e) => handleDeleteSession(e, s.id, s.ownerAccount)}
+                                                                className="p-1.5 rounded-lg text-white/30 hover:text-red-400 hover:bg-red-500/10"
+                                                            >
+                                                                <Trash2 size={13} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+
+                        {/* Footer Overlay (Fade) */}
+                        <div className="h-4 bg-gradient-to-t from-[#111113] to-transparent shrink-0 pointer-events-none" />
                     </div>
                 </div>
             )}
