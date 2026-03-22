@@ -10512,12 +10512,69 @@ const NoteEditor = memo(({ noteData, onClose }) => {
             },
             writeNativeText: ({ text, append = true }) => {
                 if (!gapBufferRef.current) return "Error: Buffer not ready";
+                
+                const parseMarkdown = (markdownStr, startOffset) => {
+                    let parsedText = "";
+                    let parsedStyles = [];
+                    let lines = markdownStr.split('\n');
+                    let currentOffset = startOffset;
+                    
+                    for (let i = 0; i < lines.length; i++) {
+                        let line = lines[i];
+                        let isHeading = false;
+                        let fontSize = 18;
+                        let bold = false;
+                        
+                        if (line.startsWith('# ')) {
+                            line = line.substring(2);
+                            fontSize = 32; bold = true; isHeading = true;
+                        } else if (line.startsWith('## ')) {
+                            line = line.substring(3);
+                            fontSize = 24; bold = true; isHeading = true;
+                        } else if (line.startsWith('### ')) {
+                            line = line.substring(4);
+                            fontSize = 20; bold = true; isHeading = true;
+                        }
+                        
+                        let finalLineText = "";
+                        let cursor = 0;
+                        let boldRegex = /\*\*(.*?)\*\*/g;
+                        let match;
+                        
+                        while ((match = boldRegex.exec(line)) !== null) {
+                            finalLineText += line.substring(cursor, match.index);
+                            let boldStart = currentOffset + finalLineText.length;
+                            let boldText = match[1];
+                            finalLineText += boldText;
+                            parsedStyles.push({ start: boldStart, end: boldStart + boldText.length, bold: true, fontSize: isHeading ? fontSize : 18 });
+                            cursor = match.index + match[0].length;
+                        }
+                        finalLineText += line.substring(cursor);
+                        
+                        if (isHeading) {
+                            parsedStyles.push({ start: currentOffset, end: currentOffset + finalLineText.length, bold: true, fontSize });
+                        }
+                        
+                        parsedText += finalLineText + (i < lines.length - 1 ? "\n" : "");
+                        currentOffset += finalLineText.length + (i < lines.length - 1 ? 1 : 0);
+                    }
+                    return { parsedText, parsedStyles };
+                };
+                
                 const pos = append ? gapBufferRef.current.text.length : 0;
-                // Add two newlines if appending to separate paragraphs nicely
-                const formattedText = append && gapBufferRef.current.text.length > 0 ? "\n\n" + text : text;
-                gapBufferRef.current.insert(pos, formattedText);
+                const prefix = (append && pos > 0) ? "\n\n" : "";
+                const startOffset = pos + prefix.length;
+                
+                const { parsedText, parsedStyles } = parseMarkdown(text, startOffset);
+                
+                gapBufferRef.current.insert(pos, prefix + parsedText);
                 setTypedText(gapBufferRef.current.text);
-                return `Inserted ${text.length} characters into native editable text flow.`;
+                
+                if (parsedStyles.length > 0) {
+                    setCharStyles(prev => [...prev, ...parsedStyles]);
+                }
+                
+                return `Inserted ${parsedText.length} characters with native markdown styling.`;
             },
             writeText: ({ text, x, y, width = 200, fontSize = "18", fontColor = "#fff", bold = false, italic = false, underline = false, highlightColor = null }) => {
                 const newObj = {

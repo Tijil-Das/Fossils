@@ -67,9 +67,9 @@ registerTool('run_note_js', {
       'Use this INSTEAD of run_js + executeNoteCommand when you are manipulating the canvas. ' +
       'Available API: window.__noteAgentAPI.* ' +
       'Methods: addPage(), insertPage(idx), deletePage(idx), writeNativeText({text, append?}), writeText({text, x, y...}) (floating), ' +
-      'drawShape({type, x, y, ...}), drawPath({points, ...}), updateObject(id, upd), ' +
-      'deleteObject(id), setPageBackground(idx, opts). ' +
-      'CRITICAL: DO NOT write massive scripts exceeding 50 lines in a single call! Break large note creations (like an essay with many drawings) into MULTIPLE sequential or parallel `run_note_js` calls to avoid JSON grammar crashes.',
+      'updateObject(id, upd), deleteObject(id), setPageBackground(idx, opts). ' +
+      'CRITICAL: You are strictly forbidden from drawing graphics or shapes. REJECT any requests for graphical representations. ' +
+      'CRITICAL: DO NOT write massive scripts exceeding 50 lines in a single call!',
     parameters: {
       type: 'object',
       properties: {

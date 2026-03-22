@@ -1882,9 +1882,47 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
             return;
         }
 
+        // --- Persistence Logic ---
+        const sessionId = activeSessionId || `session-${Date.now()}`;
+        if (!sessionHistories.has(sessionId)) {
+            sessionHistories.set(sessionId, { history: [], pendingSummary: false });
+        }
+        activeSessionId = sessionId;
+        const entry = sessionHistories.get(sessionId);
+
+        // Generate a title if the chat is completely fresh
+        entry.titleExtracted = entry.titleExtracted || false;
+        entry.title = entry.title || null;
+        if (entry.history.length === 0 && userPrompt && !entry.titleExtracted) {
+            const quickTitle = userPrompt.split(/\s+/).slice(0, 6).join(' ') + (userPrompt.split(/\s+/).length > 6 ? '...' : '');
+            entry.title = quickTitle;
+            db.saveSession({
+                id: sessionId, title: quickTitle,
+                model: getActiveModel(), provider: getActiveProvider(),
+                createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+                tokenCount: 0, messageCount: 0, contextWindow: getActiveModelLimit(),
+            }, []);
+            event.sender.send('gemini-session-title-update', { sessionId, title: quickTitle });
+        }
+
+        // Push User Message
+        entry.history.push({ role: 'user', parts: [{ text: userPrompt }] });
+
+        let accumulatedAgentText = "";
+
         runAgentLoop(win, userPrompt, (text) => {
+            accumulatedAgentText += text;
             event.sender.send('agent:stream-reply', text);
-        }, providerConfig).catch(e => console.error('[Agent Error]', e));
+        }, providerConfig).then(() => {
+            // Push Model Message safely
+            entry.history.push({ role: 'model', parts: [{ text: accumulatedAgentText }] });
+            saveCurrentSession(sessionId, 0); 
+        }).catch(e => {
+            console.error('[Agent Error]', e);
+            accumulatedAgentText += `\n[Fatal Error]: ${e.message}`;
+            entry.history.push({ role: 'model', parts: [{ text: accumulatedAgentText }] });
+            saveCurrentSession(sessionId, 0); 
+        });
     });
 }
 
