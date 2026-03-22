@@ -115,13 +115,13 @@ export const DEFAULT_ACCOUNT_CONFIG = {
         musicBarBg: 'rgba(9, 9, 9, 1)'
     },
     aiTheme: {
-        topBar: "#111111",
-        userBubble: "#2563EB",
+        topBar: "#000000",
+        userBubble: "#001a66",
         aiBg: "#111111",
-        inputArea: "#1a1a1a",
-        pillOptions: "#2a2a2a",
-        modelPill: "#2a2a2a",
-        sendButton: "#3b3b3b",
+        inputArea: "#000000",
+        pillOptions: "#1e1e1e",
+        modelPill: "#1e1e1e",
+        sendButton: "#038212",
     },
     timer: {
         workDuration: 25,

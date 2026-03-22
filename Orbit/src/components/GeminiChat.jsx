@@ -123,6 +123,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const [inlineDraft, setInlineDraft] = useState('');
     
     const dragPosRef = useRef({ startX: 0, startY: 0, initialX: 0, initialY: 0 });
+    const modalRef = useRef(null);
     const resizeRef = useRef({ startX: 0, startY: 0, startW: 0, startH: 0, startPosX: 0, startPosY: 0, edge: '' });
 
     const layoutRef = useRef({ pos: position, dim: dimensions });
@@ -1441,6 +1442,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                     <div 
                         className="relative w-[85%] h-[85%] max-w-md max-h-[580px] border border-white/10 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-300"
                         style={{ backgroundColor: aiTheme.aiBg }}
+                        onMouseDown={e => e.stopPropagation()}
                         onClick={e => e.stopPropagation()}
                     >
                         {/* Search Header */}
