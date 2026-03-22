@@ -317,6 +317,13 @@ export const getAccountFirstOpenedAt = () => {
 };
 export const setAccountCreatedAt = (isoDate) => stores.profile?.set('createdAt', isoDate);
 
+// Theme Auto-Scroll Preference
+export const getThemeAutoScroll = () => {
+    const val = stores.profile?.get('themeAutoScroll');
+    return val !== undefined ? val : true;
+};
+export const setThemeAutoScroll = (enabled) => stores.profile?.set('themeAutoScroll', enabled);
+
 // Focus Selector Config (Time Tracking)
 export const getFocusSelectorConfig = () => stores.profile?.get('focusSelectorConfig') || { enabled: false, session: 'class11', subject: 'math', chapter: 'm11-06', chapterTracking: false };
 export const setFocusSelectorConfig = (cfg) => stores.profile?.set('focusSelectorConfig', { ...getFocusSelectorConfig(), ...cfg });

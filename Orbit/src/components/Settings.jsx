@@ -8,6 +8,7 @@ import {
     resetAllData,
     getTheme, setTheme,
     getAiTheme, setAiTheme,
+    getThemeAutoScroll, setThemeAutoScroll,
     getCurrentAccount, switchAccount, createAccount, getAccountList, getAccountCount, deleteAccount, renameAccount,
     getNavbarMode, setNavbarMode,
     getTimeRules, setTimeRules,
@@ -35,6 +36,35 @@ const Settings = () => {
     const [themeConfig, setThemeConfig] = useState(getTheme);
     const [aiThemeConfig, setAiThemeConfig] = useState(getAiTheme);
     const [activeThemeTab, setActiveThemeTab] = useState('app'); // 'app' or 'ai'
+
+    // Theme auto-save & reload logic
+    const [appliedThemeString] = useState(() => JSON.stringify(getTheme()));
+    const [appliedAiThemeString] = useState(() => JSON.stringify(getAiTheme()));
+    const [autoScrollTheme, setAutoScrollTheme] = useState(() => getThemeAutoScroll());
+    const reloadBtnRef = useRef(null);
+
+    const hasThemeChange = JSON.stringify(themeConfig) !== appliedThemeString;
+    const hasAiThemeChange = JSON.stringify(aiThemeConfig) !== appliedAiThemeString;
+    const needsReload = hasThemeChange || hasAiThemeChange;
+
+    useEffect(() => {
+        setTheme(themeConfig);
+    }, [themeConfig]);
+
+    useEffect(() => {
+        setAiTheme(aiThemeConfig);
+    }, [aiThemeConfig]);
+
+    useEffect(() => {
+        if (needsReload && autoScrollTheme && reloadBtnRef.current) {
+            // Check if it's already in view to avoid jarring jumps if they are just quickly clicking colors
+            const rect = reloadBtnRef.current.getBoundingClientRect();
+            const isInView = (rect.top >= 0 && rect.bottom <= window.innerHeight);
+            if (!isInView) {
+                reloadBtnRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+    }, [needsReload, autoScrollTheme]);
 
     const [navbarMode, setNavbarModeState] = useState(getNavbarMode);
     const [streakSettings, setStreakSettingsState] = useState(getStreakSettings);
@@ -330,8 +360,6 @@ const Settings = () => {
         showStatus('Profile saved successfully!');
     };
 
-
-
     // Live preview of theme changes
     useEffect(() => {
         const root = document.documentElement;
@@ -346,22 +374,6 @@ const Settings = () => {
             root.style.setProperty('--music-bar-bg', savedTheme.musicBarBg || 'rgba(9, 9, 9, 1)');
         };
     }, [themeConfig.musicBarBg]);
-
-    const handleSaveTheme = () => {
-        setTheme(themeConfig);
-        showStatus('Theme saved! Reloading...');
-        setTimeout(() => window.location.reload(), 500);
-    };
-
-    const handleSaveAiTheme = () => {
-        setAiTheme(aiThemeConfig);
-        alert('AI Chat Theme settings saved successfully!');
-    };
-
-    const handleResetAiTheme = () => {
-        setAiThemeConfig(getAiTheme());
-    };
-
 
     const handleCreateAccount = () => {
         let nameToCreate = newAccountName.trim();
@@ -1483,19 +1495,48 @@ const Settings = () => {
                             <h2 className="text-xl font-semibold mb-6">Theme Customization</h2>
                             
                             {/* Segmented Control / Tabs */}
-                            <div className="flex gap-1 p-1 bg-zinc-900 border border-zinc-800 rounded-xl mb-6 w-fit">
-                                <button 
-                                    onClick={() => setActiveThemeTab('app')}
-                                    className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${activeThemeTab === 'app' ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300 transition-colors'}`}
-                                >
-                                    App Theme
-                                </button>
-                                <button 
-                                    onClick={() => setActiveThemeTab('ai')}
-                                    className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${activeThemeTab === 'ai' ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300 transition-colors'}`}
-                                >
-                                    AI Chat
-                                </button>
+                            <div className="flex items-center gap-4 mb-6">
+                                <div className="flex gap-1 p-1 bg-zinc-900 border border-zinc-800 rounded-xl w-fit">
+                                    <button 
+                                        onClick={() => setActiveThemeTab('app')}
+                                        className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${activeThemeTab === 'app' ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300 transition-colors'}`}
+                                    >
+                                        App Theme
+                                    </button>
+                                    <button 
+                                        onClick={() => setActiveThemeTab('ai')}
+                                        className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${activeThemeTab === 'ai' ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300 transition-colors'}`}
+                                    >
+                                        AI Chat
+                                    </button>
+                                </div>
+
+                                {needsReload && (
+                                    <div className="flex items-center gap-3 animate-in fade-in slide-in-from-left-2 pl-4 border-l border-zinc-800">
+                                        <button
+                                            ref={reloadBtnRef}
+                                            onClick={() => window.location.reload()}
+                                            className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg text-sm font-semibold animate-pulse shadow-lg shadow-green-500/20 transition-all"
+                                        >
+                                            <RefreshCw size={16} />
+                                            Reload to Apply
+                                        </button>
+                                        <button
+                                            onClick={() => {
+                                                const newVal = !autoScrollTheme;
+                                                setAutoScrollTheme(newVal);
+                                                setThemeAutoScroll(newVal);
+                                            }}
+                                            className={`text-xs px-2 py-1.5 flex items-center gap-1.5 rounded transition-colors border ${!autoScrollTheme ? 'bg-zinc-800 border-zinc-700 text-zinc-300 shadow-sm' : 'bg-transparent border-transparent text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50'}`}
+                                        >
+                                            {!autoScrollTheme ? (
+                                                <><CheckCircle2 size={12} className="text-zinc-400" /> Auto-Scroll Disabled</>
+                                            ) : (
+                                                "Don't Auto-Scroll to this"
+                                            )}
+                                        </button>
+                                    </div>
+                                )}
                             </div>
 
                             <div className="space-y-6">
@@ -1508,6 +1549,27 @@ const Settings = () => {
                                         <ColorPickerRow label="Navbar Color" color={themeConfig.navbarBg} onChange={(hex) => setThemeConfig({ ...themeConfig, navbarBg: hex })} />
                                         <ColorPickerRow label="Music Bar Color" color={themeConfig.musicBarBg || 'rgba(9, 9, 9, 1)'} onChange={(hex) => setThemeConfig({ ...themeConfig, musicBarBg: hex })} />
                                         <FontColorPickerRow label="Font Color" color={themeConfig.fontColor || '#ffffff'} onChange={(hex) => setThemeConfig({ ...themeConfig, fontColor: hex })} />
+                                        
+                                        <button 
+                                            onClick={() => {
+                                                const defaultAppTheme = {
+                                                    primary: '#ffffff',
+                                                    accent: '#aaaaaa',
+                                                    background: 'rgba(5, 5, 5, 1)',
+                                                    surface: 'rgba(9, 9, 9, 1)',
+                                                    navbarBg: 'rgba(5, 5, 5, 1)',
+                                                    musicBarBg: 'rgba(9, 9, 9, 1)',
+                                                    fontColor: '#ffffff'
+                                                };
+                                                setThemeConfig(defaultAppTheme);
+                                                setTheme(defaultAppTheme);
+                                                window.location.reload();
+                                            }} 
+                                            className="mt-8 px-6 py-2 bg-red-600/20 hover:bg-red-600 text-red-500 hover:text-white border border-red-500/20 rounded-lg transition-colors flex items-center gap-2 text-sm font-medium w-full lg:w-fit justify-center"
+                                        >
+                                            <RefreshCw size={16} />
+                                            Reset App Theme to Defaults and Reload
+                                        </button>
                                     </div>
                                 ) : (
                                     <div className="flex flex-col lg:flex-row gap-8 animate-in fade-in slide-in-from-right-2 duration-300">
@@ -1523,12 +1585,27 @@ const Settings = () => {
                                                     <AiColorRow label="Model Selector Pill" themeKey="modelPill" value={aiThemeConfig.modelPill} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
                                                     <AiColorRow label="Send Button Circle" themeKey="sendButton" value={aiThemeConfig.sendButton} onChange={(key, val) => setAiThemeConfig(prev => ({ ...prev, [key]: val }))} />
                                                 </div>
-                                                <div className="flex gap-2 pt-4">
-                                                    <button onClick={handleSaveAiTheme} className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2">
-                                                        <Save size={16} /> Save AI Theme
-                                                    </button>
-                                                    <button onClick={handleResetAiTheme} className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-sm font-medium transition-colors">
-                                                        Reset
+                                                
+                                                <div className="pt-4 mt-2 border-t border-zinc-800">
+                                                    <button 
+                                                        onClick={() => {
+                                                            const defaultAiTheme = {
+                                                                topBar: "rgba(5, 5, 5, 1)",
+                                                                userBubble: "rgba(35, 35, 35, 1)",
+                                                                aiBg: "rgba(0, 0, 0, 0)",
+                                                                inputArea: "rgba(9, 9, 9, 1)",
+                                                                pillOptions: "rgba(20, 20, 20, 1)",
+                                                                modelPill: "rgba(30, 30, 30, 1)",
+                                                                sendButton: "rgba(255, 255, 255, 0.1)"
+                                                            };
+                                                            setAiThemeConfig(defaultAiTheme);
+                                                            setAiTheme(defaultAiTheme);
+                                                            window.location.reload();
+                                                        }} 
+                                                        className="px-6 py-2 bg-red-600/20 hover:bg-red-600 text-red-500 hover:text-white border border-red-500/20 rounded-lg transition-colors flex items-center gap-2 text-sm font-medium w-full justify-center"
+                                                    >
+                                                        <RefreshCw size={16} />
+                                                        Reset AI Chat Theme to Defaults and Reload
                                                     </button>
                                                 </div>
                                             </div>
@@ -1543,13 +1620,6 @@ const Settings = () => {
                                     </div>
                                 )}
                             </div>
-
-                            {activeThemeTab === 'app' && (
-                                <button onClick={handleSaveTheme} className="mt-8 px-6 py-2 bg-primary hover:bg-blue-600 text-white rounded-lg transition-colors flex items-center gap-2 shadow-lg shadow-primary/10">
-                                    <Save size={18} />
-                                    Save Theme
-                                </button>
-                            )}
                         </div>
                     )}
 
