@@ -6,7 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import SyntaxHighlighter from 'react-syntax-highlighter';
 import { vs2015 as vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/hljs';
 import 'katex/dist/katex.min.css';
-import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, ChevronUp, Copy, MessageCircleQuestion, Settings } from 'lucide-react';
+import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, ChevronUp, Copy, MessageCircleQuestion, Settings, Pin } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { getCustomModels, getModelChangeAction, getAiTheme } from '../utils/store';
@@ -894,7 +894,10 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     // ---- History Filtering & Grouping UI logic ----
     const allSessionsComp = [
         ...chatSessions.map(s => ({ ...s, ownerAccount: null }))
-    ].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+    ].sort((a, b) => {
+        if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+        return new Date(b.updatedAt) - new Date(a.updatedAt);
+    });
 
     const filteredSessions = allSessionsComp.filter(s => 
         s.title.toLowerCase().includes(historySearch.toLowerCase()) ||
@@ -969,7 +972,20 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         setEditingSidebarId(null);
         loadSessions();
     };
+    const handleTogglePin = async (e, sessionOrId) => {
+        if (e) e.stopPropagation();
+        if (!sessionOrId) return;
+        
+        const sessionId = typeof sessionOrId === 'string' ? sessionOrId : sessionOrId.id;
+        const sessionObj = typeof sessionOrId === 'object' ? sessionOrId : chatSessions.find(s => s.id === sessionId);
+        
+        const isCurrentlyPinned = sessionObj?.isPinned || false;
+        const newPinned = !isCurrentlyPinned;
 
+        setChatSessions(prev => prev.map(s => s.id === sessionId ? { ...s, isPinned: newPinned } : s));
+        await window.electron.invoke('toggle-chat-pin', { sessionId, isPinned: newPinned });
+        loadSessions(); // sync back
+    };
 
 
     function formatSessionDate(iso) {
@@ -1208,13 +1224,22 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                     {activeSessionTitle}
                                 </h2>
                                 {activeSessionId && (
-                                    <button 
-                                        onClick={() => { setTitleDraft(activeSessionTitle); setIsEditingTitle(true); }}
-                                        className="p-1 rounded text-white/0 group-hover:text-white/40 hover:!text-white hover:bg-white/10 transition-colors"
-                                        title="Rename chat"
-                                    >
-                                        <Pencil size={11} />
-                                    </button>
+                                    <div className="flex items-center gap-0.5">
+                                        <button
+                                            onClick={() => handleTogglePin(null, activeSessionId)}
+                                            className={cn("p-1 rounded transition-colors cursor-pointer", chatSessions.find(x => x.id === activeSessionId)?.isPinned ? "text-yellow-400" : "text-white/20 hover:text-white hover:bg-white/10")}
+                                            title={chatSessions.find(x => x.id === activeSessionId)?.isPinned ? "Unpin chat" : "Pin chat"}
+                                        >
+                                            <Pin size={12} fill={chatSessions.find(x => x.id === activeSessionId)?.isPinned ? "currentColor" : "none"} />
+                                        </button>
+                                        <button 
+                                            onClick={() => { setTitleDraft(activeSessionTitle); setIsEditingTitle(true); }}
+                                            className="p-1 rounded text-white/0 group-hover:text-white/40 hover:!text-white hover:bg-white/10 transition-colors"
+                                            title="Rename chat"
+                                        >
+                                            <Pencil size={11} />
+                                        </button>
+                                    </div>
                                 )}
                             </div>
                         )}
@@ -1224,6 +1249,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                 </div>
 
                 <div className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' }}>
+
 
                     <button
                         ref={settingsCogRef}
@@ -1382,7 +1408,14 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                                                 </p>
                                                             )}
                                                         </div>
-                                                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity translate-x-1 group-hover:translate-x-0">
+                                                        <div className={cn("flex items-center gap-1 transition-all", s.isPinned ? "opacity-100" : "opacity-0 group-hover:opacity-100 translate-x-1 group-hover:translate-x-0")}>
+                                                            <button 
+                                                                onClick={(e) => handleTogglePin(e, s)}
+                                                                className={cn("p-1.5 rounded-lg transition-colors", s.isPinned ? "text-yellow-400 hover:bg-white/10" : "text-white/30 hover:text-white hover:bg-white/10")}
+                                                                title={s.isPinned ? "Unpin chat" : "Pin chat"}
+                                                            >
+                                                                <Pin size={13} fill={s.isPinned ? "currentColor" : "none"} />
+                                                            </button>
                                                             <button 
                                                                 onClick={(e) => { e.stopPropagation(); setSidebarTitleDraft(s.title); setEditingSidebarId(s.id); }}
                                                                 className="p-1.5 rounded-lg text-white/30 hover:text-white hover:bg-white/10"

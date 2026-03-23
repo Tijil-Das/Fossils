@@ -93,14 +93,18 @@ export default function PriorityOrderEditor({ defaultItems = [], onClose, onSave
         }
     });
 
+    const onSaveRef = useRef(onSave);
+    useEffect(() => { onSaveRef.current = onSave; });
+
     const isFirstRender = useRef(true);
     useEffect(() => {
         if (isFirstRender.current) {
             isFirstRender.current = false;
             return;
         }
-        onSave(orderedIds);
-    }, [orderedIds, onSave]);
+        onSaveRef.current(orderedIds);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [orderedIds]);
 
     const [searchQuery, setSearchQuery] = useState('');
     const [activeId, setActiveId] = useState(null);

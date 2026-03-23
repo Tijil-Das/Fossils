@@ -1379,6 +1379,19 @@ const Settings = () => {
                                             </p>
                                         </div>
                                         <div className="flex gap-2">
+                                            {customModelPriority && customModelPriority.length > 0 && (
+                                                <button
+                                                    onClick={() => {
+                                                        setCustomModelPriority(null);
+                                                        setCustomModelPriorityState(null);
+                                                    }}
+                                                    className="px-3 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-lg border border-red-500/20 text-xs font-semibold transition-colors flex items-center gap-1.5"
+                                                    title="Reset to default order"
+                                                >
+                                                    <RefreshCw size={14} />
+                                                    Reset
+                                                </button>
+                                            )}
                                             <button
                                                 onClick={() => setIsPriorityEditorOpen(true)}
                                                 className="px-3 py-1 bg-primary/20 hover:bg-primary/30 text-primary rounded-lg border border-primary/20 text-xs font-semibold transition-colors flex items-center gap-1.5"
@@ -3056,6 +3069,17 @@ const AbandonedDataScanner = ({ showStatus }) => {
                         </div>
                     )}
                 </div>
+            )}
+            {/* Priority Order Editor overlay */}
+            {isPriorityEditorOpen && (
+                <PriorityOrderEditor
+                    onClose={() => setIsPriorityEditorOpen(false)}
+                    defaultItems={availableModelsList}
+                    onSave={(newPriority) => {
+                        setCustomModelPriority(newPriority);
+                        setCustomModelPriorityState(newPriority);
+                    }}
+                />
             )}
         </div>
     );
