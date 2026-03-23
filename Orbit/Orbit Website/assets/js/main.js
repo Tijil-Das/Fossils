@@ -73,6 +73,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
+        // Update Tutorial Submenu State on Load
+        const tutorialSubmenu = document.getElementById('tutorial-submenu');
+        // (The class is already set on <body> by inline script, this just handles SPA navigation)
+
         openSidebarBtns.forEach(btn => {
             btn.addEventListener('click', () => {
                 const isOpen = document.body.classList.toggle('sidebar-open');
@@ -82,18 +86,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Tutorial menu toggle
         const tutorialToggle = document.getElementById('tutorial-menu-toggle');
-        const tutorialSubmenu = document.getElementById('tutorial-submenu');
         
         if (tutorialToggle && tutorialSubmenu) {
             tutorialToggle.addEventListener('click', (e) => {
                 e.preventDefault();
-                const isCollapsed = tutorialSubmenu.classList.contains('collapsed');
-                if (isCollapsed) {
-                    tutorialSubmenu.classList.remove('collapsed');
+                const wasCollapsed = document.body.classList.toggle('tutorial-collapsed');
+                localStorage.setItem('orbitTutorialCollapsed', wasCollapsed);
+                
+                if (!wasCollapsed) {
                     if (typeof navigateTo === 'function') navigateTo('tutorial-overview.html');
                     else window.location.href = 'tutorial-overview.html';
-                } else {
-                    tutorialSubmenu.classList.add('collapsed');
                 }
             });
         }

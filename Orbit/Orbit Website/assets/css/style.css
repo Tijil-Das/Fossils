@@ -605,7 +605,8 @@ body.sidebar-open .sidebar {
     opacity: 1;
 }
 
-#tutorial-submenu.collapsed {
+#tutorial-submenu.collapsed,
+body.tutorial-collapsed #tutorial-submenu {
     max-height: 0;
     opacity: 0;
     margin-top: 0;
