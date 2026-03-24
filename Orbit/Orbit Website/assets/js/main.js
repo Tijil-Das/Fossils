@@ -159,6 +159,7 @@ async function navigateTo(url, push = true) {
                 if (typeof initStarPicker === 'function') initStarPicker();
                 if (typeof renderAuthBar === 'function') renderAuthBar();
                 if (typeof loadReviews === 'function') loadReviews();
+                if (typeof initCharacterCounters === 'function') initCharacterCounters();
             }
         } else {
             window.location.href = url; // fallback to full reload

@@ -74,20 +74,10 @@ function renderAuthBar() {
   if (!bar) return;
   if (!currentUser) {
     bar.innerHTML = `
-      <span style="color:#a1a1aa;font-size:0.875rem;">Sign in to leave a review</span>
-      <div class="auth-actions">
-        <button class="btn-google" id="signInBtn">
-          <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-            <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-            <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-            <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
-            <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-          </svg>
-          Sign in with Google
-        </button>
+      <div class="auth-actions" style="margin-left: auto;">
+        <button class="btn-write-review" id="writeReviewBtn">✏ Rate & Write a Review</button>
       </div>
     `;
-    document.getElementById('signInBtn').addEventListener('click', signIn);
   } else {
     const hasReview = allReviews.some(r => r.user_id === currentUser.id);
     bar.innerHTML = `
@@ -99,23 +89,10 @@ function renderAuthBar() {
         <span>${currentUser.user_metadata.full_name || 'User'}</span>
       </div>
       <div class="auth-actions">
-        ${!hasReview ? `<button class="btn-write-review" id="writeReviewBtn">✏ Write a Review</button>` : ''}
-        <button class="btn-signout" id="signOutBtn">Sign out</button>
+        ${!hasReview ? `<button class="btn-write-review" id="writeReviewBtn">✏ Rate & Write a Review</button>` : ''}
+        <button class="btn-signout" id="signOutBtn">Sign Out</button>
       </div>
     `;
-    if (!hasReview) {
-      document.getElementById('writeReviewBtn').addEventListener('click', () => {
-        isEditing = false;
-        setStarPicker(0);
-        document.getElementById('reviewText').value = '';
-        document.getElementById('formTitle').textContent = 'Write a Review';
-        document.getElementById('submitReviewBtn').textContent = 'Submit Review';
-        clearFormMsg();
-        document.getElementById('reviewFormWrap').classList.add('visible');
-        document.getElementById('reviewFormWrap').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      });
-    }
-    document.getElementById('signOutBtn').addEventListener('click', signOut);
   }
 }
 
@@ -143,7 +120,7 @@ function renderNavbarProfile() {
   
   containers.forEach(container => {
     if (!currentUser) {
-      container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Log In</button>`;
+      container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Sign In</button>`;
     } else {
       const avatarHtml = currentUser.user_metadata.avatar_url 
         ? `<img src="${currentUser.user_metadata.avatar_url}" alt="Profile" class="nav-profile-img">`
@@ -160,7 +137,7 @@ function renderNavbarProfile() {
                <span class="dropdown-email">${currentUser.email || ''}</span>
             </div>
             <a href="user-opinion.html" class="dropdown-item">Profile</a>
-            <button class="dropdown-item text-danger navSignOutBtn">Log Out</button>
+            <button class="dropdown-item text-danger navSignOutBtn">Sign Out</button>
           </div>
         </div>
       `;
@@ -221,6 +198,14 @@ function renderReviewCards(reviews) {
 
   grid.innerHTML = reviews.map(r => {
     const isOwn = currentUser && r.user_id === currentUser.id;
+    let displayTitle = '';
+    let displayBody = r.review_text;
+    const match = r.review_text ? r.review_text.match(/^\*\*(.*?)\*\*(?:\n\n([\s\S]*))?$/) : null;
+    if (match) {
+      displayTitle = `<div class="review-title" style="font-weight:700; margin-bottom:8px; color:#ffffff; font-size: 1.05rem;">${match[1]}</div>`;
+      displayBody = match[2] || '';
+    }
+
     return `
       <div class="review-card" id="card-${r.id}">
         <div class="review-card-header">
@@ -234,10 +219,10 @@ function renderReviewCards(reviews) {
           </div>
         </div>
         <div class="review-stars">${starsHTML(r.rating)}</div>
-        <div class="review-text">${r.review_text}</div>
+        <div class="review-text">${displayTitle}${displayBody}</div>
         ${isOwn ? `
           <div class="review-own-actions">
-            <button class="btn-edit-review" onclick="startEdit('${r.id}', ${r.rating}, \`${r.review_text.replace(/`/g, '\\`')}\`)">Edit</button>
+            <button class="btn-edit-review" onclick="startEdit('${r.id}', ${r.rating}, \`${(r.review_text||'').replace(/`/g, '\\`')}\`)">Edit</button>
             <button class="btn-delete-review" onclick="deleteReview('${r.id}')">Delete</button>
           </div>` : ''}
       </div>`;
@@ -256,20 +241,72 @@ document.addEventListener('click', async (e) => {
     dropdown.classList.remove('show');
   }
 
-  // Navbar login/logout
-  if (e.target.closest('#navSignInBtn')) {
+  // Navbar login/logout and form sign in
+  if (e.target.closest('#navSignInBtn') || e.target.closest('#modalSignInBtn') || e.target.closest('#signInBtn')) {
     signIn();
     return;
   }
-  if (e.target.closest('.navSignOutBtn')) {
+  if (e.target.closest('.navSignOutBtn') || e.target.closest('#signOutBtn')) {
     signOut();
     return;
   }
 
+  // Write Review Button
+  if (e.target.closest('#writeReviewBtn')) {
+    if (!currentUser) {
+      const modal = document.getElementById('loginModalOverlay');
+      if (modal) modal.style.display = 'flex';
+      return;
+    }
+
+    isEditing = false;
+    setStarPicker(0);
+    if (document.getElementById('reviewTitle')) document.getElementById('reviewTitle').value = '';
+    document.getElementById('reviewText').value = '';
+    clearFormMsg();
+
+    document.getElementById('formTitle').textContent = 'Rate & Write a Review';
+    document.getElementById('submitReviewBtn').textContent = 'Submit Review';
+
+    const reviewModal = document.getElementById('reviewModalOverlay');
+    if (reviewModal) {
+      reviewModal.style.display = 'flex';
+      updateCharCounts();
+    }
+    // Fallback for older DOMs
+    const oldWrap = document.getElementById('reviewFormWrap');
+    if (oldWrap) oldWrap.classList.add('visible');
+    return;
+  }
+
+  // Modal Cancel or Click Outside
+  const modalOverlay = document.getElementById('loginModalOverlay');
+  if (modalOverlay && (e.target.closest('#modalCancelBtn') || e.target === modalOverlay)) {
+    modalOverlay.style.display = 'none';
+    return;
+  }
+  const reviewModal = document.getElementById('reviewModalOverlay');
+  if (reviewModal && (e.target.closest('#cancelReviewBtn') || e.target === reviewModal)) {
+    reviewModal.style.display = 'none';
+    clearFormMsg();
+    return;
+  }
+
+  // Submit Review
   if (e.target && e.target.id === 'submitReviewBtn') {
-    const text = document.getElementById('reviewText').value.trim();
+    const titleVal = document.getElementById('reviewTitle') ? document.getElementById('reviewTitle').value.trim() : '';
+    const textVal = document.getElementById('reviewText').value.trim();
+    
     if (!selectedRating) { showFormMsg('Please select a star rating.', 'error'); return; }
-    if (!text) { showFormMsg('Please write something before submitting.', 'error'); return; }
+    
+    if (titleVal.length > 45) { showFormMsg('Title cannot exceed 45 characters.', 'error'); return; }
+    if (textVal.length > 400) { showFormMsg('Description cannot exceed 400 characters.', 'error'); return; }
+    
+    let combinedText = textVal;
+    if (titleVal) {
+      combinedText = `**${titleVal}**`;
+      if (textVal) combinedText += `\n\n${textVal}`;
+    }
 
     const btn = e.target;
     btn.disabled = true;
@@ -279,7 +316,7 @@ document.addEventListener('click', async (e) => {
     if (isEditing) {
       const { error } = await sb
         .from('reviews')
-        .update({ rating: selectedRating, review_text: text })
+        .update({ rating: selectedRating, review_text: combinedText })
         .eq('user_id', currentUser.id);
 
       if (error) {
@@ -294,7 +331,7 @@ document.addEventListener('click', async (e) => {
         name: currentUser.user_metadata.full_name || 'Orbit User',
         avatar_url: currentUser.user_metadata.avatar_url || null,
         rating: selectedRating,
-        review_text: text
+        review_text: combinedText
       });
 
       if (error) {
@@ -309,24 +346,94 @@ document.addEventListener('click', async (e) => {
       }
     }
 
-    document.getElementById('reviewFormWrap').classList.remove('visible');
+    const reviewModal = document.getElementById('reviewModalOverlay');
+    if (reviewModal) reviewModal.style.display = 'none';
+    const oldWrap = document.getElementById('reviewFormWrap');
+    if (oldWrap) oldWrap.classList.remove('visible');
+    
     btn.disabled = false;
     await loadReviews();
   } else if (e.target && e.target.id === 'cancelReviewBtn') {
-    document.getElementById('reviewFormWrap').classList.remove('visible');
+    const reviewModal = document.getElementById('reviewModalOverlay');
+    if (reviewModal) reviewModal.style.display = 'none';
+    const oldWrap = document.getElementById('reviewFormWrap');
+    if (oldWrap) oldWrap.classList.remove('visible');
     clearFormMsg();
   }
 });
 
-function startEdit(id, rating, text) {
+function startEdit(id, rating, fullText) {
   isEditing = true;
   setStarPicker(rating);
-  document.getElementById('reviewText').value = text;
+  
+  let titleVal = '';
+  let textVal = fullText;
+  const match = fullText ? fullText.match(/^\*\*(.*?)\*\*(?:\n\n([\s\S]*))?$/) : null;
+  if (match) {
+    titleVal = match[1];
+    textVal = match[2] || '';
+  }
+  
+  if (document.getElementById('reviewTitle')) document.getElementById('reviewTitle').value = titleVal;
+  document.getElementById('reviewText').value = textVal;
+  
   document.getElementById('formTitle').textContent = 'Edit Your Review';
   document.getElementById('submitReviewBtn').textContent = 'Save Changes';
   clearFormMsg();
-  document.getElementById('reviewFormWrap').classList.add('visible');
-  document.getElementById('reviewFormWrap').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  
+  const modal = document.getElementById('reviewModalOverlay');
+  if (modal) {
+    modal.style.display = 'flex';
+    updateCharCounts();
+  }
+  const oldWrap = document.getElementById('reviewFormWrap');
+  if (oldWrap) {
+    oldWrap.classList.add('visible');
+    oldWrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function updateCharCounts() {
+  const title = document.getElementById('reviewTitle');
+  const text = document.getElementById('reviewText');
+  const titleCount = document.getElementById('titleCharCount');
+  const textCount = document.getElementById('textCharCount');
+  
+  if (title && titleCount) titleCount.textContent = `${title.value.length} / 45`;
+  if (text && textCount) textCount.textContent = `${text.value.length} / 400`;
+}
+
+let warningTimer = null;
+
+function showTimedWarning(msg) {
+  if (warningTimer) clearTimeout(warningTimer);
+  showFormMsg(msg, 'error');
+  warningTimer = setTimeout(() => {
+    clearFormMsg();
+    warningTimer = null;
+  }, 2500);
+}
+
+function initCharacterCounters() {
+  const fields = [
+    { id: 'reviewTitle', limit: 45 },
+    { id: 'reviewText', limit: 400 }
+  ];
+  
+  fields.forEach(f => {
+    const el = document.getElementById(f.id);
+    if (!el) return;
+    
+    el.addEventListener('input', updateCharCounts);
+    
+    el.addEventListener('keydown', (e) => {
+      // If reached limit and not a control key, show warning
+      const isControlKey = e.key.length > 1 && e.key !== 'Enter'; // Shift, Backspace, etc.
+      if (el.value.length >= f.limit && !isControlKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        showTimedWarning('Max. Characters Exceeded');
+      }
+    });
+  });
 }
 
 async function deleteReview(id) {
@@ -375,6 +482,7 @@ async function init() {
 
   await loadReviews();
   await loadDownloadCount();
+  initCharacterCounters();
 }
 
 init();
