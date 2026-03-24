@@ -1093,7 +1093,7 @@ body.tutorial-collapsed #tutorial-submenu {
     position: relative;
     display: flex;
     align-items: center;
-    margin-left: 0.5rem;
+    margin-left: -1.25rem;
 }
 
 .nav-login-btn {
