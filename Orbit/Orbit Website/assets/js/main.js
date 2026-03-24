@@ -153,6 +153,13 @@ async function navigateTo(url, push = true) {
                 }
             });
             window.scrollTo(0, 0);
+
+            // Re-init reviews if needed
+            if (pageName === 'user-opinion.html' && typeof loadReviews === 'function') {
+                if (typeof initStarPicker === 'function') initStarPicker();
+                if (typeof renderAuthBar === 'function') renderAuthBar();
+                if (typeof loadReviews === 'function') loadReviews();
+            }
         } else {
             window.location.href = url; // fallback to full reload
         }

@@ -281,10 +281,32 @@
         <div class="container">
             <h2 class="section-title">Start Studying Smarter Today</h2>
             <p class="download-subtitle">No Subscription required. Fully offline. Privacy-focused.</p>
-            <a href="Orbit-Setup.exe" download class="btn btn-primary btn-hero">
+            <div style="display:inline-block;">
+                <style>
+                  .download-count-wrap {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    font-size: 0.8rem;
+                    color: #a1a1aa;
+                    margin-top: 10px;
+                  }
+                  .download-count-wrap .count-num {
+                    color: #ffffff;
+                    font-weight: 600;
+                  }
+                </style>
+                <a href="Orbit-Setup.exe" download class="btn btn-primary btn-hero" id="downloadBtn">
                 Download Orbit for Windows (64-Bit)
                 <span class="file-size">220MB • v1.0 Beta • Works on Windows 10+</span>
             </a>
+                <br>
+                <div class="download-count-wrap" style="justify-content:center;">
+                    <span>⬇</span>
+                    <span class="count-num" id="downloadCountNum">—</span>
+                    <span>downloads</span>
+                </div>
+            </div>
             <p class="download-note">Free • Feature-Rich • Your Data, Your Device.</p>
         </div>
     </section>
@@ -366,6 +388,8 @@
 
     <!-- JavaScript -->
     <script src="assets/js/main.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="assets/js/reviews.js"></script>
 </body>
 
 </html>
