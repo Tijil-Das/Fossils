@@ -149,6 +149,16 @@ function renderNavbarProfile() {
 }
 
 // ── Reviews ───────────────────────────────────────────────────────────────────
+async function loadUserVotes() {
+  if (!currentUser) { helpfulVotes = {}; return; }
+  const { data } = await sb
+    .from('review_helpful_votes')
+    .select('review_id, vote_type')
+    .eq('user_id', currentUser.id);
+  helpfulVotes = {};
+  if (data) data.forEach(v => { helpfulVotes[v.review_id] = v.vote_type; });
+}
+
 async function loadReviews() {
   const grid = document.getElementById('reviewsGrid');
   const skel = document.getElementById('reviewsSkeleton');
@@ -172,6 +182,7 @@ async function loadReviews() {
   }
 
   allReviews = data;
+  await loadUserVotes();
   renderAuthBar();
   renderRatingSummary(data);
   applyFilterSort();
@@ -322,36 +333,60 @@ document.addEventListener('click', async (e) => {
   // Helpful vote
   const helpfulBtn = e.target.closest('.helpful-btn');
   if (helpfulBtn) {
-    const reviewId = helpfulBtn.dataset.id;
-    const vote = helpfulBtn.dataset.vote; // 'yes' or 'no'
-    const prevVote = helpfulVotes[reviewId];
-    const review = allReviews.find(r => r.id === reviewId);
-    
-    if (prevVote === vote) {
-      // Un-vote: decrement in DB
-      delete helpfulVotes[reviewId];
-      const col = vote === 'yes' ? 'helpful_count' : 'not_helpful_count';
-      const rpc = vote === 'yes' ? 'decrement_helpful' : 'decrement_not_helpful';
-      if (review) review[col] = Math.max(0, (review[col] || 0) - 1);
-      sb.rpc(rpc, { review_id: reviewId }).catch(() => {});
-    } else {
-      // Switch or new vote
-      if (prevVote) {
-        // Decrement the old vote in DB
-        const prevCol = prevVote === 'yes' ? 'helpful_count' : 'not_helpful_count';
-        const prevRpc = prevVote === 'yes' ? 'decrement_helpful' : 'decrement_not_helpful';
-        if (review) review[prevCol] = Math.max(0, (review[prevCol] || 0) - 1);
-        sb.rpc(prevRpc, { review_id: reviewId }).catch(() => {});
-      }
-      // Increment the new vote in DB
-      helpfulVotes[reviewId] = vote;
-      const col = vote === 'yes' ? 'helpful_count' : 'not_helpful_count';
-      const rpc = vote === 'yes' ? 'increment_helpful' : 'increment_not_helpful';
-      if (review) review[col] = (review[col] || 0) + 1;
-      sb.rpc(rpc, { review_id: reviewId }).catch(() => {});
+    // Auth check first
+    if (!currentUser) {
+      const voteOverlay = document.getElementById('voteSignInOverlay');
+      if (voteOverlay) voteOverlay.style.display = 'flex';
+      return;
     }
+
+    const reviewId = helpfulBtn.dataset.id;
+    const vote = helpfulBtn.dataset.vote;
     
+    // Optimistic UI update
+    const review = allReviews.find(r => r.id === reviewId);
+    const prevVote = helpfulVotes[reviewId];
+
+    if (prevVote === vote) {
+      // Un-vote
+      delete helpfulVotes[reviewId];
+      if (review) {
+        const col = vote === 'yes' ? 'helpful_count' : 'not_helpful_count';
+        review[col] = Math.max(0, (review[col] || 0) - 1);
+      }
+    } else {
+      if (prevVote && review) {
+        const prevCol = prevVote === 'yes' ? 'helpful_count' : 'not_helpful_count';
+        review[prevCol] = Math.max(0, (review[prevCol] || 0) - 1);
+      }
+      helpfulVotes[reviewId] = vote;
+      if (review) {
+        const col = vote === 'yes' ? 'helpful_count' : 'not_helpful_count';
+        review[col] = (review[col] || 0) + 1;
+      }
+    }
+
+    // Re-render immediately with updated local state
     applyFilterSort();
+
+    // Persist to DB using single RPC
+    sb.rpc('cast_helpful_vote', {
+      p_review_id: reviewId,
+      p_user_id: currentUser.id,
+      p_vote_type: vote
+    }).catch(() => {});
+
+    return;
+  }
+
+  // Vote Sign-in modal dismiss
+  const voteOverlay = document.getElementById('voteSignInOverlay');
+  if (voteOverlay && (e.target.closest('#voteCancelBtn') || e.target === voteOverlay)) {
+    voteOverlay.style.display = 'none';
+    return;
+  }
+  if (e.target.closest('#voteSignInBtn')) {
+    signIn();
     return;
   }
 
