@@ -346,13 +346,29 @@ document.addEventListener('click', async (e) => {
       }
     }
 
-    const reviewModal = document.getElementById('reviewModalOverlay');
-    if (reviewModal) reviewModal.style.display = 'none';
-    const oldWrap = document.getElementById('reviewFormWrap');
-    if (oldWrap) oldWrap.classList.remove('visible');
+    const isOnlyRating = !titleVal && !textVal;
+    const successMsg = isOnlyRating 
+      ? 'Rating Submitted. Thanks for your rating! Your feedback helps us improve.' 
+      : 'Review Submitted. Thanks for your review! Your feedback helps us improve.';
     
-    btn.disabled = false;
-    await loadReviews();
+    showFormMsg(successMsg, 'success');
+    
+    // Clear inputs after successful submission
+    if (document.getElementById('reviewTitle')) document.getElementById('reviewTitle').value = '';
+    document.getElementById('reviewText').value = '';
+    updateCharCounts();
+
+    setTimeout(async () => {
+      const reviewModal = document.getElementById('reviewModalOverlay');
+      if (reviewModal) reviewModal.style.display = 'none';
+      const oldWrap = document.getElementById('reviewFormWrap');
+      if (oldWrap) oldWrap.classList.remove('visible');
+      
+      btn.disabled = false;
+      btn.textContent = 'Submit Review';
+      await loadReviews();
+      clearFormMsg();
+    }, 2500);
   } else if (e.target && e.target.id === 'cancelReviewBtn') {
     const reviewModal = document.getElementById('reviewModalOverlay');
     if (reviewModal) reviewModal.style.display = 'none';
