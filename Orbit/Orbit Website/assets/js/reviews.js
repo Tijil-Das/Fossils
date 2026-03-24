@@ -130,8 +130,42 @@ async function signIn() {
 async function signOut() {
   await sb.auth.signOut();
   currentUser = null;
-  document.getElementById('reviewFormWrap').classList.remove('visible');
+  const wrap = document.getElementById('reviewFormWrap');
+  if (wrap) wrap.classList.remove('visible');
   renderAuthBar();
+  renderNavbarProfile();
+}
+
+// ── Navbar Profile ────────────────────────────────────────────────────────────
+function renderNavbarProfile() {
+  const containers = document.querySelectorAll('.nav-profile-container');
+  if (containers.length === 0) return;
+  
+  containers.forEach(container => {
+    if (!currentUser) {
+      container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Log In</button>`;
+    } else {
+      const avatarHtml = currentUser.user_metadata.avatar_url 
+        ? `<img src="${currentUser.user_metadata.avatar_url}" alt="Profile" class="nav-profile-img">`
+        : `<div class="nav-profile-placeholder">${currentUser.user_metadata.full_name?.[0] || '?'}</div>`;
+
+      container.innerHTML = `
+        <div class="nav-profile-dropdown-wrapper">
+          <button class="nav-profile-trigger navProfileTrigger">
+            ${avatarHtml}
+          </button>
+          <div class="nav-profile-dropdown navProfileDropdown">
+            <div class="dropdown-header">
+               <span class="dropdown-name">${currentUser.user_metadata.full_name || 'User'}</span>
+               <span class="dropdown-email">${currentUser.email || ''}</span>
+            </div>
+            <a href="user-opinion.html" class="dropdown-item">Profile</a>
+            <button class="dropdown-item text-danger navSignOutBtn">Log Out</button>
+          </div>
+        </div>
+      `;
+    }
+  });
 }
 
 // ── Reviews ───────────────────────────────────────────────────────────────────
@@ -212,6 +246,26 @@ function renderReviewCards(reviews) {
 
 // ── Submit / Edit ─────────────────────────────────────────────────────────────
 document.addEventListener('click', async (e) => {
+  // Dropdown toggle logic for Navbar Profile
+  const trigger = e.target.closest('.navProfileTrigger');
+  const dropdown = document.querySelector('.navProfileDropdown');
+  
+  if (trigger) {
+    if (dropdown) dropdown.classList.toggle('show');
+  } else if (dropdown && !e.target.closest('.nav-profile-dropdown-wrapper')) {
+    dropdown.classList.remove('show');
+  }
+
+  // Navbar login/logout
+  if (e.target.closest('#navSignInBtn')) {
+    signIn();
+    return;
+  }
+  if (e.target.closest('.navSignOutBtn')) {
+    signOut();
+    return;
+  }
+
   if (e.target && e.target.id === 'submitReviewBtn') {
     const text = document.getElementById('reviewText').value.trim();
     if (!selectedRating) { showFormMsg('Please select a star rating.', 'error'); return; }
@@ -316,6 +370,7 @@ async function init() {
   sb.auth.onAuthStateChange((_event, session) => {
     currentUser = session?.user || null;
     renderAuthBar();
+    renderNavbarProfile();
   });
 
   await loadReviews();
