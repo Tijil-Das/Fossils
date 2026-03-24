@@ -211,57 +211,57 @@ function renderReviewCards(reviews) {
 }
 
 // ── Submit / Edit ─────────────────────────────────────────────────────────────
-document.getElementById('submitReviewBtn').addEventListener('click', async () => {
-  const text = document.getElementById('reviewText').value.trim();
-  if (!selectedRating) { showFormMsg('Please select a star rating.', 'error'); return; }
-  if (!text) { showFormMsg('Please write something before submitting.', 'error'); return; }
+document.addEventListener('click', async (e) => {
+  if (e.target && e.target.id === 'submitReviewBtn') {
+    const text = document.getElementById('reviewText').value.trim();
+    if (!selectedRating) { showFormMsg('Please select a star rating.', 'error'); return; }
+    if (!text) { showFormMsg('Please write something before submitting.', 'error'); return; }
 
-  const btn = document.getElementById('submitReviewBtn');
-  btn.disabled = true;
-  btn.textContent = isEditing ? 'Saving...' : 'Submitting...';
-  clearFormMsg();
+    const btn = e.target;
+    btn.disabled = true;
+    btn.textContent = isEditing ? 'Saving...' : 'Submitting...';
+    clearFormMsg();
 
-  if (isEditing) {
-    const { error } = await sb
-      .from('reviews')
-      .update({ rating: selectedRating, review_text: text })
-      .eq('user_id', currentUser.id);
+    if (isEditing) {
+      const { error } = await sb
+        .from('reviews')
+        .update({ rating: selectedRating, review_text: text })
+        .eq('user_id', currentUser.id);
 
-    if (error) {
-      showFormMsg('Something went wrong. Please try again.', 'error');
-      btn.disabled = false;
-      btn.textContent = 'Save Changes';
-      return;
-    }
-  } else {
-    const { error } = await sb.from('reviews').insert({
-      user_id: currentUser.id,
-      name: currentUser.user_metadata.full_name || 'Orbit User',
-      avatar_url: currentUser.user_metadata.avatar_url || null,
-      rating: selectedRating,
-      review_text: text
-    });
-
-    if (error) {
-      if (error.code === '23505') {
-        showFormMsg('You have already submitted a review. Use the Edit button on your review.', 'error');
-      } else {
+      if (error) {
         showFormMsg('Something went wrong. Please try again.', 'error');
+        btn.disabled = false;
+        btn.textContent = 'Save Changes';
+        return;
       }
-      btn.disabled = false;
-      btn.textContent = 'Submit Review';
-      return;
+    } else {
+      const { error } = await sb.from('reviews').insert({
+        user_id: currentUser.id,
+        name: currentUser.user_metadata.full_name || 'Orbit User',
+        avatar_url: currentUser.user_metadata.avatar_url || null,
+        rating: selectedRating,
+        review_text: text
+      });
+
+      if (error) {
+        if (error.code === '23505') {
+          showFormMsg('You have already submitted a review. Use the Edit button on your review.', 'error');
+        } else {
+          showFormMsg('Something went wrong. Please try again.', 'error');
+        }
+        btn.disabled = false;
+        btn.textContent = 'Submit Review';
+        return;
+      }
     }
+
+    document.getElementById('reviewFormWrap').classList.remove('visible');
+    btn.disabled = false;
+    await loadReviews();
+  } else if (e.target && e.target.id === 'cancelReviewBtn') {
+    document.getElementById('reviewFormWrap').classList.remove('visible');
+    clearFormMsg();
   }
-
-  document.getElementById('reviewFormWrap').classList.remove('visible');
-  btn.disabled = false;
-  await loadReviews();
-});
-
-document.getElementById('cancelReviewBtn').addEventListener('click', () => {
-  document.getElementById('reviewFormWrap').classList.remove('visible');
-  clearFormMsg();
 });
 
 function startEdit(id, rating, text) {
