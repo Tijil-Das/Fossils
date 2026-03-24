@@ -1,0 +1,311 @@
+// ── Supabase ──────────────────────────────────────────────────────────────────
+const { createClient } = supabase;
+const sb = createClient(
+  'https://wqpkigvdbxuzpjthnkyv.supabase.co',
+  'sb_publishable_yKnFz2NhIk-HwKal1huTBg_5mwcYjg0'
+);
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let currentUser = null;
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function starsHTML(rating) {
+  return '★'.repeat(rating) + '☆'.repeat(5 - rating);
+}
+
+function formatDate(iso) {
+  return new Date(iso).toLocaleDateString('en-IN', {
+    year: 'numeric', month: 'short', day: 'numeric'
+  });
+}
+
+// ── Navbar Profile (shared pattern) ──────────────────────────────────────────
+function renderNavbarProfile() {
+  const containers = document.querySelectorAll('.nav-profile-container');
+  containers.forEach(container => {
+    if (!currentUser) {
+      container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Sign In</button>`;
+    } else {
+      const avatarHtml = currentUser.user_metadata.avatar_url
+        ? `<img src="${currentUser.user_metadata.avatar_url}" alt="Profile" class="nav-profile-img">`
+        : `<div class="nav-profile-placeholder">${currentUser.user_metadata.full_name?.[0] || '?'}</div>`;
+      container.innerHTML = `
+        <div class="nav-profile-dropdown-wrapper">
+          <button class="nav-profile-trigger navProfileTrigger">${avatarHtml}</button>
+          <div class="nav-profile-dropdown navProfileDropdown">
+            <div class="dropdown-header">
+              <span class="dropdown-name">${currentUser.user_metadata.full_name || 'User'}</span>
+              <span class="dropdown-email">${currentUser.email || ''}</span>
+            </div>
+            <a href="profile.html" class="dropdown-item">Profile</a>
+            <button class="dropdown-item text-danger navSignOutBtn">Sign Out</button>
+          </div>
+        </div>`;
+    }
+  });
+}
+
+document.addEventListener('click', (e) => {
+  const trigger = e.target.closest('.navProfileTrigger');
+  const dropdown = document.querySelector('.navProfileDropdown');
+  if (trigger) {
+    if (dropdown) dropdown.classList.toggle('show');
+  } else if (dropdown && !e.target.closest('.nav-profile-dropdown-wrapper')) {
+    dropdown.classList.remove('show');
+  }
+  if (e.target.closest('.navSignOutBtn')) signOut();
+});
+
+async function signOut() {
+  await sb.auth.signOut();
+  window.location.href = 'user-opinion.html';
+}
+
+// ── Load Profile ──────────────────────────────────────────────────────────────
+async function loadProfile() {
+  const { data: { session } } = await sb.auth.getSession();
+  currentUser = session?.user || null;
+
+  sb.auth.onAuthStateChange((_e, session) => {
+    currentUser = session?.user || null;
+    renderNavbarProfile();
+  });
+
+  document.getElementById('profileLoading').style.display = 'none';
+
+  if (!currentUser) {
+    document.getElementById('profileNotSignedIn').style.display = 'block';
+    renderNavbarProfile();
+    return;
+  }
+
+  renderNavbarProfile();
+  document.getElementById('profileContent').style.display = 'block';
+
+  // Profile info
+  const avatar = currentUser.user_metadata.avatar_url;
+  const name = currentUser.user_metadata.full_name || 'Orbit User';
+  const email = currentUser.email || '';
+
+  const avatarEl = document.getElementById('profileAvatar');
+  if (avatar) {
+    avatarEl.src = avatar;
+  } else {
+    avatarEl.style.display = 'none';
+    avatarEl.insertAdjacentHTML('afterend', `
+      <div class="profile-avatar-placeholder">${name[0] || '?'}</div>`);
+  }
+  document.getElementById('profileName').textContent = name;
+  document.getElementById('nameInput').value = name;
+  document.getElementById('profileEmail').textContent = email;
+
+  // Load data in parallel
+  await Promise.all([loadMyReviews(), loadMyVotes()]);
+  initProfileEventHandlers();
+}
+
+// ── My Reviews ────────────────────────────────────────────────────────────────
+async function loadMyReviews() {
+  const { data, error } = await sb
+    .from('reviews')
+    .select('*')
+    .eq('user_id', currentUser.id)
+    .order('created_at', { ascending: false });
+
+  const container = document.getElementById('myReviewsList');
+
+  if (error || !data || data.length === 0) {
+    container.innerHTML = `<p class="profile-empty">You haven't written any reviews yet. <a href="user-opinion.html">Leave one!</a></p>`;
+    return;
+  }
+
+  container.innerHTML = data.map(r => {
+    let title = '';
+    let body = r.review_text || '';
+    const match = r.review_text ? r.review_text.match(/^\*\*(.*?)\*\*(?:\n\n([\s\S]*))?$/) : null;
+    if (match) { title = match[1]; body = match[2] || ''; }
+
+    return `
+      <div class="profile-review-card">
+        <div class="profile-review-top">
+          <div>
+            ${title ? `<div class="review-title">${title}</div>` : ''}
+            ${body ? `<p class="profile-review-body">${body}</p>` : ''}
+            ${!title && !body ? `<p class="profile-review-body" style="color:#555;">Rating only</p>` : ''}
+          </div>
+          <div style="text-align:right; flex-shrink:0;">
+            <div style="color:#f59e0b; font-size:1.1rem;">${starsHTML(r.rating)}</div>
+            <div class="review-date">${formatDate(r.created_at)}</div>
+          </div>
+        </div>
+        <div class="helpful-row" style="margin-top:10px;">
+          <span style="font-size:0.8rem; color:#555;">
+            👍 ${r.helpful_count || 0} found helpful &nbsp;·&nbsp; 👎 ${r.not_helpful_count || 0}
+          </span>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// ── My Votes ──────────────────────────────────────────────────────────────────
+async function loadMyVotes() {
+  const { data: votes, error } = await sb
+    .from('review_helpful_votes')
+    .select('vote_type, review_id')
+    .eq('user_id', currentUser.id);
+
+  if (error || !votes || votes.length === 0) {
+    document.getElementById('votesForList').innerHTML = `<p class="profile-empty">No votes yet.</p>`;
+    document.getElementById('votesAgainstList').innerHTML = `<p class="profile-empty">No votes yet.</p>`;
+    return;
+  }
+
+  const reviewIds = votes.map(v => v.review_id);
+  const { data: reviews } = await sb
+    .from('reviews')
+    .select('id, name, avatar_url, rating, review_text, created_at')
+    .in('id', reviewIds);
+
+  const reviewMap = {};
+  (reviews || []).forEach(r => { reviewMap[r.id] = r; });
+
+  const forVotes = votes.filter(v => v.vote_type === 'yes');
+  const againstVotes = votes.filter(v => v.vote_type === 'no');
+
+  renderVoteList('votesForList', forVotes, reviewMap, 'yes');
+  renderVoteList('votesAgainstList', againstVotes, reviewMap, 'no');
+}
+
+function renderVoteList(containerId, votes, reviewMap, voteType) {
+  const container = document.getElementById(containerId);
+  if (votes.length === 0) {
+    container.innerHTML = `<p class="profile-empty">No votes here.</p>`;
+    return;
+  }
+
+  const switchLabel = voteType === 'yes' ? 'Vote Against' : 'Vote For';
+  const switchVote = voteType === 'yes' ? 'no' : 'yes';
+
+  container.innerHTML = votes.map(v => {
+    const r = reviewMap[v.review_id];
+    if (!r) return '';
+
+    let title = '';
+    let body = r.review_text || '';
+    const match = r.review_text ? r.review_text.match(/^\*\*(.*?)\*\*(?:\n\n([\s\S]*))?$/) : null;
+    if (match) { title = match[1]; body = match[2] || ''; }
+
+    return `
+      <div class="profile-review-card" id="vote-card-${r.id}">
+        <div class="profile-review-top">
+          <div class="review-card-header">
+            ${r.avatar_url
+              ? `<img src="${r.avatar_url}" alt="${r.name}" style="width:36px;height:36px;border-radius:50%;">`
+              : `<div class="reviewer-avatar-placeholder">${r.name?.[0] || '?'}</div>`}
+            <div class="reviewer-meta">
+              <div class="reviewer-name">${r.name}</div>
+              <div class="review-date">${formatDate(r.created_at)}</div>
+            </div>
+          </div>
+          <div style="color:#f59e0b; font-size:1rem; flex-shrink:0;">${starsHTML(r.rating)}</div>
+        </div>
+        ${title ? `<div class="review-title" style="margin-top:10px;">${title}</div>` : ''}
+        ${body ? `<p class="profile-review-body">${body}</p>` : ''}
+        <div class="helpful-row" style="margin-top:12px;">
+          <button class="helpful-btn profile-vote-switch" data-id="${r.id}" data-vote="${switchVote}">${switchLabel}</button>
+          <button class="helpful-btn profile-vote-remove" data-id="${r.id}" data-vote="${voteType}" style="color:#ef4444; border-color:#ef4444;">Remove my vote</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// ── Event Handlers ────────────────────────────────────────────────────────────
+function initProfileEventHandlers() {
+  // Edit name toggle
+  document.getElementById('editNameBtn').addEventListener('click', () => {
+    document.getElementById('nameEditRow').style.display = 'flex';
+    document.getElementById('editNameBtn').style.display = 'none';
+    document.getElementById('nameInput').focus();
+  });
+
+  document.getElementById('cancelEditNameBtn').addEventListener('click', () => {
+    document.getElementById('nameEditRow').style.display = 'none';
+    document.getElementById('editNameBtn').style.display = 'inline-flex';
+    document.getElementById('nameInput').value = currentUser.user_metadata.full_name || '';
+  });
+
+  document.getElementById('saveNameBtn').addEventListener('click', async () => {
+    const newName = document.getElementById('nameInput').value.trim();
+    if (!newName) return;
+    const btn = document.getElementById('saveNameBtn');
+    btn.textContent = 'Saving…';
+    btn.disabled = true;
+
+    const { error } = await sb.auth.updateUser({ data: { full_name: newName } });
+    if (!error) {
+      document.getElementById('profileName').textContent = newName;
+      // Also update the review name in the DB
+      await sb.from('reviews').update({ name: newName }).eq('user_id', currentUser.id);
+      document.getElementById('nameEditRow').style.display = 'none';
+      document.getElementById('editNameBtn').style.display = 'inline-flex';
+    }
+    btn.textContent = 'Save';
+    btn.disabled = false;
+  });
+
+  // Sign out
+  document.getElementById('profileSignOutBtn').addEventListener('click', signOut);
+
+  // Delete account
+  document.getElementById('deleteAccountBtn').addEventListener('click', () => {
+    document.getElementById('deleteConfirmOverlay').style.display = 'flex';
+  });
+  document.getElementById('cancelDeleteBtn').addEventListener('click', () => {
+    document.getElementById('deleteConfirmOverlay').style.display = 'none';
+  });
+  document.getElementById('deleteConfirmOverlay').addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) e.currentTarget.style.display = 'none';
+  });
+  document.getElementById('confirmDeleteBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('confirmDeleteBtn');
+    btn.textContent = 'Deleting…';
+    btn.disabled = true;
+
+    try {
+      // Delete all user data then the auth account
+      await sb.rpc('delete_user_account');
+      await sb.auth.signOut();
+      window.location.href = 'index.html';
+    } catch (err) {
+      btn.textContent = 'Error – try again';
+      btn.disabled = false;
+    }
+  });
+
+  // Vote switch/remove delegation
+  document.addEventListener('click', async (e) => {
+    const switchBtn = e.target.closest('.profile-vote-switch');
+    const removeBtn = e.target.closest('.profile-vote-remove');
+
+    if (switchBtn || removeBtn) {
+      const btn = switchBtn || removeBtn;
+      const reviewId = btn.dataset.id;
+      const voteType = btn.dataset.vote;
+
+      btn.textContent = '…';
+      btn.disabled = true;
+
+      await sb.rpc('cast_helpful_vote', {
+        p_review_id: reviewId,
+        p_user_id: currentUser.id,
+        p_vote_type: voteType
+      });
+
+      // Reload votes section
+      await loadMyVotes();
+    }
+  });
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+loadProfile();
