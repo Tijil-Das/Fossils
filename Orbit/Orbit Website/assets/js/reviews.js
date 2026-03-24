@@ -10,6 +10,9 @@ let currentUser = null;
 let selectedRating = 0;
 let isEditing = false;
 let allReviews = [];
+let activeFilter = 'all';
+let activeSort = 'recent';
+let helpfulVotes = {}; // { reviewId: 'yes' | 'no' }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function starsHTML(rating) {
@@ -170,28 +173,79 @@ async function loadReviews() {
 
   allReviews = data;
   renderAuthBar();
-  renderAvgRating(data);
-  renderReviewCards(data);
+  renderRatingSummary(data);
+  applyFilterSort();
+  initFilterSort();
 }
 
-function renderAvgRating(reviews) {
-  const badge = document.getElementById('avgRatingBadge');
-  if (!badge) return;
-  if (!reviews.length) { badge.style.display = 'none'; return; }
+function renderRatingSummary(reviews) {
+  const box = document.getElementById('ratingSummaryBox');
+  if (!box) return;
+  if (!reviews.length) { box.style.display = 'none'; return; }
+
   const avg = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
-  document.getElementById('avgScore').textContent = avg.toFixed(1);
-  document.getElementById('avgStars').textContent = starsHTML(Math.round(avg));
-  document.getElementById('avgCount').textContent = `from ${reviews.length} review${reviews.length !== 1 ? 's' : ''}`;
-  badge.style.display = 'inline-flex';
+  const total = reviews.length;
+
+  document.getElementById('avgScore').innerHTML = `<span style="font-size: 1.25rem; display: block; margin-bottom: 8px; color: #a1a1aa; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Average</span>${avg.toFixed(1)}`;
+  document.getElementById('avgStars').innerHTML = `<span style="color:#f59e0b;font-size:1.3rem;letter-spacing:2px;">${starsHTML(Math.round(avg))}</span>`;
+  document.getElementById('avgCount').textContent = `from ${total} Rating${total !== 1 ? 's' : ''}`;
+
+  const dist = document.getElementById('ratingDistribution');
+  if (dist) {
+    dist.innerHTML = [5,4,3,2,1].map(star => {
+      const count = reviews.filter(r => r.rating === star).length;
+      const pct = total ? Math.round((count / total) * 100) : 0;
+      return `
+        <div class="dist-row">
+          <span class="dist-star">${star} ★</span>
+          <div class="dist-bar-wrap"><div class="dist-bar" style="width:${pct}%;"></div></div>
+          <span class="dist-count">${count}</span>
+        </div>`;
+    }).join('');
+  }
+
+  box.style.display = 'flex';
+}
+
+function applyFilterSort() {
+  let filtered = [...allReviews];
+  if (activeFilter !== 'all') filtered = filtered.filter(r => r.rating === +activeFilter);
+
+  if (activeSort === 'recent') filtered.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  else if (activeSort === 'helpful') filtered.sort((a, b) => (b.helpful_count || 0) - (a.helpful_count || 0));
+  else if (activeSort === 'highest') filtered.sort((a, b) => b.rating - a.rating);
+  else if (activeSort === 'lowest') filtered.sort((a, b) => a.rating - b.rating);
+
+  renderReviewCards(filtered);
+}
+
+function initFilterSort() {
+  document.querySelectorAll('.filter-pill').forEach(pill => {
+    pill.addEventListener('click', () => {
+      document.querySelectorAll('.filter-pill').forEach(p => p.classList.remove('active'));
+      pill.classList.add('active');
+      activeFilter = pill.dataset.filter;
+      applyFilterSort();
+    });
+  });
+
+  document.querySelectorAll('input[name="sort"]').forEach(radio => {
+    radio.addEventListener('change', () => {
+      activeSort = radio.value;
+      applyFilterSort();
+    });
+  });
 }
 
 function renderReviewCards(reviews) {
   const grid = document.getElementById('reviewsGrid');
+  if (!grid) return;
+  
   if (!reviews.length) {
     grid.innerHTML = `
       <div class="reviews-empty">
         <div class="empty-icon">💬</div>
-        <p>No reviews yet. Be the first to share your experience!</p>
+        <p>No reviews found.</p>
       </div>`;
     return;
   }
@@ -199,32 +253,46 @@ function renderReviewCards(reviews) {
   grid.innerHTML = reviews.map(r => {
     const isOwn = currentUser && r.user_id === currentUser.id;
     let displayTitle = '';
-    let displayBody = r.review_text;
+    let displayBody = r.review_text || '';
     const match = r.review_text ? r.review_text.match(/^\*\*(.*?)\*\*(?:\n\n([\s\S]*))?$/) : null;
     if (match) {
-      displayTitle = `<div class="review-title" style="font-weight:700; margin-bottom:8px; color:#ffffff; font-size: 1.05rem;">${match[1]}</div>`;
+      displayTitle = `<div class="review-title">${match[1]}</div>`;
       displayBody = match[2] || '';
     }
 
+    const helpfulCount = r.helpful_count || 0;
+    const notHelpfulCount = r.not_helpful_count || 0;
+    const myVote = helpfulVotes[r.id];
+    const escapedText = (r.review_text||'').replace(/`/g, '\\`').replace(/\\/g, '\\\\');
+
     return `
       <div class="review-card" id="card-${r.id}">
-        <div class="review-card-header">
-          ${r.avatar_url
-            ? `<img src="${r.avatar_url}" alt="${r.name}" loading="lazy">`
-            : `<div class="reviewer-avatar-placeholder">${r.name?.[0] || '?'}</div>`
-          }
-          <div class="reviewer-meta">
-            <div class="reviewer-name">${r.name}</div>
-            <div class="review-date">${formatDate(r.created_at)}</div>
+        <div class="review-card-top">
+          <div class="review-card-header">
+            ${r.avatar_url
+              ? `<img src="${r.avatar_url}" alt="${r.name}" loading="lazy">`
+              : `<div class="reviewer-avatar-placeholder">${r.name?.[0] || '?'}</div>`
+            }
+            <div class="reviewer-meta">
+              <div class="reviewer-name">${r.name}</div>
+              <div class="review-date">${formatDate(r.created_at)}</div>
+            </div>
           </div>
+          <div class="review-stars">${starsHTML(r.rating)}</div>
         </div>
-        <div class="review-stars">${starsHTML(r.rating)}</div>
-        <div class="review-text">${displayTitle}${displayBody}</div>
-        ${isOwn ? `
+        <div class="review-text">${displayTitle}${displayBody ? `<p>${displayBody}</p>` : ''}</div>
+        <div class="review-footer">
+          <div class="helpful-row">
+            <span class="helpful-label">Helpful?</span>
+            <button class="helpful-btn ${myVote === 'yes' ? 'voted' : ''}" data-id="${r.id}" data-vote="yes">Yes (${helpfulCount})</button>
+            <button class="helpful-btn ${myVote === 'no' ? 'voted' : ''}" data-id="${r.id}" data-vote="no">No (${notHelpfulCount})</button>
+          </div>
+          ${isOwn ? `
           <div class="review-own-actions">
-            <button class="btn-edit-review" onclick="startEdit('${r.id}', ${r.rating}, \`${(r.review_text||'').replace(/`/g, '\\`')}\`)">Edit</button>
+            <button class="btn-edit-review" onclick="startEdit('${r.id}', ${r.rating}, \`${escapedText}\`)">Edit</button>
             <button class="btn-delete-review" onclick="deleteReview('${r.id}')">Delete</button>
           </div>` : ''}
+        </div>
       </div>`;
   }).join('');
 }
@@ -248,6 +316,42 @@ document.addEventListener('click', async (e) => {
   }
   if (e.target.closest('.navSignOutBtn') || e.target.closest('#signOutBtn')) {
     signOut();
+    return;
+  }
+
+  // Helpful vote
+  const helpfulBtn = e.target.closest('.helpful-btn');
+  if (helpfulBtn) {
+    const reviewId = helpfulBtn.dataset.id;
+    const vote = helpfulBtn.dataset.vote; // 'yes' or 'no'
+    const prevVote = helpfulVotes[reviewId];
+    const review = allReviews.find(r => r.id === reviewId);
+    
+    if (prevVote === vote) {
+      // Un-vote: decrement in DB
+      delete helpfulVotes[reviewId];
+      const col = vote === 'yes' ? 'helpful_count' : 'not_helpful_count';
+      const rpc = vote === 'yes' ? 'decrement_helpful' : 'decrement_not_helpful';
+      if (review) review[col] = Math.max(0, (review[col] || 0) - 1);
+      sb.rpc(rpc, { review_id: reviewId }).catch(() => {});
+    } else {
+      // Switch or new vote
+      if (prevVote) {
+        // Decrement the old vote in DB
+        const prevCol = prevVote === 'yes' ? 'helpful_count' : 'not_helpful_count';
+        const prevRpc = prevVote === 'yes' ? 'decrement_helpful' : 'decrement_not_helpful';
+        if (review) review[prevCol] = Math.max(0, (review[prevCol] || 0) - 1);
+        sb.rpc(prevRpc, { review_id: reviewId }).catch(() => {});
+      }
+      // Increment the new vote in DB
+      helpfulVotes[reviewId] = vote;
+      const col = vote === 'yes' ? 'helpful_count' : 'not_helpful_count';
+      const rpc = vote === 'yes' ? 'increment_helpful' : 'increment_not_helpful';
+      if (review) review[col] = (review[col] || 0) + 1;
+      sb.rpc(rpc, { review_id: reviewId }).catch(() => {});
+    }
+    
+    applyFilterSort();
     return;
   }
 
