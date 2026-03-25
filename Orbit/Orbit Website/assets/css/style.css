@@ -1965,3 +1965,470 @@ body.tutorial-collapsed #tutorial-submenu {
         text-align: center;
     }
 }
+
+
+/* ===== TERMS.HTML ===== */
+.legal-page {
+            padding: 8rem 2rem 4rem;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        .legal-page h1 {
+            font-size: 2.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .legal-page .last-updated {
+            color: var(--text-secondary);
+            margin-bottom: 3rem;
+            font-style: italic;
+        }
+
+        .legal-page h2 {
+            font-size: 1.75rem;
+            margin-top: 3rem;
+            margin-bottom: 1rem;
+            color: var(--accent-primary);
+        }
+
+        .legal-page p,
+        .legal-page li {
+            color: var(--text-secondary);
+            line-height: 1.8;
+            margin-bottom: 1rem;
+        }
+
+        .legal-page ul {
+            margin-left: 2rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .legal-page a {
+            color: var(--accent-primary);
+            text-decoration: underline;
+        }
+
+        .legal-page strong {
+            color: var(--text-primary);
+        }
+
+/* ===== CONTACT.HTML ===== */
+.contact-page {
+      padding: 8rem 2rem 4rem;
+      max-width: 800px;
+      margin: 0 auto;
+      text-align: center;
+    }
+
+    .contact-page h1 {
+      font-size: 2.5rem;
+      margin-bottom: 1rem;
+    }
+
+    .contact-page p {
+      color: var(--text-secondary);
+      line-height: 1.8;
+      margin-bottom: 2rem;
+      font-size: 1.125rem;
+    }
+
+    /* ── Feedback Form ──────────────────────────────────────── */
+    .fb-form {
+      background: #0d0d0d;
+      border: 1px solid #1e1e1e;
+      border-radius: 20px;
+      padding: 40px;
+      max-width: 660px;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      font-family: inherit;
+      box-shadow: 0 10px 50px rgba(0, 0, 0, 0.5);
+    }
+
+    .fb-form h2 {
+      color: #fff;
+      margin: 0;
+      font-size: 19px;
+      font-weight: 600;
+    }
+
+    /* Tabs */
+    .fb-tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .fb-tab {
+      background: transparent;
+      border: 1px solid #2a2a2a;
+      border-radius: 999px;
+      color: #a1a1aa;
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .fb-tab:hover {
+      border-color: #6d28d9;
+      color: #fff;
+    }
+
+    .fb-tab.active {
+      background: #6d28d9;
+      border-color: #6d28d9;
+      color: #fff;
+    }
+
+    /* Fields */
+    .fb-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .fb-field label {
+      color: #aaa;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .fb-limit {
+      color: #555;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      transition: color 0.2s;
+    }
+
+    .fb-limit.warn {
+      color: #f59e0b;
+    }
+
+    .fb-form input[type="text"],
+    .fb-form textarea {
+      background: #000;
+      border: 1px solid #222;
+      border-radius: 12px;
+      color: #fff;
+      padding: 14px 18px;
+      font-size: 15px;
+      outline: none;
+      transition: all 0.2s;
+      font-family: inherit;
+    }
+
+    .fb-form input[type="text"]:focus,
+    .fb-form textarea:focus {
+      border-color: #6d28d9;
+      box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.1);
+    }
+
+    .fb-form textarea {
+      height: 160px;
+      resize: vertical;
+    }
+
+    /* Dropzone */
+    .fb-dropzone {
+      border: 2px dashed #232323;
+      background: #111;
+      border-radius: 12px;
+      padding: 24px 16px;
+      text-align: center;
+      color: #a1a1aa;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .fb-dropzone:hover {
+      border-color: #6d28d9;
+      color: #fff;
+    }
+
+    /* Previews */
+    .fb-previews {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .fb-preview-item {
+      position: relative;
+      width: 68px;
+      height: 68px;
+    }
+
+    .fb-preview-item img {
+      width: 68px;
+      height: 68px;
+      object-fit: cover;
+      border-radius: 8px;
+      border: 1px solid #2a2a2a;
+    }
+
+    .fb-preview-item .fb-remove {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      background: #ef4444;
+      color: #fff;
+      border: none;
+      border-radius: 50%;
+      width: 20px;
+      height: 20px;
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+      transition: transform 0.2s;
+    }
+
+    .fb-preview-item .fb-remove:hover {
+      transform: scale(1.1);
+    }
+
+    /* Progress bar */
+    .fb-progress-wrap {
+      height: 4px;
+      background: #1a1a1a;
+      border-radius: 999px;
+      overflow: hidden;
+      display: none;
+    }
+
+    .fb-progress-wrap.visible {
+      display: block;
+    }
+
+    .fb-progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #6d28d9, #7c3aed, #8b5cf6);
+      border-radius: 999px;
+      transition: width 0.3s ease;
+    }
+
+    /* Submit */
+    #fb-submit {
+      background: #6d28d9;
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      margin-top: 8px;
+    }
+
+    #fb-submit:hover:not(:disabled) {
+      background: #7c3aed;
+    }
+
+    #fb-submit:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    #fb-status {
+      color: #a1a1aa;
+      font-size: 13px;
+      margin: 0;
+      text-align: center;
+      min-height: 1.2em;
+    }
+
+    /* ── Success Overlay ──────────────────────────────────────── */
+    #fb-success-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9000;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      align-items: center;
+      justify-content: center;
+      animation: fbOverlayIn 0.25s ease;
+    }
+
+    #fb-success-overlay.visible {
+      display: flex;
+    }
+
+    @keyframes fbOverlayIn {
+      from { opacity: 0; }
+      to   { opacity: 1; }
+    }
+
+    .fb-success-card {
+      background: #111;
+      border: 1px solid #2a2a2a;
+      border-radius: 24px;
+      padding: 48px 40px;
+      max-width: 480px;
+      width: 90%;
+      text-align: center;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+      animation: fbCardIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+      position: relative;
+    }
+
+    @keyframes fbCardIn {
+      from { transform: scale(0.85) translateY(20px); opacity: 0; }
+      to   { transform: scale(1) translateY(0); opacity: 1; }
+    }
+
+    .fb-success-icon {
+      width: 64px;
+      height: 64px;
+      background: linear-gradient(135deg, #6d28d9, #4f46e5);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 20px;
+      box-shadow: 0 8px 30px rgba(109, 40, 217, 0.4);
+    }
+
+    .fb-success-icon svg {
+      width: 32px;
+      height: 32px;
+      stroke: #fff;
+    }
+
+    .fb-success-card h3 {
+      color: #fff;
+      font-size: 1.4rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    .fb-success-card p {
+      color: #a1a1aa;
+      font-size: 0.9rem;
+      line-height: 1.7;
+      margin-bottom: 0;
+    }
+
+    .fb-success-card p strong {
+      color: #c4b5fd;
+    }
+
+    .fb-success-dismiss {
+      margin-top: 28px;
+      background: #6d28d9;
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 10px 28px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .fb-success-dismiss:hover {
+      background: #7c3aed;
+    }
+
+    /* ── Contact Login Modal ────────────────────────────────── */
+    #contact-login-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9000;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      align-items: center;
+      justify-content: center;
+    }
+
+    #contact-login-overlay.visible {
+      display: flex;
+    }
+
+    .contact-login-card {
+      background: #111;
+      border: 1px solid #2a2a2a;
+      border-radius: 24px;
+      padding: 40px 36px;
+      max-width: 400px;
+      width: 90%;
+      text-align: center;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+      animation: fbCardIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .contact-login-card h3 {
+      color: #fff;
+      font-size: 1.3rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .contact-login-card p {
+      color: #a1a1aa;
+      font-size: 0.875rem;
+      margin-bottom: 24px;
+      line-height: 1.6;
+    }
+
+    .contact-login-actions {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+    }
+
+    .contact-login-actions .btn-google-signin {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #fff;
+      color: #111;
+      border: none;
+      border-radius: 999px;
+      padding: 10px 22px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .contact-login-actions .btn-google-signin:hover {
+      background: #efefef;
+    }
+
+    .contact-login-actions .btn-cancel-login {
+      display: inline-flex;
+      align-items: center;
+      background: transparent;
+      color: #a1a1aa;
+      border: 1px solid #333;
+      border-radius: 999px;
+      padding: 10px 22px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .contact-login-actions .btn-cancel-login:hover {
+      border-color: #555;
+      color: #fff;
+    }

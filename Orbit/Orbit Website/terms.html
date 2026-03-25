@@ -2,8 +2,7 @@
 <html lang="en">
 
 <head>
-  <style id="fouc">html, body { background-color: #0a0a0a !important; color: #0a0a0a !important; } body > *:not(#page-loader) { opacity: 0 !important; visibility: hidden !important; }</style>
-    <meta charset="UTF-8">
+  <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <!-- Primary Meta Tags -->
@@ -16,62 +15,10 @@
 
     <!-- Stylesheet -->
     <link rel="stylesheet" href="assets/css/style.css">
-    <style>
-        .legal-page {
-            padding: 8rem 2rem 4rem;
-            max-width: 800px;
-            margin: 0 auto;
-        }
-
-        .legal-page h1 {
-            font-size: 2.5rem;
-            margin-bottom: 1rem;
-        }
-
-        .legal-page .last-updated {
-            color: var(--text-secondary);
-            margin-bottom: 3rem;
-            font-style: italic;
-        }
-
-        .legal-page h2 {
-            font-size: 1.75rem;
-            margin-top: 3rem;
-            margin-bottom: 1rem;
-            color: var(--accent-primary);
-        }
-
-        .legal-page p,
-        .legal-page li {
-            color: var(--text-secondary);
-            line-height: 1.8;
-            margin-bottom: 1rem;
-        }
-
-        .legal-page ul {
-            margin-left: 2rem;
-            margin-bottom: 1.5rem;
-        }
-
-        .legal-page a {
-            color: var(--accent-primary);
-            text-decoration: underline;
-        }
-
-        .legal-page strong {
-            color: var(--text-primary);
-        }
-    </style>
-</head>
+    </head>
 
 <body>
-    <div id="page-loader" style="position: fixed; inset: 0; background: #0a0a0a; display: flex; align-items: center; justify-content: center; z-index: 99999; transition: opacity 0.3s ease;">
-    <style>
-      @keyframes orbit-spin { to { transform: rotate(360deg); } }
-      #page-loader.hide { opacity: 0; pointer-events: none; }
-    </style>
-    <div style="width: 40px; height: 40px; border: 4px solid rgba(255, 255, 255, 0.1); border-left-color: #6d28d9; border-radius: 50%; animation: orbit-spin 1s linear infinite;"></div>
-  </div>
+    </div>
     <script>
         const savedState = localStorage.getItem('orbitSidebarOpen');
         if (savedState === 'true' || (savedState === null && window.innerWidth >= 1024)) {

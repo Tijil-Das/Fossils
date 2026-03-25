@@ -213,15 +213,3 @@ async function navigateTo(url, push = true) {
         window.location.href = url; // fallback to full reload
     }
 }
-
-// Global Page Loader Logic
-window.addEventListener("load", () => {
-  const fouc = document.getElementById("fouc");
-  if (fouc) fouc.remove();
-  
-  const loader = document.getElementById("page-loader");
-  if (loader) {
-    loader.classList.add("hide");
-    setTimeout(() => loader.remove(), 300);
-  }
-});
