@@ -4,3 +4,4 @@ const sb = createClient(
   'sb_publishable_yKnFz2NhIk-HwKal1huTBg_5mwcYjg0'
 );
 window.sb = sb;
+window.currentUser = null;

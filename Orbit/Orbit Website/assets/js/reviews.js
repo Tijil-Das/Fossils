@@ -2,7 +2,6 @@
 // Using global window.sb initialized in supabase.js
 
 // ── State ─────────────────────────────────────────────────────────────────────
-let currentUser = null;
 let selectedRating = 0;
 let isEditing = false;
 let allReviews = [];

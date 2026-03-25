@@ -2,7 +2,6 @@
 // Initialized in supabase.js globally
 
 // ── State ─────────────────────────────────────────────────────────────────────
-let currentUser = null;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function starsHTML(rating) {

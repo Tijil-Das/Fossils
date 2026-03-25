@@ -364,23 +364,18 @@
           }
         </style>
 
+        <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+        <script src="/supabase.js"></script>
         <script>
-          // ── State ─────────────────────────────────────────────────────────────────────
-          let currentUser = null;
-
-          // Check current session
-          sb.auth.getSession().then(({ data: { session } }) => {
-            currentUser = session?.user || null;
-          });
+          // ── Global & State ────────────────────────────────────────────────────────────
+          let selectedImages = []; // { file, base64, name, mimeType }
 
           // Listen for auth changes
           sb.auth.onAuthStateChange((_event, session) => {
-            currentUser = session?.user || null;
+            window.currentUser = session?.user || null;
           });
 
           const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzBV1jERYvR2dt4sIb-AXSGr1LDir2iC4rbJezCulCLMt-efRACrPzrnlXp97Jn8PB1/exec";
-
-          let selectedImages = []; // { file, base64, name, mimeType }
 
           // Tabs
           document.querySelectorAll(".fb-tab").forEach(tab => {
@@ -612,7 +607,7 @@
   </aside>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="/supabase.js"></script>
+  <script src="/supabase.js"></script>
   <script src="assets/js/main.js"></script>
   <script src="assets/js/reviews.js"></script>
 </body>
