@@ -366,15 +366,45 @@ document.addEventListener('click', async (e) => {
       }
     }
 
-    // Re-render immediately with updated local state
+    // Optimistic UI re-render immediately
     applyFilterSort();
 
-    // Persist to DB using single RPC
-    sb.rpc('cast_helpful_vote', {
+    // Persist to DB — await and re-sync to stay consistent with DB state
+    const { error: voteErr } = await sb.rpc('cast_helpful_vote', {
       p_review_id: reviewId,
       p_user_id: currentUser.id,
       p_vote_type: vote
-    }).catch(() => {});
+    });
+
+    if (voteErr) {
+      console.error('Vote RPC error:', voteErr);
+    }
+
+    // Always re-fetch both vote state and counts from DB to stay accurate
+    const [votesResult, reviewResult] = await Promise.all([
+      sb.from('review_helpful_votes')
+        .select('review_id, vote_type')
+        .eq('user_id', currentUser.id),
+      sb.from('reviews')
+        .select('id, helpful_count, not_helpful_count')
+        .eq('id', reviewId)
+        .single()
+    ]);
+
+    // Sync vote state
+    if (votesResult.data) {
+      helpfulVotes = {};
+      votesResult.data.forEach(v => { helpfulVotes[v.review_id] = v.vote_type; });
+    }
+
+    // Sync counts on the in-memory review
+    if (reviewResult.data && review) {
+      review.helpful_count = reviewResult.data.helpful_count;
+      review.not_helpful_count = reviewResult.data.not_helpful_count;
+    }
+
+    // Final re-render with confirmed DB state
+    applyFilterSort();
 
     return;
   }

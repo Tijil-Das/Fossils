@@ -110,6 +110,10 @@ document.addEventListener('click', async (e) => {
     const href = a.getAttribute('href');
     // Only hijack simple local relative .html links
     if (href && !href.startsWith('http') && !href.startsWith('mailto') && !href.startsWith('#') && href.endsWith('.html')) {
+        // Bypass SPA for profile page to ensure it loads its unique script properly
+        if (href.includes('profile.html') || window.location.pathname.includes('profile.html')) {
+            return;
+        }
         e.preventDefault();
         navigateTo(href);
         // Auto-close sidebar on mobile

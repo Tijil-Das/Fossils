@@ -1722,6 +1722,32 @@ body.tutorial-collapsed #tutorial-submenu {
     color: #555;
 }
 
+.profile-public-info-box {
+    margin-left: auto;
+    max-width: 220px;
+    background: rgba(59, 130, 246, 0.05);
+    border: 1px solid rgba(30, 58, 138, 0.4);
+    border-radius: 12px;
+    padding: 16px;
+    text-align: left;
+}
+
+.profile-public-info-box p {
+    font-size: 0.8rem;
+    color: #a1a1aa;
+    line-height: 1.5;
+    margin: 0;
+}
+
+@media (max-width: 768px) {
+    .profile-public-info-box {
+        margin-left: 0;
+        margin-top: 1rem;
+        max-width: none;
+        width: 100%;
+    }
+}
+
 /* Section blocks */
 .profile-section-block {
     background: #111111;

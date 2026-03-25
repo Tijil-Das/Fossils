@@ -115,7 +115,7 @@ async function loadMyReviews() {
   const container = document.getElementById('myReviewsList');
 
   if (error || !data || data.length === 0) {
-    container.innerHTML = `<p class="profile-empty">You haven't written any reviews yet. <a href="user-opinion.html">Leave one!</a></p>`;
+    container.innerHTML = `<p class="profile-empty">You haven't rated or written any reviews yet. <a href="user-opinion.html">Leave one!</a></p>`;
     return;
   }
 
@@ -183,7 +183,7 @@ function renderVoteList(containerId, votes, reviewMap, voteType) {
     return;
   }
 
-  const switchLabel = voteType === 'yes' ? 'Vote Against' : 'Vote For';
+  const switchLabel = voteType === 'yes' ? 'Change vote to Not Helpful' : 'Change vote to Helpful';
   const switchVote = voteType === 'yes' ? 'no' : 'yes';
 
   container.innerHTML = votes.map(v => {
@@ -257,14 +257,39 @@ function initProfileEventHandlers() {
   document.getElementById('profileSignOutBtn').addEventListener('click', signOut);
 
   // Delete account
+  const deleteConfirmInput = document.getElementById('deleteConfirmInput');
+  const confirmDeleteBtn = document.getElementById('confirmDeleteBtn');
+
   document.getElementById('deleteAccountBtn').addEventListener('click', () => {
     document.getElementById('deleteConfirmOverlay').style.display = 'flex';
+    deleteConfirmInput.value = '';
+    confirmDeleteBtn.disabled = true;
+    confirmDeleteBtn.style.opacity = '0.5';
+    confirmDeleteBtn.style.cursor = 'not-allowed';
+    deleteConfirmInput.style.borderColor = '#2a2a2a';
+    setTimeout(() => deleteConfirmInput.focus(), 100);
   });
+  
   document.getElementById('cancelDeleteBtn').addEventListener('click', () => {
     document.getElementById('deleteConfirmOverlay').style.display = 'none';
   });
+  
   document.getElementById('deleteConfirmOverlay').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) e.currentTarget.style.display = 'none';
+  });
+
+  deleteConfirmInput.addEventListener('input', (e) => {
+    if (e.target.value.trim() === 'DELETE') {
+      confirmDeleteBtn.disabled = false;
+      confirmDeleteBtn.style.opacity = '1';
+      confirmDeleteBtn.style.cursor = 'pointer';
+      deleteConfirmInput.style.borderColor = '#ef4444';
+    } else {
+      confirmDeleteBtn.disabled = true;
+      confirmDeleteBtn.style.opacity = '0.5';
+      confirmDeleteBtn.style.cursor = 'not-allowed';
+      deleteConfirmInput.style.borderColor = '#2a2a2a';
+    }
   });
   document.getElementById('confirmDeleteBtn').addEventListener('click', async () => {
     const btn = document.getElementById('confirmDeleteBtn');
