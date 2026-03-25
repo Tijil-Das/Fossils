@@ -166,23 +166,8 @@
             <div class="fb-previews" id="fb-previews"></div>
           </div>
 
-          <!-- Progress bar -->
-          <div id="fb-progress-wrap" style="display:none; background:#111; border-radius:99px; height:4px; overflow:hidden; margin-top: -8px;">
-            <div id="fb-progress-bar" style="height:100%; width:0%; background:linear-gradient(90deg,#6d28d9,#a78bfa); border-radius:99px; transition:width 0.4s ease;"></div>
-          </div>
-
-          <button id="fb-submit" onclick="submitFeedback()"><span class="fb-spinner"></span><span class="fb-btn-text">Send</span></button>
+          <button id="fb-submit" onclick="submitFeedback()">Send</button>
           <p id="fb-status"></p>
-        </div>
-
-        <!-- Success popup (clicking backdrop dismisses it) -->
-        <div id="fb-success-overlay" onclick="if(event.target===this)this.style.display='none'" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.72); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); z-index:1000; align-items:center; justify-content:center;">
-          <div style="background:#141414; border:1px solid #2a2a2a; border-radius:20px; padding:36px 40px; max-width:440px; width:90%; text-align:center; box-shadow:0 20px 60px rgba(0,0,0,0.8);">
-            <div style="font-size:40px; margin-bottom:12px;">✅</div>
-            <h3 style="color:#fff; margin:0 0 10px; font-size:18px;">Message Submitted!</h3>
-            <p style="color:#888; font-size:13px; line-height:1.7; margin:0 0 20px;" id="fb-success-msg"></p>
-            <button onclick="document.getElementById('fb-success-overlay').style.display='none'" style="background:#6d28d9;color:#fff;border:none;border-radius:999px;padding:10px 28px;font-size:14px;font-weight:600;cursor:pointer;">Got it</button>
-          </div>
         </div>
 
         <style>
@@ -371,25 +356,6 @@
             cursor: not-allowed;
           }
 
-          /* Submit button spinner */
-          #fb-submit .fb-spinner {
-            display: none;
-            width: 14px;
-            height: 14px;
-            border: 2px solid rgba(255,255,255,0.3);
-            border-top-color: #fff;
-            border-radius: 50%;
-            animation: fb-spin 0.7s linear infinite;
-            vertical-align: middle;
-            margin-right: 6px;
-          }
-          @keyframes fb-spin { to { transform: rotate(360deg); } }
-          #fb-submit.loading .fb-spinner { display: inline-block; }
-          #fb-submit.loading .fb-btn-text { opacity: 0.7; }
-
-          /* Progress bar – slimmer */
-          #fb-progress-wrap { height: 2px; }
-
           #fb-status {
             color: #a1a1aa;
             font-size: 13px;
@@ -401,11 +367,17 @@
         <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
         <script src="/supabase.js"></script>
         <script>
-          // ── State ──────────────────────────────────────────────────────────
-          let selectedImages = [];
+          // ── Global & State ────────────────────────────────────────────────────────────
+          let selectedImages = []; // { file, base64, name, mimeType }
+
+          // Listen for auth changes
+          sb.auth.onAuthStateChange((_event, session) => {
+            window.currentUser = session?.user || null;
+          });
+
           const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzBV1jERYvR2dt4sIb-AXSGr1LDir2iC4rbJezCulCLMt-efRACrPzrnlXp97Jn8PB1/exec";
 
-          // ── Tabs ───────────────────────────────────────────────────────────
+          // Tabs
           document.querySelectorAll(".fb-tab").forEach(tab => {
             tab.addEventListener("click", () => {
               document.querySelectorAll(".fb-tab").forEach(t => t.classList.remove("active"));
@@ -414,46 +386,57 @@
             });
           });
 
-          // ── Character Counters (robust initialization) ─────────────────────
-          function initCounters() {
-            const subjectEl = document.getElementById("fb-subject");
-            const descEl    = document.getElementById("fb-description");
-            if (subjectEl) subjectEl.addEventListener("input", () => {
-              document.getElementById("subject-count").textContent = `${subjectEl.value.length}/80`;
-            });
-            if (descEl) descEl.addEventListener("input", () => {
-              document.getElementById("desc-count").textContent = `${descEl.value.length}/600`;
-            });
-          }
-          if (document.readyState === "loading") {
-            document.addEventListener("DOMContentLoaded", initCounters);
-          } else { initCounters(); }
-
-          // ── Image Upload ───────────────────────────────────────────────────
-          document.getElementById("fb-images").addEventListener("change", async function () {
-            const files  = Array.from(this.files);
-            const status = document.getElementById("fb-status");
-            for (const file of files) {
-              if (selectedImages.length >= 5) { status.textContent = "⚠️ Max 5 images allowed."; break; }
-              if (file.size > 3 * 1024 * 1024) { status.textContent = `⚠️ "${file.name}" exceeds 3MB, skipped.`; continue; }
-              selectedImages.push({ file, base64: await toBase64(file), name: file.name, mimeType: file.type });
-            }
-            renderPreviews();
-            this.value = "";
+          // Character counters
+          document.getElementById("fb-subject").addEventListener("input", function () {
+            document.getElementById("subject-count").textContent = `${this.value.length}/80`;
+          });
+          document.getElementById("fb-description").addEventListener("input", function () {
+            document.getElementById("desc-count").textContent = `${this.value.length}/600`;
           });
 
-          // ── Drag & Drop ────────────────────────────────────────────────────
-          const dropzone = document.getElementById("fb-dropzone");
-          dropzone.addEventListener("dragover", e => { e.preventDefault(); dropzone.style.borderColor = "#6d28d9"; });
-          dropzone.addEventListener("dragleave", () => { dropzone.style.borderColor = "#232323"; });
-          dropzone.addEventListener("drop", async e => {
-            e.preventDefault(); dropzone.style.borderColor = "#232323";
-            const files  = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith("image/"));
+          // Image upload
+          document.getElementById("fb-images").addEventListener("change", async function () {
+            const files = Array.from(this.files);
             const status = document.getElementById("fb-status");
+
             for (const file of files) {
-              if (selectedImages.length >= 5) { status.textContent = "⚠️ Max 5 images allowed."; break; }
-              if (file.size > 3 * 1024 * 1024) { status.textContent = `⚠️ "${file.name}" exceeds 3MB, skipped.`; continue; }
-              selectedImages.push({ file, base64: await toBase64(file), name: file.name, mimeType: file.type });
+              if (selectedImages.length >= 5) {
+                status.textContent = "⚠️ Max 5 images allowed.";
+                break;
+              }
+              if (file.size > 3 * 1024 * 1024) {
+                status.textContent = `⚠️ "${file.name}" exceeds 3MB limit, skipped.`;
+                continue;
+              }
+              const base64 = await toBase64(file);
+              selectedImages.push({ file, base64, name: file.name, mimeType: file.type });
+            }
+
+            renderPreviews();
+            this.value = ""; // reset input so same file can be re-added
+          });
+
+          // Drag & drop
+          const dropzone = document.getElementById("fb-dropzone");
+          dropzone.addEventListener("dragover", e => { e.preventDefault(); dropzone.style.borderColor = "#e25822"; });
+          dropzone.addEventListener("dragleave", () => { dropzone.style.borderColor = "#333"; });
+          dropzone.addEventListener("drop", async e => {
+            e.preventDefault();
+            dropzone.style.borderColor = "#333";
+            const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith("image/"));
+            const status = document.getElementById("fb-status");
+
+            for (const file of files) {
+              if (selectedImages.length >= 5) {
+                status.textContent = "⚠️ Max 5 images allowed.";
+                break;
+              }
+              if (file.size > 3 * 1024 * 1024) {
+                status.textContent = `⚠️ "${file.name}" exceeds 3MB limit, skipped.`;
+                continue;
+              }
+              const base64 = await toBase64(file);
+              selectedImages.push({ file, base64, name: file.name, mimeType: file.type });
             }
             renderPreviews();
           });
@@ -464,68 +447,54 @@
             selectedImages.forEach((img, i) => {
               const item = document.createElement("div");
               item.className = "fb-preview-item";
-              item.innerHTML = `<img src="data:${img.mimeType};base64,${img.base64}" /><button class="fb-remove" onclick="removeImage(${i})">✕</button>`;
+              item.innerHTML = `
+        <img src="data:${img.mimeType};base64,${img.base64}" />
+        <button class="fb-remove" onclick="removeImage(${i})">✕</button>
+      `;
               container.appendChild(item);
             });
           }
 
-          function removeImage(index) { selectedImages.splice(index, 1); renderPreviews(); }
-
-          // ── Progress Bar ───────────────────────────────────────────────────
-          function setProgress(pct) {
-            const wrap = document.getElementById("fb-progress-wrap");
-            const bar  = document.getElementById("fb-progress-bar");
-            if (pct === 0) { wrap.style.display = "none"; bar.style.width = "0%"; return; }
-            wrap.style.display = "block";
-            setTimeout(() => bar.style.width = pct + "%", 20);
+          function removeImage(index) {
+            selectedImages.splice(index, 1);
+            renderPreviews();
           }
 
-          // ── Submit ─────────────────────────────────────────────────────────
           async function submitFeedback() {
-            const status  = document.getElementById("fb-status");
-            const btn     = document.getElementById("fb-submit");
+            const status = document.getElementById("fb-status");
+            const btn = document.getElementById("fb-submit");
             const subject = document.getElementById("fb-subject").value.trim();
-            const desc    = document.getElementById("fb-description").value.trim();
+            const desc = document.getElementById("fb-description").value.trim();
 
-            // Field validation
-            if (!subject) { status.textContent = "⚠️ Please enter a subject."; document.getElementById("fb-subject").focus(); return; }
-            if (!desc)    { status.textContent = "⚠️ Please enter a description."; document.getElementById("fb-description").focus(); return; }
-
-            // Login gate
-            if (!window.currentUser) {
-              await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.href } });
-              return;
-            }
+            if (!subject) { status.textContent = "⚠️ Please enter a subject."; return; }
+            if (!desc) { status.textContent = "⚠️ Please enter a description."; return; }
 
             btn.disabled = true;
-            btn.classList.add('loading');
-            status.textContent = "";
-            setProgress(30);
+            status.textContent = "Sending...";
 
-            const visitorEmail = window.currentUser.email || "Not provided";
+            const { data: { user } } = await sb.auth.getUser();
+            const visitorEmail = user?.email || "Not provided";
+
             const payload = {
-              purpose:      document.getElementById("fb-purpose").value,
+              purpose: document.getElementById("fb-purpose").value,
               subject,
-              description:  desc,
-              images:       selectedImages.map(({ base64, name, mimeType }) => ({ base64, name, mimeType })),
-              visitorEmail,
+              description: desc,
+              images: selectedImages.map(({ base64, name, mimeType }) => ({ base64, name, mimeType })),
+              visitorEmail: visitorEmail,
             };
 
             try {
-              setProgress(60);
               const form = new FormData();
               form.append("data", JSON.stringify(payload));
-              const res  = await fetch(SCRIPT_URL, { method: "POST", body: form });
-              setProgress(90);
+              
+              const res = await fetch(SCRIPT_URL, {
+                method: "POST",
+                body: form,
+              });
               const data = await res.json();
-              setProgress(100);
 
               if (data.status === "success") {
-                // Show success popup with user email
-                document.getElementById("fb-success-msg").textContent =
-                  `Your message has been submitted successfully. The developer may reply to you at ${visitorEmail}.`;
-                document.getElementById("fb-success-overlay").style.display = "flex";
-                // Reset form
+                status.textContent = "✅ Submitted successfully, thanks!";
                 document.getElementById("fb-subject").value = "";
                 document.getElementById("fb-description").value = "";
                 document.getElementById("subject-count").textContent = "0/80";
@@ -540,15 +509,13 @@
               console.error(err);
             } finally {
               btn.disabled = false;
-              btn.classList.remove('loading');
-              setTimeout(() => setProgress(0), 700);
             }
           }
 
           function toBase64(file) {
             return new Promise((resolve, reject) => {
               const reader = new FileReader();
-              reader.onload  = () => resolve(reader.result.split(",")[1]);
+              reader.onload = () => resolve(reader.result.split(",")[1]);
               reader.onerror = reject;
               reader.readAsDataURL(file);
             });

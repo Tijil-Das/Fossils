@@ -123,7 +123,36 @@ async function signOut() {
 }
 
 // ── Navbar Profile ────────────────────────────────────────────────────────────
-// renderNavbarProfile is now defined globally in supabase.js
+function renderNavbarProfile() {
+  const containers = document.querySelectorAll('.nav-profile-container');
+  if (containers.length === 0) return;
+  
+  containers.forEach(container => {
+    if (!currentUser) {
+      container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Sign In</button>`;
+    } else {
+      const avatarHtml = currentUser.user_metadata.avatar_url 
+        ? `<img src="${currentUser.user_metadata.avatar_url}" alt="Profile" class="nav-profile-img">`
+        : `<div class="nav-profile-placeholder">${currentUser.user_metadata.full_name?.[0] || '?'}</div>`;
+
+      container.innerHTML = `
+        <div class="nav-profile-dropdown-wrapper">
+          <button class="nav-profile-trigger navProfileTrigger">
+            ${avatarHtml}
+          </button>
+          <div class="nav-profile-dropdown navProfileDropdown">
+            <div class="dropdown-header">
+               <span class="dropdown-name">${currentUser.user_metadata.full_name || 'User'}</span>
+               <span class="dropdown-email">${currentUser.email || ''}</span>
+            </div>
+            <a href="profile.html" class="dropdown-item">Profile</a>
+            <button class="dropdown-item text-danger navSignOutBtn">Sign Out</button>
+          </div>
+        </div>
+      `;
+    }
+  });
+}
 
 // ── Reviews ───────────────────────────────────────────────────────────────────
 async function loadUserVotes() {
@@ -680,17 +709,15 @@ if (dlBtn) {
 async function init() {
   initStarPicker();
 
-  // Sync currentUser from supabase.js global
+  // Check session (handles OAuth redirect callback automatically)
   const { data: { session } } = await sb.auth.getSession();
   currentUser = session?.user || null;
-  renderAuthBar();
 
-  // Additional auth changes are handled by the global listener in supabase.js
-  // which updates window.currentUser and calls renderNavbarProfile.
-  // Here we just need to keep local currentUser in sync for review logic.
+  // Listen for auth changes
   sb.auth.onAuthStateChange((_event, session) => {
     currentUser = session?.user || null;
     renderAuthBar();
+    renderNavbarProfile();
   });
 
   await loadReviews();
@@ -699,4 +726,3 @@ async function init() {
 }
 
 init();
-

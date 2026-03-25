@@ -64,22 +64,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (sidebar) {
         // Highlight the active sidebar link
         const sidebarLinks = document.querySelectorAll('.sidebar-nav ul li a');
-        // Support file://, served paths, and query-string URLs
-        const rawPath = window.location.pathname;
-        const currentPagePath = rawPath.split('/').pop() || 'index.html';
-
-        function highlightSidebarLink(pageName) {
-            sidebarLinks.forEach(link => {
-                const linkHref = link.getAttribute('href');
-                const isCurrent = linkHref === pageName
-                    || (pageName === '' && linkHref === 'index.html')
-                    || (pageName.startsWith('tutorial-') && linkHref === '#' && link.id === 'tutorial-menu-toggle');
-                link.classList.toggle('active', isCurrent);
-            });
-        }
-
-        highlightSidebarLink(currentPagePath);
-        window._highlightSidebarLink = highlightSidebarLink; // expose for navigateTo
+        const currentPagePath = window.location.pathname.split('/').pop() || 'index.html';
+        
+        sidebarLinks.forEach(link => {
+            const linkHref = link.getAttribute('href');
+            if (linkHref === currentPagePath || (currentPagePath === '' && linkHref === 'index.html')) {
+                link.classList.add('active');
+            }
+        });
 
         // Update Tutorial Submenu State on Load
         const tutorialSubmenu = document.getElementById('tutorial-submenu');
@@ -154,34 +146,29 @@ async function navigateTo(url, push = true) {
                 history.pushState({}, '', url);
             }
             
-            // Re-highlight sidebar using the shared helper
+            // Re-highlight sidebar links without hard reload
             const pageName = url.split('/').pop() || 'index.html';
-            if (typeof window._highlightSidebarLink === 'function') {
-                window._highlightSidebarLink(pageName);
-            } else {
-                // Fallback
-                document.querySelectorAll('.sidebar-nav ul li a').forEach(link => {
-                    link.classList.toggle('active', link.getAttribute('href') === pageName);
-                });
-            }
+            document.querySelectorAll('.sidebar-nav ul li a').forEach(link => {
+                const linkHref = link.getAttribute('href');
+                if (linkHref === pageName || (pageName === '' && linkHref === 'index.html')) {
+                    link.classList.add('active');
+                } else {
+                    link.classList.remove('active');
+                }
+            });
             window.scrollTo(0, 0);
 
-            // Re-init page-specific scripts after SPA nav
-            if (pageName === 'user-opinion.html') {
-                if (typeof initStarPicker === 'function')        initStarPicker();
-                if (typeof renderAuthBar === 'function')         renderAuthBar();
-                if (typeof loadReviews === 'function')           loadReviews();
+            // Re-init reviews if needed
+            if (pageName === 'user-opinion.html' && typeof loadReviews === 'function') {
+                if (typeof initStarPicker === 'function') initStarPicker();
+                if (typeof renderAuthBar === 'function') renderAuthBar();
+                if (typeof loadReviews === 'function') loadReviews();
                 if (typeof initCharacterCounters === 'function') initCharacterCounters();
             }
-            // Re-render navbar profile using global function
-            if (typeof window.renderNavbarProfile === 'function') {
-                window.renderNavbarProfile();
-            }
         } else {
-            window.location.href = url;
+            window.location.href = url; // fallback to full reload
         }
     } catch {
-        window.location.href = url;
+        window.location.href = url; // fallback to full reload
     }
 }
-
