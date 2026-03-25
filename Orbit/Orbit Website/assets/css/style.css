@@ -1417,10 +1417,35 @@ body.tutorial-collapsed #tutorial-submenu {
 .reviews-auth-bar {
     display: flex;
     justify-content: center;
-    margin-bottom: 2rem;
+    margin-bottom: 2.5rem;
     padding: 0;
     background: transparent;
     border: none;
+    width: 100%;
+}
+
+.btn-write-review {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: #3b82f6;
+    color: #ffffff;
+    border: none;
+    padding: 12px 32px;
+    border-radius: 9999px; /* Pill shaped */
+    font-weight: 600;
+    font-size: 0.95rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn-write-review:hover {
+    background: #2563eb;
+    transform: translateY(-1px);
+}
+
+.btn-write-review:active {
+    transform: translateY(0);
 }
 
 /* Review cards list (single column) */

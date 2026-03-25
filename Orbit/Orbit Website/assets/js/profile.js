@@ -131,7 +131,7 @@ async function loadMyReviews() {
           <div>
             <div style="margin-bottom: 8px;">
               <span style="font-weight: 700; color: #fff; font-size: 0.95rem;">You <span style="font-weight: 400; color: #71717a; margin: 0 2px;">rated</span> <span style="color: #f59e0b; letter-spacing: 1px; font-size: 0.85rem;">${starsHTML(r.rating)}</span></span>
-              <div class="review-date" style="margin-top: 2px;">${formatDate(r.created_at)}</div>
+              <div class="review-date" style="margin-top: 2px;">${r.updated_at ? '<span style="font-size: 0.75rem; color: #71717a; font-style: italic; margin-right: 4px;">Edited</span>' : ''}${formatDate(r.created_at)}</div>
             </div>
             ${title ? `<div class="review-title">${title}</div>` : ''}
             ${body ? `<p class="profile-review-body">${body}</p>` : ''}
@@ -167,7 +167,7 @@ async function loadMyVotes() {
   const reviewIds = votes.map(v => v.review_id);
   const { data: reviews } = await sb
     .from('reviews')
-    .select('id, name, avatar_url, rating, review_text, created_at')
+    .select('id, name, avatar_url, rating, review_text, created_at, updated_at')
     .in('id', reviewIds);
 
   const reviewMap = {};
@@ -208,7 +208,7 @@ function renderVoteList(containerId, votes, reviewMap, voteType) {
               : `<div class="reviewer-avatar-placeholder">${r.name?.[0] || '?'}</div>`}
             <div class="reviewer-meta">
               <div class="reviewer-name">${r.name} <span style="font-weight: 400; color: #71717a; margin: 0 2px;">rated</span> <span style="color: #f59e0b; letter-spacing: 1px; font-size: 0.85rem;">${starsHTML(r.rating)}</span></div>
-              <div class="review-date">${formatDate(r.created_at)}</div>
+              <div class="review-date">${r.updated_at ? '<span style="font-size: 0.75rem; color: #71717a; font-style: italic; margin-right: 4px;">Edited</span>' : ''}${formatDate(r.created_at)}</div>
             </div>
           </div>
         </div>

@@ -75,28 +75,18 @@ function setStarPicker(rating) {
 function renderAuthBar() {
   const bar = document.getElementById('authBar');
   if (!bar) return;
-  if (!currentUser) {
-    bar.innerHTML = `
-      <div class="auth-actions" style="margin-left: auto;">
-        <button class="btn-write-review" id="writeReviewBtn">✏ Rate & Write a Review</button>
-      </div>
-    `;
-  } else {
-    const hasReview = allReviews.some(r => r.user_id === currentUser.id);
-    bar.innerHTML = `
-      <div class="user-info">
-        ${currentUser.user_metadata.avatar_url
-          ? `<img src="${currentUser.user_metadata.avatar_url}" alt="avatar">`
-          : `<div style="width:36px;height:36px;border-radius:50%;background:#1e1e1e;display:flex;align-items:center;justify-content:center;color:#3b82f6;font-weight:600;">${currentUser.user_metadata.full_name?.[0] || '?'}</div>`
-        }
-        <span>${currentUser.user_metadata.full_name || 'User'}</span>
-      </div>
-      <div class="auth-actions">
-        ${!hasReview ? `<button class="btn-write-review" id="writeReviewBtn">✏ Rate & Write a Review</button>` : ''}
-        <button class="btn-signout" id="signOutBtn">Sign Out</button>
-      </div>
-    `;
-  }
+  
+  // Clean, centered auth action bar (user info is in navbar)
+  bar.innerHTML = `
+    <div class="auth-actions" style="margin: 0 auto; display: flex; justify-content: center; width: 100%;">
+      <button class="btn-write-review" id="writeReviewBtn">
+        <svg style="width: 18px; height: 18px; fill: currentColor;" viewBox="0 0 24 24">
+          <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+        </svg>
+        Rate & Write a Review
+      </button>
+    </div>
+  `;
 }
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
@@ -315,7 +305,7 @@ function renderReviewCards(reviews) {
             }
             <div class="reviewer-meta">
               <div class="reviewer-name">${r.name} <span style="font-weight: 400; color: #71717a; margin: 0 2px;">rated</span> <span style="color: #f59e0b; letter-spacing: 1px; font-size: 0.85rem;">${starsHTML(r.rating)}</span></div>
-              <div class="review-date">${formatDate(r.created_at)}</div>
+              <div class="review-date">${r.updated_at ? '<span style="font-size: 0.75rem; color: #71717a; font-style: italic; margin-right: 4px;">Edited</span>' : ''}${formatDate(r.created_at)}</div>
             </div>
           </div>
         </div>
@@ -456,6 +446,14 @@ document.addEventListener('click', async (e) => {
       return;
     }
 
+    // Check if user already has a review
+    const existingReview = allReviews.find(r => r.user_id === currentUser.id);
+    if (existingReview) {
+      const escapedText = (existingReview.review_text || '').replace(/`/g, '\\`').replace(/\\/g, '\\\\');
+      startEdit(existingReview.id, existingReview.rating, escapedText);
+      return;
+    }
+
     isEditing = false;
     setStarPicker(0);
     if (document.getElementById('reviewTitle')) document.getElementById('reviewTitle').value = '';
@@ -470,9 +468,6 @@ document.addEventListener('click', async (e) => {
       reviewModal.style.display = 'flex';
       updateCharCounts();
     }
-    // Fallback for older DOMs
-    const oldWrap = document.getElementById('reviewFormWrap');
-    if (oldWrap) oldWrap.classList.add('visible');
     return;
   }
 
@@ -499,6 +494,11 @@ document.addEventListener('click', async (e) => {
     if (titleVal.length > 45) { showFormMsg('Title cannot exceed 45 characters.', 'error'); return; }
     if (textVal.length > 400) { showFormMsg('Description cannot exceed 400 characters.', 'error'); return; }
     
+    if (textVal && !titleVal) {
+      showFormMsg('Please Give a Title to your Review.', 'error');
+      return;
+    }
+    
     let combinedText = textVal;
     if (titleVal) {
       combinedText = `**${titleVal}**`;
@@ -513,7 +513,11 @@ document.addEventListener('click', async (e) => {
     if (isEditing) {
       const { error } = await sb
         .from('reviews')
-        .update({ rating: selectedRating, review_text: combinedText })
+        .update({ 
+          rating: selectedRating, 
+          review_text: combinedText,
+          updated_at: new Date().toISOString()
+        })
         .eq('user_id', currentUser.id);
 
       if (error) {
