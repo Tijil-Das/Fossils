@@ -216,6 +216,9 @@ async function navigateTo(url, push = true) {
 
 // Global Page Loader Logic
 window.addEventListener("load", () => {
+  const fouc = document.getElementById("fouc");
+  if (fouc) fouc.remove();
+  
   const loader = document.getElementById("page-loader");
   if (loader) {
     loader.classList.add("hide");

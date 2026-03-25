@@ -321,7 +321,7 @@ function renderReviewCards(reviews) {
             }
             <div class="reviewer-meta">
               <div class="reviewer-name">${r.name} <span style="font-weight: 400; color: #71717a; margin: 0 2px;">rated</span> <span style="color: #f59e0b; letter-spacing: 1px; font-size: 0.85rem;">${starsHTML(r.rating)}</span></div>
-              <div class="review-date">${r.updated_at ? '<span style="font-size: 0.75rem; color: #71717a; font-style: italic; margin-right: 4px;">Edited</span>' : ''}${formatDate(r.created_at)}</div>
+              <div class="review-date">${r.updated_at ? '<span style="font-size: 0.75rem; color: #71717a; font-style: italic; margin-right: 4px;">Edited</span>' + formatDate(r.updated_at) : formatDate(r.created_at)}</div>
             </div>
           </div>
         </div>
@@ -539,7 +539,8 @@ document.addEventListener('click', async (e) => {
         .update({ 
           rating: selectedRating, 
           review_text: combinedText,
-          updated_at: new Date().toISOString()
+          updated_at: new Date().toISOString(),
+          created_at: new Date().toISOString()
         })
         .eq('user_id', currentUser.id);
 
