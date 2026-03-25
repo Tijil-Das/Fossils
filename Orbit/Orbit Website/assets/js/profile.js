@@ -53,7 +53,7 @@ document.addEventListener('click', (e) => {
 
 async function signOut() {
   await sb.auth.signOut();
-  window.location.href = 'user-opinion.html';
+  window.location.href = window.location.pathname + window.location.search;
 }
 
 // ── Load Profile ──────────────────────────────────────────────────────────────
@@ -61,9 +61,16 @@ async function loadProfile() {
   const { data: { session } } = await sb.auth.getSession();
   currentUser = session?.user || null;
 
-  sb.auth.onAuthStateChange((_e, session) => {
-    currentUser = session?.user || null;
-    renderNavbarProfile();
+  // Listen for auth changes – only reload if state genuinely changes
+  const wasLoggedIn = !!currentUser;
+  sb.auth.onAuthStateChange((event, session) => {
+    const isNowLoggedIn = !!session?.user;
+    if (isNowLoggedIn !== wasLoggedIn) {
+      window.location.href = window.location.pathname + window.location.search;
+    } else {
+      currentUser = session?.user || null;
+      renderNavbarProfile();
+    }
   });
 
   document.getElementById('profileLoading').style.display = 'none';

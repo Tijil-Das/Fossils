@@ -115,11 +115,7 @@ async function signIn() {
 
 async function signOut() {
   await sb.auth.signOut();
-  currentUser = null;
-  const wrap = document.getElementById('reviewFormWrap');
-  if (wrap) wrap.classList.remove('visible');
-  renderAuthBar();
-  renderNavbarProfile();
+  window.location.href = window.location.pathname + window.location.search;
 }
 
 // ── Navbar Profile ────────────────────────────────────────────────────────────
@@ -735,11 +731,17 @@ async function init() {
   const { data: { session } } = await sb.auth.getSession();
   currentUser = session?.user || null;
 
-  // Listen for auth changes
-  sb.auth.onAuthStateChange((_event, session) => {
-    currentUser = session?.user || null;
-    renderAuthBar();
-    renderNavbarProfile();
+  // Listen for auth changes – only reload if state genuinely changes
+  const wasLoggedIn = !!currentUser;
+  sb.auth.onAuthStateChange((event, session) => {
+    const isNowLoggedIn = !!session?.user;
+    if (isNowLoggedIn !== wasLoggedIn) {
+      window.location.href = window.location.pathname + window.location.search;
+    } else {
+      currentUser = session?.user || null;
+      renderAuthBar();
+      renderNavbarProfile();
+    }
   });
 
   await loadReviews();
