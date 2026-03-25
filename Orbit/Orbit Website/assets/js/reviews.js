@@ -729,28 +729,50 @@ if (dlBtn) {
 const isReviewsPage = window.location.pathname.split('/').pop().replace(/\?.*$/, '') === 'user-opinion.html';
 
 if (isReviewsPage) {
-  // Full reviews-page init using the correct Supabase v2 INITIAL_SESSION pattern.
-  // INITIAL_SESSION is the ONLY guaranteed signal that auth is fully resolved,
-  // including OAuth token parsing after a redirect. We must NOT make DB queries
-  // before this event, or they can hang indefinitely.
   function init() {
     initStarPicker();
     initCharacterCounters();
 
-    sb.auth.onAuthStateChange(async (event, session) => {
-      if (event === 'INITIAL_SESSION') {
+    // Detect if this is an OAuth redirect (Supabase places tokens in the URL hash or ?code= param).
+    // For OAuth redirects we MUST wait for INITIAL_SESSION — Supabase is still asynchronously
+    // parsing the tokens and getSession() would return null until that completes.
+    // For a normal manual reload the session is already in localStorage and getSession() is instant.
+    const isOAuthRedirect =
+      window.location.hash.includes('access_token') ||
+      window.location.hash.includes('error_description') ||
+      window.location.search.includes('code=');
+
+    if (isOAuthRedirect) {
+      // ── OAuth path: wait for INITIAL_SESSION ──────────────────────────────
+      sb.auth.onAuthStateChange(async (event, session) => {
+        if (event === 'INITIAL_SESSION') {
+          currentUser = session?.user || null;
+          renderAuthBar();
+          renderNavbarProfile();
+          await loadReviews();
+          await loadDownloadCount();
+        } else if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+          window.location.href = window.location.pathname + window.location.search;
+        }
+      });
+    } else {
+      // ── Normal reload path: getSession() reads from localStorage (instant) ──
+      (async () => {
+        const { data: { session } } = await sb.auth.getSession();
         currentUser = session?.user || null;
         renderAuthBar();
         renderNavbarProfile();
         await loadReviews();
         await loadDownloadCount();
 
-      } else if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
-        // Genuine post-init auth change — reload cleanly.
-        window.location.href = window.location.pathname + window.location.search;
-      }
-      // TOKEN_REFRESHED, USER_UPDATED etc. are intentionally ignored.
-    });
+        // After initial load, watch for genuine user-triggered sign-in/sign-out.
+        sb.auth.onAuthStateChange((event) => {
+          if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+            window.location.href = window.location.pathname + window.location.search;
+          }
+        });
+      })();
+    }
   }
 
   init();
