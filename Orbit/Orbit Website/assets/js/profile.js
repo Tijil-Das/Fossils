@@ -57,37 +57,30 @@ async function signOut() {
 }
 
 // ── Load Profile ──────────────────────────────────────────────────────────────
-async function loadProfile() {
-  const { data: { session } } = await sb.auth.getSession();
-  currentUser = session?.user || null;
-
-  // Listen for auth changes – only reload if state genuinely changes
-  const wasLoggedIn = !!currentUser;
-  sb.auth.onAuthStateChange((event, session) => {
-    const isNowLoggedIn = !!session?.user;
-    if (isNowLoggedIn !== wasLoggedIn) {
-      window.location.href = window.location.pathname + window.location.search;
-    } else {
+function loadProfile() {
+  // Use onAuthStateChange with INITIAL_SESSION as the primary initializer
+  sb.auth.onAuthStateChange(async (event, session) => {
+    if (event === 'INITIAL_SESSION') {
       currentUser = session?.user || null;
+      
+      const loadingEl = document.getElementById('profileLoading');
+      if (loadingEl) loadingEl.style.display = 'none';
+
+      if (!currentUser) {
+        const notSignedInEl = document.getElementById('profileNotSignedIn');
+        if (notSignedInEl) notSignedInEl.style.display = 'block';
+        renderNavbarProfile();
+        return;
+      }
+
       renderNavbarProfile();
-    }
-  });
+      const contentEl = document.getElementById('profileContent');
+      if (contentEl) contentEl.style.display = 'block';
 
-  document.getElementById('profileLoading').style.display = 'none';
-
-  if (!currentUser) {
-    document.getElementById('profileNotSignedIn').style.display = 'block';
-    renderNavbarProfile();
-    return;
-  }
-
-  renderNavbarProfile();
-  document.getElementById('profileContent').style.display = 'block';
-
-  // Profile info
-  const avatar = currentUser.user_metadata.avatar_url;
-  const name = currentUser.user_metadata.full_name || 'Orbit User';
-  const email = currentUser.email || '';
+      // Profile info
+      const avatar = currentUser.user_metadata.avatar_url;
+      const name = currentUser.user_metadata.full_name || 'Orbit User';
+      const email = currentUser.email || '';
 
   const avatarEl = document.getElementById('profileAvatar');
   if (avatar) {
@@ -102,8 +95,14 @@ async function loadProfile() {
   document.getElementById('profileEmail').textContent = email;
 
   // Load data in parallel
-  await Promise.all([loadMyReviews(), loadMyVotes()]);
-  initProfileEventHandlers();
+      await Promise.all([loadMyReviews(), loadMyVotes()]);
+      initProfileEventHandlers();
+      
+    } else if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+      // Genuine state change after load triggered explicitly by a user action
+      window.location.href = window.location.pathname + window.location.search;
+    }
+  });
 }
 
 // ── My Reviews ────────────────────────────────────────────────────────────────
