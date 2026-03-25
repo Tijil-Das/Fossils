@@ -724,33 +724,44 @@ if (dlBtn) {
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
-function init() {
-  initStarPicker();
-  initCharacterCounters();
+// reviews.js is loaded on EVERY page (for navbar profile rendering).
+// Only run the full reviews-page init when we're actually on user-opinion.html.
+const isReviewsPage = window.location.pathname.split('/').pop().replace(/\?.*$/, '') === 'user-opinion.html';
 
-  // Use onAuthStateChange with INITIAL_SESSION as the primary initializer.
-  // In Supabase v2, INITIAL_SESSION fires once when auth is fully resolved —
-  // including parsing OAuth tokens from the URL after a redirect. This is the
-  // ONLY safe moment to start making DB queries. Using getSession() directly
-  // can return null while Supabase is still processing the OAuth callback,
-  // causing DB queries to hang indefinitely (the infinite loading bug).
-  sb.auth.onAuthStateChange(async (event, session) => {
-    if (event === 'INITIAL_SESSION') {
-      // Auth is now fully resolved. Set user and load everything.
+if (isReviewsPage) {
+  // Full reviews-page init using the correct Supabase v2 INITIAL_SESSION pattern.
+  // INITIAL_SESSION is the ONLY guaranteed signal that auth is fully resolved,
+  // including OAuth token parsing after a redirect. We must NOT make DB queries
+  // before this event, or they can hang indefinitely.
+  function init() {
+    initStarPicker();
+    initCharacterCounters();
+
+    sb.auth.onAuthStateChange(async (event, session) => {
+      if (event === 'INITIAL_SESSION') {
+        currentUser = session?.user || null;
+        renderAuthBar();
+        renderNavbarProfile();
+        await loadReviews();
+        await loadDownloadCount();
+
+      } else if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+        // Genuine post-init auth change — reload cleanly.
+        window.location.href = window.location.pathname + window.location.search;
+      }
+      // TOKEN_REFRESHED, USER_UPDATED etc. are intentionally ignored.
+    });
+  }
+
+  init();
+
+} else {
+  // On all other pages, only update the navbar profile when auth resolves.
+  // Do NOT reload – that causes infinite reload loops on non-reviews pages.
+  sb.auth.onAuthStateChange((event, session) => {
+    if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
       currentUser = session?.user || null;
-      renderAuthBar();
       renderNavbarProfile();
-      await loadReviews();
-      await loadDownloadCount();
-
-    } else if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
-      // A genuine auth state change happened AFTER the initial load.
-      // Reload the page so everything re-initializes correctly.
-      window.location.href = window.location.pathname + window.location.search;
     }
-    // TOKEN_REFRESHED, USER_UPDATED etc. are intentionally ignored —
-    // the page is already rendered correctly.
   });
 }
-
-init();
