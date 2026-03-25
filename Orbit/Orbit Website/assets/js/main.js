@@ -1,5 +1,13 @@
+// Force scroll to top on hard reload
+if ('scrollRestoration' in history) {
+    history.scrollRestoration = 'manual';
+}
+
 // Smooth scroll reveal on scroll
 document.addEventListener('DOMContentLoaded', () => {
+    // Scroll to top immediately on DOM load to prevent jumping
+    window.scrollTo(0, 0);
+    
     // Intersection Observer for fade-up animations
     const observerOptions = {
         threshold: 0.1,
@@ -57,17 +65,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Sidebar Toggle Logic
-    const openSidebarBtns = document.querySelectorAll('.sidebar-toggle-btn');
     const sidebar = document.getElementById('sidebar');
 
     if (sidebar) {
         highlightSidebarLink();
 
-        openSidebarBtns.forEach(btn => {
-            btn.addEventListener('click', () => {
+        document.addEventListener('click', (e) => {
+            const btn = e.target.closest('.sidebar-toggle-btn');
+            if (btn) {
                 const isOpen = document.body.classList.toggle('sidebar-open');
                 localStorage.setItem('orbitSidebarOpen', isOpen);
-            });
+            }
         });
 
         // Tutorial menu toggle
@@ -77,10 +85,16 @@ document.addEventListener('DOMContentLoaded', () => {
         if (tutorialToggle && tutorialSubmenu) {
             tutorialToggle.addEventListener('click', (e) => {
                 e.preventDefault();
-                const wasCollapsed = document.body.classList.toggle('tutorial-collapsed');
-                localStorage.setItem('orbitTutorialCollapsed', wasCollapsed);
+                
+                // Only toggle if we are already on a tutorial page
+                const currentPage = window.location.pathname.split('/').pop() || 'index.html';
+                const isTutorialPage = currentPage.startsWith('tutorial-');
 
-                if (!wasCollapsed) {
+                if (isTutorialPage) {
+                    const wasCollapsed = document.body.classList.toggle('tutorial-collapsed');
+                    localStorage.setItem('orbitTutorialCollapsed', wasCollapsed);
+                } else {
+                    // Just navigate to the overview
                     if (typeof navigateTo === 'function') navigateTo('tutorial-overview.html');
                     else window.location.href = 'tutorial-overview.html';
                 }
@@ -119,9 +133,15 @@ function highlightSidebarLink(overridePage) {
             return;
         }
 
+        if (!linkHref) return;
+
+        // Robustly match extensionless URLs and standard URLs
+        const normalizedHref = linkHref.split('#')[0].split('?')[0].replace('.html', '');
+        const normalizedCurrent = currentPage.replace('.html', '');
+
         // Match exact page
-        const isActive = (linkHref === currentPage) ||
-            (currentPage === 'index.html' && linkHref === 'index.html');
+        const isActive = (normalizedHref === normalizedCurrent) ||
+            (normalizedCurrent === 'index' && normalizedHref === 'index');
 
         link.classList.toggle('active', isActive);
     });
@@ -163,8 +183,14 @@ async function navigateTo(url, push = true) {
         const newContent = doc.getElementById('app-content');
         const currentContent = document.getElementById('app-content');
 
+        const newNav = doc.querySelector('.navbar');
+        const currentNav = document.querySelector('.navbar');
+
         if (newContent && currentContent) {
             currentContent.innerHTML = newContent.innerHTML;
+            if (newNav && currentNav) {
+                currentNav.innerHTML = newNav.innerHTML;
+            }
             document.title = doc.title;
 
             if (push) {
@@ -174,6 +200,12 @@ async function navigateTo(url, push = true) {
             // Derive page name and highlight sidebar
             const pageName = url.split('/').pop() || 'index.html';
             highlightSidebarLink(pageName);
+            
+            // Auto-collapse tutorial if leaving tutorial pages
+            if (!pageName.startsWith('tutorial-')) {
+                document.body.classList.add('tutorial-collapsed');
+            }
+            
             window.scrollTo(0, 0);
 
             // Re-render the navbar profile on every SPA navigation

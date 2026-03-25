@@ -64,7 +64,7 @@
         if (savedState === 'true' || (savedState === null && window.innerWidth >= 1024)) {
             document.body.classList.add('sidebar-open');
         }
-        if (localStorage.getItem('orbitTutorialCollapsed') === 'true') {
+        if (localStorage.getItem('orbitTutorialCollapsed') === 'true' || localStorage.getItem('orbitTutorialCollapsed') === null) {
             document.body.classList.add('tutorial-collapsed');
         }
     </script>
