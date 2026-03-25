@@ -188,12 +188,24 @@ async function loadReviews() {
   applyFilterSort();
   initFilterSort();
 
-  // Auto-open review modal if ?write=true (e.g. from profile page 'Leave one!' link)
+  // Auto-open review modal if ?write=true or ?edit=id (from profile page)
   const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.get('write') === 'true') {
+  const writeParam = urlParams.get('write');
+  const editParam = urlParams.get('edit');
+
+  if (writeParam === 'true' || editParam) {
     if (currentUser) {
-      const modal = document.getElementById('reviewModalOverlay');
-      if (modal) modal.style.display = 'flex';
+      if (editParam) {
+        // Find review and start edit
+        const review = allReviews.find(r => r.id === editParam);
+        if (review && review.user_id === currentUser.id) {
+          const escapedText = (review.review_text || '').replace(/`/g, '\\`').replace(/\\/g, '\\\\');
+          startEdit(review.id, review.rating, escapedText);
+        }
+      } else {
+        const modal = document.getElementById('reviewModalOverlay');
+        if (modal) modal.style.display = 'flex';
+      }
       // Clear the param from URL to avoid re-opening on manual refresh
       window.history.replaceState({}, '', window.location.pathname);
     } else {
@@ -266,16 +278,19 @@ function renderReviewCards(reviews) {
   const grid = document.getElementById('reviewsGrid');
   if (!grid) return;
   
-  if (!reviews.length) {
+  // Only show reviews that have a title or description
+  const displayableReviews = reviews.filter(r => r.review_text && r.review_text.trim() !== '');
+
+  if (!displayableReviews.length) {
     grid.innerHTML = `
       <div class="reviews-empty">
         <div class="empty-icon">💬</div>
-        <p>No reviews found.</p>
+        <p>No written reviews found.</p>
       </div>`;
     return;
   }
 
-  grid.innerHTML = reviews.map(r => {
+  grid.innerHTML = displayableReviews.map(r => {
     const isOwn = currentUser && r.user_id === currentUser.id;
     let displayTitle = '';
     let displayBody = r.review_text || '';

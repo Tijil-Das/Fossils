@@ -142,6 +142,10 @@ async function loadMyReviews() {
           <span style="font-size:0.8rem; color:#555;">
             👍 ${r.helpful_count || 0} found helpful &nbsp;·&nbsp; 👎 ${r.not_helpful_count || 0}
           </span>
+          <div class="review-own-actions" style="margin-left: auto;">
+            <button class="helpful-btn profile-edit-review" data-id="${r.id}" style="color:#3b82f6; border-color:#3b82f6;">Edit</button>
+            <button class="helpful-btn profile-delete-review" data-id="${r.id}" style="color:#ef4444; border-color:#ef4444;">Delete</button>
+          </div>
         </div>
       </div>`;
   }).join('');
@@ -327,6 +331,30 @@ function initProfileEventHandlers() {
 
       // Reload votes section
       await loadMyVotes();
+    }
+    
+    // Edit review
+    const editBtn = e.target.closest('.profile-edit-review');
+    if (editBtn) {
+      window.location.href = `user-opinion.html?edit=${editBtn.dataset.id}`;
+      return;
+    }
+
+    // Delete review
+    const delBtn = e.target.closest('.profile-delete-review');
+    if (delBtn) {
+      if (!confirm('Delete your review? This cannot be undone.')) return;
+      delBtn.textContent = '...';
+      delBtn.disabled = true;
+      try {
+        await sb.from('reviews').delete().eq('id', delBtn.dataset.id).eq('user_id', currentUser.id);
+        await loadMyReviews();
+      } catch (err) {
+        console.error('Failed to delete review:', err);
+        delBtn.textContent = 'Error';
+        delBtn.disabled = false;
+      }
+      return;
     }
   });
 }
