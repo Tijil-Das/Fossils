@@ -18,9 +18,9 @@
     if (savedState === 'true' || (savedState === null && window.innerWidth >= 1024)) {
       document.body.classList.add('sidebar-open');
     }
-    if (localStorage.getItem('orbitTutorialCollapsed') === 'true' || localStorage.getItem('orbitTutorialCollapsed') === null) {
-            document.body.classList.add('tutorial-collapsed');
-        }
+    // Always start with tutorial collapsed on this page
+    document.body.classList.add('tutorial-collapsed');
+    localStorage.setItem('orbitTutorialCollapsed', 'true');
   </script>
   <nav class="navbar">
     <div class="container">

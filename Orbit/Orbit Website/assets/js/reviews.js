@@ -731,22 +731,25 @@ async function init() {
   const { data: { session } } = await sb.auth.getSession();
   currentUser = session?.user || null;
 
-  // Listen for auth changes – only reload if state genuinely changes
-  const wasLoggedIn = !!currentUser;
-  sb.auth.onAuthStateChange((event, session) => {
-    const isNowLoggedIn = !!session?.user;
-    if (isNowLoggedIn !== wasLoggedIn) {
-      window.location.href = window.location.pathname + window.location.search;
-    } else {
-      currentUser = session?.user || null;
-      renderAuthBar();
-      renderNavbarProfile();
-    }
-  });
-
+  // Render everything based on current session state first
+  renderAuthBar();
+  renderNavbarProfile();
   await loadReviews();
   await loadDownloadCount();
   initCharacterCounters();
+
+  // Only AFTER init is fully done, watch for genuine auth state changes.
+  // This prevents the SIGNED_IN event from racing with loadReviews() mid-query.
+  const wasLoggedIn = !!currentUser;
+  sb.auth.onAuthStateChange((_event, newSession) => {
+    const isNowLoggedIn = !!newSession?.user;
+    if (isNowLoggedIn !== wasLoggedIn) {
+      // User just signed in or out – reload so everything re-initializes cleanly.
+      window.location.href = window.location.pathname + window.location.search;
+    }
+    // If same state (e.g. token refresh), do nothing – page is already rendered correctly.
+  });
 }
 
 init();
+

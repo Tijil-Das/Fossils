@@ -136,10 +136,13 @@ function highlightSidebarLink(overridePage) {
         // Tutorial parent toggle link
         if (link.id === 'tutorial-menu-toggle') {
             link.classList.toggle('active', isTutorialPage);
-            // Force open if it's a tutorial page
+            // Force open if it's a tutorial page, else force close
             if (isTutorialPage) {
                 document.body.classList.remove('tutorial-collapsed');
                 localStorage.setItem('orbitTutorialCollapsed', 'false');
+            } else {
+                document.body.classList.add('tutorial-collapsed');
+                localStorage.setItem('orbitTutorialCollapsed', 'true');
             }
             return;
         }
@@ -212,9 +215,13 @@ async function navigateTo(url, push = true) {
             const pageName = url.split('/').pop() || 'index.html';
             highlightSidebarLink(pageName);
             
-            // Auto-collapse tutorial if leaving tutorial pages
-            if (!pageName.startsWith('tutorial-')) {
+            // Update tutorial submenu state
+            if (pageName.startsWith('tutorial-') || pageName === 'tutorial.html') {
+                document.body.classList.remove('tutorial-collapsed');
+                localStorage.setItem('orbitTutorialCollapsed', 'false');
+            } else {
                 document.body.classList.add('tutorial-collapsed');
+                localStorage.setItem('orbitTutorialCollapsed', 'true');
             }
             
             window.scrollTo(0, 0);
