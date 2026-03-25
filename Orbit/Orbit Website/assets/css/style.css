@@ -991,30 +991,6 @@ body.tutorial-collapsed #tutorial-submenu {
         line-height: 1.6;
       }
 
-      .review-own-actions {
-        display: flex;
-        gap: 8px;
-        margin-top: 14px;
-        padding-top: 14px;
-        border-top: 1px solid #1e1e1e;
-      }
-
-      .btn-edit-review, .btn-delete-review {
-        padding: 5px 12px;
-        border-radius: 6px;
-        font-size: 0.75rem;
-        cursor: pointer;
-        border: 1px solid #2a2a2a;
-        background: transparent;
-        transition: all 0.2s;
-      }
-
-      .btn-edit-review { color: #3b82f6; }
-      .btn-edit-review:hover { background: #1a2a3a; border-color: #3b82f6; }
-
-      .btn-delete-review { color: #f87171; }
-      .btn-delete-review:hover { background: #2a1a1a; border-color: #f87171; }
-
       /* Loading skeleton */
       .reviews-loading {
         display: grid;
@@ -1448,6 +1424,27 @@ body.tutorial-collapsed #tutorial-submenu {
     transform: translateY(0);
 }
 
+.btn-delete-auth {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(239, 68, 68, 0.08);
+    color: #ef4444;
+    border: 1px solid rgba(239, 68, 68, 0.2);
+    padding: 12px 32px;
+    border-radius: 9999px;
+    font-weight: 600;
+    font-size: 0.95rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn-delete-auth:hover {
+    background: rgba(239, 68, 68, 0.15);
+    border-color: #ef4444;
+    transform: translateY(-1px);
+}
+
 /* Review cards list (single column) */
 #reviewsGrid {
     display: flex !important;
@@ -1491,7 +1488,7 @@ body.tutorial-collapsed #tutorial-submenu {
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 12px;
 }
 
 .helpful-row {
@@ -1509,11 +1506,16 @@ body.tutorial-collapsed #tutorial-submenu {
     padding: 5px 14px;
     border-radius: 999px;
     font-size: 0.8rem;
+    font-weight: 600;
     cursor: pointer;
     border: 1px solid #2a2a2a;
     background: transparent;
     color: #a1a1aa;
     transition: all 0.2s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px; 
 }
 
 .helpful-btn:hover {
@@ -1525,6 +1527,49 @@ body.tutorial-collapsed #tutorial-submenu {
     background: rgba(59, 130, 246, 0.1);
     border-color: #3b82f6;
     color: #3b82f6;
+}
+
+.review-own-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.btn-edit-review, .btn-delete-review {
+    padding: 5px 16px;
+    border-radius: 999px; /* Pill shaped */
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    background: transparent;
+    transition: all 0.2s;
+    border: 1px solid #2a2a2a;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    gap: 4px;
+}
+
+.btn-edit-review {
+    color: #3b82f6;
+    border-color: rgba(59, 130, 246, 0.3);
+}
+
+.btn-edit-review:hover {
+    background: rgba(59, 130, 246, 0.1);
+    border-color: #3b82f6;
+}
+
+.btn-delete-review {
+    color: #ef4444;
+    border-color: rgba(239, 68, 68, 0.3);
+}
+
+.btn-delete-review:hover {
+    background: rgba(239, 68, 68, 0.1);
+    border-color: #ef4444;
 }
 
 /* Sticky filter/sort sidebar */

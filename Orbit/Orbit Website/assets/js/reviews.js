@@ -77,16 +77,37 @@ function renderAuthBar() {
   if (!bar) return;
   
   // Clean, centered auth action bar (user info is in navbar)
-  bar.innerHTML = `
-    <div class="auth-actions" style="margin: 0 auto; display: flex; justify-content: center; width: 100%;">
-      <button class="btn-write-review" id="writeReviewBtn">
-        <svg style="width: 18px; height: 18px; fill: currentColor;" viewBox="0 0 24 24">
-          <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
-        </svg>
-        Rate & Write a Review
-      </button>
-    </div>
-  `;
+  const hasReview = currentUser && allReviews.some(r => r.user_id === currentUser.id);
+
+  if (!hasReview) {
+    bar.innerHTML = `
+      <div class="auth-actions" style="margin: 0 auto; display: flex; justify-content: center; width: 100%;">
+        <button class="btn-write-review" id="writeReviewBtn">
+          <svg style="width: 18px; height: 18px; fill: currentColor;" viewBox="0 0 24 24">
+            <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+          </svg>
+          Rate & Write a Review
+        </button>
+      </div>
+    `;
+  } else {
+    bar.innerHTML = `
+      <div class="auth-actions" style="margin: 0 auto; display: flex; justify-content: center; gap: 16px; width: 100%; flex-wrap: wrap;">
+        <button class="btn-write-review" id="writeReviewBtn" style="padding: 12px 28px;">
+          <svg style="width: 18px; height: 18px; fill: currentColor;" viewBox="0 0 24 24">
+            <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+          </svg>
+          Edit your Rating & Review
+        </button>
+        <button class="btn-delete-auth" id="deleteMainReviewBtn" style="padding: 12px 28px;">
+          <svg style="width: 18px; height: 18px; fill: currentColor;" viewBox="0 0 24 24">
+            <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+          </svg>
+          Delete your Rating & Review
+        </button>
+      </div>
+    `;
+  }
 }
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
@@ -468,6 +489,13 @@ document.addEventListener('click', async (e) => {
       reviewModal.style.display = 'flex';
       updateCharCounts();
     }
+    return;
+  }
+
+  // Delete Main Review Button (from auth bar)
+  if (e.target.closest('#deleteMainReviewBtn')) {
+    if (!currentUser) return;
+    deleteReview();
     return;
   }
 
