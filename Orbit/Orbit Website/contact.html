@@ -365,6 +365,26 @@
         </style>
 
         <script>
+          // ── Supabase ──────────────────────────────────────────────────────────────────
+          const { createClient } = supabase;
+          const sb = createClient(
+            'https://wqpkigvdbxuzpjthnkyv.supabase.co',
+            'sb_publishable_yKnFz2NhIk-HwKal1huTBg_5mwcYjg0'
+          );
+
+          // ── State ─────────────────────────────────────────────────────────────────────
+          let currentUser = null;
+
+          // Check current session
+          sb.auth.getSession().then(({ data: { session } }) => {
+            currentUser = session?.user || null;
+          });
+
+          // Listen for auth changes
+          sb.auth.onAuthStateChange((_event, session) => {
+            currentUser = session?.user || null;
+          });
+
           const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzBV1jERYvR2dt4sIb-AXSGr1LDir2iC4rbJezCulCLMt-efRACrPzrnlXp97Jn8PB1/exec";
 
           let selectedImages = []; // { file, base64, name, mimeType }
@@ -464,14 +484,7 @@
             btn.disabled = true;
             status.textContent = "Sending...";
 
-            // Retrieve logged-in user's email if available
-            let visitorEmail = "anonymous";
-            if (window.supabase) {
-              const { data } = await window.supabase.auth.getUser();
-              if (data?.user?.email) {
-                visitorEmail = data.user.email;
-              }
-            }
+            const visitorEmail = currentUser?.email || "Not provided";
 
             const payload = {
               purpose: document.getElementById("fb-purpose").value,
