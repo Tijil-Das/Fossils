@@ -125,9 +125,17 @@
             <div class="fb-previews" id="fb-previews"></div>
           </div>
 
-          <!-- Progress Bar -->
-          <div class="fb-progress-wrap" id="fb-progress-wrap">
-            <div class="fb-progress-bar" id="fb-progress-bar"></div>
+          <!-- Progress UI -->
+          <div class="fb-progress-container" id="fb-progress-container">
+            <div class="fb-progress-wrap">
+              <div class="fb-progress-bar" id="fb-progress-bar"></div>
+            </div>
+            <div class="fb-progress-status">
+              <svg class="fb-spinner" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+              </svg>
+              <span>Sending... Please Wait</span>
+            </div>
           </div>
 
           <button id="fb-submit" onclick="submitFeedback()">Send</button>
@@ -263,13 +271,12 @@
     let _progressTimer = null;
 
     function startProgress() {
-      const wrap = document.getElementById('fb-progress-wrap');
-      const bar  = document.getElementById('fb-progress-bar');
-      if (!wrap || !bar) return;
-      wrap.classList.add('visible');
+      const container = document.getElementById('fb-progress-container');
+      const bar       = document.getElementById('fb-progress-bar');
+      if (!container || !bar) return;
+      container.classList.add('visible');
       bar.style.width = '0%';
       let pct = 0;
-      // Animate to ~85% quickly, then slow down (real completion will jump to 100%)
       _progressTimer = setInterval(() => {
         if (pct < 85) {
           pct += (85 - pct) * 0.07 + 0.5;
@@ -279,16 +286,16 @@
     }
 
     function finishProgress(success) {
-      const wrap = document.getElementById('fb-progress-wrap');
-      const bar  = document.getElementById('fb-progress-bar');
+      const container = document.getElementById('fb-progress-container');
+      const bar       = document.getElementById('fb-progress-bar');
       if (_progressTimer) { clearInterval(_progressTimer); _progressTimer = null; }
-      if (!wrap || !bar) return;
+      if (!container || !bar) return;
       bar.style.width = '100%';
       bar.style.background = success
         ? 'linear-gradient(90deg, #16a34a, #22c55e)'
         : 'linear-gradient(90deg, #dc2626, #ef4444)';
       setTimeout(() => {
-        wrap.classList.remove('visible');
+        container.classList.remove('visible');
         bar.style.width = '0%';
         bar.style.background = '';
       }, 800);
@@ -358,13 +365,38 @@
         });
       });
 
+      // ── Handle URL parameter for category ───────────
+      const urlParams = new URLSearchParams(window.location.search);
+      const categoryParam = urlParams.get('category');
+      if (categoryParam) {
+        const targetTab = Array.from(document.querySelectorAll('.fb-tab'))
+                               .find(t => t.dataset.val.toLowerCase() === categoryParam.toLowerCase());
+        if (targetTab) targetTab.click();
+      }
+
       // ── Character counters ─────────────────
+      let _charWarnTimer = null;
       function updateCounter(input, counterId, limit) {
         const el = document.getElementById(counterId);
+        const status = document.getElementById('fb-status');
         if (!el) return;
         const len = input.value.length;
         el.textContent = `${len}/${limit}`;
-        el.classList.toggle('warn', len >= limit * 0.9);
+        
+        if (len >= limit) {
+          el.classList.add('warn');
+          if (status) {
+            status.textContent = '⚠️ Max. Characters Exceeded';
+            status.style.color = '#f59e0b';
+            if (_charWarnTimer) clearTimeout(_charWarnTimer);
+            _charWarnTimer = setTimeout(() => {
+              status.textContent = '';
+              status.style.color = '';
+            }, 2000);
+          }
+        } else {
+          el.classList.toggle('warn', len >= limit * 0.9);
+        }
       }
 
       subjectEl.addEventListener('input', function() { updateCounter(this, 'subject-count', 80); });
@@ -448,19 +480,26 @@
         return;
       }
 
-      // ── Auth gate ─────────────────────────
-      const { data: { user } } = await sb.auth.getUser();
-      if (!user) {
-        showContactLoginModal();
-        return;
-      }
-
-      const visitorEmail = user.email || 'Not provided';
-
-      // ── Disable UI & start progress ────────
+      // ── Disable UI & start progress INSTANTLY ────────
       if (btn) btn.disabled = true;
       if (status) status.textContent = '';
       startProgress();
+
+      // ── Auth gate ─────────────────────────
+      let user = null;
+      try {
+        const { data } = await sb.auth.getUser();
+        user = data.user;
+      } catch (e) {
+        console.error("Auth check failed", e);
+      }
+
+      if (!user) {
+        finishProgress(false); // Hide bar
+        if (btn) btn.disabled = false;
+        showContactLoginModal();
+        return;
+      }
 
       const payload = {
         purpose:      document.getElementById('fb-purpose')?.value,

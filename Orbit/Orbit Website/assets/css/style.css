@@ -2201,16 +2201,24 @@ body.tutorial-collapsed #tutorial-submenu {
     }
 
     /* Progress bar */
+    .fb-progress-container {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      margin-top: 8px;
+    }
+
+    .fb-progress-container.visible {
+      display: flex;
+    }
+
     .fb-progress-wrap {
-      height: 4px;
+      height: 8px;
+      width: 140px;
       background: #1a1a1a;
       border-radius: 999px;
       overflow: hidden;
-      display: none;
-    }
-
-    .fb-progress-wrap.visible {
-      display: block;
     }
 
     .fb-progress-bar {
@@ -2219,6 +2227,25 @@ body.tutorial-collapsed #tutorial-submenu {
       background: linear-gradient(90deg, #6d28d9, #7c3aed, #8b5cf6);
       border-radius: 999px;
       transition: width 0.3s ease;
+    }
+
+    .fb-progress-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #a1a1aa;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .fb-spinner {
+      animation: fb-spin 1s linear infinite;
+      color: #6d28d9;
+    }
+
+    @keyframes fb-spin {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
     }
 
     /* Submit */
