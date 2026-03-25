@@ -187,6 +187,20 @@ async function loadReviews() {
   renderRatingSummary(data);
   applyFilterSort();
   initFilterSort();
+
+  // Auto-open review modal if ?write=true (e.g. from profile page 'Leave one!' link)
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get('write') === 'true') {
+    if (currentUser) {
+      const modal = document.getElementById('reviewModalOverlay');
+      if (modal) modal.style.display = 'flex';
+      // Clear the param from URL to avoid re-opening on manual refresh
+      window.history.replaceState({}, '', window.location.pathname);
+    } else {
+      const modal = document.getElementById('loginModalOverlay');
+      if (modal) modal.style.display = 'flex';
+    }
+  }
 }
 
 function renderRatingSummary(reviews) {
@@ -285,11 +299,10 @@ function renderReviewCards(reviews) {
               : `<div class="reviewer-avatar-placeholder">${r.name?.[0] || '?'}</div>`
             }
             <div class="reviewer-meta">
-              <div class="reviewer-name">${r.name}</div>
+              <div class="reviewer-name">${r.name} <span style="font-weight: 400; color: #71717a; margin: 0 2px;">rated</span> <span style="color: #f59e0b; letter-spacing: 1px; font-size: 0.85rem;">${starsHTML(r.rating)}</span></div>
               <div class="review-date">${formatDate(r.created_at)}</div>
             </div>
           </div>
-          <div class="review-stars">${starsHTML(r.rating)}</div>
         </div>
         <div class="review-text">${displayTitle}${displayBody ? `<p>${displayBody}</p>` : ''}</div>
         <div class="review-footer">

@@ -115,7 +115,7 @@ async function loadMyReviews() {
   const container = document.getElementById('myReviewsList');
 
   if (error || !data || data.length === 0) {
-    container.innerHTML = `<p class="profile-empty">You haven't rated or written any reviews yet. <a href="user-opinion.html">Leave one!</a></p>`;
+    container.innerHTML = `<p class="profile-empty">You haven't rated or written any reviews yet. <a href="user-opinion.html?write=true">Leave one!</a></p>`;
     return;
   }
 
@@ -129,13 +129,13 @@ async function loadMyReviews() {
       <div class="profile-review-card">
         <div class="profile-review-top">
           <div>
+            <div style="margin-bottom: 8px;">
+              <span style="font-weight: 700; color: #fff; font-size: 0.95rem;">You <span style="font-weight: 400; color: #71717a; margin: 0 2px;">rated</span> <span style="color: #f59e0b; letter-spacing: 1px; font-size: 0.85rem;">${starsHTML(r.rating)}</span></span>
+              <div class="review-date" style="margin-top: 2px;">${formatDate(r.created_at)}</div>
+            </div>
             ${title ? `<div class="review-title">${title}</div>` : ''}
             ${body ? `<p class="profile-review-body">${body}</p>` : ''}
             ${!title && !body ? `<p class="profile-review-body" style="color:#555;">Rating only</p>` : ''}
-          </div>
-          <div style="text-align:right; flex-shrink:0;">
-            <div style="color:#f59e0b; font-size:1.1rem;">${starsHTML(r.rating)}</div>
-            <div class="review-date">${formatDate(r.created_at)}</div>
           </div>
         </div>
         <div class="helpful-row" style="margin-top:10px;">
@@ -203,11 +203,10 @@ function renderVoteList(containerId, votes, reviewMap, voteType) {
               ? `<img src="${r.avatar_url}" alt="${r.name}" style="width:36px;height:36px;border-radius:50%;">`
               : `<div class="reviewer-avatar-placeholder">${r.name?.[0] || '?'}</div>`}
             <div class="reviewer-meta">
-              <div class="reviewer-name">${r.name}</div>
+              <div class="reviewer-name">${r.name} <span style="font-weight: 400; color: #71717a; margin: 0 2px;">rated</span> <span style="color: #f59e0b; letter-spacing: 1px; font-size: 0.85rem;">${starsHTML(r.rating)}</span></div>
               <div class="review-date">${formatDate(r.created_at)}</div>
             </div>
           </div>
-          <div style="color:#f59e0b; font-size:1rem; flex-shrink:0;">${starsHTML(r.rating)}</div>
         </div>
         ${title ? `<div class="review-title" style="margin-top:10px;">${title}</div>` : ''}
         ${body ? `<p class="profile-review-body">${body}</p>` : ''}
