@@ -365,13 +365,6 @@
         </style>
 
         <script>
-          // ── Supabase ──────────────────────────────────────────────────────────────────
-          const { createClient } = supabase;
-          const sb = createClient(
-            'https://wqpkigvdbxuzpjthnkyv.supabase.co',
-            'sb_publishable_yKnFz2NhIk-HwKal1huTBg_5mwcYjg0'
-          );
-
           // ── State ─────────────────────────────────────────────────────────────────────
           let currentUser = null;
 
@@ -484,7 +477,8 @@
             btn.disabled = true;
             status.textContent = "Sending...";
 
-            const visitorEmail = currentUser?.email || "Not provided";
+            const { data: { user } } = await sb.auth.getUser();
+            const visitorEmail = user?.email || "Not provided";
 
             const payload = {
               purpose: document.getElementById("fb-purpose").value,
@@ -618,6 +612,7 @@
   </aside>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/supabase.js"></script>
   <script src="assets/js/main.js"></script>
   <script src="assets/js/reviews.js"></script>
 </body>
