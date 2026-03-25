@@ -99,6 +99,9 @@ function highlightSidebarLink(overridePage) {
     let currentPage = overridePage || window.location.pathname.split('/').pop() || 'index.html';
     if (currentPage === '') currentPage = 'index.html';
 
+    // Strip hash and query params
+    currentPage = currentPage.split('#')[0].split('?')[0];
+
     const tutorialPages = [
         'tutorial-overview.html', 'tutorial-notes.html', 'tutorial-ai-chat-bot.html',
         'tutorial-library.html', 'tutorial-music.html', 'tutorial-study.html',
@@ -210,3 +213,12 @@ async function navigateTo(url, push = true) {
         window.location.href = url; // fallback to full reload
     }
 }
+
+// Global Page Loader Logic
+window.addEventListener("load", () => {
+  const loader = document.getElementById("page-loader");
+  if (loader) {
+    loader.classList.add("hide");
+    setTimeout(() => loader.remove(), 300);
+  }
+});

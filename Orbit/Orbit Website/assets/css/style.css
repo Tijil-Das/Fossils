@@ -1965,3 +1965,20 @@ body.tutorial-collapsed #tutorial-submenu {
         text-align: center;
     }
 }
+
+/* ===== PAGE LOADER ===== */
+#page-loader {
+  position: fixed;
+  inset: 0;
+  background: #0a0a0a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  transition: opacity 0.3s ease;
+}
+
+#page-loader.hide {
+  opacity: 0;
+  pointer-events: none;
+}
