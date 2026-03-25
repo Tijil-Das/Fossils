@@ -17,12 +17,8 @@
         if (savedState === 'true' || (savedState === null && window.innerWidth >= 1024)) {
             document.body.classList.add('sidebar-open');
         }
-        if (localStorage.getItem('orbitTutorialCollapsed') === 'true' || localStorage.getItem('orbitTutorialCollapsed') === null) {
-            document.body.classList.add('tutorial-collapsed');
-        }
-        if (localStorage.getItem('orbitTutorialCollapsed') === 'true' || localStorage.getItem('orbitTutorialCollapsed') === null) {
-            document.body.classList.add('tutorial-collapsed');
-        }
+        // Tutorial pages should always have the submenu open, so we don't add tutorial-collapsed
+        localStorage.setItem('orbitTutorialCollapsed', 'false');
     </script>
     <nav class="navbar">
         <div class="container">

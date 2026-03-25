@@ -78,8 +78,8 @@ function renderAuthBar() {
     bar.innerHTML = `
       <div class="auth-actions" style="margin: 0 auto; display: flex; justify-content: center; width: 100%;">
         <button class="btn-write-review" id="writeReviewBtn">
-          <svg style="width: 18px; height: 18px; fill: currentColor;" viewBox="0 0 24 24">
-            <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
           </svg>
           Rate & Write a Review
         </button>
@@ -89,8 +89,8 @@ function renderAuthBar() {
     bar.innerHTML = `
       <div class="auth-actions" style="margin: 0 auto; display: flex; justify-content: center; gap: 16px; width: 100%; flex-wrap: wrap;">
         <button class="btn-write-review" id="writeReviewBtn" style="padding: 12px 28px;">
-          <svg style="width: 18px; height: 18px; fill: currentColor;" viewBox="0 0 24 24">
-            <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
           </svg>
           Edit your Rating & Review
         </button>
@@ -250,6 +250,9 @@ function renderRatingSummary(reviews) {
   box.style.display = 'flex';
 }
 
+let visibleCount = 15;
+let currentFiltered = [];
+
 function applyFilterSort() {
   let filtered = [...allReviews];
   if (activeFilter !== 'all') filtered = filtered.filter(r => r.rating === +activeFilter);
@@ -259,7 +262,9 @@ function applyFilterSort() {
   else if (activeSort === 'highest') filtered.sort((a, b) => b.rating - a.rating);
   else if (activeSort === 'lowest') filtered.sort((a, b) => a.rating - b.rating);
 
-  renderReviewCards(filtered);
+  currentFiltered = filtered;
+  visibleCount = 15;
+  renderReviewCards();
 }
 
 function initFilterSort() {
@@ -280,12 +285,12 @@ function initFilterSort() {
   });
 }
 
-function renderReviewCards(reviews) {
+function renderReviewCards() {
   const grid = document.getElementById('reviewsGrid');
   if (!grid) return;
   
   // Only show reviews that have a title or description
-  const displayableReviews = reviews.filter(r => r.review_text && r.review_text.trim() !== '');
+  const displayableReviews = currentFiltered.filter(r => r.review_text && r.review_text.trim() !== '');
 
   if (!displayableReviews.length) {
     grid.innerHTML = `
@@ -296,7 +301,9 @@ function renderReviewCards(reviews) {
     return;
   }
 
-  grid.innerHTML = displayableReviews.map(r => {
+  const visibleReviews = displayableReviews.slice(0, visibleCount);
+
+  let html = visibleReviews.map(r => {
     const isOwn = currentUser && r.user_id === currentUser.id;
     let displayTitle = '';
     let displayBody = r.review_text || '';
@@ -340,6 +347,18 @@ function renderReviewCards(reviews) {
         </div>
       </div>`;
   }).join('');
+
+  if (displayableReviews.length > visibleCount) {
+    html += `
+      <div class="load-more-wrapper" style="text-align: center; margin-top: 2rem; margin-bottom: 2rem;">
+        <button id="loadMoreReviewsBtn" style="background: transparent; border: 1px solid #3b82f6; color: #3b82f6; border-radius: 999px; padding: 10px 24px; font-weight: 600; cursor: pointer; transition: all 0.2s;">
+          Show More
+        </button>
+      </div>
+    `;
+  }
+
+  grid.innerHTML = html;
 }
 
 // ── Submit / Edit ─────────────────────────────────────────────────────────────
@@ -364,32 +383,40 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  // Load More logic
+  if (e.target.closest('#loadMoreReviewsBtn')) {
+    visibleCount += 15;
+    renderReviewCards();
+    return;
+  }
+
   // Helpful vote
   const helpfulBtn = e.target.closest('.helpful-btn');
   if (helpfulBtn) {
     // Auth check first
     if (!currentUser) {
-      const voteOverlay = document.getElementById('voteSignInOverlay');
-      if (voteOverlay) voteOverlay.style.display = 'flex';
+      document.getElementById('voteSignInOverlay').style.display = 'flex';
       return;
     }
 
     const reviewId = helpfulBtn.dataset.id;
     const vote = helpfulBtn.dataset.vote;
     
-    // Optimistic UI update
+    // Find the review to update optimistically
     const review = allReviews.find(r => r.id === reviewId);
     const prevVote = helpfulVotes[reviewId];
 
     if (prevVote === vote) {
-      // Un-vote
+      // Un-vote logic (undo whatever was there)
       delete helpfulVotes[reviewId];
       if (review) {
         const col = vote === 'yes' ? 'helpful_count' : 'not_helpful_count';
         review[col] = Math.max(0, (review[col] || 0) - 1);
       }
     } else {
+      // New vote or change vote
       if (prevVote && review) {
+        // Remove previous vote count
         const prevCol = prevVote === 'yes' ? 'helpful_count' : 'not_helpful_count';
         review[prevCol] = Math.max(0, (review[prevCol] || 0) - 1);
       }
@@ -401,9 +428,9 @@ document.addEventListener('click', async (e) => {
     }
 
     // Optimistic UI re-render immediately
-    applyFilterSort();
+    renderReviewCards();
 
-    // Persist to DB — await and re-sync to stay consistent with DB state
+    // Persist to DB
     const { error: voteErr } = await sb.rpc('cast_helpful_vote', {
       p_review_id: reviewId,
       p_user_id: currentUser.id,
@@ -416,13 +443,8 @@ document.addEventListener('click', async (e) => {
 
     // Always re-fetch both vote state and counts from DB to stay accurate
     const [votesResult, reviewResult] = await Promise.all([
-      sb.from('review_helpful_votes')
-        .select('review_id, vote_type')
-        .eq('user_id', currentUser.id),
-      sb.from('reviews')
-        .select('id, helpful_count, not_helpful_count')
-        .eq('id', reviewId)
-        .single()
+      sb.from('review_helpful_votes').select('review_id, vote_type').eq('user_id', currentUser.id),
+      sb.from('reviews').select('id, helpful_count, not_helpful_count').eq('id', reviewId).single()
     ]);
 
     // Sync vote state
@@ -438,8 +460,7 @@ document.addEventListener('click', async (e) => {
     }
 
     // Final re-render with confirmed DB state
-    applyFilterSort();
-
+    renderReviewCards();
     return;
   }
 

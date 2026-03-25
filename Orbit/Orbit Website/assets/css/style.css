@@ -1577,7 +1577,7 @@ body.tutorial-collapsed #tutorial-submenu {
     width: 220px;
     flex-shrink: 0;
     position: sticky;
-    top: 80px;
+    top: 56px;
     max-height: calc(100vh - 100px);
     overflow-y: auto;
 }
@@ -2278,9 +2278,9 @@ body.tutorial-collapsed #tutorial-submenu {
     .fb-success-card {
       background: #111;
       border: 1px solid #2a2a2a;
-      border-radius: 24px;
-      padding: 48px 40px;
-      max-width: 480px;
+      border-radius: 20px;
+    padding: 32px 24px;
+    max-width: 400px;
       width: 90%;
       text-align: center;
       box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
@@ -2294,15 +2294,15 @@ body.tutorial-collapsed #tutorial-submenu {
     }
 
     .fb-success-icon {
-      width: 64px;
-      height: 64px;
-      background: linear-gradient(135deg, #6d28d9, #4f46e5);
+      width: 60px;
+      height: 60px;
+      background: linear-gradient(135deg, #22c55e, #16a34a);
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
-      margin: 0 auto 20px;
-      box-shadow: 0 8px 30px rgba(109, 40, 217, 0.4);
+      margin: 0 auto 16px;
+      box-shadow: 0 8px 30px rgba(34, 197, 94, 0.3);
     }
 
     .fb-success-icon svg {
@@ -2313,9 +2313,9 @@ body.tutorial-collapsed #tutorial-submenu {
 
     .fb-success-card h3 {
       color: #fff;
-      font-size: 1.4rem;
+      font-size: 1.25rem;
       font-weight: 700;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
 
     .fb-success-card p {
@@ -2330,8 +2330,8 @@ body.tutorial-collapsed #tutorial-submenu {
     }
 
     .fb-success-dismiss {
-      margin-top: 28px;
-      background: #6d28d9;
+      margin-top: 24px;
+      background: #22c55e;
       color: #fff;
       border: none;
       border-radius: 999px;
@@ -2343,7 +2343,7 @@ body.tutorial-collapsed #tutorial-submenu {
     }
 
     .fb-success-dismiss:hover {
-      background: #7c3aed;
+      background: #16a34a;
     }
 
     /* ── Contact Login Modal ────────────────────────────────── */

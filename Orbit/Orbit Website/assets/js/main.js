@@ -86,13 +86,19 @@ document.addEventListener('DOMContentLoaded', () => {
             tutorialToggle.addEventListener('click', (e) => {
                 e.preventDefault();
                 
-                // Only toggle if we are already on a tutorial page
-                const currentPage = window.location.pathname.split('/').pop() || 'index.html';
-                const isTutorialPage = currentPage.startsWith('tutorial-');
+                const currentPage = (window.location.pathname.split('/').pop() || 'index.html').split('#')[0].split('?')[0];
+                const tutorialPages = [
+                    'tutorial-overview.html', 'tutorial-notes.html', 'tutorial-ai-chat-bot.html',
+                    'tutorial-library.html', 'tutorial-music.html', 'tutorial-study.html',
+                    'tutorial-planner.html', 'tutorial-analytics.html', 'tutorial-syllabus.html',
+                    'tutorial-settings.html', 'tutorial.html'
+                ];
+                const isTutorialPage = tutorialPages.includes(currentPage);
 
                 if (isTutorialPage) {
-                    const wasCollapsed = document.body.classList.toggle('tutorial-collapsed');
-                    localStorage.setItem('orbitTutorialCollapsed', wasCollapsed);
+                    // If on tutorial page, clicking does nothing to toggle (stays open)
+                    document.body.classList.remove('tutorial-collapsed');
+                    localStorage.setItem('orbitTutorialCollapsed', 'false');
                 } else {
                     // Just navigate to the overview
                     if (typeof navigateTo === 'function') navigateTo('tutorial-overview.html');
@@ -130,6 +136,11 @@ function highlightSidebarLink(overridePage) {
         // Tutorial parent toggle link
         if (link.id === 'tutorial-menu-toggle') {
             link.classList.toggle('active', isTutorialPage);
+            // Force open if it's a tutorial page
+            if (isTutorialPage) {
+                document.body.classList.remove('tutorial-collapsed');
+                localStorage.setItem('orbitTutorialCollapsed', 'false');
+            }
             return;
         }
 
