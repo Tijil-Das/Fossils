@@ -202,6 +202,20 @@ async function navigateTo(url, push = true) {
 
         if (newContent && currentContent) {
             currentContent.innerHTML = newContent.innerHTML;
+            
+            // Execute any scripts found in the new content (browser blocks innerHTML scripts by default)
+            const scripts = currentContent.querySelectorAll('script');
+            scripts.forEach(oldScript => {
+                const newScript = document.createElement('script');
+                Array.from(oldScript.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value));
+                if (oldScript.innerHTML) {
+                    newScript.appendChild(document.createTextNode(oldScript.innerHTML));
+                }
+                if (oldScript.parentNode) {
+                    oldScript.parentNode.replaceChild(newScript, oldScript);
+                }
+            });
+
             if (newNav && currentNav) {
                 currentNav.innerHTML = newNav.innerHTML;
             }
