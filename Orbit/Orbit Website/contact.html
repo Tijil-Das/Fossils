@@ -464,11 +464,21 @@
             btn.disabled = true;
             status.textContent = "Sending...";
 
+            // Retrieve logged-in user's email if available
+            let visitorEmail = "anonymous";
+            if (window.supabase) {
+              const { data } = await window.supabase.auth.getUser();
+              if (data?.user?.email) {
+                visitorEmail = data.user.email;
+              }
+            }
+
             const payload = {
               purpose: document.getElementById("fb-purpose").value,
               subject,
               description: desc,
               images: selectedImages.map(({ base64, name, mimeType }) => ({ base64, name, mimeType })),
+              visitorEmail: visitorEmail,
             };
 
             try {
