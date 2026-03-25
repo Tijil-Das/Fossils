@@ -64,14 +64,22 @@ document.addEventListener('DOMContentLoaded', () => {
     if (sidebar) {
         // Highlight the active sidebar link
         const sidebarLinks = document.querySelectorAll('.sidebar-nav ul li a');
-        const currentPagePath = window.location.pathname.split('/').pop() || 'index.html';
-        
-        sidebarLinks.forEach(link => {
-            const linkHref = link.getAttribute('href');
-            if (linkHref === currentPagePath || (currentPagePath === '' && linkHref === 'index.html')) {
-                link.classList.add('active');
-            }
-        });
+        // Support file://, served paths, and query-string URLs
+        const rawPath = window.location.pathname;
+        const currentPagePath = rawPath.split('/').pop() || 'index.html';
+
+        function highlightSidebarLink(pageName) {
+            sidebarLinks.forEach(link => {
+                const linkHref = link.getAttribute('href');
+                const isCurrent = linkHref === pageName
+                    || (pageName === '' && linkHref === 'index.html')
+                    || (pageName.startsWith('tutorial-') && linkHref === '#' && link.id === 'tutorial-menu-toggle');
+                link.classList.toggle('active', isCurrent);
+            });
+        }
+
+        highlightSidebarLink(currentPagePath);
+        window._highlightSidebarLink = highlightSidebarLink; // expose for navigateTo
 
         // Update Tutorial Submenu State on Load
         const tutorialSubmenu = document.getElementById('tutorial-submenu');
