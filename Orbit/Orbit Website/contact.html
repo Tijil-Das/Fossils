@@ -29,26 +29,404 @@
       font-size: 1.125rem;
     }
 
-    .contact-email {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 1rem 2rem;
-      background: linear-gradient(135deg, rgba(37, 99, 235, 0.1), rgba(79, 70, 229, 0.1));
-      border: 1px solid rgba(59, 130, 246, 0.3);
-      border-radius: 9999px;
-      color: #ffffff;
-      font-size: 1.25rem;
-      font-weight: 600;
-      transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+    /* ── Feedback Form ──────────────────────────────────────── */
+    .fb-form {
+      background: #0d0d0d;
+      border: 1px solid #1e1e1e;
+      border-radius: 20px;
+      padding: 40px;
+      max-width: 660px;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      font-family: inherit;
+      box-shadow: 0 10px 50px rgba(0, 0, 0, 0.5);
     }
 
-    .contact-email:hover {
-      background: linear-gradient(135deg, #2563eb, #4f46e5);
-      border-color: transparent;
-      transform: translateY(-3px) scale(1.02);
-      box-shadow: 0 8px 30px rgba(59, 130, 246, 0.4);
+    .fb-form h2 {
+      color: #fff;
+      margin: 0;
+      font-size: 19px;
+      font-weight: 600;
+    }
+
+    /* Tabs */
+    .fb-tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .fb-tab {
+      background: transparent;
+      border: 1px solid #2a2a2a;
+      border-radius: 999px;
+      color: #a1a1aa;
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .fb-tab:hover {
+      border-color: #6d28d9;
+      color: #fff;
+    }
+
+    .fb-tab.active {
+      background: #6d28d9;
+      border-color: #6d28d9;
+      color: #fff;
+    }
+
+    /* Fields */
+    .fb-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .fb-field label {
+      color: #aaa;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .fb-limit {
+      color: #555;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      transition: color 0.2s;
+    }
+
+    .fb-limit.warn {
+      color: #f59e0b;
+    }
+
+    .fb-form input[type="text"],
+    .fb-form textarea {
+      background: #000;
+      border: 1px solid #222;
+      border-radius: 12px;
+      color: #fff;
+      padding: 14px 18px;
+      font-size: 15px;
+      outline: none;
+      transition: all 0.2s;
+      font-family: inherit;
+    }
+
+    .fb-form input[type="text"]:focus,
+    .fb-form textarea:focus {
+      border-color: #6d28d9;
+      box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.1);
+    }
+
+    .fb-form textarea {
+      height: 160px;
+      resize: vertical;
+    }
+
+    /* Dropzone */
+    .fb-dropzone {
+      border: 2px dashed #232323;
+      background: #111;
+      border-radius: 12px;
+      padding: 24px 16px;
+      text-align: center;
+      color: #a1a1aa;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .fb-dropzone:hover {
+      border-color: #6d28d9;
+      color: #fff;
+    }
+
+    /* Previews */
+    .fb-previews {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .fb-preview-item {
+      position: relative;
+      width: 68px;
+      height: 68px;
+    }
+
+    .fb-preview-item img {
+      width: 68px;
+      height: 68px;
+      object-fit: cover;
+      border-radius: 8px;
+      border: 1px solid #2a2a2a;
+    }
+
+    .fb-preview-item .fb-remove {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      background: #ef4444;
+      color: #fff;
+      border: none;
+      border-radius: 50%;
+      width: 20px;
+      height: 20px;
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+      transition: transform 0.2s;
+    }
+
+    .fb-preview-item .fb-remove:hover {
+      transform: scale(1.1);
+    }
+
+    /* Progress bar */
+    .fb-progress-wrap {
+      height: 4px;
+      background: #1a1a1a;
+      border-radius: 999px;
+      overflow: hidden;
+      display: none;
+    }
+
+    .fb-progress-wrap.visible {
+      display: block;
+    }
+
+    .fb-progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #6d28d9, #7c3aed, #8b5cf6);
+      border-radius: 999px;
+      transition: width 0.3s ease;
+    }
+
+    /* Submit */
+    #fb-submit {
+      background: #6d28d9;
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      margin-top: 8px;
+    }
+
+    #fb-submit:hover:not(:disabled) {
+      background: #7c3aed;
+    }
+
+    #fb-submit:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    #fb-status {
+      color: #a1a1aa;
+      font-size: 13px;
+      margin: 0;
+      text-align: center;
+      min-height: 1.2em;
+    }
+
+    /* ── Success Overlay ──────────────────────────────────────── */
+    #fb-success-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9000;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      align-items: center;
+      justify-content: center;
+      animation: fbOverlayIn 0.25s ease;
+    }
+
+    #fb-success-overlay.visible {
+      display: flex;
+    }
+
+    @keyframes fbOverlayIn {
+      from { opacity: 0; }
+      to   { opacity: 1; }
+    }
+
+    .fb-success-card {
+      background: #111;
+      border: 1px solid #2a2a2a;
+      border-radius: 24px;
+      padding: 48px 40px;
+      max-width: 480px;
+      width: 90%;
+      text-align: center;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+      animation: fbCardIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+      position: relative;
+    }
+
+    @keyframes fbCardIn {
+      from { transform: scale(0.85) translateY(20px); opacity: 0; }
+      to   { transform: scale(1) translateY(0); opacity: 1; }
+    }
+
+    .fb-success-icon {
+      width: 64px;
+      height: 64px;
+      background: linear-gradient(135deg, #6d28d9, #4f46e5);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 20px;
+      box-shadow: 0 8px 30px rgba(109, 40, 217, 0.4);
+    }
+
+    .fb-success-icon svg {
+      width: 32px;
+      height: 32px;
+      stroke: #fff;
+    }
+
+    .fb-success-card h3 {
+      color: #fff;
+      font-size: 1.4rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    .fb-success-card p {
+      color: #a1a1aa;
+      font-size: 0.9rem;
+      line-height: 1.7;
+      margin-bottom: 0;
+    }
+
+    .fb-success-card p strong {
+      color: #c4b5fd;
+    }
+
+    .fb-success-dismiss {
+      margin-top: 28px;
+      background: #6d28d9;
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 10px 28px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .fb-success-dismiss:hover {
+      background: #7c3aed;
+    }
+
+    /* ── Contact Login Modal ────────────────────────────────── */
+    #contact-login-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9000;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      align-items: center;
+      justify-content: center;
+    }
+
+    #contact-login-overlay.visible {
+      display: flex;
+    }
+
+    .contact-login-card {
+      background: #111;
+      border: 1px solid #2a2a2a;
+      border-radius: 24px;
+      padding: 40px 36px;
+      max-width: 400px;
+      width: 90%;
+      text-align: center;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+      animation: fbCardIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .contact-login-card h3 {
+      color: #fff;
+      font-size: 1.3rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .contact-login-card p {
+      color: #a1a1aa;
+      font-size: 0.875rem;
+      margin-bottom: 24px;
+      line-height: 1.6;
+    }
+
+    .contact-login-actions {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+    }
+
+    .contact-login-actions .btn-google-signin {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #fff;
+      color: #111;
+      border: none;
+      border-radius: 999px;
+      padding: 10px 22px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .contact-login-actions .btn-google-signin:hover {
+      background: #efefef;
+    }
+
+    .contact-login-actions .btn-cancel-login {
+      display: inline-flex;
+      align-items: center;
+      background: transparent;
+      color: #a1a1aa;
+      border: 1px solid #333;
+      border-radius: 999px;
+      padding: 10px 22px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .contact-login-actions .btn-cancel-login:hover {
+      border-color: #555;
+      color: #fff;
     }
   </style>
 </head>
@@ -160,367 +538,20 @@
           <div class="fb-field">
             <label>Attach Images <span class="fb-limit">Max 5 images, 3MB each</span></label>
             <div class="fb-dropzone" id="fb-dropzone" onclick="document.getElementById('fb-images').click()">
-              <span>Click to upload or drag & drop</span>
+              <span>Click to upload or drag &amp; drop</span>
             </div>
             <input type="file" id="fb-images" accept="image/*" multiple style="display:none" />
             <div class="fb-previews" id="fb-previews"></div>
           </div>
 
+          <!-- Progress Bar -->
+          <div class="fb-progress-wrap" id="fb-progress-wrap">
+            <div class="fb-progress-bar" id="fb-progress-bar"></div>
+          </div>
+
           <button id="fb-submit" onclick="submitFeedback()">Send</button>
           <p id="fb-status"></p>
         </div>
-
-        <style>
-          .fb-form {
-            background: #0d0d0d;
-            border: 1px solid #1e1e1e;
-            border-radius: 20px;
-            padding: 40px;
-            max-width: 660px;
-            width: 100%;
-            display: flex;
-            flex-direction: column;
-            gap: 24px;
-            font-family: inherit;
-            box-shadow: 0 10px 50px rgba(0, 0, 0, 0.5);
-          }
-
-          .fb-form h2 {
-            color: #fff;
-            margin: 0;
-            font-size: 19px;
-            font-weight: 600;
-          }
-
-          /* Tabs */
-          .fb-tabs {
-            display: flex;
-            gap: 8px;
-            flex-wrap: wrap;
-          }
-
-          .fb-tab {
-            background: transparent;
-            border: 1px solid #2a2a2a;
-            border-radius: 999px;
-            color: #a1a1aa;
-            padding: 8px 16px;
-            font-size: 13px;
-            font-weight: 500;
-            cursor: pointer;
-            transition: all 0.2s;
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-          }
-
-          .fb-tab:hover {
-            border-color: #6d28d9;
-            color: #fff;
-          }
-
-          .fb-tab.active {
-            background: #6d28d9;
-            border-color: #6d28d9;
-            color: #fff;
-          }
-
-          /* Fields */
-          .fb-field {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-          }
-
-          .fb-field label {
-            color: #aaa;
-            font-size: 13px;
-            display: flex;
-            justify-content: space-between;
-          }
-
-          .fb-limit {
-            color: #555;
-            font-size: 12px;
-            font-variant-numeric: tabular-nums;
-          }
-
-          .fb-form input[type="text"],
-          .fb-form textarea {
-            background: #000;
-            /* Pure black as requested */
-            border: 1px solid #222;
-            border-radius: 12px;
-            color: #fff;
-            padding: 14px 18px;
-            font-size: 15px;
-            outline: none;
-            transition: all 0.2s;
-            font-family: inherit;
-          }
-
-          .fb-form input[type="text"]:focus,
-          .fb-form textarea:focus {
-            border-color: #6d28d9;
-            box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.1);
-          }
-
-          .fb-form textarea {
-            height: 160px;
-            resize: vertical;
-          }
-
-          /* Dropzone */
-          .fb-dropzone {
-            border: 2px dashed #232323;
-            background: #111;
-            border-radius: 12px;
-            padding: 24px 16px;
-            text-align: center;
-            color: #a1a1aa;
-            font-size: 13px;
-            cursor: pointer;
-            transition: all 0.2s;
-          }
-
-          .fb-dropzone:hover {
-            border-color: #6d28d9;
-            color: #fff;
-          }
-
-          /* Previews */
-          .fb-previews {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-          }
-
-          .fb-preview-item {
-            position: relative;
-            width: 68px;
-            height: 68px;
-          }
-
-          .fb-preview-item img {
-            width: 68px;
-            height: 68px;
-            object-fit: cover;
-            border-radius: 8px;
-            border: 1px solid #2a2a2a;
-          }
-
-          .fb-preview-item .fb-remove {
-            position: absolute;
-            top: -6px;
-            right: -6px;
-            background: #ef4444;
-            color: #fff;
-            border: none;
-            border-radius: 50%;
-            width: 20px;
-            height: 20px;
-            font-size: 12px;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            line-height: 1;
-            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
-            transition: transform 0.2s;
-          }
-
-          .fb-preview-item .fb-remove:hover {
-            transform: scale(1.1);
-          }
-
-          /* Submit */
-          #fb-submit {
-            background: #6d28d9;
-            color: #fff;
-            border: none;
-            border-radius: 999px;
-            padding: 12px;
-            font-size: 15px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.2s;
-            margin-top: 8px;
-          }
-
-          #fb-submit:hover:not(:disabled) {
-            background: #7c3aed;
-          }
-
-          #fb-submit:disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
-          }
-
-          #fb-status {
-            color: #a1a1aa;
-            font-size: 13px;
-            margin: 0;
-            text-align: center;
-          }
-        </style>
-
-        <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-        <script src="/supabase.js"></script>
-        <script>
-          // ── Global & State ────────────────────────────────────────────────────────────
-          let selectedImages = []; // { file, base64, name, mimeType }
-
-          // Listen for auth changes
-          sb.auth.onAuthStateChange((_event, session) => {
-            window.currentUser = session?.user || null;
-          });
-
-          const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzBV1jERYvR2dt4sIb-AXSGr1LDir2iC4rbJezCulCLMt-efRACrPzrnlXp97Jn8PB1/exec";
-
-          // Tabs
-          document.querySelectorAll(".fb-tab").forEach(tab => {
-            tab.addEventListener("click", () => {
-              document.querySelectorAll(".fb-tab").forEach(t => t.classList.remove("active"));
-              tab.classList.add("active");
-              document.getElementById("fb-purpose").value = tab.dataset.val;
-            });
-          });
-
-          // Character counters
-          document.getElementById("fb-subject").addEventListener("input", function () {
-            document.getElementById("subject-count").textContent = `${this.value.length}/80`;
-          });
-          document.getElementById("fb-description").addEventListener("input", function () {
-            document.getElementById("desc-count").textContent = `${this.value.length}/600`;
-          });
-
-          // Image upload
-          document.getElementById("fb-images").addEventListener("change", async function () {
-            const files = Array.from(this.files);
-            const status = document.getElementById("fb-status");
-
-            for (const file of files) {
-              if (selectedImages.length >= 5) {
-                status.textContent = "⚠️ Max 5 images allowed.";
-                break;
-              }
-              if (file.size > 3 * 1024 * 1024) {
-                status.textContent = `⚠️ "${file.name}" exceeds 3MB limit, skipped.`;
-                continue;
-              }
-              const base64 = await toBase64(file);
-              selectedImages.push({ file, base64, name: file.name, mimeType: file.type });
-            }
-
-            renderPreviews();
-            this.value = ""; // reset input so same file can be re-added
-          });
-
-          // Drag & drop
-          const dropzone = document.getElementById("fb-dropzone");
-          dropzone.addEventListener("dragover", e => { e.preventDefault(); dropzone.style.borderColor = "#e25822"; });
-          dropzone.addEventListener("dragleave", () => { dropzone.style.borderColor = "#333"; });
-          dropzone.addEventListener("drop", async e => {
-            e.preventDefault();
-            dropzone.style.borderColor = "#333";
-            const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith("image/"));
-            const status = document.getElementById("fb-status");
-
-            for (const file of files) {
-              if (selectedImages.length >= 5) {
-                status.textContent = "⚠️ Max 5 images allowed.";
-                break;
-              }
-              if (file.size > 3 * 1024 * 1024) {
-                status.textContent = `⚠️ "${file.name}" exceeds 3MB limit, skipped.`;
-                continue;
-              }
-              const base64 = await toBase64(file);
-              selectedImages.push({ file, base64, name: file.name, mimeType: file.type });
-            }
-            renderPreviews();
-          });
-
-          function renderPreviews() {
-            const container = document.getElementById("fb-previews");
-            container.innerHTML = "";
-            selectedImages.forEach((img, i) => {
-              const item = document.createElement("div");
-              item.className = "fb-preview-item";
-              item.innerHTML = `
-        <img src="data:${img.mimeType};base64,${img.base64}" />
-        <button class="fb-remove" onclick="removeImage(${i})">✕</button>
-      `;
-              container.appendChild(item);
-            });
-          }
-
-          function removeImage(index) {
-            selectedImages.splice(index, 1);
-            renderPreviews();
-          }
-
-          async function submitFeedback() {
-            const status = document.getElementById("fb-status");
-            const btn = document.getElementById("fb-submit");
-            const subject = document.getElementById("fb-subject").value.trim();
-            const desc = document.getElementById("fb-description").value.trim();
-
-            if (!subject) { status.textContent = "⚠️ Please enter a subject."; return; }
-            if (!desc) { status.textContent = "⚠️ Please enter a description."; return; }
-
-            btn.disabled = true;
-            status.textContent = "Sending...";
-
-            const { data: { user } } = await sb.auth.getUser();
-            const visitorEmail = user?.email || "Not provided";
-
-            const payload = {
-              purpose: document.getElementById("fb-purpose").value,
-              subject,
-              description: desc,
-              images: selectedImages.map(({ base64, name, mimeType }) => ({ base64, name, mimeType })),
-              visitorEmail: visitorEmail,
-            };
-
-            try {
-              const form = new FormData();
-              form.append("data", JSON.stringify(payload));
-              
-              const res = await fetch(SCRIPT_URL, {
-                method: "POST",
-                body: form,
-              });
-              const data = await res.json();
-
-              if (data.status === "success") {
-                status.textContent = "✅ Submitted successfully, thanks!";
-                document.getElementById("fb-subject").value = "";
-                document.getElementById("fb-description").value = "";
-                document.getElementById("subject-count").textContent = "0/80";
-                document.getElementById("desc-count").textContent = "0/600";
-                selectedImages = [];
-                renderPreviews();
-              } else {
-                status.textContent = "❌ Error: " + (data.message || "unknown error");
-              }
-            } catch (err) {
-              status.textContent = "❌ Failed to send. Try again.";
-              console.error(err);
-            } finally {
-              btn.disabled = false;
-            }
-          }
-
-          function toBase64(file) {
-            return new Promise((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onload = () => resolve(reader.result.split(",")[1]);
-              reader.onerror = reject;
-              reader.readAsDataURL(file);
-            });
-          }
-        </script>
       </div>
 
       <p style="margin-top: 3rem; font-size: 0.875rem;">
@@ -529,6 +560,40 @@
       </p>
     </div>
   </main>
+
+  <!-- Success Overlay -->
+  <div id="fb-success-overlay">
+    <div class="fb-success-card" id="fb-success-card">
+      <div class="fb-success-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+      </div>
+      <h3>Message Sent!</h3>
+      <p id="fb-success-text">Your message has been submitted successfully.</p>
+      <button class="fb-success-dismiss" id="fb-success-dismiss">Got it</button>
+    </div>
+  </div>
+
+  <!-- Contact Login Modal -->
+  <div id="contact-login-overlay">
+    <div class="contact-login-card">
+      <h3>Sign in to Continue</h3>
+      <p>You need to be signed in to send a message so the developer can reply to you.</p>
+      <div class="contact-login-actions">
+        <button class="btn-google-signin" id="contact-signin-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+            <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+            <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+            <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+          </svg>
+          Sign in with Google
+        </button>
+        <button class="btn-cancel-login" id="contact-cancel-login-btn">Cancel</button>
+      </div>
+    </div>
+  </div>
 
   <footer class="footer">
     <div class="container">
@@ -545,7 +610,7 @@
           <ul>
             <li><a href="privacy.html">Privacy Policy</a></li>
             <li><a href="contact.html">Contact</a></li>
-            <li><a href="terms.html">Terms & Conditions</a></li>
+            <li><a href="terms.html">Terms &amp; Conditions</a></li>
             <li><a href="license.html">License</a></li>
           </ul>
         </div>
@@ -605,6 +670,267 @@
       </ul>
     </nav>
   </aside>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/supabase.js"></script>
+  <script>
+    // ── Global state ──────────────────────────────────────────────────────────
+    let selectedImages = [];
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzBV1jERYvR2dt4sIb-AXSGr1LDir2iC4rbJezCulCLMt-efRACrPzrnlXp97Jn8PB1/exec";
+
+    // ── Progress bar helpers ──────────────────────────────────────────────────
+    let _progressTimer = null;
+
+    function startProgress() {
+      const wrap = document.getElementById('fb-progress-wrap');
+      const bar  = document.getElementById('fb-progress-bar');
+      if (!wrap || !bar) return;
+      wrap.classList.add('visible');
+      bar.style.width = '0%';
+      let pct = 0;
+      // Animate to ~85% quickly, then slow down (real completion will jump to 100%)
+      _progressTimer = setInterval(() => {
+        if (pct < 85) {
+          pct += (85 - pct) * 0.07 + 0.5;
+          bar.style.width = Math.min(pct, 85) + '%';
+        }
+      }, 100);
+    }
+
+    function finishProgress(success) {
+      const wrap = document.getElementById('fb-progress-wrap');
+      const bar  = document.getElementById('fb-progress-bar');
+      if (_progressTimer) { clearInterval(_progressTimer); _progressTimer = null; }
+      if (!wrap || !bar) return;
+      bar.style.width = '100%';
+      bar.style.background = success
+        ? 'linear-gradient(90deg, #16a34a, #22c55e)'
+        : 'linear-gradient(90deg, #dc2626, #ef4444)';
+      setTimeout(() => {
+        wrap.classList.remove('visible');
+        bar.style.width = '0%';
+        bar.style.background = '';
+      }, 800);
+    }
+
+    // ── Success overlay ───────────────────────────────────────────────────────
+    function showSuccessOverlay(email) {
+      const overlay = document.getElementById('fb-success-overlay');
+      const textEl  = document.getElementById('fb-success-text');
+      if (!overlay || !textEl) return;
+      if (email && email !== 'Not provided') {
+        textEl.innerHTML = `Your message has been submitted successfully.<br><br>The developer may reply back to you via email at <strong>${email}</strong>.`;
+      } else {
+        textEl.innerHTML = `Your message has been submitted successfully. The developer will look into it soon.`;
+      }
+      overlay.classList.add('visible');
+    }
+
+    function hideSuccessOverlay() {
+      const overlay = document.getElementById('fb-success-overlay');
+      if (overlay) overlay.classList.remove('visible');
+    }
+
+    // Dismiss on clicking the blurred backdrop (outside the card)
+    document.getElementById('fb-success-overlay').addEventListener('click', function(e) {
+      if (e.target === this) hideSuccessOverlay();
+    });
+    document.getElementById('fb-success-dismiss').addEventListener('click', hideSuccessOverlay);
+
+    // ── Contact login modal ───────────────────────────────────────────────────
+    function showContactLoginModal() {
+      const overlay = document.getElementById('contact-login-overlay');
+      if (overlay) overlay.classList.add('visible');
+    }
+
+    function hideContactLoginModal() {
+      const overlay = document.getElementById('contact-login-overlay');
+      if (overlay) overlay.classList.remove('visible');
+    }
+
+    document.getElementById('contact-login-overlay').addEventListener('click', function(e) {
+      if (e.target === this) hideContactLoginModal();
+    });
+    document.getElementById('contact-cancel-login-btn').addEventListener('click', hideContactLoginModal);
+    document.getElementById('contact-signin-btn').addEventListener('click', () => {
+      if (typeof sb !== 'undefined') {
+        sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.href } });
+      }
+    });
+
+    // ── Main form init (called on load & on SPA nav back to this page) ────────
+    function initContactForm() {
+      const subjectEl = document.getElementById('fb-subject');
+      const descEl    = document.getElementById('fb-description');
+      if (!subjectEl || !descEl) return; // DOM not ready yet
+
+      // Reset state
+      selectedImages = [];
+
+      // ── Tabs ──────────────────────────────
+      document.querySelectorAll('.fb-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('.fb-tab').forEach(t => t.classList.remove('active'));
+          tab.classList.add('active');
+          const purposeEl = document.getElementById('fb-purpose');
+          if (purposeEl) purposeEl.value = tab.dataset.val;
+        });
+      });
+
+      // ── Character counters ─────────────────
+      function updateCounter(input, counterId, limit) {
+        const el = document.getElementById(counterId);
+        if (!el) return;
+        const len = input.value.length;
+        el.textContent = `${len}/${limit}`;
+        el.classList.toggle('warn', len >= limit * 0.9);
+      }
+
+      subjectEl.addEventListener('input', function() { updateCounter(this, 'subject-count', 80); });
+      descEl.addEventListener('input',    function() { updateCounter(this, 'desc-count',    600); });
+
+      // ── Image upload ───────────────────────
+      const imagesInput = document.getElementById('fb-images');
+      if (imagesInput) {
+        imagesInput.addEventListener('change', async function() {
+          await handleImageFiles(Array.from(this.files));
+          this.value = '';
+        });
+      }
+
+      // ── Drag & drop ────────────────────────
+      const dropzone = document.getElementById('fb-dropzone');
+      if (dropzone) {
+        dropzone.addEventListener('dragover',  e => { e.preventDefault(); dropzone.style.borderColor = '#6d28d9'; });
+        dropzone.addEventListener('dragleave', () => { dropzone.style.borderColor = ''; });
+        dropzone.addEventListener('drop', async e => {
+          e.preventDefault();
+          dropzone.style.borderColor = '';
+          const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
+          await handleImageFiles(files);
+        });
+      }
+    }
+
+    async function handleImageFiles(files) {
+      const status = document.getElementById('fb-status');
+      for (const file of files) {
+        if (selectedImages.length >= 5) {
+          if (status) status.textContent = '⚠️ Max 5 images allowed.';
+          break;
+        }
+        if (file.size > 3 * 1024 * 1024) {
+          if (status) status.textContent = `⚠️ "${file.name}" exceeds 3MB limit, skipped.`;
+          continue;
+        }
+        const base64 = await toBase64(file);
+        selectedImages.push({ file, base64, name: file.name, mimeType: file.type });
+      }
+      renderPreviews();
+    }
+
+    function renderPreviews() {
+      const container = document.getElementById('fb-previews');
+      if (!container) return;
+      container.innerHTML = '';
+      selectedImages.forEach((img, i) => {
+        const item = document.createElement('div');
+        item.className = 'fb-preview-item';
+        item.innerHTML = `
+          <img src="data:${img.mimeType};base64,${img.base64}" />
+          <button class="fb-remove" onclick="removeImage(${i})">✕</button>
+        `;
+        container.appendChild(item);
+      });
+    }
+
+    function removeImage(index) {
+      selectedImages.splice(index, 1);
+      renderPreviews();
+    }
+
+    async function submitFeedback() {
+      const status  = document.getElementById('fb-status');
+      const btn     = document.getElementById('fb-submit');
+      const subject = document.getElementById('fb-subject')?.value.trim();
+      const desc    = document.getElementById('fb-description')?.value.trim();
+
+      // ── Validation ────────────────────────
+      if (!subject) {
+        if (status) status.textContent = '⚠️ Please enter a subject.';
+        document.getElementById('fb-subject')?.focus();
+        return;
+      }
+      if (!desc) {
+        if (status) status.textContent = '⚠️ Please enter a description.';
+        document.getElementById('fb-description')?.focus();
+        return;
+      }
+
+      // ── Auth gate ─────────────────────────
+      const { data: { user } } = await sb.auth.getUser();
+      if (!user) {
+        showContactLoginModal();
+        return;
+      }
+
+      const visitorEmail = user.email || 'Not provided';
+
+      // ── Disable UI & start progress ────────
+      if (btn) btn.disabled = true;
+      if (status) status.textContent = '';
+      startProgress();
+
+      const payload = {
+        purpose:      document.getElementById('fb-purpose')?.value,
+        subject,
+        description:  desc,
+        images:       selectedImages.map(({ base64, name, mimeType }) => ({ base64, name, mimeType })),
+        visitorEmail,
+      };
+
+      try {
+        const form = new FormData();
+        form.append('data', JSON.stringify(payload));
+
+        const res  = await fetch(SCRIPT_URL, { method: 'POST', body: form });
+        const data = await res.json();
+
+        if (data.status === 'success') {
+          finishProgress(true);
+          // Reset form
+          if (document.getElementById('fb-subject'))     document.getElementById('fb-subject').value = '';
+          if (document.getElementById('fb-description')) document.getElementById('fb-description').value = '';
+          const sc = document.getElementById('subject-count'); if (sc) sc.textContent = '0/80';
+          const dc = document.getElementById('desc-count');    if (dc) dc.textContent = '0/600';
+          selectedImages = [];
+          renderPreviews();
+          showSuccessOverlay(visitorEmail);
+        } else {
+          finishProgress(false);
+          if (status) status.textContent = '❌ Error: ' + (data.message || 'unknown error');
+        }
+      } catch (err) {
+        finishProgress(false);
+        if (status) status.textContent = '❌ Failed to send. Please try again.';
+        console.error(err);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function toBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload  = () => resolve(reader.result.split(',')[1]);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // ── Boot on page load ─────────────────────────────────────────────────────
+    initContactForm();
+  </script>
 
   <script src="assets/js/main.js"></script>
   <script src="assets/js/reviews.js"></script>
