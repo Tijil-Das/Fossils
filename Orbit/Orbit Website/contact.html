@@ -2,183 +2,599 @@
 <html lang="en">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Contact – Orbit</title>
-    <meta name="description" content="Contact Orbit support for questions about the study management app.">
-    <meta name="robots" content="index, follow">
-    <link rel="canonical" href="https://orbitapp.com/contact.html">
-    <link rel="stylesheet" href="assets/css/style.css">
-    <style>
-        .contact-page {
-            padding: 8rem 2rem 4rem;
-            max-width: 800px;
-            margin: 0 auto;
-            text-align: center;
-        }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Contact – Orbit</title>
+  <meta name="description" content="Contact Orbit support for questions about the study management app.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://orbitapp.com/contact.html">
+  <link rel="stylesheet" href="assets/css/style.css">
+  <style>
+    .contact-page {
+      padding: 8rem 2rem 4rem;
+      max-width: 800px;
+      margin: 0 auto;
+      text-align: center;
+    }
 
-        .contact-page h1 {
-            font-size: 2.5rem;
-            margin-bottom: 1rem;
-        }
+    .contact-page h1 {
+      font-size: 2.5rem;
+      margin-bottom: 1rem;
+    }
 
-        .contact-page p {
-            color: var(--text-secondary);
-            line-height: 1.8;
-            margin-bottom: 2rem;
-            font-size: 1.125rem;
-        }
+    .contact-page p {
+      color: var(--text-secondary);
+      line-height: 1.8;
+      margin-bottom: 2rem;
+      font-size: 1.125rem;
+    }
 
-        .contact-email {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            padding: 1rem 2rem;
-            background: linear-gradient(135deg, rgba(37, 99, 235, 0.1), rgba(79, 70, 229, 0.1));
-            border: 1px solid rgba(59, 130, 246, 0.3);
-            border-radius: 9999px;
-            color: #ffffff;
-            font-size: 1.25rem;
-            font-weight: 600;
-            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
-        }
+    .contact-email {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 1rem 2rem;
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.1), rgba(79, 70, 229, 0.1));
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      border-radius: 9999px;
+      color: #ffffff;
+      font-size: 1.25rem;
+      font-weight: 600;
+      transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+    }
 
-        .contact-email:hover {
-            background: linear-gradient(135deg, #2563eb, #4f46e5);
-            border-color: transparent;
-            transform: translateY(-3px) scale(1.02);
-            box-shadow: 0 8px 30px rgba(59, 130, 246, 0.4);
-        }
-    </style>
+    .contact-email:hover {
+      background: linear-gradient(135deg, #2563eb, #4f46e5);
+      border-color: transparent;
+      transform: translateY(-3px) scale(1.02);
+      box-shadow: 0 8px 30px rgba(59, 130, 246, 0.4);
+    }
+  </style>
 </head>
 
 <body>
-    <script>
-        const savedState = localStorage.getItem('orbitSidebarOpen');
-        if (savedState === 'true' || (savedState === null && window.innerWidth >= 1024)) {
-            document.body.classList.add('sidebar-open');
-        }
-        if (localStorage.getItem('orbitTutorialCollapsed') === 'true') {
-            document.body.classList.add('tutorial-collapsed');
-        }
-    </script>
-    <nav class="navbar">
-        <div class="container">
-            <div class="nav-brand">
-                <div style="display: flex; align-items: center; gap: 0.5rem;">
-                    <button class="sidebar-toggle-btn" aria-label="Open Sidebar">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
-                    </button>
-                    <a href="index.html" class="brand-container">
-                        <img src="assets/images/Orbit_Logo(512x512).png" alt="Orbit Logo" class="brand-logo-img">
-                        <span class="logo">Orbit</span>
-                    </a>
-                </div>
-            </div>
-            <ul class="nav-links">
-                <li><a href="index.html">Home</a></li>
-                <li><a href="index.html#download" class="nav-cta">Download</a></li>
-                <li class="nav-profile-container"></li>
-            </ul>
-        </div>
-    </nav>
-
-    <main id="app-content">
-    <div class="contact-page container">
-        <h1>Get in Touch</h1>
-        <p>Have questions, feedback, or need support? We'd love to hear from you.</p>
-        <p>Reach out to us via email and we'll get back to you as soon as possible.</p>
-
-        <a href="https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=orbit.software.lab@gmail.com" target="_blank"
-            class="contact-email">
-            <img src="assets/images/Email Icon.png" alt="Email Icon"
-                style="width: 60px; height: 60px; vertical-align: middle; margin-right: 12px; margin-bottom: 2px; background: white; padding: 4px; border-radius: 50%;">
-            orbit.software.lab@gmail.com
-        </a>
-
-        <p style="margin-top: 3rem; font-size: 0.875rem;">
-            Please note: As Orbit is offline-first software, we cannot provide data recovery services.<br>
-            Make sure to back up your data regularly.
-        </p>
-    </div>
-    </main>
-
-    <footer class="footer">
-        <div class="container">
-            <div class="footer-content">
-                <div class="footer-brand">
-                    <div class="brand-container">
-                        <img src="assets/images/Orbit_Logo(512x512).png" alt="Orbit Logo" class="brand-logo-img">
-                        <span class="logo">Orbit</span>
-                    </div>
-                    <p>Study Smarter. Stay in Orbit.</p>
-                </div>
-                <div class="footer-links">
-                    <h4>Legal</h4>
-                    <ul>
-                        <li><a href="privacy.html">Privacy Policy</a></li>
-                        <li><a href="contact.html">Contact</a></li>
-                        <li><a href="terms.html">Terms & Conditions</a></li>
-                        <li><a href="license.html">License</a></li>
-                    </ul>
-                </div>
-                <div class="footer-links">
-                    <h4>Resources</h4>
-                    <ul>
-                        <li><a href="index.html#download">Download</a></li>
-                        <li><a href="tutorial.html">Tutorial</a></li>
-                        <li><a href="index.html#features">Features</a></li>
-                        <li><a href="index.html#why-orbit">Why Orbit</a></li>
-                    </ul>
-                </div>
-            </div>
-            <div class="footer-bottom">
-                <p><i>Copyright &copy; 2026 Orbit. All rights reserved.</i></p>
-            </div>
-        </div>
-    </footer>
-    <!-- Sidebar Overlay -->
-    <div class="sidebar-overlay" id="sidebarOverlay"></div>
-
-    <!-- Sidebar -->
-    <aside class="sidebar" id="sidebar">
-        <div class="sidebar-header">
+  <script>
+    const savedState = localStorage.getItem('orbitSidebarOpen');
+    if (savedState === 'true' || (savedState === null && window.innerWidth >= 1024)) {
+      document.body.classList.add('sidebar-open');
+    }
+    if (localStorage.getItem('orbitTutorialCollapsed') === 'true') {
+      document.body.classList.add('tutorial-collapsed');
+    }
+  </script>
+  <nav class="navbar">
+    <div class="container">
+      <div class="nav-brand">
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <button class="sidebar-toggle-btn" aria-label="Open Sidebar">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="18" height="18" x="3" y="3" rx="2" />
+              <path d="M9 3v18" />
+            </svg>
+          </button>
+          <a href="index.html" class="brand-container">
+            <img src="assets/images/Orbit_Logo(512x512).png" alt="Orbit Logo" class="brand-logo-img">
             <span class="logo">Orbit</span>
-            <button class="close-sidebar-btn" id="closeSidebarBtn" aria-label="Close Sidebar">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-            </button>
+          </a>
         </div>
-        <nav class="sidebar-nav">
-            <ul>
-                <li><a href="index.html">Home</a></li>
-                <li><a href="changelog.html">Changelog</a></li>
-                <li><a href="#" id="tutorial-menu-toggle">Tutorial</a>
-                    <ul id="tutorial-submenu">
-                        <li><a href="tutorial-overview.html">Overview</a></li>
-                        <li><a href="tutorial-notes.html">Notes</a></li>
-                        <li><a href="tutorial-ai-chat-bot.html">AI Chat-Bot</a></li>
-                        <li><a href="tutorial-library.html">Library</a></li>
-                        <li><a href="tutorial-music.html">Music</a></li>
-                        <li><a href="tutorial-study.html">Study</a></li>
-                        <li><a href="tutorial-planner.html">Planner</a></li>
-                        <li><a href="tutorial-analytics.html">Analytics</a></li>
-                        <li><a href="tutorial-syllabus.html">Syllabus</a></li>
-                        <li><a href="tutorial-settings.html">Settings</a></li>
-                    </ul>
-                </li>
-                <li><a href="user-opinion.html">User Reviews</a></li>
-                <li><a href="terms.html">Terms of Service</a></li>
-                <li><a href="privacy.html">Privacy Policy</a></li>
-                <li><a href="license.html">License</a></li>
-                <li><a href="contact.html">Contact</a></li>
-            </ul>
-        </nav>
-    </aside>
+      </div>
+      <ul class="nav-links">
+        <li><a href="index.html">Home</a></li>
+        <li><a href="index.html#download" class="nav-cta">Download</a></li>
+        <li class="nav-profile-container"></li>
+      </ul>
+    </div>
+  </nav>
 
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="assets/js/main.js"></script>
-    <script src="assets/js/reviews.js"></script>
+  <main id="app-content">
+    <div class="contact-page container">
+      <h1>Get in Touch</h1>
+      <p>Have questions, feedback, or need support? We'd love to hear from you.</p>
+      <div style="margin-top: 2rem; display: flex; justify-content: center; text-align: left;">
+        <div class="fb-form">
+          <h2>Send us a message</h2>
+
+          <!-- Purpose Tabs -->
+          <div class="fb-tabs">
+            <button class="fb-tab active" data-val="Bug Report">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="8" height="14" x="8" y="6" rx="4" />
+                <path d="m19 7-3 2" />
+                <path d="m5 7 3 2" />
+                <path d="m19 19-3-2" />
+                <path d="m5 19 3-2" />
+                <path d="M20 13h-4" />
+                <path d="M4 13h4" />
+                <path d="m10 4 1 2" />
+                <path d="m14 4-1 2" />
+              </svg>
+              Bug Report
+            </button>
+            <button class="fb-tab" data-val="Feature Request">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path
+                  d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
+                <path d="M5 3v4" />
+                <path d="M3 5h4" />
+                <path d="M21 17v4" />
+                <path d="M19 19h4" />
+              </svg>
+              Feature Request
+            </button>
+            <button class="fb-tab" data-val="General Feedback">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+              General Feedback
+            </button>
+            <button class="fb-tab" data-val="Support">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                <path d="M12 17h.01" />
+              </svg>
+              Support
+            </button>
+          </div>
+          <input type="hidden" id="fb-purpose" value="Bug Report" />
+
+          <!-- Subject -->
+          <div class="fb-field">
+            <label>Subject <span class="fb-limit" id="subject-count">0/80</span></label>
+            <input type="text" id="fb-subject" maxlength="80" placeholder="Brief summary of your message" />
+          </div>
+
+          <!-- Description -->
+          <div class="fb-field">
+            <label>Description <span class="fb-limit" id="desc-count">0/600</span></label>
+            <textarea id="fb-description" maxlength="600" placeholder="Describe in detail..."></textarea>
+          </div>
+
+          <!-- Image Upload -->
+          <div class="fb-field">
+            <label>Attach Images <span class="fb-limit">Max 5 images, 3MB each</span></label>
+            <div class="fb-dropzone" id="fb-dropzone" onclick="document.getElementById('fb-images').click()">
+              <span>Click to upload or drag & drop</span>
+              <input type="file" id="fb-images" accept="image/*" multiple style="display:none" />
+            </div>
+            <div class="fb-previews" id="fb-previews"></div>
+          </div>
+
+          <button id="fb-submit" onclick="submitFeedback()">Send</button>
+          <p id="fb-status"></p>
+        </div>
+
+        <style>
+          .fb-form {
+            background: #0d0d0d;
+            border: 1px solid #1e1e1e;
+            border-radius: 20px;
+            padding: 40px;
+            max-width: 660px;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+            font-family: inherit;
+            box-shadow: 0 10px 50px rgba(0, 0, 0, 0.5);
+          }
+
+          .fb-form h2 {
+            color: #fff;
+            margin: 0;
+            font-size: 19px;
+            font-weight: 600;
+          }
+
+          /* Tabs */
+          .fb-tabs {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+          }
+
+          .fb-tab {
+            background: transparent;
+            border: 1px solid #2a2a2a;
+            border-radius: 999px;
+            color: #a1a1aa;
+            padding: 8px 16px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+          }
+
+          .fb-tab:hover {
+            border-color: #6d28d9;
+            color: #fff;
+          }
+
+          .fb-tab.active {
+            background: #6d28d9;
+            border-color: #6d28d9;
+            color: #fff;
+          }
+
+          /* Fields */
+          .fb-field {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+          }
+
+          .fb-field label {
+            color: #aaa;
+            font-size: 13px;
+            display: flex;
+            justify-content: space-between;
+          }
+
+          .fb-limit {
+            color: #555;
+            font-size: 12px;
+            font-variant-numeric: tabular-nums;
+          }
+
+          .fb-form input[type="text"],
+          .fb-form textarea {
+            background: #000;
+            /* Pure black as requested */
+            border: 1px solid #222;
+            border-radius: 12px;
+            color: #fff;
+            padding: 14px 18px;
+            font-size: 15px;
+            outline: none;
+            transition: all 0.2s;
+            font-family: inherit;
+          }
+
+          .fb-form input[type="text"]:focus,
+          .fb-form textarea:focus {
+            border-color: #6d28d9;
+            box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.1);
+          }
+
+          .fb-form textarea {
+            height: 160px;
+            resize: vertical;
+          }
+
+          /* Dropzone */
+          .fb-dropzone {
+            border: 2px dashed #232323;
+            background: #111;
+            border-radius: 12px;
+            padding: 24px 16px;
+            text-align: center;
+            color: #a1a1aa;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.2s;
+          }
+
+          .fb-dropzone:hover {
+            border-color: #6d28d9;
+            color: #fff;
+          }
+
+          /* Previews */
+          .fb-previews {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+          }
+
+          .fb-preview-item {
+            position: relative;
+            width: 68px;
+            height: 68px;
+          }
+
+          .fb-preview-item img {
+            width: 68px;
+            height: 68px;
+            object-fit: cover;
+            border-radius: 8px;
+            border: 1px solid #2a2a2a;
+          }
+
+          .fb-preview-item .fb-remove {
+            position: absolute;
+            top: -6px;
+            right: -6px;
+            background: #ef4444;
+            color: #fff;
+            border: none;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            font-size: 12px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            line-height: 1;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+            transition: transform 0.2s;
+          }
+
+          .fb-preview-item .fb-remove:hover {
+            transform: scale(1.1);
+          }
+
+          /* Submit */
+          #fb-submit {
+            background: #6d28d9;
+            color: #fff;
+            border: none;
+            border-radius: 999px;
+            padding: 12px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            margin-top: 8px;
+          }
+
+          #fb-submit:hover:not(:disabled) {
+            background: #7c3aed;
+          }
+
+          #fb-submit:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+          }
+
+          #fb-status {
+            color: #a1a1aa;
+            font-size: 13px;
+            margin: 0;
+            text-align: center;
+          }
+        </style>
+
+        <script>
+          const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzBV1jERYvR2dt4sIb-AXSGr1LDir2iC4rbJezCulCLMt-efRACrPzrnlXp97Jn8PB1/exec";
+
+          let selectedImages = []; // { file, base64, name, mimeType }
+
+          // Tabs
+          document.querySelectorAll(".fb-tab").forEach(tab => {
+            tab.addEventListener("click", () => {
+              document.querySelectorAll(".fb-tab").forEach(t => t.classList.remove("active"));
+              tab.classList.add("active");
+              document.getElementById("fb-purpose").value = tab.dataset.val;
+            });
+          });
+
+          // Character counters
+          document.getElementById("fb-subject").addEventListener("input", function () {
+            document.getElementById("subject-count").textContent = `${this.value.length}/80`;
+          });
+          document.getElementById("fb-description").addEventListener("input", function () {
+            document.getElementById("desc-count").textContent = `${this.value.length}/600`;
+          });
+
+          // Image upload
+          document.getElementById("fb-images").addEventListener("change", async function () {
+            const files = Array.from(this.files);
+            const status = document.getElementById("fb-status");
+
+            for (const file of files) {
+              if (selectedImages.length >= 5) {
+                status.textContent = "⚠️ Max 5 images allowed.";
+                break;
+              }
+              if (file.size > 3 * 1024 * 1024) {
+                status.textContent = `⚠️ "${file.name}" exceeds 3MB limit, skipped.`;
+                continue;
+              }
+              const base64 = await toBase64(file);
+              selectedImages.push({ file, base64, name: file.name, mimeType: file.type });
+            }
+
+            renderPreviews();
+            this.value = ""; // reset input so same file can be re-added
+          });
+
+          // Drag & drop
+          const dropzone = document.getElementById("fb-dropzone");
+          dropzone.addEventListener("dragover", e => { e.preventDefault(); dropzone.style.borderColor = "#e25822"; });
+          dropzone.addEventListener("dragleave", () => { dropzone.style.borderColor = "#333"; });
+          dropzone.addEventListener("drop", async e => {
+            e.preventDefault();
+            dropzone.style.borderColor = "#333";
+            const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith("image/"));
+            const status = document.getElementById("fb-status");
+
+            for (const file of files) {
+              if (selectedImages.length >= 5) {
+                status.textContent = "⚠️ Max 5 images allowed.";
+                break;
+              }
+              if (file.size > 3 * 1024 * 1024) {
+                status.textContent = `⚠️ "${file.name}" exceeds 3MB limit, skipped.`;
+                continue;
+              }
+              const base64 = await toBase64(file);
+              selectedImages.push({ file, base64, name: file.name, mimeType: file.type });
+            }
+            renderPreviews();
+          });
+
+          function renderPreviews() {
+            const container = document.getElementById("fb-previews");
+            container.innerHTML = "";
+            selectedImages.forEach((img, i) => {
+              const item = document.createElement("div");
+              item.className = "fb-preview-item";
+              item.innerHTML = `
+        <img src="data:${img.mimeType};base64,${img.base64}" />
+        <button class="fb-remove" onclick="removeImage(${i})">✕</button>
+      `;
+              container.appendChild(item);
+            });
+          }
+
+          function removeImage(index) {
+            selectedImages.splice(index, 1);
+            renderPreviews();
+          }
+
+          async function submitFeedback() {
+            const status = document.getElementById("fb-status");
+            const btn = document.getElementById("fb-submit");
+            const subject = document.getElementById("fb-subject").value.trim();
+            const desc = document.getElementById("fb-description").value.trim();
+
+            if (!subject) { status.textContent = "⚠️ Please enter a subject."; return; }
+            if (!desc) { status.textContent = "⚠️ Please enter a description."; return; }
+
+            btn.disabled = true;
+            status.textContent = "Sending...";
+
+            const payload = {
+              purpose: document.getElementById("fb-purpose").value,
+              subject,
+              description: desc,
+              images: selectedImages.map(({ base64, name, mimeType }) => ({ base64, name, mimeType })),
+            };
+
+            try {
+              const res = await fetch(SCRIPT_URL, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+              });
+              const data = await res.json();
+
+              if (data.status === "success") {
+                status.textContent = "✅ Submitted successfully, thanks!";
+                document.getElementById("fb-subject").value = "";
+                document.getElementById("fb-description").value = "";
+                document.getElementById("subject-count").textContent = "0/80";
+                document.getElementById("desc-count").textContent = "0/600";
+                selectedImages = [];
+                renderPreviews();
+              } else {
+                status.textContent = "❌ Error: " + (data.message || "unknown error");
+              }
+            } catch (err) {
+              status.textContent = "❌ Failed to send. Try again.";
+              console.error(err);
+            } finally {
+              btn.disabled = false;
+            }
+          }
+
+          function toBase64(file) {
+            return new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result.split(",")[1]);
+              reader.onerror = reject;
+              reader.readAsDataURL(file);
+            });
+          }
+        </script>
+      </div>
+
+      <p style="margin-top: 3rem; font-size: 0.875rem;">
+        Please note: As Orbit is offline-first software, we cannot provide data recovery services.<br>
+        Make sure to back up your data regularly.
+      </p>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-content">
+        <div class="footer-brand">
+          <div class="brand-container">
+            <img src="assets/images/Orbit_Logo(512x512).png" alt="Orbit Logo" class="brand-logo-img">
+            <span class="logo">Orbit</span>
+          </div>
+          <p>Study Smarter. Stay in Orbit.</p>
+        </div>
+        <div class="footer-links">
+          <h4>Legal</h4>
+          <ul>
+            <li><a href="privacy.html">Privacy Policy</a></li>
+            <li><a href="contact.html">Contact</a></li>
+            <li><a href="terms.html">Terms & Conditions</a></li>
+            <li><a href="license.html">License</a></li>
+          </ul>
+        </div>
+        <div class="footer-links">
+          <h4>Resources</h4>
+          <ul>
+            <li><a href="index.html#download">Download</a></li>
+            <li><a href="tutorial.html">Tutorial</a></li>
+            <li><a href="index.html#features">Features</a></li>
+            <li><a href="index.html#why-orbit">Why Orbit</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <p><i>Copyright &copy; 2026 Orbit. All rights reserved.</i></p>
+      </div>
+    </div>
+  </footer>
+  <!-- Sidebar Overlay -->
+  <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <span class="logo">Orbit</span>
+      <button class="close-sidebar-btn" id="closeSidebarBtn" aria-label="Close Sidebar">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+    <nav class="sidebar-nav">
+      <ul>
+        <li><a href="index.html">Home</a></li>
+        <li><a href="changelog.html">Changelog</a></li>
+        <li><a href="#" id="tutorial-menu-toggle">Tutorial</a>
+          <ul id="tutorial-submenu">
+            <li><a href="tutorial-overview.html">Overview</a></li>
+            <li><a href="tutorial-notes.html">Notes</a></li>
+            <li><a href="tutorial-ai-chat-bot.html">AI Chat-Bot</a></li>
+            <li><a href="tutorial-library.html">Library</a></li>
+            <li><a href="tutorial-music.html">Music</a></li>
+            <li><a href="tutorial-study.html">Study</a></li>
+            <li><a href="tutorial-planner.html">Planner</a></li>
+            <li><a href="tutorial-analytics.html">Analytics</a></li>
+            <li><a href="tutorial-syllabus.html">Syllabus</a></li>
+            <li><a href="tutorial-settings.html">Settings</a></li>
+          </ul>
+        </li>
+        <li><a href="user-opinion.html">User Reviews</a></li>
+        <li><a href="terms.html">Terms of Service</a></li>
+        <li><a href="privacy.html">Privacy Policy</a></li>
+        <li><a href="license.html">License</a></li>
+        <li><a href="contact.html">Contact</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/main.js"></script>
+  <script src="assets/js/reviews.js"></script>
 </body>
 
 </html>
