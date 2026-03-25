@@ -724,32 +724,33 @@ if (dlBtn) {
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
-async function init() {
+function init() {
   initStarPicker();
-
-  // Check session (handles OAuth redirect callback automatically)
-  const { data: { session } } = await sb.auth.getSession();
-  currentUser = session?.user || null;
-
-  // Render everything based on current session state first
-  renderAuthBar();
-  renderNavbarProfile();
-  await loadReviews();
-  await loadDownloadCount();
   initCharacterCounters();
 
-  // Only AFTER init is fully done, watch for genuine auth state changes.
-  // This prevents the SIGNED_IN event from racing with loadReviews() mid-query.
-  const wasLoggedIn = !!currentUser;
-  sb.auth.onAuthStateChange((_event, newSession) => {
-    const isNowLoggedIn = !!newSession?.user;
-    if (isNowLoggedIn !== wasLoggedIn) {
-      // User just signed in or out – reload so everything re-initializes cleanly.
+  // Use onAuthStateChange with INITIAL_SESSION as the primary initializer.
+  // In Supabase v2, INITIAL_SESSION fires once when auth is fully resolved —
+  // including parsing OAuth tokens from the URL after a redirect. This is the
+  // ONLY safe moment to start making DB queries. Using getSession() directly
+  // can return null while Supabase is still processing the OAuth callback,
+  // causing DB queries to hang indefinitely (the infinite loading bug).
+  sb.auth.onAuthStateChange(async (event, session) => {
+    if (event === 'INITIAL_SESSION') {
+      // Auth is now fully resolved. Set user and load everything.
+      currentUser = session?.user || null;
+      renderAuthBar();
+      renderNavbarProfile();
+      await loadReviews();
+      await loadDownloadCount();
+
+    } else if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+      // A genuine auth state change happened AFTER the initial load.
+      // Reload the page so everything re-initializes correctly.
       window.location.href = window.location.pathname + window.location.search;
     }
-    // If same state (e.g. token refresh), do nothing – page is already rendered correctly.
+    // TOKEN_REFRESHED, USER_UPDATED etc. are intentionally ignored —
+    // the page is already rendered correctly.
   });
 }
 
 init();
-
