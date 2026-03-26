@@ -588,6 +588,11 @@ body {
     margin: 0.25rem 1rem 0.5rem 1rem;
     opacity: 0.4;
     list-style: none;
+    transition: opacity 0.3s;
+}
+
+body:not(.sidebar-open) .sidebar:not(:hover) .sidebar-separator {
+    opacity: 0;
 }
 
 /* body.sidebar-open .sidebar handled above in media queries */
@@ -656,18 +661,17 @@ body:not(.sidebar-open) .bottom-toggle svg {
 .sidebar-nav ul li a {
     display: flex;
     align-items: center;
-    justify-content: center; /* Center horizontally in collapsed mode */
-    gap: 0;
-    white-space: nowrap;
-    margin: 0 0.4rem 0.35rem 0.4rem;
-    padding: 0.55rem 0; /* Vertical spacing matches expanded mode */
-    min-height: 45px; /* Ensures consistent height regardless of font-size: 0 */
+    justify-content: center;
+    width: 45px; /* Perfect circle matching the 45px expanded height */
+    height: 45px;
+    margin: 0 auto 0.35rem auto;
+    padding: 0;
     color: var(--text-secondary);
     font-size: 0;
     font-weight: 500;
     transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-    border-left: 4px solid transparent;
-    border-radius: 9999px;
+    border-left: 0px solid transparent;
+    border-radius: 50%;
     overflow: hidden;
 }
 
@@ -675,8 +679,14 @@ body:not(.sidebar-open) .bottom-toggle svg {
 body.sidebar-open .sidebar-nav ul li a {
     justify-content: flex-start;
     gap: 0.625rem;
+    width: auto;
+    height: auto;
+    min-height: 45px;
+    margin: 0 0.4rem 0.35rem 0.4rem;
     padding: 0.55rem 0.625rem;
     font-size: 1.0625rem;
+    border-left: 4px solid transparent;
+    border-radius: 9999px;
 }
 
 .sidebar-icon {
@@ -699,6 +709,10 @@ body.sidebar-open .sidebar-nav ul li a {
 .sidebar-nav ul li a.active {
     color: var(--accent-primary);
     background: rgba(59, 130, 246, 0.1);
+}
+
+body.sidebar-open .sidebar-nav ul li a.active,
+.sidebar:hover .sidebar-nav ul li a.active {
     border-left-color: var(--accent-primary);
 }
 

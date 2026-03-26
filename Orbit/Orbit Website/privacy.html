@@ -22,7 +22,7 @@
 <body>
     <script>
         const savedState = localStorage.getItem('orbitSidebarOpen');
-        if (savedState === 'true' || (savedState === null && window.innerWidth >= 1024)) {
+        if (savedState === 'true') {
             document.body.classList.add('sidebar-open');
         }
         // Always start with tutorial collapsed on this page
