@@ -155,9 +155,10 @@ img {
     position: relative;
     min-height: 100vh;
     display: flex;
-    align-items: center;
-    justify-content: center;
-    padding-top: 80px;
+    flex-direction: column; /* Stack children vertically */
+    align-items: center; /* Center horizontally */
+    justify-content: flex-start; /* Start from top vertically */
+    padding-top: 154px; /* Move content higher up */
     overflow: hidden;
 }
 
@@ -262,13 +263,13 @@ img {
 .btn-secondary {
     background: #8b5cf6;
     color: #000000;
-    box-shadow: 0 2px 5px rgba(139, 92, 246, 0.15);
+    box-shadow: none; /* Removed glow */
 }
 
 .btn-secondary:hover {
     background: #7c3aed;
     transform: translateY(-2px);
-    box-shadow: 0 8px 15px rgba(139, 92, 246, 0.25);
+    box-shadow: none; /* Removed hover glow */
 }
 
 .file-size {
@@ -1468,24 +1469,37 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 .rating-summary-score {
     display: flex;
     align-items: center;
-    gap: 1.2rem;
+    gap: 1.5rem;
     min-width: 180px;
 }
 
+.rating-label {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #a1a1aa;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    display: block;
+    margin-bottom: 4px;
+}
+
 .rating-big-num {
-    font-size: 4rem;
+    font-size: 5rem; /* Increased as per image */
     font-weight: 800;
     color: #ffffff;
-    line-height: 1;
+    line-height: 0.9;
 }
 
 .rating-big-stars {
-    margin-bottom: 4px;
+    margin-bottom: 6px;
+    color: #f59e0b;
+    font-size: 1.4rem;
+    letter-spacing: 2px;
 }
 
 .rating-big-count {
     color: #a1a1aa;
-    font-size: 0.9rem;
+    font-size: 1rem;
     margin-top: 4px;
 }
 
@@ -2617,13 +2631,94 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
 /* ===== MOBILE BOTTOM BAR (max-width: 480px) ===== */
 @media (max-width: 480px) {
+    .hero {
+        align-items: flex-start !important; /* Start from top instead of centering */
+        padding-top: 120px !important; /* Adjust padding for navbar space */
+        min-height: auto !important; /* Fit content instead of 100vh */
+        padding-bottom: 100px !important; /* More space */
+    }
+
+    .section {
+        padding: 80px 0 !important; /* More space for sections */
+    }
+
+    .features {
+        padding-top: 60px !important; /* More top spacing */
+    }
+
     .hero-title {
-        word-spacing: 0.25em; /* Increase word spacing */
+        word-spacing: 0.05em; /* Reduced word spacing */
+    }
+
+    .hero-description {
+        font-size: 0.95rem !important;
+        line-height: 1.4 !important;
+    }
+
+    .hero-description br {
+        display: none !important; /* Force tagline to one line */
+    }
+
+    .btn-text {
+        white-space: nowrap !important;
+        font-size: 0.95rem !important;
+        margin-bottom: 0.25rem !important;
+    }
+
+    .file-size {
+        font-size: 0.75rem !important;
+        opacity: 0.8;
+    }
+
+    .btn {
+        width: 100% !important; /* Buttons should be full-width on mobile to fit long text */
+        max-width: 320px !important;
+        padding: 0.8rem 1rem !important;
     }
 
     body {
-        padding-bottom: 60px !important; /* Space for the bottom bar */
+        padding-bottom: 52px !important; /* Space for the bottom bar */
         padding-left: 0 !important;
+    }
+
+    .container {
+        padding: 0 1.25rem !important; /* Reduced padding for more width */
+    }
+
+    .reviews-main-col, #reviewsContainer, #reviewsGrid {
+        width: 100% !important;
+    }
+
+    .review-card {
+        width: 100% !important;
+        padding: 20px 18px !important; /* Slightly tighter padding */
+    }
+
+    /* Refine Download Buttons Spacing/Size */
+    .btn .btn-text {
+        line-height: 1.2 !important;
+    }
+    .btn .file-size {
+        margin-top: 0 !important;
+    }
+
+    /* Lower button specific refinements */
+    #download #downloadBtn {
+        padding: 1.2rem 3.2rem !important; /* Bigger pill width */
+        min-width: 330px !important;
+    }
+    #download #downloadBtn .btn-text {
+        font-size: 1.22rem !important; /* Reduced a bit from 1.35rem */
+        line-height: 1.1 !important;
+    }
+    #download #downloadBtn .file-size {
+        margin-top: -3px !important; /* Tighten up spacing */
+    }
+
+    /* Keep header centered if desired, or matching card alignment */
+    .reviews-header {
+        text-align: left !important;
+        margin-bottom: 32px !important;
     }
 
     .sidebar {
@@ -2632,12 +2727,12 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
         left: 0 !important;
         right: 0 !important;
         width: 100% !important;
-        height: 60px !important; /* Reduced height */
+        height: 52px !important; /* Matches sidebar mini-width */
         transform: translateY(0) !important;
         flex-direction: row !important;
         border-right: none !important;
         border-top: 1px solid rgba(255, 255, 255, 0.15);
-        background: rgba(18, 18, 18, 0.95) !important;
+        background: rgba(18, 18, 18, 0.98) !important;
         padding: 0 !important;
         position: fixed !important;
         z-index: 1000 !important;
@@ -2651,7 +2746,7 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
     .sidebar-nav {
         flex: 1 !important;
-        padding: 0 !important; /* Remove inherited padding */
+        padding: 0 !important;
         margin: 0 !important;
         display: flex !important;
         overflow-x: auto !important;
@@ -2667,8 +2762,8 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
     .sidebar-nav ul {
         display: grid !important;
         grid-template-columns: repeat(8, 1fr) !important;
-        align-items: center !important;
-        justify-items: center !important; /* Force icons to center of grid cells */
+        align-items: stretch !important; /* Grid items fill height */
+        justify-items: center !important;
         width: 100% !important;
         height: 100% !important;
         margin: 0 !important;
@@ -2682,9 +2777,10 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
         align-items: center !important;
         width: 100% !important;
         height: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
     }
 
-    /* Ensure the separator li is truly removed from grid flow */
     .sidebar-nav ul li.sidebar-separator {
         display: none !important;
     }
@@ -2693,21 +2789,22 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;
-        width: 42px !important;
-        height: 42px !important;
+        width: 40px !important; /* Precise size for 52px height */
+        height: 40px !important;
         min-height: auto !important;
         margin: 0 !important;
         padding: 0 !important;
+        gap: 0 !important; /* Remove gap that pushes SVG off-center */
         border: none !important;
-        border-radius: 50% !important; /* Perfect circle */
+        border-radius: 50% !important;
         background: transparent !important;
         font-size: 0 !important;
+        line-height: 0 !important;
         transition: background 0.2s ease !important;
     }
     
-    /* Blue highlight matching PC */
     .sidebar-nav ul li a.active {
-        background: rgba(59, 130, 246, 0.15) !important; 
+        background: rgba(59, 130, 246, 0.1) !important; 
         color: var(--accent-primary) !important;
     }
 
@@ -2720,5 +2817,120 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
     .sidebar-nav ul ul {
         display: none !important; /* Always hide submenus in bottom bar */
+    }
+
+    /* Consolidated Mobile Navbar Rules */
+    .nav-links {
+        gap: 0.6rem !important; /* Tighter gap to help with button sizes */
+    }
+
+    /* Standardize: Hide all nav items except the CTAs and Profile */
+    .nav-links li {
+        display: none !important;
+    }
+
+    /* Explicitly show Download CTA and Profile container */
+    .nav-links li:has(.nav-cta),
+    .nav-links li.nav-profile-container {
+        display: block !important;
+    }
+
+    /* Fix navbar overlapping */
+    .nav-profile-container {
+        margin-left: 0 !important;
+    }
+    
+    .logo {
+        font-size: 1.4rem !important;
+    }
+
+    /* Rating Summary Mobile Redesign */
+    .rating-summary-box {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        padding: 24px 20px !important;
+        gap: 1.75rem !important;
+        background: #0f0f0f !important;
+    }
+
+    .rating-summary-score {
+        display: flex !important;
+        flex-direction: row !important;
+        justify-content: space-between !important;
+        align-items: flex-start !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        gap: 0 !important;
+    }
+
+    #avgScore {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: flex-start !important;
+    }
+
+    #avgScore .rating-label {
+        margin-bottom: 2px !important;
+    }
+
+    .rating-summary-score > div {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: flex-end !important;
+        text-align: right !important;
+    }
+
+    .rating-big-num {
+        font-size: 4.5rem !important;
+    }
+
+    .rating-big-stars {
+        font-size: 1.2rem !important;
+        margin-bottom: 2px !important;
+        letter-spacing: 1px !important;
+    }
+
+    .rating-big-count {
+        font-size: 0.85rem !important;
+        margin-top: 0 !important;
+    }
+
+    .rating-distribution {
+        width: 100% !important;
+    }
+
+    .dist-row {
+        gap: 12px !important;
+    }
+
+    .dist-star {
+        width: 24px !important;
+        font-size: 0.8rem !important;
+    }
+
+    .dist-count {
+        width: 20px !important;
+        font-size: 0.8rem !important;
+    }
+
+    .nav-cta {
+        padding: 0.4rem 0.9rem !important; /* Slightly larger as requested */
+        font-size: 0.85rem !important;
+    }
+
+    .nav-login-btn {
+        padding: 0.4rem 0.8rem !important; /* Slightly larger as requested */
+        font-size: 0.85rem !important;
+    }
+
+    /* Side-by-side Footer columns */
+    .footer-content {
+        display: grid !important;
+        grid-template-columns: 1fr 1fr !important;
+        gap: 2rem 1rem !important;
+    }
+
+    .footer-brand {
+        grid-column: 1 / -1 !important;
     }
 }

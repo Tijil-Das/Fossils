@@ -246,8 +246,8 @@ function renderRatingSummary(reviews) {
   const avg = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
   const total = reviews.length;
 
-  document.getElementById('avgScore').innerHTML = `<span style="font-size: 1.25rem; display: block; margin-bottom: 8px; color: #a1a1aa; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Average</span>${avg.toFixed(1)}`;
-  document.getElementById('avgStars').innerHTML = `<span style="color:#f59e0b;font-size:1.3rem;letter-spacing:2px;">${starsHTML(Math.round(avg))}</span>`;
+  document.getElementById('avgScore').innerHTML = `<span class="rating-label">AVERAGE</span> <span>${avg.toFixed(1)}</span>`;
+  document.getElementById('avgStars').innerHTML = starsHTML(Math.round(avg));
   document.getElementById('avgCount').textContent = `from ${total} Rating${total !== 1 ? 's' : ''}`;
 
   const dist = document.getElementById('ratingDistribution');
