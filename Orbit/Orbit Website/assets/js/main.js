@@ -86,12 +86,12 @@ document.addEventListener('DOMContentLoaded', () => {
             tutorialToggle.addEventListener('click', (e) => {
                 e.preventDefault();
                 
-                const currentPage = (window.location.pathname.split('/').pop() || 'index.html').split('#')[0].split('?')[0];
+                const currentPage = (window.location.pathname.split('/').pop() || 'index.html').split('#')[0].split('?')[0].replace('.html', '');
                 const tutorialPages = [
-                    'tutorial-overview.html', 'tutorial-notes.html', 'tutorial-ai-chat-bot.html',
-                    'tutorial-library.html', 'tutorial-music.html', 'tutorial-study.html',
-                    'tutorial-planner.html', 'tutorial-analytics.html', 'tutorial-syllabus.html',
-                    'tutorial-settings.html', 'tutorial.html'
+                    'tutorial-overview', 'tutorial-notes', 'tutorial-ai-chat-bot',
+                    'tutorial-library', 'tutorial-music', 'tutorial-study',
+                    'tutorial-planner', 'tutorial-analytics', 'tutorial-syllabus',
+                    'tutorial-settings', 'tutorial'
                 ];
                 const isTutorialPage = tutorialPages.includes(currentPage);
 
@@ -123,12 +123,12 @@ function highlightSidebarLink(overridePage) {
     currentPage = currentPage.split('#')[0].split('?')[0];
 
     const tutorialPages = [
-        'tutorial-overview.html', 'tutorial-notes.html', 'tutorial-ai-chat-bot.html',
-        'tutorial-library.html', 'tutorial-music.html', 'tutorial-study.html',
-        'tutorial-planner.html', 'tutorial-analytics.html', 'tutorial-syllabus.html',
-        'tutorial-settings.html', 'tutorial.html'
+        'tutorial-overview', 'tutorial-notes', 'tutorial-ai-chat-bot',
+        'tutorial-library', 'tutorial-music', 'tutorial-study',
+        'tutorial-planner', 'tutorial-analytics', 'tutorial-syllabus',
+        'tutorial-settings', 'tutorial'
     ];
-    const isTutorialPage = tutorialPages.includes(currentPage);
+    const isTutorialPage = tutorialPages.includes(currentPage.replace('.html', ''));
 
     sidebarLinks.forEach(link => {
         const linkHref = link.getAttribute('href');
@@ -169,8 +169,9 @@ document.addEventListener('click', async (e) => {
     const href = a.getAttribute('href');
     // Only hijack simple local relative .html links
     if (href && !href.startsWith('http') && !href.startsWith('mailto') && !href.startsWith('#') && href.endsWith('.html')) {
-        // Bypass SPA for profile page to ensure it loads its unique script properly
-        if (href.includes('profile.html') || window.location.pathname.includes('profile.html')) {
+        // Bypass SPA for profile page to ensure it loads its unique script properly.
+        // Handles both profile.html and extension-less /profile URLs.
+        if (href.includes('profile.html') || window.location.pathname.replace('.html', '').endsWith('/profile')) {
             return;
         }
         e.preventDefault();
