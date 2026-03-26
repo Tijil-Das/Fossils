@@ -243,7 +243,7 @@ img {
 }
 
 .btn-large {
-    padding: 0.875rem 2rem;
+    padding: 0.875rem 3rem; /* Increased horizontal padding for wider pill */
     font-size: 1.125rem;
 }
 
@@ -2681,6 +2681,12 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
         padding: 0.8rem 1rem !important;
     }
 
+    /* Hero button specific reinforcements for wider pills */
+    .hero-cta .btn {
+        max-width: 360px !important;
+        padding: 0.8rem 2.5rem !important;
+    }
+
     body {
         padding-bottom: 52px !important; /* Space for the bottom bar */
         padding-left: 0 !important;
@@ -2743,6 +2749,30 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
         justify-content: center !important;
         width: 100% !important;
         gap: 0.75rem !important;
+    }
+
+    /* Contact Page - Feedback Form Refinements */
+    .fb-form {
+        padding: 28px 18px !important; /* Tighter padding to give fields more room */
+        width: 100% !important;
+        max-width: 100% !important;
+        border-radius: 16px !important;
+    }
+
+    .fb-form input[type="text"],
+    .fb-form textarea {
+        width: 100% !important;
+        padding: 12px 14px !important; /* Slightly tighter padding for better fit */
+    }
+
+    .fb-tabs {
+        justify-content: center !important;
+        gap: 10px !important;
+    }
+
+    .fb-tab {
+        padding: 8px 16px !important; /* Increased pill size as requested */
+        font-size: 12.5px !important; /* Slightly more font size */
     }
 
     .sidebar {
