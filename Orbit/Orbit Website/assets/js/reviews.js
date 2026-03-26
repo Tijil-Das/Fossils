@@ -733,53 +733,40 @@ if (isReviewsPage) {
     initStarPicker();
     initCharacterCounters();
 
-    // Detect if this is an OAuth redirect (Supabase places tokens in the URL hash or ?code= param).
-    // For OAuth redirects we MUST wait for INITIAL_SESSION — Supabase is still asynchronously
-    // parsing the tokens and getSession() would return null until that completes.
-    // For a normal manual reload the session is already in localStorage and getSession() is instant.
-    const isOAuthRedirect =
-      window.location.hash.includes('access_token') ||
-      window.location.hash.includes('error_description') ||
-      window.location.search.includes('code=');
+    // Just strictly listen to INITIAL_SESSION.
+    // OAuth redirects from Google will load the page, parse tokens, and fire INITIAL_SESSION.
+    // Hard reloads (F5) will load the page, read localStorage, and fire INITIAL_SESSION.
+    // We update the UI directly. We DO NOT programmatically reload the page on SIGNED_IN,
+    // because that causes catastrophic infinite reload loops.
+    let isInitialized = false;
 
-    if (isOAuthRedirect) {
-      // ── OAuth path: wait for INITIAL_SESSION ──────────────────────────────
-      sb.auth.onAuthStateChange(async (event, session) => {
-        if (event === 'INITIAL_SESSION') {
-          currentUser = session?.user || null;
-          renderAuthBar();
-          renderNavbarProfile();
-          await loadReviews();
-          await loadDownloadCount();
-        } else if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
-          window.location.href = window.location.pathname + window.location.search;
-        }
-      });
-    } else {
-      // ── Normal reload path: getSession() reads from localStorage (instant) ──
-      (async () => {
-        const { data: { session } } = await sb.auth.getSession();
+    sb.auth.onAuthStateChange(async (event, session) => {
+      // Both INITIAL_SESSION and an early SIGNED_IN can act as our initialization trigger
+      if (!isInitialized && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) {
+        isInitialized = true;
         currentUser = session?.user || null;
         renderAuthBar();
         renderNavbarProfile();
         await loadReviews();
         await loadDownloadCount();
-
-        // After initial load, watch for genuine user-triggered sign-in/sign-out.
-        sb.auth.onAuthStateChange((event) => {
-          if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
-            window.location.href = window.location.pathname + window.location.search;
-          }
-        });
-      })();
-    }
+      } else if (isInitialized && (event === 'SIGNED_IN' || event === 'SIGNED_OUT')) {
+        // Genuine state change mid-session (e.g. user clicks Log Out in another tab)
+        // Refresh the local UI state dynamically instead of forcing a page reload
+        currentUser = session?.user || null;
+        renderAuthBar();
+        renderNavbarProfile();
+        if (event === 'SIGNED_OUT') {
+           // Quickly clear the reviews list of edit/delete buttons
+           loadReviews(); 
+        }
+      }
+    });
   }
 
   init();
 
 } else {
-  // On all other pages, only update the navbar profile when auth resolves.
-  // Do NOT reload – that causes infinite reload loops on non-reviews pages.
+  // On all other pages, only update the navbar profile dynamically.
   sb.auth.onAuthStateChange((event, session) => {
     if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
       currentUser = session?.user || null;
