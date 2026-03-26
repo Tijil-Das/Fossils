@@ -736,7 +736,10 @@ if (dlBtn) {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 function isOnReviewsPage() {
-  return window.location.pathname.split('/').pop().split('?')[0] === 'user-opinion.html';
+  // Cloudflare Pages strips the .html extension on hard reload,
+  // so we must check for both 'user-opinion.html' and 'user-opinion'.
+  const page = window.location.pathname.split('/').pop().split('?')[0];
+  return page === 'user-opinion.html' || page === 'user-opinion';
 }
 
 // ── 1. Reviews page initialization ───────────────────────────────────────────
