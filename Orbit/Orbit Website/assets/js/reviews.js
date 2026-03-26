@@ -166,16 +166,18 @@ async function loadReviews() {
   const skel = document.getElementById('reviewsSkeleton');
   if (!grid || !skel) return;
 
-  // Hard 10-second timeout — the skeleton can NEVER stay visible forever.
+  // Hard 30-second timeout — the skeleton can NEVER stay visible forever.
   let data, error;
   try {
     const result = await Promise.race([
       sb.from('reviews').select('*').order('created_at', { ascending: false }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000))
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 30000))
     ]);
     data = result.data;
     error = result.error;
   } catch (err) {
+    const sidebar = document.getElementById('reviewsSidebar');
+    if (sidebar) sidebar.style.display = 'none';
     skel.style.display = 'none';
     grid.style.display = 'grid';
     grid.innerHTML = `<div class="reviews-empty"><div class="empty-icon">⚠️</div><p>${
@@ -190,8 +192,15 @@ async function loadReviews() {
   grid.style.display = 'grid';
 
   if (error || !data) {
+    const sidebar = document.getElementById('reviewsSidebar');
+    if (sidebar) sidebar.style.display = 'none';
     grid.innerHTML = `<div class="reviews-empty"><div class="empty-icon">⚠️</div><p>Could not load reviews. Please try again later.</p></div>`;
     return;
+  }
+
+  if (data.length === 0) {
+    const sidebar = document.getElementById('reviewsSidebar');
+    if (sidebar) sidebar.style.display = 'none';
   }
 
   allReviews = data;
