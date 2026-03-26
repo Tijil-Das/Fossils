@@ -184,11 +184,15 @@ document.addEventListener('click', async (e) => {
 });
 
 window.addEventListener('popstate', () => {
-    // Don't fire navigateTo on a hard reload — only on back/forward browser navigation.
-    const navType = performance.getEntriesByType('navigation')[0]?.type;
-    if (navType === 'reload') return;
+    // Block navigateTo on hard reload using BOTH modern and legacy Performance APIs.
+    // Some browsers don't populate getEntriesByType at the time popstate fires,
+    // so we fall back to the legacy performance.navigation.type (1 = reload).
+    const modernType = performance.getEntriesByType('navigation')[0]?.type;
+    const legacyType = performance.navigation?.type; // 0=navigate, 1=reload, 2=back_forward
+    if (modernType === 'reload' || legacyType === 1) return;
     navigateTo(window.location.pathname.split('/').pop() || 'index.html', false);
 });
+
 
 async function navigateTo(url, push = true) {
     try {

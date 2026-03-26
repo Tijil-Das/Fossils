@@ -166,20 +166,31 @@ async function loadReviews() {
   const skel = document.getElementById('reviewsSkeleton');
   if (!grid || !skel) return;
 
-  const { data, error } = await sb
-    .from('reviews')
-    .select('*')
-    .order('created_at', { ascending: false });
+  // Hard 10-second timeout — the skeleton can NEVER stay visible forever.
+  let data, error;
+  try {
+    const result = await Promise.race([
+      sb.from('reviews').select('*').order('created_at', { ascending: false }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000))
+    ]);
+    data = result.data;
+    error = result.error;
+  } catch (err) {
+    skel.style.display = 'none';
+    grid.style.display = 'grid';
+    grid.innerHTML = `<div class="reviews-empty"><div class="empty-icon">⚠️</div><p>${
+      err.message === 'timeout'
+        ? 'Reviews are taking too long to load. Please refresh the page.'
+        : 'Could not connect. Please check your connection and refresh.'
+    }</p></div>`;
+    return;
+  }
 
   skel.style.display = 'none';
   grid.style.display = 'grid';
 
   if (error || !data) {
-    document.getElementById('reviewsGrid').innerHTML = `
-      <div class="reviews-empty">
-        <div class="empty-icon">⚠️</div>
-        <p>Could not load reviews. Please try again later.</p>
-      </div>`;
+    grid.innerHTML = `<div class="reviews-empty"><div class="empty-icon">⚠️</div><p>Could not load reviews. Please try again later.</p></div>`;
     return;
   }
 
@@ -724,49 +735,40 @@ if (dlBtn) {
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
-// Architecture: two completely separate, independent concerns.
-//
-//  1. window.initReviewsPage()  — Reviews page initialization.
-//     Uses getSession() directly. This is instant for cached sessions (reads
-//     localStorage), requires NO auth events, and works on BOTH:
-//       a) Hard F5 reload  – called automatically by the `if` block below.
-//       b) SPA navigation  – called by navigateTo() in main.js.
-//
-//  2. sb.auth.onAuthStateChange()  — Navbar profile only.
-//     Keeps the avatar/login button up-to-date on every page.
-//     Does NOT touch the reviews list at all.
-
 function isOnReviewsPage() {
   return window.location.pathname.split('/').pop().split('?')[0] === 'user-opinion.html';
 }
 
 // ── 1. Reviews page initialization ───────────────────────────────────────────
 window.initReviewsPage = async function () {
-  // getSession() reads the session from localStorage — no network, no events needed.
-  const { data: { session } } = await sb.auth.getSession();
-  currentUser = session?.user || null;
-
-  // Update navbar with current auth state
-  renderNavbarProfile();
-
-  // Initialize UI components
   initStarPicker();
   initCharacterCounters();
-  renderAuthBar();
 
-  // Load data
+  // getSession() with a 5-second timeout — never hangs the page.
+  let session = null;
+  try {
+    const result = await Promise.race([
+      sb.auth.getSession(),
+      new Promise(resolve => setTimeout(() => resolve({ data: { session: null } }), 5000))
+    ]);
+    session = result?.data?.session ?? null;
+  } catch {
+    session = null;
+  }
+
+  currentUser = session?.user || null;
+  renderNavbarProfile();
+  renderAuthBar();
   await loadReviews();
-  await loadDownloadCount();
+  await loadDownloadCount().catch(() => {});
 };
 
-// Auto-trigger on hard load (F5, direct URL) when already on user-opinion.html
+// Auto-trigger on hard load (F5, direct URL, right-click → reload)
 if (isOnReviewsPage()) {
   window.initReviewsPage();
 }
 
 // ── 2. Navbar sync — all pages ────────────────────────────────────────────────
-// This ONLY keeps the profile avatar/login button in sync.
-// It does NOT call loadReviews() or any reviews-page logic.
 sb.auth.onAuthStateChange((event, session) => {
   if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
     currentUser = session?.user || null;
