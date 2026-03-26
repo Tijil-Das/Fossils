@@ -534,7 +534,7 @@ body {
 
 @media (min-width: 1024px) {
     body.sidebar-open {
-        padding-left: 210px;
+        padding-left: 205px;
     }
 }
 
@@ -547,14 +547,24 @@ body {
     top: 56px;
     left: 0;
     bottom: 0;
-    width: 210px;
-    background: var(--bg-surface);
-    border-right: 1px solid var(--border-color);
+    width: 205px;
+    background: rgba(18, 18, 18, 0.75);
+    backdrop-filter: blur(15px);
+    -webkit-backdrop-filter: blur(15px);
+    border-right: 1px solid rgba(255, 255, 255, 0.15);
     z-index: 901;
     transform: translateX(-100%);
     transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
     display: flex;
     flex-direction: column;
+}
+
+.sidebar-separator {
+    height: 1px;
+    background: var(--border-color);
+    margin: 0.5rem 1rem 1rem 1rem;
+    opacity: 0.4;
+    list-style: none;
 }
 
 body.sidebar-open .sidebar {
@@ -576,15 +586,30 @@ body.sidebar-open .sidebar {
 }
 
 .sidebar-nav ul li a {
-    display: block;
-    margin: 0 0.75rem 0.25rem 0.75rem;
-    padding: 0.625rem 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    white-space: nowrap;
+    margin: 0 0.4rem 0.5rem 0.4rem;
+    padding: 0.75rem 0.625rem;
     color: var(--text-secondary);
-    font-size: 1.125rem;
+    font-size: 1.0625rem;
     font-weight: 500;
     transition: color 0.3s, background 0.3s, border-left-color 0.3s;
     border-left: 4px solid transparent;
     border-radius: 9999px;
+}
+
+.sidebar-icon {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+}
+
+.sidebar-icon-large {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
 }
 
 .sidebar-nav ul li a:hover {
