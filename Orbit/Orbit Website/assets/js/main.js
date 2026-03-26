@@ -254,13 +254,9 @@ async function navigateTo(url, push = true) {
             }
 
             // Re-init reviews if navigating to the reviews page via SPA.
-            // reviews.js already has auth state from the current session, so we
-            // can safely call these directly without waiting for auth events.
+            // window.initReviewsPage() handles auth + all UI init in one call.
             if (pageName === 'user-opinion.html') {
-                if (typeof initStarPicker === 'function') initStarPicker();
-                if (typeof initCharacterCounters === 'function') initCharacterCounters();
-                if (typeof renderAuthBar === 'function') renderAuthBar();
-                if (typeof loadReviews === 'function') loadReviews();
+                if (typeof window.initReviewsPage === 'function') window.initReviewsPage();
             }
 
             // Re-attach smooth scroll for anchor links in new content

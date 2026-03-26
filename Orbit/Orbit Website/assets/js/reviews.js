@@ -724,43 +724,53 @@ if (dlBtn) {
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
-// reviews.js is loaded on EVERY page (for navbar profile rendering).
-// The page check must happen lazily inside the auth callback — NOT at module
-// parse time — because a hard reload (F5) on user-opinion.html can have the
-// URL settled correctly only by the time async callbacks fire.
+// Architecture: two completely separate, independent concerns.
+//
+//  1. window.initReviewsPage()  — Reviews page initialization.
+//     Uses getSession() directly. This is instant for cached sessions (reads
+//     localStorage), requires NO auth events, and works on BOTH:
+//       a) Hard F5 reload  – called automatically by the `if` block below.
+//       b) SPA navigation  – called by navigateTo() in main.js.
+//
+//  2. sb.auth.onAuthStateChange()  — Navbar profile only.
+//     Keeps the avatar/login button up-to-date on every page.
+//     Does NOT touch the reviews list at all.
 
 function isOnReviewsPage() {
   return window.location.pathname.split('/').pop().split('?')[0] === 'user-opinion.html';
 }
 
-let reviewsInitialized = false;
+// ── 1. Reviews page initialization ───────────────────────────────────────────
+window.initReviewsPage = async function () {
+  // getSession() reads the session from localStorage — no network, no events needed.
+  const { data: { session } } = await sb.auth.getSession();
+  currentUser = session?.user || null;
 
-sb.auth.onAuthStateChange(async (event, session) => {
-  const onReviewsPage = isOnReviewsPage();
+  // Update navbar with current auth state
+  renderNavbarProfile();
 
-  if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN') {
+  // Initialize UI components
+  initStarPicker();
+  initCharacterCounters();
+  renderAuthBar();
+
+  // Load data
+  await loadReviews();
+  await loadDownloadCount();
+};
+
+// Auto-trigger on hard load (F5, direct URL) when already on user-opinion.html
+if (isOnReviewsPage()) {
+  window.initReviewsPage();
+}
+
+// ── 2. Navbar sync — all pages ────────────────────────────────────────────────
+// This ONLY keeps the profile avatar/login button in sync.
+// It does NOT call loadReviews() or any reviews-page logic.
+sb.auth.onAuthStateChange((event, session) => {
+  if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
     currentUser = session?.user || null;
     renderNavbarProfile();
-
-    if (onReviewsPage && !reviewsInitialized) {
-      reviewsInitialized = true;
-      initStarPicker();
-      initCharacterCounters();
-      renderAuthBar();
-      await loadReviews();
-      await loadDownloadCount();
-    } else if (onReviewsPage && reviewsInitialized) {
-      // Mid-session sign-in (e.g. OAuth redirect landed back on reviews page)
-      renderAuthBar();
-      await loadReviews();
-    }
-
-  } else if (event === 'SIGNED_OUT') {
-    currentUser = null;
-    renderNavbarProfile();
-    if (onReviewsPage) {
-      renderAuthBar();
-      loadReviews();
-    }
   }
 });
+
