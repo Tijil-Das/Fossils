@@ -184,6 +184,9 @@ document.addEventListener('click', async (e) => {
 });
 
 window.addEventListener('popstate', () => {
+    // Don't fire navigateTo on a hard reload — only on back/forward browser navigation.
+    const navType = performance.getEntriesByType('navigation')[0]?.type;
+    if (navType === 'reload') return;
     navigateTo(window.location.pathname.split('/').pop() || 'index.html', false);
 });
 
@@ -250,12 +253,14 @@ async function navigateTo(url, push = true) {
                 initContactForm();
             }
 
-            // Re-init reviews if needed
-            if (pageName === 'user-opinion.html' && typeof loadReviews === 'function') {
+            // Re-init reviews if navigating to the reviews page via SPA.
+            // reviews.js already has auth state from the current session, so we
+            // can safely call these directly without waiting for auth events.
+            if (pageName === 'user-opinion.html') {
                 if (typeof initStarPicker === 'function') initStarPicker();
+                if (typeof initCharacterCounters === 'function') initCharacterCounters();
                 if (typeof renderAuthBar === 'function') renderAuthBar();
                 if (typeof loadReviews === 'function') loadReviews();
-                if (typeof initCharacterCounters === 'function') initCharacterCounters();
             }
 
             // Re-attach smooth scroll for anchor links in new content
