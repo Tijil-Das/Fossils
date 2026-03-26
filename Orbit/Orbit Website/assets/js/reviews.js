@@ -192,15 +192,16 @@ async function loadReviews() {
   grid.style.display = 'grid';
 
   if (error || !data) {
-    const sidebar = document.getElementById('reviewsSidebar');
-    if (sidebar) sidebar.style.display = 'none';
     grid.innerHTML = `<div class="reviews-empty"><div class="empty-icon">⚠️</div><p>Could not load reviews. Please try again later.</p></div>`;
     return;
   }
 
-  if (data.length === 0) {
+  // Only show the filter sidebar if there are 2 or more reviews
+  if (data.length >= 2) {
     const sidebar = document.getElementById('reviewsSidebar');
-    if (sidebar) sidebar.style.display = 'none';
+    if (sidebar) sidebar.style.display = 'block';
+  } else if (data.length === 0) {
+    grid.innerHTML = `<div class="reviews-empty"><p>No reviews yet. Be the first!</p></div>`;
   }
 
   allReviews = data;
