@@ -222,7 +222,7 @@ img {
     display: flex;
     gap: 2rem;
     justify-content: center;
-    align-items: center; /* Ensure horizontal alignment when stacked */
+    align-items: stretch; /* Stretches both pills to be the same height */
     flex-wrap: wrap;
 }
 
@@ -333,7 +333,7 @@ img {
 
 /* ===== FEATURES SECTION ===== */
 .features {
-    padding: 8rem 0;
+    padding: 8rem 0 0; /* Removed bottom padding */
     background: var(--bg-primary);
 }
 
@@ -404,7 +404,7 @@ img {
 
 /* ===== WHY ORBIT SECTION ===== */
 .why-orbit {
-    padding: 8rem 0;
+    padding: 1.5rem 0 8rem; /* Drastically reduced space above */
     background: linear-gradient(180deg, var(--bg-primary) 0%, var(--bg-surface) 100%);
 }
 
@@ -714,6 +714,13 @@ body.sidebar-open .sidebar-nav ul li a {
     width: 28px;
     height: 28px;
     flex-shrink: 0;
+}
+
+/* Specifically enlarge the privacy icon as requested */
+.sidebar-nav ul li a[href="privacy.html"] svg,
+.sidebar-nav ul li a[href*="privacy.html"] svg {
+    width: 26px !important;
+    height: 26px !important;
 }
 
 .sidebar-nav ul li a:hover {
@@ -2773,6 +2780,14 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
     .fb-tab {
         padding: 8px 16px !important; /* Increased pill size as requested */
         font-size: 12.5px !important; /* Slightly more font size */
+    }
+
+    .why-orbit {
+        padding-top: 35px !important; /* Adjusted for a bit more space on mobile */
+    }
+
+    .features {
+        padding-bottom: 20px !important; /* Added back a bit of bottom space */
     }
 
     .sidebar {
