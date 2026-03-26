@@ -1140,8 +1140,7 @@ body.tutorial-collapsed #tutorial-submenu {
     top: calc(100% + 10px);
     right: 0;
     width: 200px;
-    background: rgba(18, 18, 18, 0.95);
-    backdrop-filter: blur(10px);
+    background: #111111;
     border: 1px solid var(--border-color);
     border-radius: 12px;
     padding: 8px 0;
