@@ -725,52 +725,42 @@ if (dlBtn) {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 // reviews.js is loaded on EVERY page (for navbar profile rendering).
-// Only run the full reviews-page init when we're actually on user-opinion.html.
-const isReviewsPage = window.location.pathname.split('/').pop().replace(/\?.*$/, '') === 'user-opinion.html';
+// The page check must happen lazily inside the auth callback — NOT at module
+// parse time — because a hard reload (F5) on user-opinion.html can have the
+// URL settled correctly only by the time async callbacks fire.
 
-if (isReviewsPage) {
-  function init() {
-    initStarPicker();
-    initCharacterCounters();
-
-    // Just strictly listen to INITIAL_SESSION.
-    // OAuth redirects from Google will load the page, parse tokens, and fire INITIAL_SESSION.
-    // Hard reloads (F5) will load the page, read localStorage, and fire INITIAL_SESSION.
-    // We update the UI directly. We DO NOT programmatically reload the page on SIGNED_IN,
-    // because that causes catastrophic infinite reload loops.
-    let isInitialized = false;
-
-    sb.auth.onAuthStateChange(async (event, session) => {
-      // Both INITIAL_SESSION and an early SIGNED_IN can act as our initialization trigger
-      if (!isInitialized && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) {
-        isInitialized = true;
-        currentUser = session?.user || null;
-        renderAuthBar();
-        renderNavbarProfile();
-        await loadReviews();
-        await loadDownloadCount();
-      } else if (isInitialized && (event === 'SIGNED_IN' || event === 'SIGNED_OUT')) {
-        // Genuine state change mid-session (e.g. user clicks Log Out in another tab)
-        // Refresh the local UI state dynamically instead of forcing a page reload
-        currentUser = session?.user || null;
-        renderAuthBar();
-        renderNavbarProfile();
-        if (event === 'SIGNED_OUT') {
-           // Quickly clear the reviews list of edit/delete buttons
-           loadReviews(); 
-        }
-      }
-    });
-  }
-
-  init();
-
-} else {
-  // On all other pages, only update the navbar profile dynamically.
-  sb.auth.onAuthStateChange((event, session) => {
-    if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
-      currentUser = session?.user || null;
-      renderNavbarProfile();
-    }
-  });
+function isOnReviewsPage() {
+  return window.location.pathname.split('/').pop().split('?')[0] === 'user-opinion.html';
 }
+
+let reviewsInitialized = false;
+
+sb.auth.onAuthStateChange(async (event, session) => {
+  const onReviewsPage = isOnReviewsPage();
+
+  if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN') {
+    currentUser = session?.user || null;
+    renderNavbarProfile();
+
+    if (onReviewsPage && !reviewsInitialized) {
+      reviewsInitialized = true;
+      initStarPicker();
+      initCharacterCounters();
+      renderAuthBar();
+      await loadReviews();
+      await loadDownloadCount();
+    } else if (onReviewsPage && reviewsInitialized) {
+      // Mid-session sign-in (e.g. OAuth redirect landed back on reviews page)
+      renderAuthBar();
+      await loadReviews();
+    }
+
+  } else if (event === 'SIGNED_OUT') {
+    currentUser = null;
+    renderNavbarProfile();
+    if (onReviewsPage) {
+      renderAuthBar();
+      loadReviews();
+    }
+  }
+});
