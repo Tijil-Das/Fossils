@@ -191,6 +191,9 @@ img {
     z-index: 1;
     text-align: center;
     max-width: 900px;
+    display: flex;
+    flex-direction: column;
+    align-items: center; /* Force centering of all children including CTA */
 }
 
 .hero-title {
@@ -219,6 +222,7 @@ img {
     display: flex;
     gap: 2rem;
     justify-content: center;
+    align-items: center; /* Ensure horizontal alignment when stacked */
     flex-wrap: wrap;
 }
 
@@ -792,6 +796,7 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
     .hero-cta {
         flex-direction: column;
+        align-items: center; /* Force center in column mode */
     }
 
     .btn {
@@ -2704,21 +2709,40 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
     /* Lower button specific refinements */
     #download #downloadBtn {
-        padding: 1.2rem 3.2rem !important; /* Bigger pill width */
-        min-width: 330px !important;
+        padding: 1.25rem 1rem !important;
+        width: 100% !important;
+        max-width: none !important; /* Allow it to be as wide as needed */
+        min-width: 0 !important;
     }
     #download #downloadBtn .btn-text {
-        font-size: 1.22rem !important; /* Reduced a bit from 1.35rem */
+        font-size: 1.05rem !important; /* Reduced to fit in one line */
         line-height: 1.1 !important;
+        white-space: nowrap !important;
     }
     #download #downloadBtn .file-size {
+        font-size: 0.65rem !important; /* Reduced to fit in one line */
         margin-top: -3px !important; /* Tighten up spacing */
+        white-space: nowrap !important;
+        opacity: 0.8 !important;
     }
 
     /* Keep header centered if desired, or matching card alignment */
     .reviews-header {
         text-align: left !important;
         margin-bottom: 32px !important;
+    }
+
+    .review-footer {
+        flex-direction: column !important;
+        align-items: center !important;
+        gap: 1.25rem !important;
+    }
+
+    .review-own-actions {
+        display: flex !important;
+        justify-content: center !important;
+        width: 100% !important;
+        gap: 0.75rem !important;
     }
 
     .sidebar {
