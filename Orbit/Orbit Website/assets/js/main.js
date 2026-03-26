@@ -270,8 +270,15 @@ async function navigateTo(url, push = true) {
                 if (typeof window.initReviewsPage === 'function') window.initReviewsPage();
             }
 
-            // Refresh scroll animations for new content
-            refreshScrollObserver();
+            // After SPA navigation, immediately make all .fade-up elements visible.
+            // Using IntersectionObserver after a DOM swap is unreliable because
+            // the observer can check intersection before the browser has completed
+            // layout, causing it to silently miss elements. A direct class assignment
+            // is the only guaranteed fix. The scroll animation is still preserved
+            // on hard-loads where the timing is deterministic.
+            document.querySelectorAll('.fade-up').forEach(el => {
+                el.classList.add('visible');
+            });
 
             // Re-attach smooth scroll for anchor links in new content
             currentContent.querySelectorAll('a[href^="#"]').forEach(anchor => {
