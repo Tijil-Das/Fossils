@@ -4,28 +4,34 @@ if ('scrollRestoration' in history) {
 }
 
 // Smooth scroll reveal on scroll
+const scrollObserver = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+        if (entry.isIntersecting) {
+            entry.target.classList.add('visible');
+            scrollObserver.unobserve(entry.target);
+        }
+    });
+}, {
+    threshold: 0.1,
+    rootMargin: '0px 0px -100px 0px'
+});
+
+/**
+ * Re-scans the DOM for any .fade-up elements that aren't yet visible
+ * and attaches the IntersectionObserver to them. Useful for SPA navigation.
+ */
+function refreshScrollObserver() {
+    document.querySelectorAll('.fade-up:not(.visible)').forEach(el => {
+        scrollObserver.observe(el);
+    });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     // Scroll to top immediately on DOM load to prevent jumping
     window.scrollTo(0, 0);
     
-    // Intersection Observer for fade-up animations
-    const observerOptions = {
-        threshold: 0.1,
-        rootMargin: '0px 0px -100px 0px'
-    };
-
-    const observer = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
-            if (entry.isIntersecting) {
-                entry.target.classList.add('visible');
-            }
-        });
-    }, observerOptions);
-
-    // Observe all fade-up elements
-    document.querySelectorAll('.fade-up').forEach(el => {
-        observer.observe(el);
-    });
+    // Initialize scroll animations
+    refreshScrollObserver();
 
     // Smooth scroll for anchor links
     document.querySelectorAll('a[href^="#"]').forEach(anchor => {
@@ -263,6 +269,9 @@ async function navigateTo(url, push = true) {
             if (pageName === 'user-opinion.html') {
                 if (typeof window.initReviewsPage === 'function') window.initReviewsPage();
             }
+
+            // Refresh scroll animations for new content
+            refreshScrollObserver();
 
             // Re-attach smooth scroll for anchor links in new content
             currentContent.querySelectorAll('a[href^="#"]').forEach(anchor => {
