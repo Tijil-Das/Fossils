@@ -2338,7 +2338,7 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
     @media (max-width: 629px) {
       .contact-page {
-        padding: 10rem 1.25rem 4rem !important;
+        padding: 12rem 1.25rem 4rem !important;
       }
       .contact-page h1 {
         font-size: 1.85rem !important;
@@ -2875,7 +2875,7 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
     /* Keep header centered if desired, or matching card alignment */
     .reviews-header {
-        text-align: left !important;
+        text-align: center !important;
         margin-bottom: 32px !important;
     }
 
