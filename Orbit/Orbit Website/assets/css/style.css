@@ -150,31 +150,49 @@ img {
 
 @media (max-width: 629px) {
     .navbar .container {
-        padding: 0 !important; /* Zero padding — elements touch the screen edges */
+        padding: 0 15px !important; /* Added breathing room from left and right edges */
     }
     .nav-brand {
-        padding-left: 4px !important; /* Minimal left nudge for the logo */
+        padding-left: 0 !important;
     }
     .nav-links {
-        gap: 5px !important; /* Decreased from 8px for tighter fit */
-        padding-right: 4px !important; /* Minimal right nudge for the action pills */
+        gap: 8px !important; /* Increased from 5px for better button definition */
+        padding-right: 0 !important;
     }
     .nav-links li:nth-child(1),
-    .nav-links li:has(a[href="#why-orbit"]) {
-        display: none !important; /* Hide 'Home'/'Features' and 'Why Orbit' */
+    .nav-links li:has(a[href*="why-orbit"]) {
+        display: none !important;
     }
+}
+
+/* Tiered Navbar Refinements for Tablet/Compact */
+@media (min-width: 630px) and (max-width: 771px) {
+    .nav-links li:has(a[href*="why-orbit"]) {
+        display: none !important;
+    }
+    .nav-links {
+        gap: 1.25rem !important; /* Unified equal spacing for all three buttons */
+    }
+}
+
+@media (min-width: 772px) and (max-width: 934px) {
+    .nav-links {
+        gap: 1.75rem !important;
+    }
+}
+@media (max-width: 629px) {
     .nav-links li:has(a[href*="download"]),
     .nav-links li.nav-profile-container {
         display: block !important; /* Force action buttons to be visible */
     }
     .brand-container {
-        gap: 4px !important;
+        gap: 6px !important;
     }
     .logo {
-        font-size: 1.35rem !important;
+        font-size: 1.5rem !important;
     }
     .brand-logo-img {
-        height: 30px !important;
+        height: 34px !important;
     }
 }
 
