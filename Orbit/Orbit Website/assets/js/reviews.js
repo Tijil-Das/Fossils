@@ -1,6 +1,21 @@
 // ── Supabase client ───────────────────────────────────────────────────────────
 // Using global window.sb initialized in supabase.js
 
+// ── Page-loader ownership ─────────────────────────────────────────────────────
+// Signal to supabase.js that THIS page will dismiss the loader itself (after
+// reviews data has been fetched and rendered), NOT automatically on sbReady.
+const _rjs_t0 = performance.now();
+console.log('[Orbit reviews] reviews.js executing at', _rjs_t0.toFixed(1) + 'ms');
+// Only claim loader on the actual reviews page. Check URL at parse-time.
+(function() {
+    const pg = window.location.pathname.split('/').pop().split('?')[0];
+    if (pg === 'user-opinion.html' || pg === 'user-opinion') {
+        window.__pageOwnsLoader = true;
+        console.log('[Orbit reviews] __pageOwnsLoader = true (reviews page)');
+    }
+})();
+
+
 // ── State ─────────────────────────────────────────────────────────────────────
 let selectedRating = 0;
 let isEditing = false;
@@ -759,6 +774,7 @@ window.initReviewsPage = async function () {
   reviewsPageAlreadyInit = true;
   initStarPicker();
   initCharacterCounters();
+  console.log('[Orbit reviews] ④ initReviewsPage start at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
 
   // getSession() with a 5-second timeout — never hangs the page.
   let session = null;
@@ -768,6 +784,7 @@ window.initReviewsPage = async function () {
       new Promise(resolve => setTimeout(() => resolve({ data: { session: null } }), 5000))
     ]);
     session = result?.data?.session ?? null;
+    console.log('[Orbit reviews] ④ session fetched at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
   } catch {
     session = null;
   }
@@ -776,7 +793,10 @@ window.initReviewsPage = async function () {
   renderNavbarProfile();
   renderAuthBar();
   await loadReviews();
+  console.log('[Orbit reviews] ⑤ loadReviews complete at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
   await loadDownloadCount().catch(() => {});
+  console.log('[Orbit reviews] ⑥ all data loaded — dismissing loader at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
+  if (typeof window.dismissPageLoader === 'function') window.dismissPageLoader('reviews data ready');
 };
 
 // Auto-trigger on hard load (F5, direct URL, right-click → reload)
@@ -784,6 +804,7 @@ window.initReviewsPage = async function () {
 let reviewsPageAlreadyInit = false;
 
 window.sbReady.then(() => {
+  console.log('[Orbit reviews] ④ sbReady resolved at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
   if (isOnReviewsPage()) {
     window.initReviewsPage();
   }

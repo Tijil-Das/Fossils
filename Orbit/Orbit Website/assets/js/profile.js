@@ -1,6 +1,13 @@
 // ── Supabase ──────────────────────────────────────────────────────────────────
 // Initialized in supabase.js globally
 
+// ── Page-loader ownership ─────────────────────────────────────────────────────
+// Profile page owns the loader; supabase.js must NOT auto-dismiss it.
+// We dismiss after INITIAL_SESSION so the auth state is known first.
+const _pjs_t0 = performance.now();
+console.log('[Orbit profile] profile.js executing at', _pjs_t0.toFixed(1) + 'ms');
+window.__pageOwnsLoader = true;
+
 // ── State ─────────────────────────────────────────────────────────────────────
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -68,12 +75,15 @@ async function signOut() {
 // ── Load Profile ──────────────────────────────────────────────────────────────
 function loadProfile() {
   let initialised = false; // Guard: true after INITIAL_SESSION fires
+  console.log('[Orbit profile] ④ loadProfile called at', (performance.now() - _pjs_t0).toFixed(1) + 'ms');
 
   // Use onAuthStateChange with INITIAL_SESSION as the primary initializer
   sb.auth.onAuthStateChange(async (event, session) => {
     if (event === 'INITIAL_SESSION') {
       initialised = true;
       currentUser = session?.user || null;
+      console.log('[Orbit profile] ⑤ INITIAL_SESSION fired at', (performance.now() - _pjs_t0).toFixed(1) + 'ms',
+                  '| user:', currentUser ? currentUser.email : '(none)');
       
       const loadingEl = document.getElementById('profileLoading');
       if (loadingEl) loadingEl.style.display = 'none';
@@ -82,6 +92,7 @@ function loadProfile() {
         const notSignedInEl = document.getElementById('profileNotSignedIn');
         if (notSignedInEl) notSignedInEl.style.display = 'block';
         renderNavbarProfile();
+        if (typeof window.dismissPageLoader === 'function') window.dismissPageLoader('profile — no user');
         return;
       }
 
@@ -109,6 +120,8 @@ function loadProfile() {
   // Load data in parallel
       await Promise.all([loadMyReviews(), loadMyVotes()]);
       initProfileEventHandlers();
+      console.log('[Orbit profile] ⑥ profile data loaded — dismissing loader at', (performance.now() - _pjs_t0).toFixed(1) + 'ms');
+      if (typeof window.dismissPageLoader === 'function') window.dismissPageLoader('profile data ready');
       
     } else if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
       // Only react to state changes that happen AFTER initialisation
@@ -384,5 +397,8 @@ function initProfileEventHandlers() {
   });
 }
 
-// ── Init ──────────────────────────────────────────────────────────────────────
-window.sbReady.then(() => loadProfile());
+// ── Init ──────────────────────────────────────────────────────────────────────────────
+window.sbReady.then(() => {
+  console.log('[Orbit profile] ④ sbReady resolved at', (performance.now() - _pjs_t0).toFixed(1) + 'ms');
+  loadProfile();
+});
