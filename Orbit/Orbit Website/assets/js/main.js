@@ -1,7 +1,9 @@
-// Force scroll to top on hard reload
 if ('scrollRestoration' in history) {
     history.scrollRestoration = 'manual';
 }
+
+// Global Touch Detection
+document.body.classList.toggle('is-touch-device', navigator.maxTouchPoints > 0);
 
 // Smooth scroll reveal on scroll
 const scrollObserver = new IntersectionObserver((entries) => {
