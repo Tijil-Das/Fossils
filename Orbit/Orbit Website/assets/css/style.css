@@ -150,7 +150,7 @@ img {
 
 @media (max-width: 629px) {
     .navbar .container {
-        padding: 0 15px !important; /* Added breathing room from left and right edges */
+        padding: 0 10px !important; /* Move slightly closer to edges as requested */
     }
     .nav-brand {
         padding-left: 0 !important;
@@ -2338,10 +2338,15 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
     @media (max-width: 629px) {
       .contact-page {
-        padding: 12rem 1.25rem 4rem !important;
+        padding: 16rem 1.25rem 4rem !important;
       }
       .contact-page h1 {
         font-size: 1.85rem !important;
+        margin-top: 4rem !important; /* Extra push down to clear navbar */
+        text-align: center !important;
+      }
+      .contact-page p {
+        text-align: center !important;
       }
       .fb-form {
         padding: 24px 16px !important;
