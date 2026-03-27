@@ -123,14 +123,16 @@ img {
         padding-left: 4px !important; /* Minimal left nudge for the logo */
     }
     .nav-links {
-        gap: 8px !important;
+        gap: 5px !important; /* Decreased from 8px for tighter fit */
         padding-right: 4px !important; /* Minimal right nudge for the action pills */
     }
-    .nav-links li:nth-child(1) {
-        display: none !important; /* Hide 'Home' text link */
+    .nav-links li:nth-child(1),
+    .nav-links li:has(a[href="#why-orbit"]) {
+        display: none !important; /* Hide 'Home'/'Features' and 'Why Orbit' */
     }
-    .nav-links li:nth-child(2) {
-        display: block !important; /* Keep 'Download' pill visible */
+    .nav-links li:has(a[href*="download"]),
+    .nav-links li.nav-profile-container {
+        display: block !important; /* Force action buttons to be visible */
     }
     .brand-container {
         gap: 4px !important;
