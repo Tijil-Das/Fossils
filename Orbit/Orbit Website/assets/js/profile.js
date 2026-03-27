@@ -58,9 +58,12 @@ async function signOut() {
 
 // ── Load Profile ──────────────────────────────────────────────────────────────
 function loadProfile() {
+  let initialised = false; // Guard: true after INITIAL_SESSION fires
+
   // Use onAuthStateChange with INITIAL_SESSION as the primary initializer
   sb.auth.onAuthStateChange(async (event, session) => {
     if (event === 'INITIAL_SESSION') {
+      initialised = true;
       currentUser = session?.user || null;
       
       const loadingEl = document.getElementById('profileLoading');
@@ -99,10 +102,16 @@ function loadProfile() {
       initProfileEventHandlers();
       
     } else if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
-      // Genuine state change after load triggered explicitly by a user action
-      const currentId = currentUser?.id || null;
+      // Only react to state changes that happen AFTER initialisation
+      // (i.e. a real explicit sign-in or sign-out by the user).
+      // Supabase fires SIGNED_IN on every background token refresh — we must
+      // ignore those or we get an infinite reload loop.
+      if (!initialised) return;
+
       const newId = session?.user?.id || null;
-      if (currentId !== newId) {
+      const currentId = currentUser?.id || null;
+      // Only reload if the signed-in user actually changed
+      if (newId !== currentId) {
         window.location.href = window.location.pathname + window.location.search;
       }
     }

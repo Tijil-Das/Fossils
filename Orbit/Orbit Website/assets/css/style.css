@@ -117,19 +117,29 @@ img {
 
 @media (max-width: 480px) {
     .navbar .container {
-        padding: 0 0.4rem; /* Reduced padding to shift elements towards edges */
+        padding: 0; /* Zero padding — elements touch the screen edges */
     }
-    .nav-links li:nth-child(1) {
-        display: none; /* Hide 'Home' link */
-    }
-    .nav-links li:nth-child(2) {
-        display: block; /* Ensure 'Download' button is visible */
+    .nav-brand {
+        padding-left: 6px; /* Minimal left nudge for the logo */
     }
     .nav-links {
-        gap: 0.75rem; /* Tighter gap for mobile buttons */
+        gap: 8px;
+        padding-right: 6px; /* Minimal right nudge for the action pills */
+    }
+    .nav-links li:nth-child(1) {
+        display: none; /* Hide 'Home' text link */
+    }
+    .nav-links li:nth-child(2) {
+        display: block; /* Keep 'Download' pill visible */
     }
     .brand-container {
-        gap: 0.25rem; /* Tighter gap between logo and text */
+        gap: 4px;
+    }
+    .logo {
+        font-size: 1.35rem;
+    }
+    .brand-logo-img {
+        height: 30px;
     }
 }
 
