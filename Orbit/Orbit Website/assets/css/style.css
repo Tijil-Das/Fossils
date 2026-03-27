@@ -802,9 +802,9 @@ body:not(.sidebar-open) .bottom-toggle svg {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: clamp(36px, 8.5vh, 45px); /* More aggressive: fits all 8 icons @ 442px */
-    height: clamp(36px, 8.5vh, 45px);
-    margin: 0 auto clamp(2.5px, 0.7vh, 0.35rem) auto; /* Tighter spacing for short screens */
+    width: clamp(36px, calc(9.47vh - 5.87px), 45px); /* Linear shrink between 537px and 442px */
+    height: clamp(36px, calc(9.47vh - 5.87px), 45px);
+    margin: 0 auto clamp(2.5px, calc(3.26vh - 11.91px), 0.35rem) auto; /* Linear shrink between 537px and 442px */
     padding: 0;
     color: var(--text-secondary);
     font-size: 0;
@@ -875,8 +875,8 @@ body:not(.sidebar-open) .bottom-toggle svg {
         gap: 0.625rem;
         width: auto;
         height: auto;
-        min-height: clamp(36px, 8.5vh, 45px);
-        margin: 0 0.4rem clamp(2.5px, 0.7vh, 0.35rem) 0.4rem;
+        min-height: clamp(36px, calc(9.47vh - 5.87px), 45px);
+        margin: 0 0.4rem clamp(2.5px, calc(3.26vh - 11.91px), 0.35rem) 0.4rem;
         padding: 0.55rem 0.625rem;
         font-size: 1.0625rem;
         white-space: nowrap;
