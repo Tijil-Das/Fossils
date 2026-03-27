@@ -835,31 +835,34 @@ body:not(.sidebar-open) .bottom-toggle svg {
 
 
 
-/* UNIFIED SCROLLBAR TRIGGER (>= 935px width, < 498px height) */
-@media (min-width: 935px) and (max-height: 498px) {
-    body.sidebar-open:not(.tutorial-collapsed) .sidebar-nav {
+/* EXPANDED SIDEBAR SCROLLING (Triggers whenever content exceeds vertical space, approx 720px with tutorial open) */
+@media (min-width: 935px) and (max-height: 720px) {
+    body.sidebar-open .sidebar-nav {
         overflow-y: auto !important;
         overflow-x: hidden !important;
     }
-    body.sidebar-open:not(.tutorial-collapsed) .sidebar-nav::-webkit-scrollbar { width: 4px !important; }
-    body.sidebar-open:not(.tutorial-collapsed) .sidebar-nav::-webkit-scrollbar-track { background: transparent !important; }
-    body.sidebar-open:not(.tutorial-collapsed) .sidebar-nav::-webkit-scrollbar-thumb { 
+    
+    body.sidebar-open .sidebar-nav::-webkit-scrollbar { width: 4px !important; }
+    body.sidebar-open .sidebar-nav::-webkit-scrollbar-thumb { 
         background-color: rgba(161, 161, 170, 0.3) !important; 
         border-radius: 999px !important;
     }
     
-    /* LOCK COMPRESSION when scrollable */
-    /* INCREASE FOOTER AREA when scrolling to prevent contents from bumping into it */
-    .sidebar-nav ul {
-        justify-content: flex-start !important; /* Switch back to standard flow when scrolling */
+    /* SAME BUMPING PROTECTION */
+    body.sidebar-open .sidebar-footer {
+        height: 44px !important;
+        min-height: 44px !important;
+    }
+    
+    body.sidebar-open .sidebar-nav ul {
+        justify-content: flex-start !important;
         height: auto !important;
         padding-bottom: 24px !important;
     }
 
     body.sidebar-open .sidebar-nav ul li a {
-        height: 42px !important;
-        min-height: 42px !important;
-        margin-bottom: 3px !important;
+        height: min-content !important;
+        margin-bottom: 0.15rem !important;
     }
 }
 
@@ -906,11 +909,11 @@ body:not(.sidebar-open) .bottom-toggle svg {
     body.sidebar-open .sidebar-nav ul li a {
         justify-content: flex-start;
         gap: 0.625rem;
-        width: calc(100% - 1.25rem) !important; /* Force items to occupy the full width as a pill highlight */
+        width: calc(100% - 0.4rem) !important; /* Maximized width to almost touch the sidebar edge */
         height: auto !important;
         min-height: 45px !important;
-        margin: 0.15rem 0.625rem; /* Better vertical and horizontal spacing for the pill */
-        padding: 0.6rem 0.75rem;
+        margin: 0.15rem 0.2rem; /* Minimal horizontal margins for maximum pill length */
+        padding: 0.6rem 2rem 0.6rem 0.75rem; /* Large 2rem right padding for an expansive highlight feel */
         font-size: 1.0625rem;
         white-space: nowrap;
         border-left: 4px solid transparent !important;
@@ -961,6 +964,8 @@ body.sidebar-open .sidebar-nav ul li a.active,
     overflow-x: hidden;
     max-height: 140px;
     opacity: 1;
+    margin-right: 12px; /* Pull scrollbar away from main sidebar edge */
+    padding-right: 4px; /* Ensure content doesn't hit its own scrollbar */
 }
 
 #tutorial-submenu::-webkit-scrollbar {
