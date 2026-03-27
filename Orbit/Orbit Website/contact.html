@@ -141,7 +141,8 @@
         Make sure to back up your data regularly.
       </p>
     </div>
-  </main>
+<!-- Overlays moved inside main -->
+
 
   <!-- Success Overlay -->
   <div id="fb-success-overlay">
@@ -257,11 +258,11 @@
   <script data-cfasync="false" defer src="supabase.js"></script>
   <script>
     // ── Global state ──────────────────────────────────────────────────────────
-    let selectedImages = [];
-    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzBV1jERYvR2dt4sIb-AXSGr1LDir2iC4rbJezCulCLMt-efRACrPzrnlXp97Jn8PB1/exec";
+    var selectedImages = [];
+    var SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzBV1jERYvR2dt4sIb-AXSGr1LDir2iC4rbJezCulCLMt-efRACrPzrnlXp97Jn8PB1/exec";
 
     // ── Progress bar helpers ──────────────────────────────────────────────────
-    let _progressTimer = null;
+    var _progressTimer = null;
 
     function startProgress() {
       const container = document.getElementById('fb-progress-container');
@@ -545,7 +546,11 @@
     // IMPORTANT: this inline script runs synchronously during HTML parsing.
     // supabase.js is defer'd, so window.sbReady does NOT exist yet at this point.
     // We use a polling loop to wait until sbReady is defined, then attach .then().
-    let visitorEmail = '';
+    
+    // Call immediately for SPA navigation
+    initContactForm();
+
+    var visitorEmail = '';
     (function waitForSbReady() {
         if (window.sbReady) {
             console.log('[Orbit contact] ⑤ sbReady found — awaiting resolution');
@@ -563,6 +568,8 @@
         }
     })();
   </script>
+  </main>
+
   <script data-cfasync="false" defer src="assets/js/main.js"></script>
   <script data-cfasync="false" defer src="assets/js/reviews.js"></script>
 </body>
