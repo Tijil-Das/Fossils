@@ -1706,6 +1706,14 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
     height: 30px; 
 }
 
+.profile-vote-switch, .profile-vote-remove {
+    height: auto;
+    min-height: 36px;
+    padding: 8px 22px;
+    font-size: 0.85rem;
+    line-height: 1.2;
+}
+
 .helpful-btn:hover {
     border-color: #3b82f6;
     color: #3b82f6;
