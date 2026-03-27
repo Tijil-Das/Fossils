@@ -116,12 +116,20 @@ img {
 }
 
 @media (max-width: 480px) {
-    .nav-links li:nth-child(1),
+    .navbar .container {
+        padding: 0 0.4rem; /* Reduced padding to shift elements towards edges */
+    }
+    .nav-links li:nth-child(1) {
+        display: none; /* Hide 'Home' link */
+    }
     .nav-links li:nth-child(2) {
-        display: none;
+        display: block; /* Ensure 'Download' button is visible */
     }
     .nav-links {
-        gap: 1rem; /* Tighter gap for mobile */
+        gap: 0.75rem; /* Tighter gap for mobile buttons */
+    }
+    .brand-container {
+        gap: 0.25rem; /* Tighter gap between logo and text */
     }
 }
 
@@ -1970,6 +1978,9 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
     border-radius: 12px;
     padding: 16px;
     text-align: left;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
 }
 
 .profile-public-info-box p {
