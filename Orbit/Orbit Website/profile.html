@@ -9,8 +9,8 @@
   <meta name="description" content="Your Orbit profile – manage reviews, votes, and account settings.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="assets/css/style.css">
-  <script data-cfasync="false" src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script data-cfasync="false" src="supabase.js"></script>
+  <script data-cfasync="false" defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script data-cfasync="false" defer src="supabase.js"></script>
 </head>
 
 <body>
@@ -30,7 +30,7 @@
     <div class="container">
       <div class="nav-brand">
         <a href="index.html" class="brand-container">
-          <img src="assets/images/Orbit_Logo(512x512).webp" alt="Orbit Logo" class="brand-logo-img" width="40" height="40">
+          <img src="assets/images/Orbit_Logo(512x512).webp" alt="Orbit Logo" class="brand-logo-img" width="40" height="40" decoding="async">
           <span class="logo">Orbit</span>
         </a>
       </div>
@@ -61,7 +61,7 @@
           <!-- ── Profile Info ─────────────────────────────── -->
           <div class="profile-card">
             <div class="profile-avatar-wrap">
-              <img id="profileAvatar" src="" alt="Profile Picture" class="profile-avatar">
+              <img id="profileAvatar" src="" alt="Profile Picture" class="profile-avatar" decoding="async" loading="lazy">
               <div class="profile-avatar-hint">
                 Change your picture via your
                 <a href="https://myaccount.google.com/personal-info" target="_blank" rel="noopener">Google Account →</a>
@@ -160,7 +160,7 @@
       <div class="footer-content">
         <div class="footer-brand">
           <div class="brand-container">
-            <img src="assets/images/Orbit_Logo(512x512).webp" alt="Orbit Logo" class="brand-logo-img" width="40" height="40">
+            <img src="assets/images/Orbit_Logo(512x512).webp" alt="Orbit Logo" class="brand-logo-img" width="40" height="40" decoding="async">
             <span class="logo">Orbit</span>
           </div>
           <p>Study Smarter. Stay in Orbit.</p>
@@ -238,8 +238,8 @@
     </div>
   </aside>
 
-  <script data-cfasync="false" src="assets/js/main.js"></script>
-  <script data-cfasync="false" src="assets/js/profile.js"></script>
+  <script data-cfasync="false" defer src="assets/js/main.js"></script>
+  <script data-cfasync="false" defer src="assets/js/profile.js"></script>
 </body>
 
 </html>
