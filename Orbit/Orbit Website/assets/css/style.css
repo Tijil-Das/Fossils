@@ -2264,6 +2264,18 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
       font-size: 1.125rem;
     }
 
+    @media (max-width: 480px) {
+      .contact-page {
+        padding: 10rem 1.25rem 4rem !important;
+      }
+      .contact-page h1 {
+        font-size: 1.85rem !important;
+      }
+      .fb-form {
+        padding: 24px 16px !important;
+      }
+    }
+
     /* ── Feedback Form ──────────────────────────────────────── */
     .fb-form {
       background: #0d0d0d;
