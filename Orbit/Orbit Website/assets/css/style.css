@@ -712,7 +712,7 @@ body:not(.sidebar-open) #tutorial-submenu {
 .sidebar-separator {
     height: 1px;
     background: var(--border-color);
-    margin: clamp(3.6px, 0.816vh, 0.25rem) 1rem clamp(7.2px, 1.633vh, 0.5rem) 1rem;
+    margin: 8px 1rem 12px 1rem;
     opacity: 0.4;
     list-style: none;
     transition: opacity 0.3s;
@@ -730,17 +730,18 @@ body:not(.sidebar-open) .sidebar:not(:hover) .sidebar-separator {
 
 .sidebar-nav {
     flex: 1;
-    padding: clamp(14.4px, 3.265vh, 1rem) 0;
+    padding: 1.5rem 0 1rem 0;
     overflow-y: hidden;
 }
 
 .sidebar-footer {
-    padding: 0.1rem 0.75rem;
+    padding: 0 0.75rem;
     border-top: none;
     display: flex;
     justify-content: flex-start;
     align-items: center;
-    min-height: auto;
+    min-height: 32px;
+    height: 32px;
     transition: opacity 0.3s;
 }
 
@@ -768,7 +769,7 @@ body:not(.sidebar-open) .sidebar:not(:hover) .sidebar-footer {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 0.4rem;
+    padding: clamp(4px, 0.8vh, 0.6rem); /* Slightly larger for better click area */
     border: 1px solid rgba(255, 255, 255, 0.1);
     background: transparent;
     color: var(--text-primary);
@@ -796,31 +797,42 @@ body:not(.sidebar-open) .bottom-toggle svg {
 
 .sidebar-nav ul {
     list-style: none;
+    padding-bottom: 0px; /* No buffer while not scrolling to maximize available space */
+    transition: padding-bottom 0.4s;
 }
 
 .sidebar-nav ul li a {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: clamp(36px, calc(9.47vh - 5.87px), 45px); /* Linear shrink between 537px and 442px */
-    height: clamp(36px, calc(9.47vh - 5.87px), 45px);
-    margin: 0 auto clamp(2.5px, calc(3.26vh - 11.91px), 0.35rem) auto; /* Linear shrink between 537px and 442px */
+    width: clamp(42px, calc(6.82vh + 8.1px), 45px); /* Hits 42px floor at 498px */
+    height: clamp(42px, calc(6.82vh + 8.1px), 45px);
+    margin: 0 auto clamp(3px, calc(16.8vh - 80.6px), 0.35rem) auto; /* Hits 3px floor at 498px */
     padding: 0;
     color: var(--text-secondary);
     font-size: 0;
     font-weight: 500;
     white-space: nowrap;
-    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: color 0.3s, background 0.3s, 
+                width 0.4s cubic-bezier(0.16, 1, 0.3, 1), 
+                height 0.4s cubic-bezier(0.16, 1, 0.3, 1), 
+                margin 0.4s cubic-bezier(0.16, 1, 0.3, 1);
     border-left: 0px solid transparent;
     border-radius: 50%; /* Perfect circle since width = height */
     overflow: hidden;
 }
 
+@media (max-height: 540px) {
+    /* DISABLE sizing transitions for instantaneous proportional fit during resize */
+    .sidebar-nav ul li a {
+        transition: color 0.3s, background 0.3s !important;
+    }
+}
 
 
-/* UNIFIED SCROLLBAR TRIGGER (>= 935px width, < 600px height)
-   Applies to expanded sidebar when tutorial sublist is open. */
-@media (min-width: 935px) and (max-height: 442px) {
+
+/* UNIFIED SCROLLBAR TRIGGER (>= 935px width, < 498px height) */
+@media (min-width: 935px) and (max-height: 498px) {
     body.sidebar-open:not(.tutorial-collapsed) .sidebar-nav {
         overflow-y: auto !important;
         overflow-x: hidden !important;
@@ -833,16 +845,36 @@ body:not(.sidebar-open) .bottom-toggle svg {
     }
     
     /* LOCK COMPRESSION when scrollable */
+    /* INCREASE FOOTER AREA when scrolling to prevent contents from bumping into it */
+    .sidebar-footer {
+        height: 44px !important; /* Reduced but safe height */
+        min-height: 44px !important;
+    }
+    
+    .sidebar-nav ul {
+        padding-bottom: 24px !important; /* Compact but safe buffer */
+    }
+
     body.sidebar-open .sidebar-nav ul li a {
-        height: 36px !important;
-        min-height: 36px !important;
-        margin-bottom: 2.5px !important;
+        height: 42px !important;
+        min-height: 42px !important;
+        margin-bottom: 3px !important;
     }
 }
 
 /* UNIFIED SCROLLBAR TRIGGER for COLLAPSED DESKTOP SIDEBAR (>= 935px)
-   Triggers scrollbar at 600px and locks icon sizing. */
-@media (min-width: 935px) and (max-height: 442px) {
+   Triggers scrollbar even later (at 498px) by allowing more compression. */
+@media (min-width: 935px) and (max-height: 498px) {
+    /* INCREASE FOOTER AREA when scrolling to prevent contents from bumping into it */
+    .sidebar-footer {
+        height: 44px !important;
+        min-height: 44px !important;
+    }
+
+    .sidebar-nav ul {
+        padding-bottom: 24px !important;
+    }
+
     /* Trigger scrollbar for the navigation area when height is insufficient */
     body:not(.sidebar-open) .sidebar-nav {
         overflow-y: auto !important;
@@ -851,9 +883,9 @@ body:not(.sidebar-open) .bottom-toggle svg {
 
     /* LOCK COMPRESSION when scrollable */
     body:not(.sidebar-open) .sidebar-nav ul li a {
-        width: 36px !important;
-        height: 36px !important;
-        margin-bottom: 2.5px !important;
+        width: 42px !important;
+        height: 42px !important;
+        margin-bottom: 3px !important;
     }
 
     /* FOR TOUCH DEVICES: Force visibility of the bottom toggle in collapsed mode when compressed.
@@ -875,8 +907,8 @@ body:not(.sidebar-open) .bottom-toggle svg {
         gap: 0.625rem;
         width: auto;
         height: auto;
-        min-height: clamp(36px, calc(9.47vh - 5.87px), 45px);
-        margin: 0 0.4rem clamp(2.5px, calc(3.26vh - 11.91px), 0.35rem) 0.4rem;
+        min-height: clamp(42px, calc(6.97vh + 5.62px), 45px);
+        margin: 0 0.4rem clamp(3px, calc(6.32vh - 30px), 0.35rem) 0.4rem;
         padding: 0.55rem 0.625rem;
         font-size: 1.0625rem;
         white-space: nowrap;
@@ -3274,8 +3306,8 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
 /* ===== REINFORCED SIDEBAR SCROLLBAR (Guaranteed precedence at bottom of file) ===== */
 
-/* STEP 1: Overflow trigger — unified at 442px height for tablet range */
-@media (min-width: 630px) and (max-width: 934px) and (max-height: 442px) {
+/* STEP 1: Overflow trigger — unified at 454px height for tablet range */
+@media (min-width: 630px) and (max-width: 934px) and (max-height: 454px) {
     .sidebar-nav {
         overflow-y: auto !important;
         overflow-x: hidden !important;
