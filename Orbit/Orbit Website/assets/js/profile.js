@@ -49,7 +49,16 @@ document.addEventListener('click', (e) => {
     dropdown.classList.remove('show');
   }
   if (e.target.closest('.navSignOutBtn')) signOut();
+  // Sign In button on profile page (signed-out state)
+  if (e.target.closest('#navSignInBtn')) signIn();
 });
+
+async function signIn() {
+  await sb.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: window.location.href }
+  });
+}
 
 async function signOut() {
   await sb.auth.signOut();

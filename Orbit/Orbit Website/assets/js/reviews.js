@@ -754,6 +754,7 @@ function isOnReviewsPage() {
 
 // ── 1. Reviews page initialization ───────────────────────────────────────────
 window.initReviewsPage = async function () {
+  reviewsPageAlreadyInit = true;
   initStarPicker();
   initCharacterCounters();
 
@@ -782,10 +783,18 @@ if (isOnReviewsPage()) {
 }
 
 // ── 2. Navbar sync — all pages ────────────────────────────────────────────────
+let reviewsPageAlreadyInit = false;
+
 sb.auth.onAuthStateChange((event, session) => {
   if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
     currentUser = session?.user || null;
     renderNavbarProfile();
+
+    // Re-run the full page init when auth state changes on the reviews page.
+    // This handles the OAuth redirect case where getSession() in the initial
+    // initReviewsPage() call returned null before the session was established.
+    if (isOnReviewsPage() && reviewsPageAlreadyInit && (event === 'SIGNED_IN' || event === 'SIGNED_OUT')) {
+      window.initReviewsPage();
+    }
   }
 });
-
