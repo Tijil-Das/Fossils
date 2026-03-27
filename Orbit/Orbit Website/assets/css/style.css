@@ -704,7 +704,7 @@ body:not(.sidebar-open) #tutorial-submenu {
 .sidebar-separator {
     height: 1px;
     background: var(--border-color);
-    margin: clamp(2px, 0.5vh, 0.25rem) 1rem clamp(4px, 1vh, 0.5rem) 1rem;
+    margin: clamp(3.4px, 0.816vh, 0.25rem) 1rem clamp(6.8px, 1.633vh, 0.5rem) 1rem;
     opacity: 0.4;
     list-style: none;
     transition: opacity 0.3s;
@@ -722,7 +722,7 @@ body:not(.sidebar-open) .sidebar:not(:hover) .sidebar-separator {
 
 .sidebar-nav {
     flex: 1;
-    padding: clamp(8px, 2.91vh, 1rem) 0;
+    padding: clamp(13.7px, 3.265vh, 1rem) 0;
     overflow-y: hidden;
 }
 
@@ -795,8 +795,8 @@ body:not(.sidebar-open) .bottom-toggle svg {
     align-items: center;
     justify-content: center;
     width: 45px; /* Base width */
-    height: clamp(38px, 8.18vh, 45px); /* Only shrinks below 550px window height */
-    margin: 0 auto clamp(2px, 1.01vh, 0.35rem) auto;
+    height: clamp(38.6px, 9.183vh, 45px); /* Starts shrinking @ 490px, stops @ 385px sidebar height */
+    margin: 0 auto clamp(4.8px, 1.143vh, 0.35rem) auto;
     padding: 0;
     color: var(--text-secondary);
     font-size: 0;
@@ -808,8 +808,8 @@ body:not(.sidebar-open) .bottom-toggle svg {
     overflow: hidden;
 }
 
-/* Introduce scrollbar when linear shrink hits its minimum bound (~385px sidebar height) */
-@media (min-width: 630px) and (max-height: 445px) {
+/* Introduce scrollbar strictly once content limit (385px) is exceeded by window footprint */
+@media (min-width: 630px) and (max-height: 385px) {
     /* Apply to main sidebar nav in both expanded and collapsed states */
     .sidebar-nav {
         overflow-y: auto !important; 
@@ -850,9 +850,9 @@ body:not(.sidebar-open) .bottom-toggle svg {
         gap: 0.625rem;
         width: auto;
         height: auto;
-        min-height: clamp(38px, 8.18vh, 45px);
-        margin: 0 0.4rem clamp(2px, 1.01vh, 0.35rem) 0.4rem;
-        padding: clamp(4px, 1.25vh, 0.55rem) 0.625rem;
+        min-height: clamp(38.6px, 9.183vh, 45px);
+        margin: 0 0.4rem clamp(4.8px, 1.143vh, 0.35rem) 0.4rem;
+        padding: clamp(6.8px, 1.633vh, 0.55rem) 0.625rem;
         font-size: 1.0625rem;
         white-space: nowrap;
         border-left: 4px solid transparent;
@@ -922,14 +922,14 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
 .sidebar-nav ul ul {
     margin-left: 1.5rem;
-    margin-top: clamp(2px, 0.5vh, 0.25rem);
-    margin-bottom: clamp(4px, 1vh, 0.5rem);
+    margin-top: clamp(3.4px, 0.816vh, 0.25rem);
+    margin-bottom: clamp(6.8px, 1.633vh, 0.5rem);
 }
 
 .sidebar-nav ul ul li a {
     font-size: 1rem;
-    padding: clamp(0.2rem, 0.6vh, 0.3rem) 0.8rem;
-    margin-bottom: clamp(1px, 0.2vh, 0.1rem);
+    padding: clamp(0.2rem, 1vh, 0.3rem) 0.8rem;
+    margin-bottom: clamp(1px, 0.33vh, 0.1rem);
     font-weight: 400;
 }
 
