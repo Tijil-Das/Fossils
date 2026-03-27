@@ -1,12 +1,12 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 
 <head>
     <link rel="icon" type="image/png" href="assets/images/Orbit(32x32).webp">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>My Profile – Orbit</title>
-  <meta name="description" content="Your Orbit profile – manage reviews, votes, and account settings.">
+  <title>My Profile � Orbit</title>
+  <meta name="description" content="Your Orbit profile � manage reviews, votes, and account settings.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="assets/css/style.css">
   <script data-cfasync="false" defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -18,7 +18,7 @@
   <div id="page-loader"><div class="loader-spinner"></div></div>
   <script>
     const savedState = localStorage.getItem('orbitSidebarOpen');
-    if (savedState === 'true' || (savedState === null && window.innerWidth >= 1024)) {
+    if (savedState === 'true' || (savedState === null && window.innerWidth >= 935)) {
       document.body.classList.add('sidebar-open');
     }
     // Always start with tutorial collapsed on this page
@@ -47,7 +47,7 @@
       <div class="container" style="max-width: 780px;">
 
         <!-- Loading State -->
-        <div id="profileLoading" style="text-align:center; padding: 4rem 0; color: #a1a1aa;">Loading your profile…</div>
+        <div id="profileLoading" style="text-align:center; padding: 4rem 0; color: #a1a1aa;">Loading your profile�</div>
 
         <!-- Not Signed In State -->
         <div id="profileNotSignedIn" style="display:none; text-align:center; padding: 4rem 0;">
@@ -58,19 +58,19 @@
         <!-- Profile Content -->
         <div id="profileContent" style="display:none;">
 
-          <!-- ── Profile Info ─────────────────────────────── -->
+          <!-- -- Profile Info ------------------------------- -->
           <div class="profile-card">
             <div class="profile-avatar-wrap">
               <img id="profileAvatar" src="" alt="Profile Picture" class="profile-avatar" decoding="async" loading="lazy">
               <div class="profile-avatar-hint">
                 Change your picture via your
-                <a href="https://myaccount.google.com/personal-info" target="_blank" rel="noopener">Google Account →</a>
+                <a href="https://myaccount.google.com/personal-info" target="_blank" rel="noopener">Google Account ?</a>
               </div>
             </div>
             <div class="profile-info">
               <div class="profile-name-row">
                 <span class="profile-name" id="profileName"></span>
-                <button class="profile-edit-btn" id="editNameBtn" title="Edit display name">✏️</button>
+                <button class="profile-edit-btn" id="editNameBtn" title="Edit display name">??</button>
               </div>
               <div class="profile-name-edit" id="nameEditRow" style="display:none;">
                 <input type="text" id="nameInput" placeholder="Your display name" maxlength="50"
@@ -94,27 +94,27 @@
             </div>
           </div>
 
-          <!-- ── My Reviews & Ratings ─────────────────────── -->
+          <!-- -- My Reviews & Ratings ----------------------- -->
           <div class="profile-section-block">
             <h3 class="profile-section-title">My Reviews & Ratings</h3>
             <div id="myReviewsList"></div>
           </div>
 
-          <!-- ── Helpful Votes: For ──────────────────────── -->
+          <!-- -- Helpful Votes: For ------------------------ -->
           <div class="profile-section-block">
-            <h3 class="profile-section-title">Helpful Votes — <span class="vote-badge vote-for">For</span></h3>
+            <h3 class="profile-section-title">Helpful Votes � <span class="vote-badge vote-for">For</span></h3>
             <p class="profile-section-sub">Reviews you found helpful</p>
             <div id="votesForList"></div>
           </div>
 
-          <!-- ── Helpful Votes: Against ──────────────────── -->
+          <!-- -- Helpful Votes: Against -------------------- -->
           <div class="profile-section-block">
-            <h3 class="profile-section-title">Helpful Votes — <span class="vote-badge vote-against">Against</span></h3>
+            <h3 class="profile-section-title">Helpful Votes � <span class="vote-badge vote-against">Against</span></h3>
             <p class="profile-section-sub">Reviews you didn't find helpful</p>
             <div id="votesAgainstList"></div>
           </div>
 
-          <!-- ── Danger Zone ─────────────────────────────── -->
+          <!-- -- Danger Zone ------------------------------- -->
           <div class="profile-danger-zone">
             <h3>Account</h3>
             <div class="danger-actions">

@@ -148,7 +148,7 @@ img {
     align-items: center;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 629px) {
     .navbar .container {
         padding: 0 !important; /* Zero padding — elements touch the screen edges */
     }
@@ -596,19 +596,6 @@ img {
     color: var(--text-primary);
 }
 
-body {
-    transition: padding-left 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@media (min-width: 1024px) {
-    body {
-        padding-left: 52px;
-    }
-    body.sidebar-open {
-        padding-left: 205px;
-    }
-}
-
 .sidebar-overlay {
     display: none !important;
 }
@@ -618,20 +605,45 @@ body {
     top: 56px;
     left: 0;
     bottom: 0;
-    width: 205px;
+    width: 52px; /* Standard collapsed width */
     background: rgba(18, 18, 18, 0.75);
     backdrop-filter: blur(15px);
     -webkit-backdrop-filter: blur(15px);
     border-right: 1px solid rgba(255, 255, 255, 0.15);
-    z-index: 1001; /* Higher than navbar if needed, but below overlays */
+    z-index: 1001;
     transition: width 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
     display: flex;
     flex-direction: column;
 }
 
-@media (max-width: 1023px) {
+body {
+    transition: padding-left 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Tier 1: Phone Layout - Hide persistent sidebar and padding */
+@media (max-width: 629px) {
+    body {
+        padding-left: 0 !important;
+    }
+}
+
+/* Tier 2: Unified Sidebar Visibility (>= 630px) */
+@media (min-width: 630px) {
+    body {
+        padding-left: 52px;
+    }
+    .sidebar {
+        width: 52px;
+        transform: translateX(0);
+    }
+}
+
+
+/* Drawer behavior for phones (< 630px) */
+@media (max-width: 629px) {
     .sidebar {
         transform: translateX(-100%);
+        width: 205px;
     }
     body.sidebar-open .sidebar {
         transform: translateX(0);
@@ -639,14 +651,21 @@ body {
     }
 }
 
-@media (min-width: 1024px) {
-    .sidebar {
-        width: 52px;
-        transform: translateX(0);
+/* Tier 3: Desktop Expansion (>= 935px) */
+@media (min-width: 935px) {
+    body.sidebar-open {
+        padding-left: 205px;
     }
     .sidebar:hover,
     body.sidebar-open .sidebar {
         width: 205px;
+    }
+}
+
+/* Hide toggle and expansion features when biased to collapsed mode */
+@media (max-width: 934px) {
+    .sidebar-footer {
+        display: none !important;
     }
 }
 
@@ -743,18 +762,20 @@ body:not(.sidebar-open) .bottom-toggle svg {
     overflow: hidden;
 }
 
-.sidebar:hover .sidebar-nav ul li a,
-body.sidebar-open .sidebar-nav ul li a {
-    justify-content: flex-start;
-    gap: 0.625rem;
-    width: auto;
-    height: auto;
-    min-height: 45px;
-    margin: 0 0.4rem 0.35rem 0.4rem;
-    padding: 0.55rem 0.625rem;
-    font-size: 1.0625rem;
-    border-left: 4px solid transparent;
-    border-radius: 9999px;
+@media (min-width: 935px) {
+    .sidebar:hover .sidebar-nav ul li a,
+    body.sidebar-open .sidebar-nav ul li a {
+        justify-content: flex-start;
+        gap: 0.625rem;
+        width: auto;
+        height: auto;
+        min-height: 45px;
+        margin: 0 0.4rem 0.35rem 0.4rem;
+        padding: 0.55rem 0.625rem;
+        font-size: 1.0625rem;
+        border-left: 4px solid transparent;
+        border-radius: 9999px;
+    }
 }
 
 .sidebar-icon {
@@ -2048,7 +2069,7 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
     }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 629px) {
     .profile-card {
         padding: 20px;
         gap: 1.25rem;
@@ -2297,7 +2318,7 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
       font-size: 1.125rem;
     }
 
-    @media (max-width: 480px) {
+    @media (max-width: 629px) {
       .contact-page {
         padding: 10rem 1.25rem 4rem !important;
       }
@@ -2737,7 +2758,7 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
     }
 
 /* ===== MOBILE BOTTOM BAR (max-width: 480px) ===== */
-@media (max-width: 480px) {
+@media (max-width: 629px) {
     .hero {
         align-items: flex-start !important; /* Start from top instead of centering */
         padding-top: 120px !important; /* Adjust padding for navbar space */

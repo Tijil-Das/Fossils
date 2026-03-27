@@ -1,11 +1,11 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 
 <head>
     <link rel="icon" type="image/png" href="assets/images/Orbit(32x32).webp">
   <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>User Reviews – Orbit</title>
+    <title>User Reviews � Orbit</title>
     <meta name="description" content="Read user reviews and opinions about the Orbit app.">
     <meta name="robots" content="index, follow">
     <link rel="stylesheet" href="assets/css/style.css">
@@ -16,7 +16,7 @@
   <div id="page-loader"><div class="loader-spinner"></div></div>
     <script>
         const savedState = localStorage.getItem('orbitSidebarOpen');
-        if (savedState === 'true' || (savedState === null && window.innerWidth >= 1024)) {
+        if (savedState === 'true' || (savedState === null && window.innerWidth >= 935)) {
             document.body.classList.add('sidebar-open');
         }
         // Always start with tutorial collapsed on this page
@@ -73,11 +73,11 @@
           <div class="login-modal" style="text-align: left; max-width: 500px; padding: 2rem;">
             <h3 id="formTitle" style="text-align: center; margin-bottom: 1.5rem;">Rate & Write a Review</h3>
             <div class="star-picker" id="starPicker" style="justify-content: center; margin-bottom: 2rem;">
-              <span data-val="1">★</span>
-              <span data-val="2">★</span>
-              <span data-val="3">★</span>
-              <span data-val="4">★</span>
-              <span data-val="5">★</span>
+              <span data-val="1">?</span>
+              <span data-val="2">?</span>
+              <span data-val="3">?</span>
+              <span data-val="4">?</span>
+              <span data-val="5">?</span>
             </div>
             
             <div style="position: relative; margin-bottom: 1.5rem;">
@@ -103,7 +103,7 @@
           <div class="login-modal" id="loginModal">
             <h3>Sign in to Rate & Write a Review</h3>
             <p>
-              A quick Google Sign-In ensures every rating & review is genuine. Your Name and Profile Picture are shown publicly — nothing else is accessed.
+              A quick Google Sign-In ensures every rating & review is genuine. Your Name and Profile Picture are shown publicly � nothing else is accessed.
             </p>
             <button class="btn-google" id="modalSignInBtn">
               <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -159,11 +159,11 @@
                 <div class="sidebar-label">FILTER BY RATING</div>
                 <div class="filter-pills" id="filterPills">
                   <button class="filter-pill active" data-filter="all">All</button>
-                  <button class="filter-pill" data-filter="5">5 ★</button>
-                  <button class="filter-pill" data-filter="4">4 ★</button>
-                  <button class="filter-pill" data-filter="3">3 ★</button>
-                  <button class="filter-pill" data-filter="2">2 ★</button>
-                  <button class="filter-pill" data-filter="1">1 ★</button>
+                  <button class="filter-pill" data-filter="5">5 ?</button>
+                  <button class="filter-pill" data-filter="4">4 ?</button>
+                  <button class="filter-pill" data-filter="3">3 ?</button>
+                  <button class="filter-pill" data-filter="2">2 ?</button>
+                  <button class="filter-pill" data-filter="1">1 ?</button>
                 </div>
               </div>
               <!-- Sort -->

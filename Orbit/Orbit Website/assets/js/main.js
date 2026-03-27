@@ -183,7 +183,7 @@ document.addEventListener('click', async (e) => {
         e.preventDefault();
         navigateTo(href);
         // Auto-close sidebar on mobile
-        if (window.innerWidth < 1024) {
+        if (window.innerWidth < 630) {
             document.body.classList.remove('sidebar-open');
             localStorage.setItem('orbitSidebarOpen', 'false');
         }
