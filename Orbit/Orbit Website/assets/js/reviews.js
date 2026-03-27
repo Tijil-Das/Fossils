@@ -738,11 +738,13 @@ async function incrementDownload() {
   }
 }
 
-// Wire download button
-const dlBtn = document.getElementById('downloadBtn');
-if (dlBtn) {
-  dlBtn.addEventListener('click', incrementDownload);
-}
+// Wire download button — safely after DOM is ready
+document.addEventListener('DOMContentLoaded', () => {
+  const dlBtn = document.getElementById('downloadBtn');
+  if (dlBtn) {
+    dlBtn.addEventListener('click', incrementDownload);
+  }
+});
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 function isOnReviewsPage() {
@@ -778,23 +780,26 @@ window.initReviewsPage = async function () {
 };
 
 // Auto-trigger on hard load (F5, direct URL, right-click → reload)
-if (isOnReviewsPage()) {
-  window.initReviewsPage();
-}
-
-// ── 2. Navbar sync — all pages ────────────────────────────────────────────────
+// Must await sbReady so window.sb is guaranteed before any Supabase call.
 let reviewsPageAlreadyInit = false;
 
-sb.auth.onAuthStateChange((event, session) => {
-  if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
-    currentUser = session?.user || null;
-    renderNavbarProfile();
-
-    // Re-run the full page init when auth state changes on the reviews page.
-    // This handles the OAuth redirect case where getSession() in the initial
-    // initReviewsPage() call returned null before the session was established.
-    if (isOnReviewsPage() && reviewsPageAlreadyInit && (event === 'SIGNED_IN' || event === 'SIGNED_OUT')) {
-      window.initReviewsPage();
-    }
+window.sbReady.then(() => {
+  if (isOnReviewsPage()) {
+    window.initReviewsPage();
   }
+
+  // ── 2. Navbar sync — all pages ────────────────────────────────────────────────
+  sb.auth.onAuthStateChange((event, session) => {
+    if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+      currentUser = session?.user || null;
+      renderNavbarProfile();
+
+      // Re-run the full page init when auth state changes on the reviews page.
+      // This handles the OAuth redirect case where getSession() in the initial
+      // initReviewsPage() call returned null before the session was established.
+      if (isOnReviewsPage() && reviewsPageAlreadyInit && (event === 'SIGNED_IN' || event === 'SIGNED_OUT')) {
+        window.initReviewsPage();
+      }
+    }
+  });
 });

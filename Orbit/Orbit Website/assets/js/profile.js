@@ -385,4 +385,4 @@ function initProfileEventHandlers() {
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
-loadProfile();
+window.sbReady.then(() => loadProfile());

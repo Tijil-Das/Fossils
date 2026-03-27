@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 
 <head>
@@ -11,6 +11,8 @@
 </head>
 
 <body>
+  <!-- Page Loading Overlay -->
+  <div id="page-loader"><div class="loader-spinner"></div></div>
     <script>
         const savedState = localStorage.getItem('orbitSidebarOpen');
         if (savedState === 'true' || (savedState === null && window.innerWidth >= 1024)) {
