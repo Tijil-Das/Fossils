@@ -259,11 +259,6 @@ async function navigateTo(url, push = true) {
                 renderNavbarProfile();
             }
 
-            // Rebind contact form if navigating to contact page
-            if (pageName === 'contact.html' && typeof initContactForm === 'function') {
-                initContactForm();
-            }
-
             // Re-init reviews if navigating to the reviews page via SPA.
             // window.initReviewsPage() handles auth + all UI init in one call.
             if (pageName === 'user-opinion.html') {
