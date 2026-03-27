@@ -960,9 +960,9 @@ body:not(.sidebar-open) .bottom-toggle svg {
 
 #tutorial-submenu {
     transition: max-height 0.3s ease, opacity 0.3s ease, margin 0.3s ease;
-    overflow-y: auto;
-    overflow-x: hidden;
-    max-height: 140px;
+    overflow-y: auto !important; /* Force internal scrollability */
+    overflow-x: hidden !important;
+    max-height: 145px !important; /* v33.1: Exactly 4 items (approx 35.2px each + margins) */
     opacity: 1;
     margin-right: 12px; /* Pull scrollbar away from main sidebar edge */
     padding-right: 4px; /* Ensure content doesn't hit its own scrollbar */
