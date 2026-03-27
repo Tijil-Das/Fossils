@@ -802,9 +802,9 @@ body:not(.sidebar-open) .bottom-toggle svg {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: clamp(40.5px, 9.183vh, 45px); /* Square shape for circular highlight */
-    height: clamp(40.5px, 9.183vh, 45px); /* Starts shrinking @ 490px, stops @ 441px scrollbar trigger */
-    margin: 0 auto clamp(5.0px, 1.143vh, 0.35rem) auto;
+    width: clamp(36px, 8.5vh, 45px); /* More aggressive: fits all 8 icons @ 442px */
+    height: clamp(36px, 8.5vh, 45px);
+    margin: 0 auto clamp(2.5px, 0.7vh, 0.35rem) auto; /* Tighter spacing for short screens */
     padding: 0;
     color: var(--text-secondary);
     font-size: 0;
@@ -818,8 +818,9 @@ body:not(.sidebar-open) .bottom-toggle svg {
 
 
 
-/* EARLIER scrollbar for expanded sidebar ONLY WHEN tutorial sublist is open */
-@media (min-width: 935px) and (max-height: 585px) {
+/* UNIFIED SCROLLBAR TRIGGER (>= 935px width, < 600px height)
+   Applies to expanded sidebar when tutorial sublist is open. */
+@media (min-width: 935px) and (max-height: 442px) {
     body.sidebar-open:not(.tutorial-collapsed) .sidebar-nav {
         overflow-y: auto !important;
         overflow-x: hidden !important;
@@ -830,18 +831,53 @@ body:not(.sidebar-open) .bottom-toggle svg {
         background-color: rgba(161, 161, 170, 0.3) !important; 
         border-radius: 999px !important;
     }
+    
+    /* LOCK COMPRESSION when scrollable */
+    body.sidebar-open .sidebar-nav ul li a {
+        height: 36px !important;
+        min-height: 36px !important;
+        margin-bottom: 2.5px !important;
+    }
+}
+
+/* UNIFIED SCROLLBAR TRIGGER for COLLAPSED DESKTOP SIDEBAR (>= 935px)
+   Triggers scrollbar at 600px and locks icon sizing. */
+@media (min-width: 935px) and (max-height: 442px) {
+    /* Trigger scrollbar for the navigation area when height is insufficient */
+    body:not(.sidebar-open) .sidebar-nav {
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+    }
+
+    /* LOCK COMPRESSION when scrollable */
+    body:not(.sidebar-open) .sidebar-nav ul li a {
+        width: 36px !important;
+        height: 36px !important;
+        margin-bottom: 2.5px !important;
+    }
+
+    /* FOR TOUCH DEVICES: Force visibility of the bottom toggle in collapsed mode when compressed.
+       FOR NON-TOUCH: Keep it hidden (default) to keep the area blank as requested. */
+    body.is-touch-device:not(.sidebar-open) .sidebar:not(:hover) .sidebar-footer {
+        opacity: 1 !important;
+        pointer-events: auto !important;
+        justify-content: center !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+    }
 }
 
 @media (min-width: 935px) {
     .sidebar:hover .sidebar-nav ul li a,
+    /* Icons stay at 45px since scrollbar handles overflow at 600px */
     body.sidebar-open .sidebar-nav ul li a {
         justify-content: flex-start;
         gap: 0.625rem;
         width: auto;
         height: auto;
-        min-height: clamp(40.5px, 9.183vh, 45px);
-        margin: 0 0.4rem clamp(5.0px, 1.143vh, 0.35rem) 0.4rem;
-        padding: clamp(7.2px, 1.633vh, 0.55rem) 0.625rem;
+        min-height: clamp(36px, 8.5vh, 45px);
+        margin: 0 0.4rem clamp(2.5px, 0.7vh, 0.35rem) 0.4rem;
+        padding: 0.55rem 0.625rem;
         font-size: 1.0625rem;
         white-space: nowrap;
         border-left: 4px solid transparent;
@@ -898,7 +934,7 @@ body.sidebar-open .sidebar-nav ul li a.active,
 #tutorial-submenu.collapsed,
 body.tutorial-collapsed #tutorial-submenu,
 body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
-    display: none !important; /* Force complete removal from layout to fix spacing discrepancies */
+    display: none !important; /* Force complete removal from layout to fix */
     max-height: 0;
     opacity: 0;
     margin-top: 0;
@@ -3238,17 +3274,24 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
 /* ===== REINFORCED SIDEBAR SCROLLBAR (Guaranteed precedence at bottom of file) ===== */
 
-/* STEP 1: Overflow trigger — only scroll when content is actually clipped */
-@media (min-width: 630px) and (max-width: 934px) and (max-height: 441px) {
+/* STEP 1: Overflow trigger — unified at 442px height for tablet range */
+@media (min-width: 630px) and (max-width: 934px) and (max-height: 442px) {
     .sidebar-nav {
         overflow-y: auto !important;
         overflow-x: hidden !important;
+    }
+
+    /* LOCK COMPRESSION when scrollable */
+    .sidebar-nav ul li a {
+        width: 36px !important;
+        height: 36px !important;
+        margin-bottom: 2.5px !important;
     }
 }
 
 /* Force thin sidebar scrollbar */
 .sidebar-nav::-webkit-scrollbar {
-    width: 3px !important;
+    width: 4px !important;
 }
 .sidebar-nav::-webkit-scrollbar-track {
     background: transparent !important;
