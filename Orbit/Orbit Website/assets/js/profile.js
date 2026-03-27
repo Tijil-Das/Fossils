@@ -100,7 +100,11 @@ function loadProfile() {
       
     } else if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
       // Genuine state change after load triggered explicitly by a user action
-      window.location.href = window.location.pathname + window.location.search;
+      const currentId = currentUser?.id || null;
+      const newId = session?.user?.id || null;
+      if (currentId !== newId) {
+        window.location.href = window.location.pathname + window.location.search;
+      }
     }
   });
 }
