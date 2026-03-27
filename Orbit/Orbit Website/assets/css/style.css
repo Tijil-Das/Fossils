@@ -796,12 +796,15 @@ body:not(.sidebar-open) .bottom-toggle svg {
 }
 
 .sidebar-nav ul {
-    list-style: none;
-    padding-bottom: 0px;
-    height: calc(100% - 24px); /* Full height of nav area */
     display: flex;
     flex-direction: column;
-    justify-content: space-between; /* Perfectly distribute items to fill "blank" space */
+    justify-content: space-between; /* Fill space professionally */
+    height: 100%;
+    max-height: 560px; /* REVISED CAP: Allows more expansion while still preventing over-stretching */
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    transition: none !important;
 }
 
 .sidebar-nav ul li a {
@@ -948,14 +951,18 @@ body:not(.sidebar-open) .bottom-toggle svg {
 .sidebar-nav ul li a.active {
     color: var(--accent-primary) !important;
     background: rgba(59, 130, 246, 0.12) !important;
-    border-radius: 9999px !important;
+    border-radius: 50% !important; /* Start as circle for collapsed mode */
     font-weight: 600 !important;
+    border-left: 0 !important; /* Remove border-left which causes "half-moon" clipping in circle mode */
 }
 
+/* Re-apply the pill and border highlight ONLY for expanded sidebars */
 body.sidebar-open .sidebar-nav ul li a.active,
 .sidebar:hover .sidebar-nav ul li a.active {
     border-left: 4px solid var(--accent-primary) !important;
-    padding-left: 0.75rem !important; /* Adjust padding to make space for the border-left highlight within the pill */
+    padding-left: 0.75rem !important; 
+    border-radius: 9999px !important; /* Force back to pill for expanded menu */
+    background: rgba(59, 130, 246, 0.12) !important;
 }
 
 #tutorial-submenu {
@@ -998,6 +1005,8 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
     margin-bottom: clamp(1px, 0.33vh, 0.1rem);
     font-weight: 400;
 }
+
+
 
 /* ===== RESPONSIVE ===== */
 @media (max-width: 768px) {
@@ -3315,18 +3324,38 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
 /* ===== REINFORCED SIDEBAR SCROLLBAR (Guaranteed precedence at bottom of file) ===== */
 
-/* STEP 1: Overflow trigger — unified at 454px height for tablet range */
-@media (min-width: 630px) and (max-width: 934px) and (max-height: 454px) {
+/* STEP 1: Linear Tablet Compression (540px -> 460px) - ZERO SLACK SYNC */
+@media (min-width: 630px) and (max-width: 934px) {
+    .sidebar-nav ul li a {
+        width: clamp(40px, calc(6.25vh + 11.25px), 45px) !important;
+        height: clamp(40px, calc(6.25vh + 11.25px), 45px) !important;
+        margin: 0 auto clamp(5.5px, calc(6.12vh - 22.65px), 0.35rem) auto !important;
+        transition: none !important;
+    }
+}
+
+/* STEP 2: Overflow trigger — unified at 460px height for tablet range */
+@media (min-width: 630px) and (max-width: 934px) and (max-height: 460px) {
     .sidebar-nav {
         overflow-y: auto !important;
         overflow-x: hidden !important;
     }
 
-    /* LOCK COMPRESSION when scrollable */
+    /* SAME BUMPING PROTECTION */
+    .sidebar-footer {
+        height: 44px !important;
+        min-height: 44px !important;
+    }
+
+    .sidebar-nav ul {
+        padding-bottom: 24px !important;
+        justify-content: flex-start !important;
+    }
+    
     .sidebar-nav ul li a {
-        width: 36px !important;
-        height: 36px !important;
-        margin-bottom: 2.5px !important;
+        width: 40px !important;
+        height: 40px !important;
+        margin-bottom: 5.5px !important;
     }
 }
 
@@ -3354,3 +3383,55 @@ html::-webkit-scrollbar-thumb {
     background: rgba(161, 161, 170, 0.3) !important;
     border-radius: 999px !important;
 }
+
+/* ===== FINAL OVERRIDE: REINFORCED CIRCULAR TABLET HIGHLIGHTS (630px-934px) ===== */
+/* USES ID SPECIFICITY TO GUARANTEE CIRCULAR HIGHLIGHTS IN COLLAPSED RANGE */
+@media (min-width: 630px) and (max-width: 934px) {
+    #sidebar .sidebar-nav ul li a {
+        width: 45px !important;
+        height: 45px !important;
+        min-height: 45px !important;
+        max-width: 45px !important;
+        border-radius: 50% !important;
+        margin: 0.15rem auto !important;
+        padding: 0 !important;
+        justify-content: center !important;
+        align-items: center !important;
+        flex-shrink: 0 !important;
+        border: none !important; /* Killer reset for all borders */
+        border-left: none !important;
+        border-right: none !important;
+        box-shadow: none !important;
+        font-size: 0 !important;
+        overflow: hidden !important;
+    }
+    
+    #sidebar .sidebar-nav ul li a.active {
+        background: rgba(59, 130, 246, 0.18) !important; /* Slightly stronger for better contrast */
+        border-radius: 50% !important;
+        color: var(--accent-primary) !important;
+        border: none !important;
+        box-shadow: none !important;
+    }
+
+    /* Target the SVG icon within the forced circle */
+    #sidebar .sidebar-nav ul li a svg,
+    #sidebar .sidebar-nav ul li a .sidebar-icon,
+    #sidebar .sidebar-nav ul li a .sidebar-icon-large {
+        width: 22px !important;
+        height: 22px !important;
+        min-width: 22px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        display: block !important;
+        opacity: 0.9;
+    }
+
+    /* Absolute kill for all text elements */
+    #sidebar .sidebar-nav ul li a span,
+    #sidebar .sidebar-nav ul li a > *:not(svg):not(.sidebar-icon):not(.sidebar-icon-large) {
+        display: none !important;
+    }
+}
+
+
