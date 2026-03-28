@@ -3449,6 +3449,17 @@ html::-webkit-scrollbar-thumb {
         box-shadow: none !important;
     }
 
+    /* Fix for tablet hover glitch: completely kill submenu presence */
+    #sidebar #tutorial-submenu {
+        display: none !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+        border: none !important;
+    }
+
     #sidebar .sidebar-nav ul li a::before,
     #sidebar .sidebar-nav ul li a::after {
         display: none !important;
