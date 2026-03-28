@@ -195,7 +195,7 @@ async function loadReviews() {
   try {
     const result = await Promise.race([
       Promise.all([
-        sb.from('reviews').select('id, user_id, rating'),                     // all ratings — for summary+auth
+        sb.from('reviews').select('id, user_id, rating, review_text'),         // all ratings — for summary+auth
         sb.from('reviews').select('*').order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1)
       ]),
       new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 30000))
