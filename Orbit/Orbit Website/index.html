@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 
 <head>
@@ -374,10 +374,38 @@
 
     <!-- JavaScript -->
     <script data-cfasync="false" defer src="assets/js/main.js"></script>
-    <script data-cfasync="false" defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script data-cfasync="false" defer src="supabase.js"></script>
-    
-    <script data-cfasync="false" defer src="assets/js/reviews.js"></script>
+    <!-- Supabase + auth scripts loaded lazily after page is fully interactive.
+         This lets the browser close its loading bar on the fast-painted content,
+         then the nav avatar and auth state hydrate in the background. -->
+    <script>
+    (function() {
+        function loadAuthScripts() {
+            var cdn = document.createElement('script');
+            cdn.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+            cdn.setAttribute('data-cfasync', 'false');
+            cdn.onload = function() {
+                var sb = document.createElement('script');
+                sb.src = 'supabase.js';
+                sb.setAttribute('data-cfasync', 'false');
+                sb.onload = function() {
+                    var rv = document.createElement('script');
+                    rv.src = 'assets/js/reviews.js';
+                    rv.setAttribute('data-cfasync', 'false');
+                    document.body.appendChild(rv);
+                };
+                document.body.appendChild(sb);
+            };
+            document.body.appendChild(cdn);
+        }
+        // Fire after the page is fully painted and interactive.
+        // requestIdleCallback is ideal; setTimeout(0) is the fallback.
+        if ('requestIdleCallback' in window) {
+            requestIdleCallback(loadAuthScripts, { timeout: 2000 });
+        } else {
+            setTimeout(loadAuthScripts, 0);
+        }
+    })();
+    </script>
 </body>
 
 </html>
