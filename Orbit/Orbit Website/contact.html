@@ -5,7 +5,7 @@
     <link rel="icon" type="image/png" href="assets/images/Orbit(32x32).webp">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Contact – Orbit</title>
+  <title>Contact - Orbit</title>
   <meta name="description" content="Contact Orbit support for questions about the study management app.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://orbitapp.com/contact.html">
@@ -480,14 +480,14 @@
     var visitorEmail = '';
     (function waitForSbReady() {
         if (window.sbReady) {
-            console.log('[Orbit contact] ⑤ sbReady found — awaiting resolution');
+            console.log('[Orbit contact] ⑤ sbReady found - awaiting resolution');
             window.sbReady.then(async function() {
-                console.log('[Orbit contact] ⑤ sbReady resolved — fetching auth & initing form');
+                console.log('[Orbit contact] ⑤ sbReady resolved - fetching auth & initing form');
                 try {
                     const { data } = await sb.auth.getUser();
                     if (data && data.user) visitorEmail = data.user.email || '';
                     console.log('[Orbit contact] ⑤ auth fetched, visitorEmail=', visitorEmail || '(none)');
-                } catch (e) { /* not signed in — visitorEmail stays '' */ }
+                } catch (e) { /* not signed in - visitorEmail stays '' */ }
                 initContactForm();
             });
         } else {
@@ -583,3 +583,4 @@
 </body>
 
 </html>
+

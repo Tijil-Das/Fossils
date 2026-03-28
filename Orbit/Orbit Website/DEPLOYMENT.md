@@ -1,35 +1,35 @@
-# Orbit Website Deployment Guide
+﻿# Orbit Website Deployment Guide
 
-## 📁 Project Structure
+## ðŸ“ Project Structure
 
 ```
 orbit-website/
-├── index.html
-├── privacy.html
-├── terms.html
-├── contact.html
-├── 404.html
-├── sitemap.xml
-├── robots.txt
-├── Orbit-Setup.exe (place your installer here)
-└── assets/
-    ├── css/
-    │   └── style.css
-    ├── js/
-    │   └── main.js
-    └── images/
-        ├── planner-preview.png
-        ├── canvas-preview.png
-        ├── focus-preview.png
-        ├── analytics-preview.png
-        ├── refill-preview.png
-        ├── pdf-preview.png
-        ├── music-preview.png
-        ├── og-image.png (1200x630px for social sharing)
-        └── screenshot.png
+â”œâ”€â”€ index.html
+â”œâ”€â”€ privacy.html
+â”œâ”€â”€ terms.html
+â”œâ”€â”€ contact.html
+â”œâ”€â”€ 404.html
+â”œâ”€â”€ sitemap.xml
+â”œâ”€â”€ robots.txt
+â”œâ”€â”€ Orbit-Setup.exe (place your installer here)
+â””â”€â”€ assets/
+    â”œâ”€â”€ css/
+    â”‚   â””â”€â”€ style.css
+    â”œâ”€â”€ js/
+    â”‚   â””â”€â”€ main.js
+    â””â”€â”€ images/
+        â”œâ”€â”€ planner-preview.png
+        â”œâ”€â”€ canvas-preview.png
+        â”œâ”€â”€ focus-preview.png
+        â”œâ”€â”€ analytics-preview.png
+        â”œâ”€â”€ refill-preview.png
+        â”œâ”€â”€ pdf-preview.png
+        â”œâ”€â”€ music-preview.png
+        â”œâ”€â”€ og-image.png (1200x630px for social sharing)
+        â””â”€â”€ screenshot.png
 ```
 
-## 🚀 Deploying to Cloudflare Pages (Free Plan)
+## ðŸš€ Deploying to Cloudflare Pages (Free Plan)
 
 ### Option 1: GitHub Integration (Recommended)
 
@@ -78,7 +78,7 @@ orbit-website/
    - Your site will be live at: `https://orbit-website-xxx.pages.dev`
    - You can add a custom domain in settings
 
-## 🔍 Google Search Console Setup
+## ðŸ” Google Search Console Setup
 
 ### 1. Verify Ownership
 
@@ -109,29 +109,29 @@ For faster indexing of important pages:
 3. Click **Request Indexing**
 4. Repeat for `/privacy.html`, `/terms.html`, `/contact.html`
 
-## 📈 SEO Growth Strategy
+## ðŸ“ˆ SEO Growth Strategy
 
 ### Week 1-2: Foundation
-- ✅ Submit sitemap to Google Search Console
-- ✅ Submit to Bing Webmaster Tools
-- ✅ Create social media profiles (Twitter, Reddit)
-- ✅ Share on relevant subreddits (r/productivity, r/StudyTips)
-- ✅ Post on student forums and communities
+- âœ… Submit sitemap to Google Search Console
+- âœ… Submit to Bing Webmaster Tools
+- âœ… Create social media profiles (Twitter, Reddit)
+- âœ… Share on relevant subreddits (r/productivity, r/StudyTips)
+- âœ… Post on student forums and communities
 
 ### Month 1: Content & Backlinks
-- 📝 Write blog posts about study techniques (if you add a blog)
-- 🔗 Submit to software directories:
+- ðŸ“ Write blog posts about study techniques (if you add a blog)
+- ðŸ”- Submit to software directories:
   - AlternativeTo.net
   - Product Hunt
   - Slant.co
   - SourceForge (if applicable)
-- 📧 Reach out to student bloggers for reviews
+- ðŸ“§ Reach out to student bloggers for reviews
 
 ### Month 2-3: Community Building
-- 💬 Engage in study-related discussions on Reddit/forums
-- 🎥 Create YouTube demo video
-- 📱 Join Discord communities for students
-- ✍️ Answer questions on Quora about study apps
+- ðŸ’¬ Engage in study-related discussions on Reddit/forums
+- ðŸŽ¥ Create YouTube demo video
+- ðŸ“± Join Discord communities for students
+- âœï¸ Answer questions on Quora about study apps
 
 ### Ongoing Optimization
 - Monitor Google Search Console for ranking keywords
@@ -140,7 +140,7 @@ For faster indexing of important pages:
 - Gather user testimonials for homepage
 - Track downloads and adjust messaging
 
-## 🎯 Target Keywords to Track
+## ðŸŽ¯ Target Keywords to Track
 
 **Primary Keywords:**
 - study planner app for students
@@ -162,7 +162,7 @@ For faster indexing of important pages:
 - free study manager no subscription
 - windows app for students productivity
 
-## 📊 Analytics Setup (Optional)
+## ðŸ“Š Analytics Setup (Optional)
 
 Since Orbit is privacy-focused, you may want minimal analytics:
 
@@ -176,7 +176,7 @@ Since Orbit is privacy-focused, you may want minimal analytics:
 - Lightweight script
 - Simple metrics dashboard
 
-## ⚙️ Before Launch Checklist
+## âš™ï¸ Before Launch Checklist
 
 - [ ] Replace all placeholder images in `/assets/images/`
 - [ ] Add actual `Orbit-Setup.exe` file
@@ -189,15 +189,15 @@ Since Orbit is privacy-focused, you may want minimal analytics:
 - [ ] Check Open Graph preview (Facebook Debugger, Twitter Card Validator)
 - [ ] Set up email forwarding for support@orbitapp.com
 
-## 🛠️ Optional Enhancements
+## ðŸ› ï¸ Optional Enhancements
 
 **Add a Blog Section:**
 ```
 /blog/
-  ├── index.html (blog listing)
-  └── posts/
-      ├── study-techniques-for-students.html
-      └── how-to-use-infinite-canvas.html
+  â”œâ”€â”€ index.html (blog listing)
+  â””â”€â”€ posts/
+      â”œâ”€â”€ study-techniques-for-students.html
+      â””â”€â”€ how-to-use-infinite-canvas.html
 ```
 
 **Add Screenshot Lightbox:**
@@ -211,7 +211,7 @@ Since Orbit is privacy-focused, you may want minimal analytics:
 - Create `/changelog.html` to document version updates
 - Good for returning users and SEO
 
-## 📞 Support
+## ðŸ“ž Support
 
 If you encounter issues during deployment:
 - Cloudflare Pages Docs: https://developers.cloudflare.com/pages/
@@ -219,6 +219,7 @@ If you encounter issues during deployment:
 
 ---
 
-**Your website is now production-ready!** 🎉
+**Your website is now production-ready!** ðŸŽ‰
 
 Just add screenshots, place the installer, and deploy.
+

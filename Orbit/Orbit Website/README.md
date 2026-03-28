@@ -1,21 +1,21 @@
-# Orbit Marketing Website
+﻿# Orbit Marketing Website
 
 **Professional static website for the Orbit study management app**
 
-## 🌟 Overview
+## ðŸŒŸ Overview
 
 This is the production-ready marketing website for Orbit, an advanced offline-first study manager for Windows. The site is fully optimized for SEO, mobile-responsive, and ready to deploy on Cloudflare Pages free tier.
 
-## 📋 Features
+## ðŸ“‹ Features
 
-- ✅ **SEO Optimized**: Meta tags, Open Graph, Twitter Cards, JSON-LD structured data
-- ✅ **Performance First**: Vanilla JS, optimized CSS, fast load times
-- ✅ **Fully Responsive**: Mobile-first design, works on all devices
-- ✅ **Dark Mode Only**: Modern, bold aesthetic matching the app
-- ✅ **Zero Dependencies**: No frameworks, no build process required
-- ✅ **Cloudflare Pages Ready**: Deploy with git push or drag-and-drop
+- âœ… **SEO Optimized**: Meta tags, Open Graph, Twitter Cards, JSON-LD structured data
+- âœ… **Performance First**: Vanilla JS, optimized CSS, fast load times
+- âœ… **Fully Responsive**: Mobile-first design, works on all devices
+- âœ… **Dark Mode Only**: Modern, bold aesthetic matching the app
+- âœ… **Zero Dependencies**: No frameworks, no build process required
+- âœ… **Cloudflare Pages Ready**: Deploy with git push or drag-and-drop
 
-## 🚀 Quick Start
+## ðŸš€ Quick Start
 
 ### Option 1: Direct Upload to Cloudflare Pages
 
@@ -37,54 +37,54 @@ git push -u origin main
 
 Then connect your GitHub repo in Cloudflare Pages dashboard.
 
-## 📁 Project Structure
+## ðŸ“ Project Structure
 
 ```
 orbit-website/
-├── index.html              # Homepage
-├── privacy.html            # Privacy policy
-├── terms.html              # Terms & conditions
-├── contact.html            # Contact page
-├── 404.html                # Error page
-├── sitemap.xml             # SEO sitemap
-├── robots.txt              # Search engine directives
-├── Orbit-Setup.exe         # [ADD YOUR INSTALLER HERE]
-├── DEPLOYMENT.md           # Detailed deployment guide
-├── README.md               # This file
-└── assets/
-    ├── css/
-    │   └── style.css       # All styles (dark mode, animations, responsive)
-    ├── js/
-    │   └── main.js         # Vanilla JS (scroll reveals, smooth scrolling)
-    └── images/             # [ADD YOUR SCREENSHOTS HERE]
-        ├── planner-preview.png
-        ├── canvas-preview.png
-        ├── focus-preview.png
-        ├── analytics-preview.png
-        ├── refill-preview.png
-        ├── pdf-preview.png
-        ├── music-preview.png
-        ├── og-image.png    # 1200x630px for social sharing
-        └── screenshot.png
+â”œâ”€â”€ index.html              # Homepage
+â”œâ”€â”€ privacy.html            # Privacy policy
+â”œâ”€â”€ terms.html              # Terms & conditions
+â”œâ”€â”€ contact.html            # Contact page
+â”œâ”€â”€ 404.html                # Error page
+â”œâ”€â”€ sitemap.xml             # SEO sitemap
+â”œâ”€â”€ robots.txt              # Search engine directives
+â”œâ”€â”€ Orbit-Setup.exe         # [ADD YOUR INSTALLER HERE]
+â”œâ”€â”€ DEPLOYMENT.md           # Detailed deployment guide
+â”œâ”€â”€ README.md               # This file
+â””â”€â”€ assets/
+    â”œâ”€â”€ css/
+    â”‚   â””â”€â”€ style.css       # All styles (dark mode, animations, responsive)
+    â”œâ”€â”€ js/
+    â”‚   â””â”€â”€ main.js         # Vanilla JS (scroll reveals, smooth scrolling)
+    â””â”€â”€ images/             # [ADD YOUR SCREENSHOTS HERE]
+        â”œâ”€â”€ planner-preview.png
+        â”œâ”€â”€ canvas-preview.png
+        â”œâ”€â”€ focus-preview.png
+        â”œâ”€â”€ analytics-preview.png
+        â”œâ”€â”€ refill-preview.png
+        â”œâ”€â”€ pdf-preview.png
+        â”œâ”€â”€ music-preview.png
+        â”œâ”€â”€ og-image.png    # 1200x630px for social sharing
+        â””â”€â”€ screenshot.png
 ```
 
-## 🖼️ Image Requirements
+## ðŸ-¼ï¸ Image Requirements
 
 Add the following screenshots to `/assets/images/`:
 
 | File | Size | Purpose |
 |------|------|---------|
-| `planner-preview.png` | ~1200×800px | Feature showcase |
-| `canvas-preview.png` | ~1200×800px | Feature showcase |
-| `focus-preview.png` | ~1200×800px | Feature showcase |
-| `analytics-preview.png` | ~1200×800px | Feature showcase |
-| `refill-preview.png` | ~1200×800px | Feature showcase |
-| `pdf-preview.png` | ~1200×800px | Feature showcase |
-| `music-preview.png` | ~1200×800px | Feature showcase |
-| `og-image.png` | 1200×630px | Social media preview |
-| `screenshot.png` | ~1200×800px | General preview |
+| `planner-preview.png` | ~1200Ã-800px | Feature showcase |
+| `canvas-preview.png` | ~1200Ã-800px | Feature showcase |
+| `focus-preview.png` | ~1200Ã-800px | Feature showcase |
+| `analytics-preview.png` | ~1200Ã-800px | Feature showcase |
+| `refill-preview.png` | ~1200Ã-800px | Feature showcase |
+| `pdf-preview.png` | ~1200Ã-800px | Feature showcase |
+| `music-preview.png` | ~1200Ã-800px | Feature showcase |
+| `og-image.png` | 1200Ã-630px | Social media preview |
+| `screenshot.png` | ~1200Ã-800px | General preview |
 
-## 🔍 SEO Setup (After Deploy)
+## ðŸ” SEO Setup (After Deploy)
 
 ### 1. Submit to Google Search Console
 - Verify ownership via HTML file or DNS
@@ -100,7 +100,7 @@ Add the following screenshots to `/assets/images/`:
 - Test with [Facebook Debugger](https://developers.facebook.com/tools/debug/)
 - Test with [Twitter Card Validator](https://cards-dev.twitter.com/validator)
 
-## 📊 Target Keywords
+## ðŸ“Š Target Keywords
 
 The site is optimized for:
 - study planner app for students
@@ -110,7 +110,7 @@ The site is optimized for:
 - PDF annotation study app
 - study time tracker windows
 
-## 🎨 Customization
+## ðŸŽ¨ Customization
 
 ### Update Domain References
 Find and replace `orbitapp.com` with your actual domain in:
@@ -132,7 +132,7 @@ Edit CSS variables in `assets/css/style.css` (lines 9-17):
 --accent-secondary: #8b5cf6; /* Secondary purple */
 ```
 
-## ✅ Pre-Launch Checklist
+## âœ… Pre-Launch Checklist
 
 Before deploying to production:
 
@@ -147,7 +147,7 @@ Before deploying to production:
 - [ ] Verify Open Graph preview
 - [ ] Set up email forwarding for support email
 
-## 🛠️ Technical Details
+## ðŸ› ï¸ Technical Details
 
 **Technologies:**
 - Pure HTML5, CSS3, Vanilla JavaScript
@@ -169,7 +169,7 @@ Before deploying to production:
 - Safari (latest)
 - IE11 not supported (dark mode, CSS Grid)
 
-## 📖 Documentation
+## ðŸ“- Documentation
 
 See [DEPLOYMENT.md](DEPLOYMENT.md) for:
 - Detailed deployment instructions
@@ -178,14 +178,15 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for:
 - Analytics setup (optional)
 - Optional enhancements
 
-## 📞 Support
+## ðŸ“ž Support
 
 Questions? Contact: support@orbitapp.com
 
-## 📄 License
+## ðŸ“„ License
 
-All rights reserved © 2026 Orbit
+All rights reserved Â© 2026 Orbit
 
 ---
 
-**Ready to launch!** 🚀 Add screenshots and deploy.
+**Ready to launch!** ðŸš€ Add screenshots and deploy.
+
