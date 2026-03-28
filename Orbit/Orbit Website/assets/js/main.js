@@ -2,6 +2,23 @@ if ('scrollRestoration' in history) {
     history.scrollRestoration = 'manual';
 }
 
+// Detect OAuth redirect immediately — before any popstate listeners are attached.
+// Supabase calls history.replaceState after token exchange, which can fire popstate
+// in some browsers. We must NOT let the SPA router re-navigate in that case.
+(function() {
+    var h = window.location.hash || '';
+    var s = window.location.search || '';
+    window._isOAuthRedirect = h.indexOf('access_token') !== -1
+        || h.indexOf('error_description') !== -1
+        || s.indexOf('code=') !== -1;
+    if (window._isOAuthRedirect) {
+        // Clear the flag after 5 seconds — by then, Supabase has finished URL cleanup
+        // and any real back/forward navigation should work normally again.
+        setTimeout(function() { window._isOAuthRedirect = false; }, 5000);
+    }
+})();
+
+
 // Global Touch Detection
 document.body.classList.toggle('is-touch-device', navigator.maxTouchPoints > 0);
 
@@ -193,12 +210,16 @@ document.addEventListener('click', async (e) => {
 });
 
 window.addEventListener('popstate', () => {
-    // Block navigateTo on hard reload using BOTH modern and legacy Performance APIs.
-    // Some browsers don't populate getEntriesByType at the time popstate fires,
-    // so we fall back to the legacy performance.navigation.type (1 = reload).
+    // Block navigateTo on hard reload.
     const modernType = performance.getEntriesByType('navigation')[0]?.type;
     const legacyType = performance.navigation?.type; // 0=navigate, 1=reload, 2=back_forward
     if (modernType === 'reload' || legacyType === 1) return;
+
+    // Block SPA re-navigation if this popstate was fired by Supabase cleaning up its
+    // OAuth params (?code=, #access_token=) from the URL via history.replaceState.
+    // window._isOAuthRedirect is set at page load and cleared after 5 seconds.
+    if (window._isOAuthRedirect) return;
+
     navigateTo(window.location.pathname.split('/').pop() || 'index.html', false);
 });
 
