@@ -17,10 +17,33 @@ window.sb = window.supabase.createClient(
 window.currentUser = null;
 
 // ── Eagerly pre-fetch auth session on every page ──────────────────────────────
-// Fired immediately so that pages loaded after this one (e.g. navigating to
-// user-opinion.html from index.html) can consume an already-resolved promise
-// instead of re-fetching. reviews.js and profile.js both await this.
-window.sbSessionPromise = window.sb.auth.getSession();
+// IMPORTANT: Do NOT call getSession() during an OAuth redirect.
+// When the URL contains #access_token or ?code=, the Supabase SDK processes
+// those tokens asynchronously. Calling getSession() before that exchange
+// completes returns null and poisons the sbSessionPromise cache — causing
+// the reviews page to stay in an unauthenticated state after sign-in.
+// In the OAuth case, auth state is delivered reliably via INITIAL_SESSION
+// from onAuthStateChange. Reviews.js handles both paths.
+(function() {
+    var hash = window.location.hash || '';
+    var search = window.location.search || '';
+    var isOAuthRedirect = hash.indexOf('access_token') !== -1
+        || hash.indexOf('error_description') !== -1
+        || search.indexOf('code=') !== -1;
+    if (isOAuthRedirect) {
+        // Leave sbSessionPromise as a promise that resolves once INITIAL_SESSION fires.
+        // reviews.js will consume it via onAuthStateChange instead.
+        window.sbSessionPromise = new Promise(function(resolve) {
+            window.sb.auth.onAuthStateChange(function(event, session) {
+                if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN') {
+                    resolve({ data: { session: session } });
+                }
+            });
+        });
+    } else {
+        window.sbSessionPromise = window.sb.auth.getSession();
+    }
+})();
 
 // ── onSbReady: event-based helper ─────────────────────────────────────────────
 // Since window.sb is set synchronously above, cb() is always called immediately.

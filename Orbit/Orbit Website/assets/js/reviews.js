@@ -943,18 +943,30 @@ window.onSbReady(() => {
   }
 
   // ── 2. Navbar sync — all pages ────────────────────────────────────────────────
-  sb.auth.onAuthStateChange((event, session) => {
+  sb.auth.onAuthStateChange(async (event, session) => {
     if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
       currentUser = session?.user || null;
       renderNavbarProfile();
 
-      // Re-run the full page init when auth state changes on the reviews page.
-      // Pass the live session directly so initReviewsPage() skips sbSessionPromise
-      // (which may be stale/null after an OAuth redirect).
       if (isOnReviewsPage() && reviewsPageAlreadyInit && (event === 'SIGNED_IN' || event === 'SIGNED_OUT')) {
         // Clear the stale pre-warmed promise so any fallback path also gets fresh data.
         window.sbSessionPromise = null;
-        window.initReviewsPage(session);
+
+        if (_authResolved) {
+          // ── Fast path: reviews already loaded — just patch auth-dependent UI ──
+          // Re-fetching all reviews from DB would risk the 30-second hang.
+          // The only things that change on sign-in/out are: navbar, authBar, own card.
+          if (currentUser) await loadUserVotes();
+          else helpfulVotes = {};
+          renderAuthBar();
+          patchOwnCard();
+          // Rebuild cards so own card gets Edit/Delete injected correctly.
+          applyFilterSort();
+        } else {
+          // ── Slow path: SIGNED_IN fired before loadReviews() finished ──
+          // Let initReviewsPage take over with the known fresh session.
+          window.initReviewsPage(session);
+        }
       }
     }
   });
