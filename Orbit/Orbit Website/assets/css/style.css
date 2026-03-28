@@ -2079,7 +2079,7 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 /* ===== PROFILE PAGE ===== */
 
 .profile-section {
-    padding: 60px 0 100px;
+    padding: 100px 0 100px;
 }
 
 .profile-card {
