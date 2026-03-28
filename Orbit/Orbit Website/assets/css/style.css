@@ -2162,6 +2162,7 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
     border: none;
     cursor: pointer;
     font-size: 1rem;
+    color: #ffffff;
     opacity: 0.6;
     transition: opacity 0.2s;
     padding: 4px;

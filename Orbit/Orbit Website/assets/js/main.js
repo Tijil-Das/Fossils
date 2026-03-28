@@ -28,7 +28,7 @@ function refreshScrollObserver() {
     });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+(function() {
     // Scroll to top immediately on DOM load to prevent jumping
     window.scrollTo(0, 0);
     
@@ -115,7 +115,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
     }
-});
+})();
 
 /**
  * Highlights the correct sidebar link based on the current page URL.
