@@ -206,11 +206,11 @@ async function loadReviews() {
     if (sidebar) sidebar.style.display = 'none';
     skel.style.display = 'none';
     grid.style.display = 'grid';
-    grid.innerHTML = `<div class="reviews-empty"><div class="empty-icon">⚠️</div><p>${
-      err.message === 'timeout'
-        ? 'Reviews are taking too long to load. Please refresh the page.'
-        : 'Could not connect. Please check your connection and refresh.'
-    }</p></div>`;
+    grid.innerHTML = `<div class="reviews-empty">
+      <div class="empty-icon">⚠️</div>
+      <p>Couldn't Load Reviews. Please Reload the page</p>
+      <button onclick="window.location.reload()" style="margin-top: 15px; background: transparent; border: 1px solid #3b82f6; color: #3b82f6; border-radius: 999px; padding: 8px 20px; font-weight: 600; cursor: pointer; transition: all 0.2s;">Reload Page</button>
+    </div>`;
     return;
   }
 
@@ -218,7 +218,11 @@ async function loadReviews() {
   grid.style.display = 'grid';
 
   if (metaResult.error || pageResult.error || !metaResult.data || !pageResult.data) {
-    grid.innerHTML = `<div class="reviews-empty"><div class="empty-icon">⚠️</div><p>Could not load reviews. Please try again later.</p></div>`;
+    grid.innerHTML = `<div class="reviews-empty">
+      <div class="empty-icon">⚠️</div>
+      <p>Couldn't Load Reviews. Please Reload the page</p>
+      <button onclick="window.location.reload()" style="margin-top: 15px; background: transparent; border: 1px solid #3b82f6; color: #3b82f6; border-radius: 999px; padding: 8px 20px; font-weight: 600; cursor: pointer; transition: all 0.2s;">Reload Page</button>
+    </div>`;
     return;
   }
 
