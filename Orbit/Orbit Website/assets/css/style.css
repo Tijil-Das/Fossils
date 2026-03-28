@@ -3307,6 +3307,16 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
 
 /* Tablet-specific Footer Side-by-Side (630px - 772px) */
 @media (min-width: 630px) and (max-width: 772px) {
+    .rating-summary-box {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 24px !important;
+    }
+
+    .rating-distribution {
+        width: 100% !important;
+    }
+
     .footer-content {
         display: grid !important;
         grid-template-columns: 1fr 1fr !important;
