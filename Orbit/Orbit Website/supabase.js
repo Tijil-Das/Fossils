@@ -16,6 +16,12 @@ window.sb = window.supabase.createClient(
 );
 window.currentUser = null;
 
+// ── Eagerly pre-fetch auth session on every page ──────────────────────────────
+// Fired immediately so that pages loaded after this one (e.g. navigating to
+// user-opinion.html from index.html) can consume an already-resolved promise
+// instead of re-fetching. reviews.js and profile.js both await this.
+window.sbSessionPromise = window.sb.auth.getSession();
+
 // ── onSbReady: event-based helper ─────────────────────────────────────────────
 // Since window.sb is set synchronously above, cb() is always called immediately.
 // Consumer code: window.onSbReady(function() { /* use window.sb here */ });

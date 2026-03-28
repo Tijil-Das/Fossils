@@ -887,8 +887,11 @@ window.initReviewsPage = async function () {
   setNavAuthPending();
   const authPromise = (async () => {
     try {
+      // window.sbSessionPromise was fired in supabase.js the moment the client
+      // was created — on ANY page. If the user navigated here from another page,
+      // the session is already resolved and this await is instant.
       const result = await Promise.race([
-        sb.auth.getSession(),
+        window.sbSessionPromise || sb.auth.getSession(),
         new Promise(resolve => setTimeout(() => resolve({ data: { session: null } }), 5000))
       ]);
       const user = result?.data?.session?.user ?? null;
