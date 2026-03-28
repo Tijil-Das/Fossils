@@ -3416,6 +3416,25 @@ html::-webkit-scrollbar-thumb {
 
 /* ===== FINAL OVERRIDE: REINFORCED CIRCULAR TABLET HIGHLIGHTS (630px-934px) ===== */
 @media (min-width: 630px) and (max-width: 934px) {
+    /* Synchronize container distribution to match desktop parity */
+    #sidebar .sidebar-nav ul {
+        justify-content: space-between !important;
+        max-height: 454px !important;
+        height: 100% !important;
+        padding-bottom: 24px !important; /* Matches desktop bottom buffer study */
+        display: flex !important;
+        flex-direction: column !important;
+    }
+
+    /* Synchronize separator spacing to match desktop tighter look */
+    #sidebar .sidebar-separator {
+        margin: 0.5rem 1rem !important;
+        height: 1px !important;
+        min-height: 1px !important;
+        display: block !important;
+        flex-shrink: 0 !important;
+    }
+
     #sidebar .sidebar-nav ul li a {
         width: clamp(40px, calc(5.81vh + 13.63px), 45px) !important;
         height: clamp(40px, calc(5.81vh + 13.63px), 45px) !important;
