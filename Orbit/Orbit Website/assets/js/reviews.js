@@ -875,7 +875,11 @@ function isOnReviewsPage() {
 }
 
 // ── 1. Reviews page initialization ───────────────────────────────────────────
-window.initReviewsPage = async function () {
+// knownSession: optional Supabase session object passed directly from the
+// onAuthStateChange callback (SIGNED_IN / SIGNED_OUT). When provided we skip
+// the sbSessionPromise entirely so stale null-resolved promises can't
+// interfere with the OAuth post-redirect flow.
+window.initReviewsPage = async function (knownSession) {
   reviewsPageAlreadyInit = true;
   _authResolved = false;
   initStarPicker();
@@ -887,18 +891,23 @@ window.initReviewsPage = async function () {
   setNavAuthPending();
   const authPromise = (async () => {
     try {
-      // window.sbSessionPromise was fired in supabase.js the moment the client
-      // was created — on ANY page. If the user navigated here from another page,
-      // the session is already resolved and this await is instant.
+      // If the caller already knows the session (e.g. from onAuthStateChange),
+      // use it directly — avoids re-reading the potentially stale sbSessionPromise.
+      if (knownSession !== undefined) {
+        const user = knownSession?.user ?? null;
+        currentUser = user;
+        console.log('[Orbit reviews] auth from caller at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
+        return user;
+      }
+      // Normal path: consume the pre-warmed promise from supabase.js.
+      // window.sbSessionPromise was fired the moment the client was created —
+      // on ANY page. If the user navigated here from another page, the session
+      // is already resolved and this await is instant.
       const result = await Promise.race([
         window.sbSessionPromise || sb.auth.getSession(),
         new Promise(resolve => setTimeout(() => resolve({ data: { session: null } }), 5000))
       ]);
       const user = result?.data?.session?.user ?? null;
-      // Set module-level currentUser as soon as auth resolves.
-      // loadReviews()'s URL-param modal logic runs at its very end, so if auth
-      // resolves first (typical — getSession() reads localStorage), the modal
-      // opens for the correct signed-in state without waiting.
       currentUser = user;
       console.log('[Orbit reviews] auth resolved at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
       return user;
@@ -940,10 +949,12 @@ window.onSbReady(() => {
       renderNavbarProfile();
 
       // Re-run the full page init when auth state changes on the reviews page.
-      // This handles the OAuth redirect case where getSession() in the initial
-      // initReviewsPage() call returned null before the session was established.
+      // Pass the live session directly so initReviewsPage() skips sbSessionPromise
+      // (which may be stale/null after an OAuth redirect).
       if (isOnReviewsPage() && reviewsPageAlreadyInit && (event === 'SIGNED_IN' || event === 'SIGNED_OUT')) {
-        window.initReviewsPage();
+        // Clear the stale pre-warmed promise so any fallback path also gets fresh data.
+        window.sbSessionPromise = null;
+        window.initReviewsPage(session);
       }
     }
   });
