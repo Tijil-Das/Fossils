@@ -23,6 +23,10 @@ let allReviews = [];
 let activeFilter = 'all';
 let activeSort = 'recent';
 let helpfulVotes = {}; // { reviewId: 'yes' | 'no' }
+const PAGE_SIZE = 15;
+let reviewsOffset = 0;      // rows fetched so far
+let hasMoreReviews = false; // true when DB has more rows beyond what's fetched
+let allRatingsMeta = [];    // lightweight [{id,user_id,rating}] — full table, not paginated
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function starsHTML(rating) {
@@ -87,7 +91,7 @@ function renderAuthBar() {
   if (!bar) return;
   
   // Clean, centered auth action bar (user info is in navbar)
-  const hasReview = currentUser && allReviews.some(r => r.user_id === currentUser.id);
+  const hasReview = currentUser && allRatingsMeta.some(r => r.user_id === currentUser.id);
 
   if (!hasReview) {
     bar.innerHTML = `
@@ -181,15 +185,22 @@ async function loadReviews() {
   const skel = document.getElementById('reviewsSkeleton');
   if (!grid || !skel) return;
 
-  // Hard 30-second timeout — the skeleton can NEVER stay visible forever.
-  let data, error;
+  // Reset pagination for a fresh load
+  reviewsOffset = 0;
+  allReviews = [];
+  hasMoreReviews = false;
+
+  // Hard 30-second timeout — fetch summary meta + first page in parallel.
+  let metaResult, pageResult;
   try {
     const result = await Promise.race([
-      sb.from('reviews').select('*').order('created_at', { ascending: false }),
+      Promise.all([
+        sb.from('reviews').select('id, user_id, rating'),                     // all ratings — for summary+auth
+        sb.from('reviews').select('*').order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1)
+      ]),
       new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 30000))
     ]);
-    data = result.data;
-    error = result.error;
+    [metaResult, pageResult] = result;
   } catch (err) {
     const sidebar = document.getElementById('reviewsSidebar');
     if (sidebar) sidebar.style.display = 'none';
@@ -206,23 +217,27 @@ async function loadReviews() {
   skel.style.display = 'none';
   grid.style.display = 'grid';
 
-  if (error || !data) {
+  if (metaResult.error || pageResult.error || !metaResult.data || !pageResult.data) {
     grid.innerHTML = `<div class="reviews-empty"><div class="empty-icon">⚠️</div><p>Could not load reviews. Please try again later.</p></div>`;
     return;
   }
 
-  // Only show the filter sidebar if there are 2 or more reviews
-  if (data.length >= 2) {
+  allRatingsMeta = metaResult.data;
+  allReviews = pageResult.data;
+  reviewsOffset = allReviews.length;
+  hasMoreReviews = allReviews.length === PAGE_SIZE;
+
+  // Only show the filter sidebar if there are 2 or more total reviews
+  if (allRatingsMeta.length >= 2) {
     const sidebar = document.getElementById('reviewsSidebar');
     if (sidebar) sidebar.style.display = 'block';
-  } else if (data.length === 0) {
+  } else if (allRatingsMeta.length === 0) {
     grid.innerHTML = `<div class="reviews-empty"><p>No reviews yet. Be the first!</p></div>`;
   }
 
-  allReviews = data;
   await loadUserVotes();
   renderAuthBar();
-  renderRatingSummary(data);
+  renderRatingSummary(allRatingsMeta); // use full meta for accurate average + distribution
   applyFilterSort();
   initFilterSort();
 
@@ -234,8 +249,12 @@ async function loadReviews() {
   if (writeParam === 'true' || editParam) {
     if (currentUser) {
       if (editParam) {
-        // Find review and start edit
-        const review = allReviews.find(r => r.id === editParam);
+        // Find review in fetched page; if not present, fetch it directly by ID
+        let review = allReviews.find(r => r.id === editParam);
+        if (!review) {
+          const { data } = await sb.from('reviews').select('*').eq('id', editParam).single();
+          review = data;
+        }
         if (review && review.user_id === currentUser.id) {
           const escapedText = (review.review_text || '').replace(/`/g, '\\`').replace(/\\/g, '\\\\');
           startEdit(review.id, review.rating, escapedText);
@@ -256,19 +275,22 @@ async function loadReviews() {
 function renderRatingSummary(reviews) {
   const box = document.getElementById('ratingSummaryBox');
   if (!box) return;
-  if (!reviews.length) { box.style.display = 'none'; return; }
 
-  const avg = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
-  const total = reviews.length;
+  // Only count reviews that have written text — matches exactly what renderReviewCards() displays.
+  const textReviews = reviews.filter(r => r.review_text && r.review_text.trim() !== '');
+  if (!textReviews.length) { box.style.display = 'none'; return; }
+
+  const avg = textReviews.reduce((sum, r) => sum + r.rating, 0) / textReviews.length;
+  const total = textReviews.length;
 
   document.getElementById('avgScore').innerHTML = `<span class="rating-label">AVERAGE</span> <span>${avg.toFixed(1)}</span>`;
   document.getElementById('avgStars').innerHTML = starsHTML(Math.round(avg));
-  document.getElementById('avgCount').textContent = `from ${total} Rating${total !== 1 ? 's' : ''}`;
+  document.getElementById('avgCount').textContent = `from ${total} Review${total !== 1 ? 's' : ''}`;
 
   const dist = document.getElementById('ratingDistribution');
   if (dist) {
     dist.innerHTML = [5,4,3,2,1].map(star => {
-      const count = reviews.filter(r => r.rating === star).length;
+      const count = textReviews.filter(r => r.rating === star).length;
       const pct = total ? Math.round((count / total) * 100) : 0;
       return `
         <div class="dist-row">
@@ -282,10 +304,17 @@ function renderRatingSummary(reviews) {
   box.style.display = 'flex';
 }
 
-let visibleCount = 15;
 let currentFiltered = [];
 
 function applyFilterSort() {
+  // Fix: sync pill + radio UI to current state on every call (survives reload cycles)
+  document.querySelectorAll('.filter-pill').forEach(p => {
+    p.classList.toggle('active', p.dataset.filter === activeFilter);
+  });
+  document.querySelectorAll('input[name="sort"]').forEach(r => {
+    r.checked = r.value === activeSort;
+  });
+
   let filtered = [...allReviews];
   if (activeFilter !== 'all') filtered = filtered.filter(r => r.rating === +activeFilter);
 
@@ -295,23 +324,26 @@ function applyFilterSort() {
   else if (activeSort === 'lowest') filtered.sort((a, b) => a.rating - b.rating);
 
   currentFiltered = filtered;
-  visibleCount = 15;
   renderReviewCards();
 }
 
 function initFilterSort() {
+  // Fix: use cloneNode to strip any previously attached listeners before re-binding.
+  // Prevents accumulation across repeated loadReviews() calls (submit, delete, auth change).
   document.querySelectorAll('.filter-pill').forEach(pill => {
-    pill.addEventListener('click', () => {
-      document.querySelectorAll('.filter-pill').forEach(p => p.classList.remove('active'));
-      pill.classList.add('active');
-      activeFilter = pill.dataset.filter;
-      applyFilterSort();
+    const clone = pill.cloneNode(true);
+    pill.parentNode.replaceChild(clone, pill);
+    clone.addEventListener('click', () => {
+      activeFilter = clone.dataset.filter;
+      applyFilterSort(); // applyFilterSort() handles the CSS sync
     });
   });
 
   document.querySelectorAll('input[name="sort"]').forEach(radio => {
-    radio.addEventListener('change', () => {
-      activeSort = radio.value;
+    const clone = radio.cloneNode(true);
+    radio.parentNode.replaceChild(clone, radio);
+    clone.addEventListener('change', () => {
+      activeSort = clone.value;
       applyFilterSort();
     });
   });
@@ -320,8 +352,8 @@ function initFilterSort() {
 function renderReviewCards() {
   const grid = document.getElementById('reviewsGrid');
   if (!grid) return;
-  
-  // Only show reviews that have a title or description
+
+  // Only show reviews that have written text (star-only ratings are excluded from the card view)
   const displayableReviews = currentFiltered.filter(r => r.review_text && r.review_text.trim() !== '');
 
   if (!displayableReviews.length) {
@@ -333,9 +365,7 @@ function renderReviewCards() {
     return;
   }
 
-  const visibleReviews = displayableReviews.slice(0, visibleCount);
-
-  let html = visibleReviews.map(r => {
+  let html = displayableReviews.map(r => {
     const isOwn = currentUser && r.user_id === currentUser.id;
     let displayTitle = '';
     let displayBody = r.review_text || '';
@@ -380,7 +410,8 @@ function renderReviewCards() {
       </div>`;
   }).join('');
 
-  if (displayableReviews.length > visibleCount) {
+  // Fix: Show More triggers a real DB fetch for the next page
+  if (hasMoreReviews) {
     html += `
       <div class="load-more-wrapper" style="text-align: center; margin-top: 2rem; margin-bottom: 2rem;">
         <button id="loadMoreReviewsBtn" style="background: transparent; border: 1px solid #3b82f6; color: #3b82f6; border-radius: 999px; padding: 10px 24px; font-weight: 600; cursor: pointer; transition: all 0.2s;">
@@ -391,6 +422,31 @@ function renderReviewCards() {
   }
 
   grid.innerHTML = html;
+}
+
+// ── Load more (DB-level pagination) ──────────────────────────────────────────
+async function loadMoreReviews() {
+  if (!hasMoreReviews) return;
+  const btn = document.getElementById('loadMoreReviewsBtn');
+  if (btn) { btn.textContent = 'Loading...'; btn.disabled = true; }
+
+  const { data, error } = await sb
+    .from('reviews')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .range(reviewsOffset, reviewsOffset + PAGE_SIZE - 1);
+
+  if (!error && data && data.length > 0) {
+    allReviews = [...allReviews, ...data];
+    reviewsOffset += data.length;
+    hasMoreReviews = data.length === PAGE_SIZE;
+    await loadUserVotes(); // re-sync votes for newly appended reviews
+    applyFilterSort();
+  } else {
+    // Error or empty page — no more data available
+    hasMoreReviews = false;
+    renderReviewCards();
+  }
 }
 
 // ── Submit / Edit ─────────────────────────────────────────────────────────────
@@ -415,10 +471,9 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Load More logic
+  // Load More logic — fetch next page from DB and append
   if (e.target.closest('#loadMoreReviewsBtn')) {
-    visibleCount += 15;
-    renderReviewCards();
+    loadMoreReviews();
     return;
   }
 
