@@ -66,7 +66,7 @@ function AttachmentPreview({ att, onRemove }) {
     );
 }
 
-function MessageAttachments({ parts }) {
+function MessageAttachments({ parts, onImageClick }) {
     if (!parts) return null;
     const mediaParts = parts.filter(p => p.inline_data);
     if (mediaParts.length === 0) return null;
@@ -79,7 +79,8 @@ function MessageAttachments({ parts }) {
                         key={i}
                         src={`data:${p.inline_data.mime_type};base64,${p.inline_data.data}`}
                         alt="attachment"
-                        className="max-h-48 max-w-full rounded-lg object-contain border border-white/10"
+                        onClick={() => typeof onImageClick === 'function' && onImageClick(`data:${p.inline_data.mime_type};base64,${p.inline_data.data}`)}
+                        className={cn("max-h-48 max-w-full rounded-lg object-contain border border-white/10", onImageClick && "cursor-pointer hover:opacity-90 transition-opacity")}
                     />
                 ) : (
                     <div key={i} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/30 border border-white/10 text-xs text-white/60">
@@ -96,6 +97,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const [messages, setMessages] = useState([]);
     const [aiTheme, setAiTheme] = useState(getAiTheme());
     const [input, setInput] = useState('');
+    const [zoomedImage, setZoomedImage] = useState(null);
     const [isStreaming, setIsStreaming] = useState(false);
     const [error, setError] = useState(null);
     const [showRawError, setShowRawError] = useState(false);
@@ -1176,6 +1178,26 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                 onDrop={handleDrop}
             >
             {renderResizeHandles()}
+            {/* Zoomed Image Modal */}
+            {zoomedImage && (
+                <div 
+                    className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200 cursor-pointer text-white"
+                    onClick={() => setZoomedImage(null)}
+                >
+                    <button 
+                        className="absolute top-6 right-6 p-2 bg-black/50 hover:bg-white/20 rounded-full transition-colors z-50 text-white"
+                        onClick={(e) => { e.stopPropagation(); setZoomedImage(null); }}
+                    >
+                        <X size={24} />
+                    </button>
+                    <img 
+                        src={zoomedImage} 
+                        alt="Zoomed attachment" 
+                        className="max-w-[95%] max-h-[95%] object-contain rounded-lg shadow-[0_0_50px_rgba(0,0,0,0.5)] animate-in zoom-in-95 duration-200 cursor-default"
+                        onClick={e => e.stopPropagation()}
+                    />
+                </div>
+            )}
             {/* Drag overlay */}
             {isDragging && (
                 <div className="absolute inset-0 z-50 bg-blue-500/20 border-2 border-dashed border-blue-400 rounded-none flex items-center justify-center pointer-events-none">
@@ -1327,7 +1349,11 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                         onClick={e => e.stopPropagation()}
                     >
                         {/* Search Header */}
-                        <div className="p-5 border-b border-white/10">
+                        <div className="p-5 pb-4 border-b border-white/10">
+                            <div className="flex items-center justify-between mb-3 px-1">
+                                <span className="text-[13px] font-semibold text-white/80 tracking-wide">Past Conversations</span>
+                                <span className="text-[11px] font-medium text-white/40 bg-white/5 border border-white/10 px-2.5 py-0.5 rounded-full">Total Chats: {allSessionsComp.length}</span>
+                            </div>
                             <div className="relative group">
                                 <MessageSquare className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20 group-focus-within:text-blue-400 transition-colors" size={18} />
                                 <input 
@@ -1533,7 +1559,8 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                 <div className={cn(
                                     "flex flex-col transition-opacity duration-300",
                                     msg.role === 'user' ? "max-w-[85%] items-end ml-auto" : "w-full items-start mr-auto",
-                                    contextBoundaryIdx > 0 && idx < contextBoundaryIdx && "opacity-30 pointer-events-none"
+                                    contextBoundaryIdx > 0 && idx < contextBoundaryIdx && "opacity-30 pointer-events-none",
+                                    idx > 0 && messages[idx-1].sources?.length > 0 && msg.role === 'user' && "mt-6"
                                 )}>
                                     <div className={cn("flex items-center gap-3 group/msg", msg.role === 'user' ? "flex-row-reverse" : "flex-row", "w-full")}>
                                         {/* User message: wrap with relative container for bubble */}
@@ -1624,14 +1651,111 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                                             className={cn("px-4 py-3 rounded-2xl text-[14px] leading-relaxed text-white shadow-md overflow-x-auto min-w-0 break-words border border-white/5")}
                                                             style={{ backgroundColor: aiTheme.userBubble }}
                                                         >
-                                                            <MessageAttachments parts={msg.parts} />
+                                                            <MessageAttachments parts={msg.parts} onImageClick={setZoomedImage} />
                                                             {msg.content && (
                                                                 (() => {
                                                                     const match = typeof msg.content === 'string' ? msg.content.match(/^Referring to this part of one of your previous responses: "([\s\S]*?)"\n\n([\s\S]*)$/) : null;
                                                                     if (match) {
                                                                         return (
-                                                                            <div className="flex flex-col gap-2">
-                                                                                <div className="text-xs italic text-blue-200 border-l-[3px] border-blue-400 pl-3 py-1 opacity-90 break-words max-h-32 overflow-y-auto custom-scrollbar">"{match[1]}"</div>
+                                                                            <div className="flex flex-col gap-1.5 pb-0.5">
+                                                                                <div 
+                                                                                    className="text-[12px] text-white/50 border-l-2 border-white/20 pl-2.5 truncate cursor-pointer hover:border-white/40 hover:text-white/70 transition-colors select-none"
+                                                                                    title="Click to locate original response"
+                                                                                    onClick={() => {
+                                                                                        const quoteRaw = match[1].trim();
+                                                                                        const bubbles = document.querySelectorAll('.ai-message-bubble');
+                                                                                        let targetBubble = null;
+                                                                                        for (const bubble of bubbles) {
+                                                                                            if (bubble.textContent.replace(/\s+/g, ' ').includes(quoteRaw.replace(/\s+/g, ' '))) {
+                                                                                                targetBubble = bubble;
+                                                                                                break;
+                                                                                            }
+                                                                                        }
+                                                                                        if (targetBubble) {
+                                                                                            targetBubble.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                                                                            
+                                                                                            const sel = window.getSelection();
+                                                                                            sel.removeAllRanges();
+                                                                                            const range = document.createRange();
+                                                                                            range.setStart(targetBubble, 0);
+                                                                                            range.collapse(true);
+                                                                                            sel.addRange(range);
+                                                                                            
+                                                                                            let searchStr = quoteRaw;
+                                                                                            if (searchStr.includes('\n')) {
+                                                                                                searchStr = searchStr.split('\n').reduce((a, b) => a.length > b.length ? a : b).trim();
+                                                                                            }
+                                                                                            
+                                                                                            const found = window.find(searchStr, false, false, false, false, false, false);
+                                                                                            
+                                                                                            if (found && sel.rangeCount > 0) {
+                                                                                                const foundRange = sel.getRangeAt(0).cloneRange();
+                                                                                                
+                                                                                                if (typeof CSS !== 'undefined' && CSS.highlights) {
+                                                                                                    const highlight = new Highlight(foundRange);
+                                                                                                    CSS.highlights.set('quote-pulse', highlight);
+                                                                                                    sel.removeAllRanges();
+                                                                                                    
+                                                                                                    if (!document.getElementById('quote-pulse-style')) {
+                                                                                                        const style = document.createElement('style');
+                                                                                                        style.id = 'quote-pulse-style';
+                                                                                                        style.textContent = `
+                                                                                                            ::highlight(quote-pulse) {
+                                                                                                                background-color: rgba(59, 130, 246, var(--pulse-opacity, 0.4));
+                                                                                                            }
+                                                                                                        `;
+                                                                                                        document.head.appendChild(style);
+                                                                                                    }
+                                                                                                    
+                                                                                                    const start = performance.now();
+                                                                                                    const duration = 5000;
+                                                                                                    const animate = (time) => {
+                                                                                                        const elapsed = time - start;
+                                                                                                        if (elapsed >= duration) {
+                                                                                                            CSS.highlights.delete('quote-pulse');
+                                                                                                            targetBubble.style.removeProperty('--pulse-opacity');
+                                                                                                            targetBubble.style.transform = '';
+                                                                                                            return;
+                                                                                                        }
+                                                                                                        const opacity = ((Math.sin(elapsed / 1000 * Math.PI * 2 - Math.PI/2) + 1) / 2 * 0.5).toFixed(3);
+                                                                                                        targetBubble.style.setProperty('--pulse-opacity', opacity);
+                                                                                                        targetBubble.style.transform = `scale(${1 + opacity * 0.0001})`; // force repaint
+                                                                                                        requestAnimationFrame(animate);
+                                                                                                    };
+                                                                                                    requestAnimationFrame(animate);
+                                                                                                } else {
+                                                                                                    setTimeout(() => sel.removeAllRanges(), 5000);
+                                                                                                }
+                                                                                            } else {
+                                                                                                const origBg = targetBubble.style.backgroundColor;
+                                                                                                const origRadius = targetBubble.style.borderRadius;
+                                                                                                const origPadding = targetBubble.style.padding;
+                                                                                                
+                                                                                                targetBubble.style.transition = 'border-radius 0.3s, padding 0.3s';
+                                                                                                targetBubble.style.borderRadius = '8px';
+                                                                                                targetBubble.style.padding = '8px';
+                                                                                                
+                                                                                                const start = performance.now();
+                                                                                                const duration = 5000;
+                                                                                                const animate = (time) => {
+                                                                                                    const elapsed = time - start;
+                                                                                                    if (elapsed >= duration) {
+                                                                                                        targetBubble.style.backgroundColor = origBg;
+                                                                                                        targetBubble.style.borderRadius = origRadius;
+                                                                                                        targetBubble.style.padding = origPadding;
+                                                                                                        return;
+                                                                                                    }
+                                                                                                    const opacity = ((Math.sin(elapsed / 1000 * Math.PI * 2 - Math.PI/2) + 1) / 2 * 0.25).toFixed(3);
+                                                                                                    targetBubble.style.backgroundColor = `rgba(59, 130, 246, ${opacity})`;
+                                                                                                    requestAnimationFrame(animate);
+                                                                                                };
+                                                                                                requestAnimationFrame(animate);
+                                                                                            }
+                                                                                        }
+                                                                                    }}
+                                                                                >
+                                                                                    "{match[1]}"
+                                                                                </div>
                                                                                 <div className="whitespace-pre-wrap">{match[2]}</div>
                                                                             </div>
                                                                         );
@@ -1697,7 +1821,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                         ) : (
                                             // ── AI message bubble ──
                                             <div className="ai-message-bubble py-3 text-[14px] leading-relaxed text-white/90 min-w-0 max-w-full">
-                                                <MessageAttachments parts={msg.parts} />
+                                                <MessageAttachments parts={msg.parts} onImageClick={setZoomedImage} />
                                                 {msg.generating && isGeneratingMindMap && idx === messages.length - 1 ? (
                                                     <div className="mt-1 flex items-center">
                                                         <img src="/Active AI.png" alt="AI Thinking" className="w-7 h-7 object-cover rounded-full ai-thinking shadow-sm shadow-black/50" />
