@@ -1,4 +1,4 @@
-@tailwind base;
+﻿@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
@@ -217,6 +217,12 @@ body {
   padding: 0 !important;
   font-size: 0.82em;
   white-space: pre;          /* keep code formatting but let <pre> scroll */
+}
+/* Kill Prism striped per-line backgrounds */
+.relative.group\/code span[style],
+.relative.group\/code code[style] {
+  background-color: transparent !important;
+  background: transparent !important;
 }
 
 /* Blockquotes */

@@ -3,8 +3,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import SyntaxHighlighter from 'react-syntax-highlighter';
-import { vs2015 as vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/hljs';
+import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import 'katex/dist/katex.min.css';
 import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, FileText, Image as ImageIcon, Wand2, Download, Network, RefreshCw, Globe, ExternalLink, Clock, MessageSquare, ChevronRight, Eye, EyeOff, Info, Check, Pencil, ArrowUp, Pause, Square, Plus, ChevronUp, Copy, MessageCircleQuestion, Settings, Pin } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -898,7 +898,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         ...chatSessions.map(s => ({ ...s, ownerAccount: null }))
     ].sort((a, b) => {
         if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
-        return new Date(b.updatedAt) - new Date(a.updatedAt);
+        return new Date(b.createdAt) - new Date(a.createdAt);
     });
 
     const filteredSessions = allSessionsComp.filter(s => 
@@ -913,8 +913,8 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         const yesterdayStr = todayStr - 86400000;
 
         sessions.forEach(s => {
-            const updatedAtDate = s.updatedAt || new Date().toISOString();
-            const d = new Date(updatedAtDate);
+            const createdAtDate = s.createdAt || new Date().toISOString();
+            const d = new Date(createdAtDate);
             const dateOnly = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
             let label;
             if (dateOnly === todayStr) label = 'Today';
@@ -1416,7 +1416,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                                             </p>
                                                             <div className="flex items-center flex-nowrap gap-x-4 mt-0.5">
                                                                 <p className="text-[11px] text-white/30 whitespace-nowrap">
-                                                                    {formatSessionDate(s.updatedAt)} • {s.messageCount} {s.messageCount === 1 ? 'message' : 'messages'}
+                                                                    {formatSessionDate(s.createdAt)} • {s.messageCount} {s.messageCount === 1 ? 'message' : 'messages'}
                                                                 </p>
                                                                 {s.lastUserMessage && (
                                                                     <button 
@@ -1859,70 +1859,86 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                                                 remarkPlugins={[remarkGfm, remarkMath]} 
                                                                 rehypePlugins={[rehypeKatex]}
                                                                 components={{
-                                                                    pre({children, className, ...props}) {
-                                                                        const [isCopied, setIsCopied] = React.useState(false);
-                                                                        const childrenArray = React.Children.toArray(children);
-                                                                        const codeNode = childrenArray[0];
-                                                                        
-                                                                        if (React.isValidElement(codeNode) && codeNode.type === 'code') {
-                                                                            const codeProps = codeNode.props;
-                                                                            const match = /language-(\w+)/.exec(codeProps.className || '');
-                                                                            const language = match ? match[1] : null;
-                                                                            const content = String(codeProps.children).replace(/\n$/, '');
-                                                                            
+                                                                    pre({children}) {
+                                                                        return React.createElement(React.Fragment, null, children);
+                                                                    },
+                                                                    code({node, inline, className, children, ...props}) {
+                                                                        const match = /language-(\w+)/.exec(className || '');
+                                                                        const language = match ? match[1] : null;
+                                                                        const isBlock = !inline && (language || String(children).includes('\n'));
+
+                                                                        if (isBlock) {
+                                                                            const [isCopied, setIsCopied] = React.useState(false);
+                                                                            const content = String(children).replace(/\n$/, '');
+
+                                                                            const LANG_LABELS = {
+                                                                                js: 'JavaScript', javascript: 'JavaScript', ts: 'TypeScript', typescript: 'TypeScript',
+                                                                                py: 'Python', python: 'Python', java: 'Java', c: 'C', cpp: 'C++', csharp: 'C#',
+                                                                                go: 'Go', rust: 'Rust', ruby: 'Ruby', php: 'PHP', swift: 'Swift', kotlin: 'Kotlin',
+                                                                                bash: 'Bash', sh: 'Shell', shell: 'Shell', zsh: 'Shell', fish: 'Shell',
+                                                                                cmd: 'CMD', bat: 'Batch', powershell: 'PowerShell', ps1: 'PowerShell',
+                                                                                html: 'HTML', css: 'CSS', scss: 'SCSS', sass: 'SASS', json: 'JSON',
+                                                                                yaml: 'YAML', yml: 'YAML', xml: 'XML', sql: 'SQL', graphql: 'GraphQL',
+                                                                                r: 'R', matlab: 'MATLAB', lua: 'Lua', perl: 'Perl', scala: 'Scala',
+                                                                                dart: 'Dart', elixir: 'Elixir', haskell: 'Haskell', jsx: 'JSX', tsx: 'TSX',
+                                                                                toml: 'TOML', ini: 'INI', plaintext: 'Text', text: 'Text',
+                                                                            };
+                                                                            const langLabel = language ? (LANG_LABELS[language.toLowerCase()] || language.toUpperCase()) : 'Text';
+
                                                                             const handleCopy = () => {
                                                                                 navigator.clipboard.writeText(content);
                                                                                 setIsCopied(true);
                                                                                 setTimeout(() => setIsCopied(false), 2000);
                                                                             };
 
+                                                                            // Ultimate cleaning - only keep the text color, kill EVERYTHING else that could be a 'line'
+                                                                            const cleanStyle = {};
+                                                                            for (const key in vscDarkPlus) {
+                                                                                const val = vscDarkPlus[key];
+                                                                                if (typeof val === 'object' && val !== null) {
+                                                                                    const cleaned = { color: val.color }; 
+                                                                                    // ONLY keep 'color'. Nuke background, border, boxShadow, display, etc.
+                                                                                    cleanStyle[key] = cleaned;
+                                                                                } else {
+                                                                                    cleanStyle[key] = val;
+                                                                                }
+                                                                            }
+
                                                                             return (
-                                                                                <div className="relative group/code my-4 overflow-hidden rounded-xl border border-white/10 bg-[#1e1e1e]">
-                                                                                    {language && (
-                                                                                        <div className="flex items-center justify-between px-4 py-1.5 bg-black/40 border-b border-white/5">
-                                                                                            <span className="text-[11px] font-mono text-white/50 uppercase tracking-wider">{language}</span>
-                                                                                        </div>
-                                                                                    )}
-                                                                                    {!language && (
-                                                                                        <div className="h-2 bg-black/20 border-b border-white/5" />
-                                                                                    )}
-                                                                                    <button
-                                                                                        onClick={handleCopy}
-                                                                                        className={cn(
-                                                                                            "absolute right-2 p-1.5 rounded-md text-white/40 hover:text-white transition-all opacity-0 group-hover/code:opacity-100",
-                                                                                            language ? "top-1.5 hover:bg-white/10" : "top-2 bg-black/40 hover:bg-black/60",
-                                                                                            isCopied && "opacity-100 text-green-400 hover:text-green-300"
-                                                                                        )}
-                                                                                        title="Copy code"
-                                                                                    >
-                                                                                        {isCopied ? <Check size={13} /> : <Copy size={13} />}
-                                                                                    </button>
-                                                                                    <div className="p-3 overflow-x-auto text-[13px] custom-scrollbar">
-                                                                                        {language ? (
-                                                                                            <SyntaxHighlighter
-                                                                                                children={content}
-                                                                                                style={vscDarkPlus}
-                                                                                                language={language}
-                                                                                                PreTag="div"
-                                                                                                customStyle={{ background: 'transparent', padding: 0, margin: 0 }}
-                                                                                            />
-                                                                                        ) : (
-                                                                                            <pre className="font-mono text-white/90 m-0 p-0 bg-transparent">
-                                                                                                <code>{content}</code>
-                                                                                            </pre>
-                                                                                        )}
+                                                                                <div className="relative group/code my-4 overflow-hidden rounded-xl border border-white/10 bg-black shadow-2xl">
+                                                                                    <div className="flex items-center justify-between px-4 py-2 bg-white/5 border-b border-white/5">
+                                                                                        <span className="text-[11px] font-mono text-white/40 tracking-wider uppercase">{langLabel}</span>
+                                                                                        <button
+                                                                                            onClick={handleCopy}
+                                                                                            className={cn(
+                                                                                                "flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] transition-all",
+                                                                                                isCopied ? "text-green-400 bg-green-500/10" : "text-white/40 hover:text-white hover:bg-white/10"
+                                                                                            )}
+                                                                                        >
+                                                                                            {isCopied ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy</>}
+                                                                                        </button>
+                                                                                    </div>
+                                                                                    <div className="p-4 overflow-x-auto text-[13px] custom-scrollbar leading-relaxed text-blue-200">
+                                                                                        <SyntaxHighlighter
+                                                                                            style={cleanStyle}
+                                                                                            language={language || 'text'}
+                                                                                            PreTag="div"
+                                                                                            useInlineStyles={true}
+                                                                                            customStyle={{ background: 'transparent', padding: 0, margin: 0, overflow: 'visible', color: 'inherit' }}
+                                                                                            codeTagProps={{ style: { background: 'transparent', color: 'inherit' } }}
+                                                                                        >
+                                                                                            {content}
+                                                                                        </SyntaxHighlighter>
                                                                                     </div>
                                                                                 </div>
                                                                             );
                                                                         }
-                                                                        return <pre {...props} className={className}>{children}</pre>;
-                                                                    },
-                                                                    code({node, className, children, ...props}) {
+
                                                                         return (
                                                                             <code {...props} className={cn(className, "px-1.5 py-0.5 rounded-md bg-white/10 text-blue-200 font-mono text-[13px]")}>
                                                                                 {children}
                                                                             </code>
-                                                                        )
+                                                                        );
                                                                     }
                                                                 }}
                                                             >
