@@ -8,11 +8,12 @@
     <title>Music – Tutorial – Orbit</title>
     <meta name="robots" content="index, follow">
     <link rel="stylesheet" href="assets/css/style.css">
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <link rel="preconnect" href="https://wqpkigvdbxuzpjthnkyv.supabase.co" crossorigin>
+    <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
 </head>
 
 <body>
-  <!-- Page Loading Overlay -->
-  <div id="page-loader"><div class="loader-spinner"></div></div>
     <script>
         const isTouch = navigator.maxTouchPoints > 0; if (isTouch) document.body.classList.add('is-touch-device'); const savedState = localStorage.getItem('orbitSidebarOpen');
         if (savedState === 'true' || (savedState === null && window.innerWidth >= 935)) {

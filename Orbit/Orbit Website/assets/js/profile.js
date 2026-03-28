@@ -398,7 +398,7 @@ function initProfileEventHandlers() {
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────────────
-window.sbReady.then(() => {
+window.onSbReady(() => {
   console.log('[Orbit profile] ④ sbReady resolved at', (performance.now() - _pjs_t0).toFixed(1) + 'ms');
   loadProfile();
 });

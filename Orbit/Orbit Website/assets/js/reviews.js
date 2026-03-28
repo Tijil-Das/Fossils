@@ -855,10 +855,10 @@ window.initReviewsPage = async function () {
 };
 
 // Auto-trigger on hard load (F5, direct URL, right-click → reload)
-// Must await sbReady so window.sb is guaranteed before any Supabase call.
+// window.sb is guaranteed synchronously by supabase.js (both scripts are deferred).
 let reviewsPageAlreadyInit = false;
 
-window.sbReady.then(() => {
+window.onSbReady(() => {
   console.log('[Orbit reviews] ④ sbReady resolved at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
   if (isOnReviewsPage()) {
     window.initReviewsPage();
