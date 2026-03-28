@@ -875,65 +875,68 @@ function isOnReviewsPage() {
 }
 
 // ── 1. Reviews page initialization ───────────────────────────────────────────
-// knownSession: optional Supabase session object passed directly from the
-// onAuthStateChange callback (SIGNED_IN / SIGNED_OUT). When provided we skip
-// the sbSessionPromise entirely so stale null-resolved promises can't
-// interfere with the OAuth post-redirect flow.
-window.initReviewsPage = async function (knownSession) {
+// initReviewsPage is called EXACTLY ONCE per page load.
+// Auth is resolved via sbSessionPromise (fast, normal loads) OR via
+// window._authDeferred (OAuth redirect case, where sbSessionPromise may return
+// null before SIGNED_IN fires).
+window.initReviewsPage = async function () {
   reviewsPageAlreadyInit = true;
   _authResolved = false;
   initStarPicker();
   initCharacterCounters();
   console.log('[Orbit reviews] ④ initReviewsPage start at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
 
+  // Create a deferred that onAuthStateChange can resolve if SIGNED_IN arrives
+  // after sbSessionPromise resolves with null (OAuth redirect case).
+  window._authDeferred = null;
+  const authDeferredPromise = new Promise(resolve => {
+    window._authDeferred = resolve;
+  });
+
   // ── Track A: Auth in background — does NOT block first paint ─────────────────
-  // Nav slot shows a small pending spinner; auth bar shows a skeleton (via loadReviews).
   setNavAuthPending();
   const authPromise = (async () => {
     try {
-      // If the caller already knows the session (e.g. from onAuthStateChange),
-      // use it directly — avoids re-reading the potentially stale sbSessionPromise.
-      if (knownSession !== undefined) {
-        const user = knownSession?.user ?? null;
-        currentUser = user;
-        console.log('[Orbit reviews] auth from caller at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
-        return user;
-      }
-      // Normal path: consume the pre-warmed promise from supabase.js.
-      // window.sbSessionPromise was fired the moment the client was created —
-      // on ANY page. If the user navigated here from another page, the session
-      // is already resolved and this await is instant.
+      // Consume the pre-warmed promise from supabase.js.
       const result = await Promise.race([
         window.sbSessionPromise || sb.auth.getSession(),
-        new Promise(resolve => setTimeout(() => resolve({ data: { session: null } }), 5000))
+        new Promise(resolve => setTimeout(() => resolve({ data: { session: null } }), 3000))
       ]);
       const user = result?.data?.session?.user ?? null;
-      currentUser = user;
-      console.log('[Orbit reviews] auth resolved at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
-      return user;
+      if (user) {
+        // Got a real user — done.
+        currentUser = user;
+        return user;
+      }
+      // Got null — this is the OAuth redirect case where getSession() fired
+      // before the token exchange completed. Wait for SIGNED_IN to deliver
+      // the real session, but cap at 8 seconds to avoid hanging forever.
+      const signedInResult = await Promise.race([
+        authDeferredPromise,
+        new Promise(resolve => setTimeout(() => resolve(null), 8000))
+      ]);
+      currentUser = signedInResult;
+      return signedInResult;
     } catch { return null; }
   })();
 
   // ── Track B: Load reviews immediately (public content, no auth required) ─────
-  // authBar shows skeleton during this call (handled in loadReviews via _authResolved flag).
   await loadReviews();
   console.log('[Orbit reviews] ⑤ loadReviews complete at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
 
   // ── Patch: Apply auth result to the three auth-dependent UI nodes ─────────────
-  // authPromise is usually already resolved by now (getSession is fast).
   const user = await authPromise;
-  currentUser = user; // idempotent if already set inside authPromise callback
+  currentUser = user;
   _authResolved = true;
-  if (currentUser) await loadUserVotes(); // sync vote state with real user
-  renderNavbarProfile(); // swap pending spinner → avatar or Sign In button
-  renderAuthBar();       // swap skeleton → correct write / edit+delete state
-  patchOwnCard();        // inject Edit/Delete into the user's card in-place (no grid re-render)
+  if (currentUser) await loadUserVotes();
+  renderNavbarProfile();
+  renderAuthBar();
+  patchOwnCard();
   await loadDownloadCount().catch(() => {});
   console.log('[Orbit reviews] ⑥ all done at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
 };
 
-// Auto-trigger on hard load (F5, direct URL, right-click → reload)
-// window.sb is guaranteed synchronously by supabase.js (both scripts are deferred).
+// Auto-trigger on hard load (F5, direct URL, right-click → reload).
 let reviewsPageAlreadyInit = false;
 
 window.onSbReady(() => {
@@ -946,28 +949,45 @@ window.onSbReady(() => {
   sb.auth.onAuthStateChange(async (event, session) => {
     if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
       currentUser = session?.user || null;
-      renderNavbarProfile();
 
-      if (isOnReviewsPage() && reviewsPageAlreadyInit && (event === 'SIGNED_IN' || event === 'SIGNED_OUT')) {
-        // Clear the stale pre-warmed promise so any fallback path also gets fresh data.
-        window.sbSessionPromise = null;
+      if (isOnReviewsPage() && reviewsPageAlreadyInit) {
+        if (event === 'SIGNED_IN') {
+          // Resolve the deferred so initReviewsPage's authPromise unblocks
+          // (handles the OAuth redirect case where getSession() returned null).
+          if (window._authDeferred) {
+            window._authDeferred(currentUser);
+            window._authDeferred = null; // fire-once
+          }
 
-        if (_authResolved) {
-          // ── Fast path: reviews already loaded — just patch auth-dependent UI ──
-          // Re-fetching all reviews from DB would risk the 30-second hang.
-          // The only things that change on sign-in/out are: navbar, authBar, own card.
-          if (currentUser) await loadUserVotes();
-          else helpfulVotes = {};
-          renderAuthBar();
-          patchOwnCard();
-          // Rebuild cards so own card gets Edit/Delete injected correctly.
-          applyFilterSort();
+          // If initReviewsPage has already fully resolved (_authResolved = true),
+          // do a surgical patch of just the auth-dependent nodes — no DB re-fetch.
+          if (_authResolved) {
+            window.sbSessionPromise = null;
+            if (currentUser) await loadUserVotes();
+            renderNavbarProfile();
+            renderAuthBar();
+            patchOwnCard();
+            applyFilterSort();
+          }
+          // If _authResolved is false, initReviewsPage is still running and will
+          // patch auth nodes itself once authPromise resolves — nothing to do here.
+        } else if (event === 'SIGNED_OUT') {
+          helpfulVotes = {};
+          renderNavbarProfile();
+          if (_authResolved) {
+            renderAuthBar();
+            applyFilterSort();
+          }
         } else {
-          // ── Slow path: SIGNED_IN fired before loadReviews() finished ──
-          // Let initReviewsPage take over with the known fresh session.
-          window.initReviewsPage(session);
+          // INITIAL_SESSION — just update navbara
+          renderNavbarProfile();
         }
+      } else {
+        // Non-reviews pages: just sync the navbar
+        renderNavbarProfile();
       }
     }
   });
 });
+
+
