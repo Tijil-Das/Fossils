@@ -4,10 +4,8 @@
 // No polling needed.
 //
 // Loader dismissal strategy:
-//   • Static pages (changelog, terms, privacy, license, tutorial-*, index, etc.):
-//     No #page-loader in their HTML — spinner removed entirely.
-//   • user-opinion.html: sets window.__pageOwnsLoader = true (at top of reviews.js)
-//     and calls dismissPageLoader() itself after loadReviews() completes.
+//   • Static pages (changelog, terms, privacy, license, tutorial-*, index, etc.)
+//     and user-opinion.html: no #page-loader in their HTML — spinner removed entirely.
 //   • profile.html: sets window.__pageOwnsLoader = true (at top of profile.js)
 //     and calls dismissPageLoader() itself after INITIAL_SESSION fires.
 

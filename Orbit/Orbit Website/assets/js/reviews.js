@@ -6,14 +6,7 @@
 // reviews data has been fetched and rendered), NOT automatically on sbReady.
 const _rjs_t0 = performance.now();
 console.log('[Orbit reviews] reviews.js executing at', _rjs_t0.toFixed(1) + 'ms');
-// Only claim loader on the actual reviews page. Check URL at parse-time.
-(function() {
-    const pg = window.location.pathname.split('/').pop().split('?')[0];
-    if (pg === 'user-opinion.html' || pg === 'user-opinion') {
-        window.__pageOwnsLoader = true;
-        console.log('[Orbit reviews] __pageOwnsLoader = true (reviews page)');
-    }
-})();
+
 
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -27,6 +20,7 @@ const PAGE_SIZE = 15;
 let reviewsOffset = 0;      // rows fetched so far
 let hasMoreReviews = false; // true when DB has more rows beyond what's fetched
 let allRatingsMeta = [];    // lightweight [{id,user_id,rating}] — full table, not paginated
+let _authResolved = false;  // true only after getSession() has resolved in initReviewsPage
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function starsHTML(rating) {
@@ -240,7 +234,8 @@ async function loadReviews() {
   }
 
   await loadUserVotes();
-  renderAuthBar();
+  // Show skeleton in auth bar if auth hasn't resolved yet; real state patched in initReviewsPage.
+  if (_authResolved) renderAuthBar(); else showAuthBarSkeleton();
   renderRatingSummary(allRatingsMeta); // use full meta for accurate average + distribution
   applyFilterSort();
   initFilterSort();
@@ -820,6 +815,57 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 });
 
+// ── Auth-pending helpers ─────────────────────────────────────────────────────
+
+/** Skeleton pill in #authBar while auth resolves — prevents flash to wrong state. */
+function showAuthBarSkeleton() {
+  const bar = document.getElementById('authBar');
+  if (!bar) return;
+  bar.innerHTML = `
+    <div class="auth-actions" style="display:flex;justify-content:center;width:100%;padding:4px 0;">
+      <div class="skeleton-line" style="width:200px;height:44px;border-radius:9999px;opacity:0.5;"></div>
+    </div>`;
+}
+
+/** Small spinner in .nav-profile-container while auth is in flight. */
+function setNavAuthPending() {
+  document.querySelectorAll('.nav-profile-container').forEach(c => {
+    c.innerHTML = `
+      <div style="width:34px;height:34px;display:flex;align-items:center;justify-content:center;opacity:0.45;">
+        <svg class="fb-spinner" width="18" height="18" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+        </svg>
+      </div>`;
+  });
+}
+
+/**
+ * Surgically injects the Edit + Delete buttons into the current user's own
+ * review card already in the DOM, without touching any other card.
+ * Silent-exits if: no user, user has no review, or the card isn't in the DOM yet.
+ */
+function patchOwnCard() {
+  if (!currentUser) return;
+  const ownReview = allReviews.find(r => r.user_id === currentUser.id);
+  if (!ownReview) return;
+  const card = document.getElementById(`card-${ownReview.id}`);
+  if (!card) return; // card not rendered (e.g. filtered out or not yet in DOM) — silent exit
+
+  // Only inject if the actions slot doesn't already exist (idempotent).
+  if (card.querySelector('.review-own-actions')) return;
+
+  const escapedText = (ownReview.review_text || '').replace(/`/g, '\\`').replace(/\\/g, '\\\\');
+  const actionsHTML = `
+    <div class="review-own-actions">
+      <button class="btn-edit-review" onclick="startEdit('${ownReview.id}', ${ownReview.rating}, \`${escapedText}\`)">Edit</button>
+      <button class="btn-delete-review" onclick="deleteReview('${ownReview.id}')">Delete</button>
+    </div>`;
+
+  const footer = card.querySelector('.review-footer');
+  if (footer) footer.insertAdjacentHTML('beforeend', actionsHTML);
+}
+
 // ── Init ──────────────────────────────────────────────────────────────────────
 function isOnReviewsPage() {
   // Cloudflare Pages strips the .html extension on hard reload,
@@ -831,31 +877,47 @@ function isOnReviewsPage() {
 // ── 1. Reviews page initialization ───────────────────────────────────────────
 window.initReviewsPage = async function () {
   reviewsPageAlreadyInit = true;
+  _authResolved = false;
   initStarPicker();
   initCharacterCounters();
   console.log('[Orbit reviews] ④ initReviewsPage start at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
 
-  // getSession() with a 5-second timeout — never hangs the page.
-  let session = null;
-  try {
-    const result = await Promise.race([
-      sb.auth.getSession(),
-      new Promise(resolve => setTimeout(() => resolve({ data: { session: null } }), 5000))
-    ]);
-    session = result?.data?.session ?? null;
-    console.log('[Orbit reviews] ④ session fetched at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
-  } catch {
-    session = null;
-  }
+  // ── Track A: Auth in background — does NOT block first paint ─────────────────
+  // Nav slot shows a small pending spinner; auth bar shows a skeleton (via loadReviews).
+  setNavAuthPending();
+  const authPromise = (async () => {
+    try {
+      const result = await Promise.race([
+        sb.auth.getSession(),
+        new Promise(resolve => setTimeout(() => resolve({ data: { session: null } }), 5000))
+      ]);
+      const user = result?.data?.session?.user ?? null;
+      // Set module-level currentUser as soon as auth resolves.
+      // loadReviews()'s URL-param modal logic runs at its very end, so if auth
+      // resolves first (typical — getSession() reads localStorage), the modal
+      // opens for the correct signed-in state without waiting.
+      currentUser = user;
+      console.log('[Orbit reviews] auth resolved at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
+      return user;
+    } catch { return null; }
+  })();
 
-  currentUser = session?.user || null;
-  renderNavbarProfile();
-  renderAuthBar();
+  // ── Track B: Load reviews immediately (public content, no auth required) ─────
+  // authBar shows skeleton during this call (handled in loadReviews via _authResolved flag).
   await loadReviews();
   console.log('[Orbit reviews] ⑤ loadReviews complete at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
+
+  // ── Patch: Apply auth result to the three auth-dependent UI nodes ─────────────
+  // authPromise is usually already resolved by now (getSession is fast).
+  const user = await authPromise;
+  currentUser = user; // idempotent if already set inside authPromise callback
+  _authResolved = true;
+  if (currentUser) await loadUserVotes(); // sync vote state with real user
+  renderNavbarProfile(); // swap pending spinner → avatar or Sign In button
+  renderAuthBar();       // swap skeleton → correct write / edit+delete state
+  patchOwnCard();        // inject Edit/Delete into the user's card in-place (no grid re-render)
   await loadDownloadCount().catch(() => {});
-  console.log('[Orbit reviews] ⑥ all data loaded — dismissing loader at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
-  if (typeof window.dismissPageLoader === 'function') window.dismissPageLoader('reviews data ready');
+  console.log('[Orbit reviews] ⑥ all done at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
 };
 
 // Auto-trigger on hard load (F5, direct URL, right-click → reload)
