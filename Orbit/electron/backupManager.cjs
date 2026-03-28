@@ -272,6 +272,9 @@ async function createBackup(name, description = '', onProgress, existingSession 
             // Copy Data to snapshot
             await fs.promises.mkdir(session.snapshotPath, { recursive: true });
 
+            // Ensure DB is closed to flush WAL and release locks before copying
+            try { require('./db.cjs').closeDb(); } catch (e) {}
+
             // Async copy to prevent blocking main thread
             await fs.promises.cp(DATA_DIR, path.join(session.snapshotPath, 'Data'), { recursive: true });
 
@@ -559,6 +562,8 @@ async function restoreBackup(driveFileId, onProgress, existingSession = null, re
             // NOW safe to delete current data (source is verified)
             const dataDirExists = await fs.promises.access(DATA_DIR).then(() => true).catch(() => false);
             if (dataDirExists) {
+                // Ensure DB is closed and unlocked before removing
+                try { require('./db.cjs').closeDb(); } catch (e) {}
                 await fs.promises.rm(DATA_DIR, { recursive: true, force: true });
             }
 

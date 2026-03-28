@@ -1434,19 +1434,7 @@ const Settings = () => {
                                         </div>
                                     )}
                                 </div>
-                                {isPriorityEditorOpen && (
-                                    <PriorityOrderEditor
-                                        defaultItems={MODEL_PRIORITY.map(m => ({ id: m, label: m, category: 'Model' }))}
-                                        onClose={() => setIsPriorityEditorOpen(false)}
-                                        onSave={(newOrderIds) => {
-                                            setCustomModelPriority(newOrderIds);
-                                            setCustomModelPriorityState(newOrderIds);
-                                            setIsPriorityEditorOpen(false);
-                                        }}
-                                    />
-                                )}
                             </div>
-
                         </div>
                     )}
 
@@ -2027,6 +2015,19 @@ const Settings = () => {
 
 
             </div>
+
+            {/* Priority Order Editor overlay */}
+            {isPriorityEditorOpen && (
+                <PriorityOrderEditor
+                    onClose={() => setIsPriorityEditorOpen(false)}
+                    defaultItems={MODEL_PRIORITY.map(m => ({ id: m, label: m, category: 'Model' }))}
+                    onSave={(newOrderIds) => {
+                        setCustomModelPriority(newOrderIds);
+                        setCustomModelPriorityState(newOrderIds);
+                        // Removed setIsPriorityEditorOpen(false) to allow multiple changes before closing
+                    }}
+                />
+            )}
 
             {/* Cropper Modal */}
             {showCropper && (
@@ -2968,6 +2969,14 @@ const AbandonedDataScanner = ({ showStatus }) => {
     const { ipcRenderer } = window.require('electron');
     const [isScanning, setIsScanning] = useState(false);
     const [scanResults, setScanResults] = useState(null);
+    const formatSize = (bytes) => {
+        if (!bytes || bytes === 0) return '0 B';
+        const k = 1024;
+        const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(i < 2 ? 1 : 2)) + ' ' + sizes[i];
+    };
+
 
     const handleScan = async () => {
         setIsScanning(true);
@@ -2992,7 +3001,7 @@ const AbandonedDataScanner = ({ showStatus }) => {
         try {
             const res = await ipcRenderer.invoke('clear-abandoned-data', scanResults.items);
             if (res.success) {
-                showStatus(`Cleared ${res.deletedCount} items (${(res.freedSpace / 1024 / 1024).toFixed(2)} MB freed)`, 'success');
+                showStatus(`Cleared ${res.deletedCount} items (${formatSize(res.freedSpace)} freed)`, 'success');
                 setScanResults(null);
             } else {
                 showStatus('Failed to clear data: ' + res.error, 'error');
@@ -3025,7 +3034,7 @@ const AbandonedDataScanner = ({ showStatus }) => {
                                 {scanResults.items.length} Items Found
                             </div>
                             <div className="text-sm text-zinc-400">
-                                Total Size: <span className="text-orange-400 font-mono">{(scanResults.totalSize / 1024 / 1024).toFixed(2)} MB</span>
+                                Total Size: <span className="text-orange-400 font-mono">{formatSize(scanResults.totalSize)}</span>
                             </div>
                         </div>
                         <div className="flex gap-3">
@@ -3069,17 +3078,6 @@ const AbandonedDataScanner = ({ showStatus }) => {
                         </div>
                     )}
                 </div>
-            )}
-            {/* Priority Order Editor overlay */}
-            {isPriorityEditorOpen && (
-                <PriorityOrderEditor
-                    onClose={() => setIsPriorityEditorOpen(false)}
-                    defaultItems={availableModelsList}
-                    onSave={(newPriority) => {
-                        setCustomModelPriority(newPriority);
-                        setCustomModelPriorityState(newPriority);
-                    }}
-                />
             )}
         </div>
     );

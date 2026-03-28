@@ -332,4 +332,17 @@ function migrateFromStore(storeSessions) {
     return count;
 }
 
-module.exports = { init, saveSession, loadSession, listSessions, deleteSession, renameSession, updateSessionTokens, getSessionSummary, saveSessionSummary, getSummaryCutoff, saveSummaryCutoff, migrateFromStore, pinSession };
+function closeDb() {
+    if (_db) {
+        try {
+            _db.pragma('wal_checkpoint(TRUNCATE)');
+            _db.close();
+            console.log('[DB] Closed connection safely for backup/restore');
+        } catch (e) {
+            console.warn('[DB] Failed to close DB:', e.message);
+        }
+        _db = null;
+    }
+}
+
+module.exports = { init, saveSession, loadSession, listSessions, deleteSession, renameSession, updateSessionTokens, getSessionSummary, saveSessionSummary, getSummaryCutoff, saveSummaryCutoff, migrateFromStore, pinSession, closeDb };
