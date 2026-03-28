@@ -211,69 +211,50 @@ body {
   box-sizing: border-box;
   margin: 0.6em 0;
 }
-.ai-message-bubble pre code {
-  background: none !important;
-  border: none !important;
-  padding: 0 !important;
-  font-size: 0.82em;
-  white-space: pre;          /* keep code formatting but let <pre> scroll */
+
+/* --- CLEANED CODE BLOCK STYLES --- */
+.markdown-body .relative.group\/code {
+  background-color: #000000 !important;
+  border: 1px solid rgba(255,255,255,0.1) !important;
+  border-radius: 12px !important;
+  overflow: hidden !important;
 }
-/* Kill Prism striped per-line backgrounds */
-.relative.group\/code span[style],
-.relative.group\/code code[style] {
-  background-color: transparent !important;
+
+/* Header / Top Bar */
+.markdown-body .relative.group\/code .bg-white\/10 {
+  background-color: rgba(255,255,255,0.15) !important;
+}
+
+/* Tight Code Area (Move text closer to left and top) */
+.markdown-body .relative.group\/code pre {
+  margin: 0 !important;
+  padding: 0.5rem 1.0rem 0.8rem 1.0rem !important; /* Hyper-tight top and left */
   background: transparent !important;
 }
 
-/* Blockquotes */
+.markdown-body .relative.group\/code code {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  display: inline !important;
+}
+
+/* Kill all token backgrounds and striped lines */
+.markdown-body .relative.group\/code span[style],
+.markdown-body .relative.group\/code span {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+/* Handle blockquotes inside AI messages */
 .ai-message-bubble blockquote {
   border-left: 3px solid rgba(255,255,255,0.2);
-  padding-left: 0.8em;
+  padding-left: 1em;
+  color: rgba(255,255,255,0.7);
   margin: 0.5em 0;
-  color: rgba(255,255,255,0.55);
-  font-style: italic;
-}
-
-/* Tables */
-.ai-message-bubble table {
-  border-collapse: collapse;
-  width: 100%;
-  max-width: 100%;
-  overflow-x: auto;
-  display: block;
-  font-size: 0.88em;
-}
-.ai-message-bubble th,
-.ai-message-bubble td {
-  border: 1px solid rgba(255,255,255,0.15);
-  padding: 6px 10px;
-  text-align: left;
-  word-break: normal;
-  overflow-wrap: normal;
-}
-.ai-message-bubble th { background: rgba(255,255,255,0.06); font-weight: 600; }
-
-/* Horizontal rules */
-.ai-message-bubble hr {
-  border: none;
-  border-top: 1px solid rgba(255,255,255,0.12);
-  margin: 0.8em 0;
-}
-
-/* Links */
-.ai-message-bubble a {
-  color: #60a5fa;
-  text-decoration: underline;
-  word-break: break-all;
-}
-
-/* KaTeX math — allow horizontal scroll for very wide equations, not the bubble */
-.ai-message-bubble .katex-display {
-  overflow-x: auto;
-  overflow-y: hidden;
-  max-width: 100%;
-  padding: 0.3em 0;
-}
-.ai-message-bubble .katex {
-  font-size: 1em;
 }
