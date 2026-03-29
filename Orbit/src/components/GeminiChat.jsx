@@ -86,8 +86,8 @@ function MessageAttachments({ parts, onImageClick }) {
 }
 // Premium Custom Syntax Highlighting Theme (Clean, Background-free)
 const catppuccinMocha = {
-    "code[class*=\"language-\"]": { color: "#cdd6f4", background: "#000000", fontFamily: "''Fira Code'', ''Cascadia Code'', ''Consolas'', monospace", fontSize: "13.5px" },
-    "pre[class*=\"language-\"]": { color: "#cdd6f4", background: "#000000", padding: "1em", overflow: "auto" },
+    "code[class*=\"language-\"]": { color: "#e1e7f6", background: "#000000", fontFamily: "''Fira Code'', ''Cascadia Code'', ''Consolas'', monospace", fontSize: "13.5px" },
+    "pre[class*=\"language-\"]": { color: "#e1e7f6", background: "#000000", padding: "1em", overflow: "auto" },
     "comment": { color: "#6c7086", fontStyle: "italic" },
     "keyword": { color: "#cba6f7" },
     "string": { color: "#a6e3a1" },
@@ -97,8 +97,8 @@ const catppuccinMocha = {
     "operator": { color: "#89dceb" },
     "class-name": { color: "#f38ba8" },
     "builtin": { color: "#89dceb" },
-    "punctuation": { color: "#cdd6f4" },
-    "variable": { color: "#cdd6f4" },
+    "punctuation": { color: "#e1e7f6" },
+    "variable": { color: "#e1e7f6" },
     "parameter": { color: "#f9e2af" },
     "tag": { color: "#f38ba8" },
     "attr-name": { color: "#cba6f7" },
@@ -116,6 +116,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const [isStreaming, setIsStreaming] = useState(false);
     const [error, setError] = useState(null);
     const [showRawError, setShowRawError] = useState(false);
+    const [showScrollButton, setShowScrollButton] = useState(false);
     useEffect(() => {
         if (isOpen) {
             setAiTheme(getAiTheme());
@@ -1378,9 +1379,13 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             {/* Chat Area */}
             <div
                 ref={chatAreaRef}
+                onScroll={(e) => {
+                    const { scrollTop, scrollHeight, clientHeight } = e.target;
+                    setShowScrollButton(scrollHeight - scrollTop - clientHeight > 100);
+                }}
                 className={cn(
                     "flex-1 custom-scrollbar",
-                    messages.length > 0 ? "overflow-y-auto p-4 space-y-2" : "overflow-hidden p-0",
+                    messages.length > 0 ? "overflow-y-auto p-4" : "overflow-hidden p-0",
                     !isStreaming && "scroll-smooth"
                 )}
             >
@@ -1405,8 +1410,9 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                         <p className="mt-12 text-[11px] text-zinc-500/50">Tip: Drop images or files directly into this window</p>
                     </div>
                 ) : (
-                    (() => {
-                        // contextBoundaryIdx: first index that IS in context. Messages before it are faded.
+                    <div className="w-full mx-auto flex flex-col gap-2 pb-2" style={{ maxWidth: '600px' }}>
+                        {(() => {
+                            // contextBoundaryIdx: first index that IS in context. Messages before it are faded.
                         const contextBoundaryIdx = (inContextCount !== null && inContextCount < messages.length)
                             ? messages.length - inContextCount
                             : -1;
@@ -1426,7 +1432,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                     "flex flex-col transition-opacity duration-300",
                                     msg.role === 'user' ? "max-w-[85%] items-end ml-auto" : "w-full items-start mr-auto",
                                     contextBoundaryIdx > 0 && idx < contextBoundaryIdx && "opacity-30 pointer-events-none",
-                                    idx > 0 && messages[idx-1].sources?.length > 0 && msg.role === 'user' && "mt-6"
+                                    idx > 0 && msg.role === 'user' && messages[idx-1].role === 'model' && "mt-10"
                                 )}>
                                     <div className={cn("flex items-center gap-3 group/msg", msg.role === 'user' ? "flex-row-reverse" : "flex-row", "w-full")}>
                                         {/* User message: wrap with relative container for bubble */}
@@ -1677,7 +1683,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                             </>
                                         ) : (
                                             // ── AI message bubble ──
-                                            <div className="ai-message-bubble py-3 text-[14px] leading-relaxed text-white/90 min-w-0 max-w-full">
+                                            <div className="ai-message-bubble py-3 text-[14px] leading-relaxed text-white/90 min-w-0 w-full">
                                                 <MessageAttachments parts={msg.parts} onImageClick={setZoomedImage} />
                                                 {msg.generating && isGeneratingMindMap && idx === messages.length - 1 ? (
                                                     <div className="mt-1 flex items-center">
@@ -1834,9 +1840,25 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                 </div>
                             </React.Fragment>
                         ));
-                    })()
+                    })()}
+                    </div>
                 )}
                 <div ref={messagesEndRef} className="h-4" />
+            </div>
+
+            {/* Scroll to Bottom Button Wrapper */}
+            <div className="relative w-full h-0 flex items-center justify-center z-50">
+                <div className={cn(
+                    "absolute bottom-4 flex transition-all duration-300 pointer-events-auto",
+                    showScrollButton ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4 pointer-events-none"
+                )}>
+                    <button
+                        onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                        className="p-2 bg-black/60 backdrop-blur-md rounded-full border border-white/20 text-white/70 hover:text-white shadow-[0_4px_15px_rgba(0,0,0,0.5)] transition-all"
+                    >
+                        <ChevronDown size={18} />
+                    </button>
+                </div>
             </div>
             {/* Selection Questioning Tooltip */}
             {selectionTooltip && (
