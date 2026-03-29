@@ -1684,6 +1684,11 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
     // ── Rename session ─────────────────────────────────────────────────────
     ipcMain.handle('rename-chat-session', (_, { sessionId, title }) => {
         db.renameSession(sessionId, title);
+        const entry = sessionHistories.get(sessionId);
+        if (entry) {
+            entry.title = title;
+            entry.titleExtracted = true; // prevent auto-titling from overwriting
+        }
         return { success: true };
     });
 

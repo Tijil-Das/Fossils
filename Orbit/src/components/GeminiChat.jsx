@@ -1278,12 +1278,27 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                                         )}
                                                     >
                                                         <div className="flex-1 min-w-0">
-                                                            <p className={cn(
-                                                                "text-[14px] font-medium truncate",
-                                                                isActive ? "text-blue-400" : "text-white/90 group-hover:text-white"
-                                                            )}>
-                                                                {s.title}
-                                                            </p>
+                                                            {editingSidebarId === s.id ? (
+                                                                <input
+                                                                    autoFocus
+                                                                    value={sidebarTitleDraft}
+                                                                    onChange={e => setSidebarTitleDraft(e.target.value)}
+                                                                    onKeyDown={e => {
+                                                                        if (e.key === 'Enter') { e.stopPropagation(); handleSidebarRenameSubmit(s.id); }
+                                                                        if (e.key === 'Escape') { e.stopPropagation(); setEditingSidebarId(null); }
+                                                                    }}
+                                                                    onBlur={() => handleSidebarRenameSubmit(s.id)}
+                                                                    onClick={e => e.stopPropagation()}
+                                                                    className="w-full bg-black/50 text-white text-[14px] font-medium px-2 py-0.5 -ml-2 rounded outline-none border border-blue-500/50 focus:border-blue-400"
+                                                                />
+                                                            ) : (
+                                                                <p className={cn(
+                                                                    "text-[14px] font-medium truncate",
+                                                                    isActive ? "text-blue-400" : "text-white/90 group-hover:text-white"
+                                                                )}>
+                                                                    {s.title}
+                                                                </p>
+                                                            )}
                                                             <div className="flex items-center flex-nowrap gap-x-4 mt-0.5">
                                                                 <p className="text-[11px] text-white/30 whitespace-nowrap">
                                                                     {formatSessionDate(s.createdAt)} • {s.messageCount} {s.messageCount === 1 ? 'message' : 'messages'}

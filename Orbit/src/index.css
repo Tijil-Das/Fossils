@@ -281,22 +281,37 @@ body {
 /* Bug Fix #2: Restore table structure and borders */
 .ai-message-bubble table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   margin: 0.8em 0;
   font-size: 0.9em;
   overflow: hidden;
-  border-radius: 8px;
-  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.15); /* Outer border */
 }
+
 .ai-message-bubble thead {
   background: rgba(255,255,255,0.08);
 }
+
 .ai-message-bubble th,
 .ai-message-bubble td {
-  padding: 0.5em 0.85em;
+  padding: 0.6em 0.85em;
   text-align: left;
-  border: 1px solid rgba(255,255,255,0.1);
+  border-bottom: 1px solid rgba(255,255,255,0.1); /* horizontal dividers */
+  border-right: 1px solid rgba(255,255,255,0.1);  /* vertical dividers */
   vertical-align: top;
+}
+
+/* Remove bottom border from last row to avoid doubling with table border */
+.ai-message-bubble tr:last-child td {
+  border-bottom: none;
+}
+
+/* Remove right border from last column to avoid doubling with table border */
+.ai-message-bubble th:last-child,
+.ai-message-bubble td:last-child {
+  border-right: none;
 }
 .ai-message-bubble th {
   font-weight: 600;
