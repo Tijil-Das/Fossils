@@ -177,6 +177,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const [showRawError, setShowRawError] = useState(false);
     const [showScrollButton, setShowScrollButton] = useState(false);
     const [visibleStarterPrompts, setVisibleStarterPrompts] = useState([]);
+    const [isLoadingHistory, setIsLoadingHistory] = useState(false);
     
     useEffect(() => {
         if (messages.length === 0) {
@@ -844,8 +845,10 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         setTimeout(replaySpin, 50);
     };
     const loadSessions = async () => {
+        setIsLoadingHistory(true);
         const sessions = await window.electron.invoke('list-chat-sessions');
         setChatSessions(sessions || []);
+        setIsLoadingHistory(false);
     };
     const handleLoadSession = async (sessionId) => {
         setEditingIndex(null); setEditDraft(''); setSelectionTooltip(null);
@@ -1318,7 +1321,15 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                         <div
                             className="flex-1 overflow-y-auto px-2 py-4 space-y-8 custom-scrollbar"
                         >
-                            {Object.entries(groupedSessions).length === 0 ? (
+                            {isLoadingHistory ? (
+                                <div className="flex flex-col items-center justify-center py-24 space-y-4">
+                                    <div className="relative">
+                                        <div className="w-12 h-12 rounded-full border-2 border-white/5" />
+                                        <Loader2 className="absolute inset-0 w-12 h-12 text-blue-500 animate-spin" />
+                                    </div>
+                                    <p className="text-[13px] font-medium text-white/40 animate-pulse">Loading conversations...</p>
+                                </div>
+                            ) : Object.entries(groupedSessions).length === 0 ? (
                                 <div className="text-center py-16 space-y-3">
                                     <div className="w-16 h-16 rounded-2xl bg-white/5 flex items-center justify-center mx-auto mb-4 border border-white/5">
                                         <MessageSquare className="text-white/10" size={32} />
