@@ -36,6 +36,8 @@ const keyManager = require('./keyManager.cjs');
 const googleAuth = require('./googleAuth.cjs');
 const dbModule = require('./db.cjs');
 const accPwd = require('./accountPassword.cjs');
+const { startBridgeServer, stopBridgeServer } = require('./localBridgeServer.cjs');
+const accountStore = require('./accountStore.cjs');
 
 
 const isDev = process.env.NODE_ENV === 'development';
@@ -347,7 +349,10 @@ app.on('window-all-closed', () => {
     }
 });
 
-app.on('before-quit', () => console.log('[Main] before-quit event'));
+app.on('before-quit', () => {
+    console.log('[Main] before-quit event');
+    stopBridgeServer();
+});
 app.on('will-quit', () => console.log('[Main] will-quit event'));
 
 // --- Separate Focus Session Window ---
@@ -751,6 +756,45 @@ app.whenReady().then(async () => {
 
     Store.initRenderer();
     setupGeminiChat();
+    
+    // Start local HTTP Bridge for Website Auth Sync
+    startBridgeServer();
+    
+    // Ping Active Account
+    setInterval(() => {
+        const latest = accountStore.getLatestAccount();
+        if (latest && latest.isCurrentlyActive) {
+            accountStore.refreshLastUsed(latest.googleUserId);
+        }
+    }, 5 * 60 * 1000); // 5 mins
+
+    // \u2500\u2500 Account Auth Bridge IPC \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+    ipcMain.handle('check-supabase-session', async () => {
+        const session = await googleAuth.getSupabaseSession();
+        if (!session) return null;
+        return {
+            email: session.user.email,
+            name: session.user.user_metadata?.full_name,
+            avatar: session.user.user_metadata?.avatar_url,
+            id: session.user.id
+        };
+    });
+
+    ipcMain.handle('supabase-signout', async () => {
+        const { supabase } = require('./supabaseClient.cjs');
+        await supabase.auth.signOut();
+    });
+
+    ipcMain.handle('get-all-accounts', () => accountStore.getAllAccounts());
+    ipcMain.handle('set-active-account', (_, googleUserId) => {
+        accountStore.setActiveAccount(googleUserId);
+        accountStore.refreshLastUsed(googleUserId);
+        return accountStore.getAllAccounts();
+    });
+    ipcMain.handle('remove-account', (_, googleUserId) => {
+        accountStore.removeAccount(googleUserId);
+        return accountStore.getAllAccounts();
+    });
 
     // \u2500\u2500 Account password IPC \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
     ipcMain.handle('account-has-password', async (_, { accountName }) => {

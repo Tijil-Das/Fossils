@@ -34,8 +34,9 @@ const NoteEditor_Basic = lazy(() => import('./components/NoteEditor_Basic'));
 const EagleGame = lazy(() => import('./components/EagleGame'));
 const GameGate = lazy(() => import('./components/GameGate'));
 const GameSection = lazy(() => import('./components/GameSection'));
-const TicTacToe = lazy(() => import('./components/TicTacToe'));
+import TicTacToe from './components/TicTacToe';
 import GeminiChat from './components/GeminiChat';
+import SignIn from './components/SignIn';
 
 // --- URL Parameter Parsing ---
 const urlParams = new URLSearchParams(window.location.search);
@@ -337,9 +338,53 @@ function MainAppContent() {
 
 // Root App Component
 function App() {
+  const [user, setUser] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  useEffect(() => {
+    async function checkSession() {
+      try {
+        const { ipcRenderer } = window.require('electron');
+        
+        // 1. Check electron-store for a locally persisted active account
+        const accounts = await ipcRenderer.invoke('get-all-accounts');
+        const activeLocal = accounts && accounts.length > 0 ? accounts.find(a => a.isCurrentlyActive) || accounts[0] : null;
+
+        if (activeLocal) {
+          setUser(activeLocal);
+        } else {
+          // 2. Check Supabase getSession() fallback
+          const supabaseUser = await ipcRenderer.invoke('check-supabase-session');
+          if (supabaseUser) {
+            // Auto-load with website's signed-in account
+            setUser(supabaseUser);
+          }
+        }
+      } catch (err) {
+        console.error('Session check failed', err);
+      }
+      setAuthChecked(true);
+    }
+    checkSession();
+  }, []);
+
   // If standalone window, render specific content without MusicProvider
   if (isInitiallyPDFWindow || isInitiallyNoteWindow || isGameWindow || isFocusWindow) {
     return <WindowContent />;
+  }
+
+  // 3. Keep the authChecked gate
+  if (!authChecked) {
+    return (
+      <div className="h-screen w-screen bg-black flex items-center justify-center">
+        <LoadingSpinner />
+      </div>
+    );
+  }
+
+  // Neither -> show <SignIn /> screen
+  if (!user) {
+    return <SignIn onSignIn={() => window.location.reload()} />;
   }
 
   // Otherwise, render full app with MusicProvider
