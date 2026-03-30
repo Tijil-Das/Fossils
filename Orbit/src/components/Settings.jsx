@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered } from 'lucide-react';
+import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2 } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
 
@@ -145,6 +145,48 @@ const Settings = () => {
     const _setStatus = (id, status, msg = '') => {
         setProviderStatuses(s => ({ ...s, [id]: status }));
         setProviderStatusMsgs(s => ({ ...s, [id]: msg }));
+    };
+
+    // --- Google Connection State (Shared between Sharing and Cloud Backup) ---
+    const [googleConnected, setGoogleConnected] = useState(false);
+    const [googleEmail, setGoogleEmail] = useState(null);
+    const [isGoogleConnecting, setIsGoogleConnecting] = useState(false);
+
+    useEffect(() => {
+        if (window.electron) {
+            window.electron.invoke('get-google-user').then(userRes => {
+                if (userRes.success && userRes.connected) {
+                    setGoogleConnected(true);
+                    setGoogleEmail(userRes.profile?.email || null);
+                }
+            }).catch(() => {});
+        }
+    }, []);
+
+    const handleGoogleLogin = async () => {
+        setIsGoogleConnecting(true);
+        try {
+            const res = await window.electron.invoke('google-login');
+            if (res.success) {
+                setGoogleConnected(true);
+                const userRes = await window.electron.invoke('get-google-user');
+                if (userRes.success && userRes.connected) {
+                    setGoogleEmail(userRes.profile?.email || null);
+                }
+                return { success: true };
+            } else {
+                showStatus(res.error || "Connection failed", 'error');
+                return { success: false, error: res.error };
+            }
+        } catch (e) {
+            const msg = e.message || "Connection failed";
+            if (!msg.includes('CANCELLED') && !msg.includes('Timeout waiting')) {
+                 showStatus(msg, 'error');
+            }
+            return { success: false, error: msg };
+        } finally {
+            setIsGoogleConnecting(false);
+        }
     };
 
     // Cross-account Google detection (hoisted)
@@ -567,6 +609,13 @@ const Settings = () => {
                         >
                             <Palette size={18} className="shrink-0" />
                             Theme
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('sharing')}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'sharing' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                        >
+                            <Share2 size={18} className="shrink-0" />
+                            Sharing
                         </button>
                         <button
                             onClick={() => setActiveTab('data')}
@@ -1752,6 +1801,55 @@ const Settings = () => {
                         </div>
                     )}
 
+                    {activeTab === 'sharing' && (
+                        <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                            <h2 className="text-xl font-semibold mb-6 text-white">Sharing</h2>
+                            
+                            {/* User details / Sign in section */}
+                            <div className="mb-8 p-6 bg-zinc-900/50 border border-zinc-800 rounded-xl flex sm:flex-row flex-col items-start sm:items-center justify-between gap-4">
+                                <div>
+                                    <h3 className="text-lg font-medium text-zinc-100 mb-1">Google Account</h3>
+                                    <p className="text-sm text-zinc-400">
+                                        {googleConnected ? "Connected for sharing and backup." : "Sign in to share your library and progress."}
+                                    </p>
+                                </div>
+                                <div className="shrink-0">
+                                    {googleConnected ? (
+                                        <div className="flex items-center gap-3 bg-zinc-800/50 px-4 py-2 rounded-lg border border-zinc-700/50">
+                                            <div className="w-8 h-8 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center font-bold">
+                                                {googleEmail ? googleEmail.charAt(0).toUpperCase() : 'G'}
+                                            </div>
+                                            <span className="text-sm font-medium text-zinc-200">{googleEmail}</span>
+                                        </div>
+                                    ) : (
+                                        <button 
+                                            onClick={handleGoogleLogin} 
+                                            disabled={isGoogleConnecting}
+                                            className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-wait text-white text-sm font-medium rounded-lg transition-colors flex items-center gap-2"
+                                        >
+                                            {isGoogleConnecting ? (
+                                                <><RefreshCw size={16} className="animate-spin" /> Connecting...</>
+                                            ) : (
+                                                <><Cloud size={16} /> Sign in with Google</>
+                                            )}
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Placeholder for now / Blank Section */}
+                            <div className="flex flex-col items-center justify-center py-20 text-zinc-500 bg-zinc-900/30 border border-zinc-800/80 rounded-2xl border-dashed">
+                                <div className="w-16 h-16 rounded-3xl bg-primary/10 flex items-center justify-center mb-6 ring-1 ring-primary/20">
+                                    <Share2 size={32} className="text-primary mb-0.5 opacity-80" />
+                                </div>
+                                <h3 className="text-lg font-medium text-zinc-200 mb-1">Coming Soon</h3>
+                                <p className="max-w-[280px] text-center text-sm text-zinc-500 leading-relaxed">
+                                    Connect your account to share progress and stats with friends.
+                                </p>
+                            </div>
+                        </div>
+                    )}
+
                     {activeTab === 'devtools' && (
                         <div className="space-y-6">
                             <div className="bg-orange-500/10 border border-orange-500/30 rounded-xl p-4">
@@ -1830,7 +1928,21 @@ const Settings = () => {
 
                                 </div>
 
-                                <CloudBackupManager showStatus={showStatus} googleDetection={googleDetection} setGoogleDetection={setGoogleDetection} requirePassword={requirePassword} currentAccountName={currentAccountName} accountPasswords={accountPasswords} />
+                                <CloudBackupManager 
+                                    showStatus={showStatus} 
+                                    googleDetection={googleDetection} 
+                                    setGoogleDetection={setGoogleDetection} 
+                                    requirePassword={requirePassword} 
+                                    currentAccountName={currentAccountName} 
+                                    accountPasswords={accountPasswords}
+                                    googleConnected={googleConnected}
+                                    setGoogleConnected={setGoogleConnected}
+                                    googleEmail={googleEmail}
+                                    setGoogleEmail={setGoogleEmail}
+                                    isGoogleConnecting={isGoogleConnecting}
+                                    setIsGoogleConnecting={setIsGoogleConnecting}
+                                    handleGoogleLogin={handleGoogleLogin} 
+                                />
                             </div>
 
 
@@ -2273,7 +2385,7 @@ const ProgressBar = ({ progress, status, onCancel, onPauseToggle, isPaused, canP
 };
 
 // Cloud Backup Component
-const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, requirePassword, accountPasswords }) => {
+const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, requirePassword, accountPasswords, googleConnected, setGoogleConnected, googleEmail, setGoogleEmail, isGoogleConnecting, setIsGoogleConnecting, handleGoogleLogin }) => {
     // Lazy import IPC
     const { ipcRenderer } = window.require('electron');
 
@@ -2286,13 +2398,8 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
         setPendingSession, clearPendingSession
     } = useTransferStore();
 
-    // Local state for connecting status (not a transfer)
-    const [isConnecting, setIsConnecting] = useState(false);
-
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState(null);
-    const [driveConnected, setDriveConnected] = useState(false);
-    const [userEmail, setUserEmail] = useState(null);
     const [backups, setBackups] = useState([]);
     const [showBackupModal, setShowBackupModal] = useState(false);
     const [showRestoreList, setShowRestoreList] = useState(false);
@@ -2340,8 +2447,8 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
             // Check connection FIRST via get-google-user
             const userRes = await ipcRenderer.invoke('get-google-user');
             if (userRes.success && userRes.connected) {
-                setDriveConnected(true);
-                setUserEmail(userRes.profile?.email || null);
+                setGoogleConnected(true);
+                setGoogleEmail(userRes.profile?.email || null);
                 
                 // Fetch Google Drive backups now that we're verified to be connected
                 const res = await ipcRenderer.invoke('get-backups');
@@ -2349,48 +2456,30 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                     setBackups(res.backups);
                 }
             } else {
-                setDriveConnected(false);
-                setUserEmail(null);
+                setGoogleConnected(false);
+                setGoogleEmail(null);
                 setBackups([]);
             }
         } catch {
-            setDriveConnected(false);
+            setGoogleConnected(false);
         } finally {
             setIsLoading(false);
         }
     };
 
     const handleConnect = async () => {
-        setIsConnecting(true);
         setError(null);
-        try {
-            const res = await ipcRenderer.invoke('google-login');
-            if (res.success) {
-                setDriveConnected(true);
-                // Fetch user info first to get email
-                const userRes = await ipcRenderer.invoke('get-google-user');
-                if (userRes.success && userRes.connected) {
-                    setUserEmail(userRes.profile?.email || null);
-                }
+        const result = await handleGoogleLogin();
+        if (result.success) {
+            // Refresh Backup list
+            const listRes = await ipcRenderer.invoke('get-backups');
+            if (listRes.success) setBackups(listRes.backups);
 
-                // Refresh Backup list
-                const listRes = await ipcRenderer.invoke('get-backups');
-                if (listRes.success) setBackups(listRes.backups);
-
-                // Fetch Data Size
-                const size = await ipcRenderer.invoke('get-data-size');
-                setDataSize(size);
-
-                setIsConnecting(false);
-            } else {
-                throw new Error(res.error || "Connection failed");
-            }
-        } catch (e) {
-            setIsConnecting(false);
-            const msg = e.message || '';
-            if (!isGoogleError) {
-                setError(e.message);
-            }
+            // Fetch Data Size
+            const size = await ipcRenderer.invoke('get-data-size');
+            setDataSize(size);
+        } else {
+            setError(result.error || "Connection failed");
         }
     };
 
@@ -2616,9 +2705,9 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
     return (
         <div className="space-y-4">
             {/* Connection Status */}
-            {!driveConnected ? (
-                <div className={`flex flex-col ${isConnecting ? 'items-start pt-2' : 'items-center justify-center p-8 rounded-xl border border-zinc-700/50 bg-zinc-900/50'}`}>
-                    {!isConnecting && (
+            {!googleConnected ? (
+                <div className={`flex flex-col ${isGoogleConnecting ? 'items-start pt-2' : 'items-center justify-center p-8 rounded-xl border border-zinc-700/50 bg-zinc-900/50'}`}>
+                    {!isGoogleConnecting && (
                         <p className="text-zinc-400 text-sm mb-5 text-center">
                             {!isOnline ? "Internet access not available" : 
                             (error === "Error: Can't Complete the Process!" ? "Error: Can't Complete the Process!" : 
@@ -2628,13 +2717,13 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                     )}
 
                     {/* Primary CTA */}
-                    <div className={`flex flex-row gap-3 ${isConnecting ? 'w-auto' : 'w-full max-w-md'}`}>
+                    <div className={`flex flex-row gap-3 ${isGoogleConnecting ? 'w-auto' : 'w-full max-w-md'}`}>
                         <button
                             onClick={handleConnect}
-                            disabled={isConnecting}
-                            className={`px-6 py-2.5 bg-black hover:bg-zinc-900 border border-zinc-800 text-white font-medium rounded-full flex items-center justify-center gap-2 transition-colors disabled:opacity-80 ${isConnecting ? 'cursor-default' : 'w-full flex-1'}`}
+                            disabled={isGoogleConnecting}
+                            className={`px-6 py-2.5 bg-black hover:bg-zinc-900 border border-zinc-700/50 text-white font-medium rounded-full flex items-center justify-center gap-2 transition-colors disabled:opacity-80 ${isGoogleConnecting ? 'cursor-default' : 'w-full flex-1'}`}
                         >
-                            {isConnecting ? (
+                            {isGoogleConnecting ? (
                                 <>
                                     <RefreshCw className="animate-spin" size={18} />
                                     Connecting to Google Drive
@@ -2646,10 +2735,10 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                                 </>
                             )}
                         </button>
-                        {isConnecting && (
+                        {isGoogleConnecting && (
                             <button
                                 onClick={() => {
-                                    setIsConnecting(false);
+                                    if(setIsGoogleConnecting) setIsGoogleConnecting(false);
                                     if (window.electron && window.electron.invoke) {
                                         window.electron.invoke('google-login-cancel').catch(() => { });
                                     } else {
@@ -2667,7 +2756,7 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                     {error && <p className="text-red-400 text-sm mt-3">{error}</p>}
 
                     {/* Use Same Google Account as — shown when not connected */}
-                    {!isConnecting && googleDetection && googleDetection.length > 0 && (
+                    {!isGoogleConnecting && googleDetection && googleDetection.length > 0 && (
                         <div className="mt-6 flex flex-col items-center">
                             <p className="text-xs text-zinc-400 mb-2 text-center">Use Same Google Account as:</p>
                             <div className="flex flex-wrap justify-center gap-2">
@@ -2685,12 +2774,12 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                                             // Refresh connection status
                                             const userRes = await ipcRenderer.invoke('get-google-user');
                                             if (userRes.success && userRes.connected) {
-                                                setDriveConnected(true);
-                                                setUserEmail(userRes.profile?.email || null);
+                                                setGoogleConnected(true);
+                                                setGoogleEmail(userRes.profile?.email || null);
                                                 const listRes = await ipcRenderer.invoke('get-backups');
                                                 if (listRes.success) setBackups(listRes.backups);
                                             } else {
-                                                setDriveConnected(false);
+                                                setGoogleConnected(false);
                                             }
                                             showStatus('Google account linked!');
                                         } else {
@@ -2749,13 +2838,13 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                         <div className="flex items-center gap-2 text-green-400">
                             <Check size={16} />
                             <span className="text-sm font-medium">
-                                Connected to Google Drive{userEmail && ` : ${userEmail}`}
+                                Connected to Google Drive{googleEmail && ` : ${googleEmail}`}
                             </span>
                         </div>
                         <button onClick={async () => {
                             await ipcRenderer.invoke('google-logout');
-                            setDriveConnected(false);
-                            setUserEmail(null);
+                            setGoogleConnected(false);
+                            setGoogleEmail(null);
                             setBackups([]);
                             setDataSize('0 B');
                             if (setGoogleDetection) {
