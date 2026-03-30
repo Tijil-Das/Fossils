@@ -45,7 +45,7 @@ const FloatingProfileIcon = memo(({ setCurrentView }) => {
 
     return (
         <div
-            className="fixed top-3 left-3 z-[100]"
+            className="fixed top-3 left-3 z-50"
             style={{ WebkitAppRegion: 'no-drag' }}
         >
             <button

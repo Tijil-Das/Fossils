@@ -1036,12 +1036,12 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             </style>
             {/* Invisible backdrop to dismiss on click outside */}
             <div 
-                className="fixed inset-0 z-40 bg-transparent" 
+                className="fixed inset-0 z-[999] bg-transparent" 
                 onClick={onClose} 
             />
             <div
                 className={cn(
-                    "fixed z-50 flex flex-col shadow-2xl rounded-2xl",
+                    "fixed z-[1000] flex flex-col shadow-2xl rounded-2xl",
                     (!isDraggingUI && !isResizing) && "transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
                     "bg-[#111113] border border-white/10",
                     showModelDropdown || showSettingsDropdown ? "overflow-visible" : "overflow-hidden"
