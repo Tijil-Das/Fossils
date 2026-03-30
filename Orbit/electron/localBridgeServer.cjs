@@ -14,6 +14,7 @@ function startBridgeServer() {
         res.setHeader('Access-Control-Allow-Origin', CORS_ORIGIN);
         res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
         res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Private-Network', 'true');
 
         // Handle preflight OPTIONS request
         if (req.method === 'OPTIONS') {
