@@ -22,11 +22,30 @@ function formatDate(iso) {
 }
 
 // ── Navbar Profile (shared pattern) ──────────────────────────────────────────
-function renderNavbarProfile() {
+async function renderNavbarProfile() {
   const containers = document.querySelectorAll('.nav-profile-container');
+  if (containers.length === 0) return;
+  
+  const bridgeAccounts = await detectOrbitApp();
+
   containers.forEach(container => {
     if (!currentUser) {
-      container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Sign In</button>`;
+      if (bridgeAccounts && bridgeAccounts.length > 0) {
+        const topAcc = bridgeAccounts[0];
+        const initial = (topAcc.name || topAcc.email || 'U')[0].toUpperCase();
+        const avatarHtml = topAcc.avatar
+          ? `<img src="${topAcc.avatar}" alt="Profile" class="nav-profile-img" style="width: 28px; height: 28px; border-radius: 50%;">`
+          : `<div class="nav-profile-placeholder" style="width: 28px; height: 28px; border-radius: 50%; background: #3b82f6; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: bold;">${initial}</div>`;
+        
+        container.innerHTML = `
+          <button class="nav-login-btn app-aware-signin" onclick="signIn('${topAcc.email}')" style="display: flex; align-items: center; gap: 8px; padding: 4px 14px; padding-left: 6px; border-radius: 999px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3); transition: all 0.2s; cursor: pointer;">
+            ${avatarHtml}
+            <span style="font-weight: 600; font-size: 0.9rem; color: #60a5fa;">Continue as ${topAcc.name.split(' ')[0]}</span>
+          </button>
+        `;
+      } else {
+        container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Sign In</button>`;
+      }
     } else {
       const initial = (currentUser.user_metadata.full_name || currentUser.email || 'U')[0].toUpperCase();
       const avatarHtml = currentUser.user_metadata.avatar_url
@@ -61,10 +80,38 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('#navSignInBtn')) signIn();
 });
 
-async function signIn() {
+let localAppAccounts = null;
+
+async function detectOrbitApp() {
+  if (localAppAccounts !== null) return localAppAccounts;
+  try {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 1500);
+    const res = await fetch('http://127.0.0.1:57482/accounts', { signal: controller.signal });
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (data && data.accounts && data.accounts.length > 0) {
+      localAppAccounts = data.accounts.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+      return localAppAccounts;
+    }
+    return false;
+  } catch (e) {
+    localAppAccounts = false;
+    return false;
+  }
+}
+
+async function signIn(hintEmail = null) {
+  const options = { redirectTo: window.location.href };
+  if (hintEmail) {
+    options.queryParams = {
+      prompt: 'none',
+      login_hint: hintEmail
+    };
+  }
   await sb.auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: window.location.href }
+    options
   });
 }
 
