@@ -21,6 +21,57 @@ function formatDate(iso) {
   });
 }
 
+// ── Navbar Profile (shared pattern) ──────────────────────────────────────────
+function renderNavbarProfile() {
+  const containers = document.querySelectorAll('.nav-profile-container');
+  containers.forEach(container => {
+    if (!currentUser) {
+      container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Sign In</button>`;
+    } else {
+      const initial = (currentUser.user_metadata.full_name || currentUser.email || 'U')[0].toUpperCase();
+      const avatarHtml = currentUser.user_metadata.avatar_url
+        ? `<img src="${currentUser.user_metadata.avatar_url}" alt="Profile" class="nav-profile-img" decoding="async" loading="lazy">`
+        : `<div class="nav-profile-placeholder">${initial}</div>`;
+      container.innerHTML = `
+        <div class="nav-profile-dropdown-wrapper">
+          <button class="nav-profile-trigger navProfileTrigger">${avatarHtml}</button>
+          <div class="nav-profile-dropdown navProfileDropdown">
+            <div class="dropdown-header">
+              <span class="dropdown-name">${currentUser.user_metadata.full_name || 'User'}</span>
+              <span class="dropdown-email">${currentUser.email || ''}</span>
+            </div>
+            <a href="profile.html" class="dropdown-item">Profile</a>
+            <button class="dropdown-item text-danger navSignOutBtn">Sign Out</button>
+          </div>
+        </div>`;
+    }
+  });
+}
+
+document.addEventListener('click', (e) => {
+  const trigger = e.target.closest('.navProfileTrigger');
+  const dropdown = document.querySelector('.navProfileDropdown');
+  if (trigger) {
+    if (dropdown) dropdown.classList.toggle('show');
+  } else if (dropdown && !e.target.closest('.nav-profile-dropdown-wrapper')) {
+    dropdown.classList.remove('show');
+  }
+  if (e.target.closest('.navSignOutBtn')) signOut();
+  // Sign In button on profile page (signed-out state)
+  if (e.target.closest('#navSignInBtn')) signIn();
+});
+
+async function signIn() {
+  await sb.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: window.location.href }
+  });
+}
+
+async function signOut() {
+  await sb.auth.signOut();
+  window.location.href = window.location.pathname + window.location.search;
+}
 
 // ── Load Profile ──────────────────────────────────────────────────────────────
 function loadProfile() {
