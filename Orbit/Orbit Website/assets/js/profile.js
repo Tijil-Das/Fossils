@@ -12,7 +12,7 @@ window.__pageOwnsLoader = true;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function starsHTML(rating) {
-  return '★'.repeat(rating) + '☆'.repeat(5 - rating);
+  return '\u2605'.repeat(rating) + '\u2606'.repeat(5 - rating);
 }
 
 function formatDate(iso) {

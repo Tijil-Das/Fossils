@@ -2033,6 +2033,11 @@ body:not(.sidebar-open) .sidebar:not(:hover) #tutorial-submenu {
     color: #3b82f6;
 }
 
+.filter-star {
+    color: #f59e0b;
+    margin-left: 1px;
+}
+
 .sort-options {
     display: flex;
     flex-direction: column;

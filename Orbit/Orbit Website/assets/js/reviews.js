@@ -24,7 +24,7 @@ let _authResolved = false;  // true only after getSession() has resolved in init
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function starsHTML(rating) {
-  return '★'.repeat(rating) + '☆'.repeat(5 - rating);
+  return '\u2605'.repeat(rating) + '\u2606'.repeat(5 - rating);
 }
 
 function formatDate(iso) {
@@ -293,7 +293,7 @@ function renderRatingSummary(reviews) {
       const pct = total ? Math.round((count / total) * 100) : 0;
       return `
         <div class="dist-row">
-          <span class="dist-star">${star} ★</span>
+          <span class="dist-star">${star} \u2605</span>
           <div class="dist-bar-wrap"><div class="dist-bar" style="width:${pct}%;"></div></div>
           <span class="dist-count">${count}</span>
         </div>`;
