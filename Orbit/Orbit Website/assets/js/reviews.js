@@ -140,9 +140,10 @@ function renderNavbarProfile() {
     if (!currentUser) {
       container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Sign In</button>`;
     } else {
+      const initial = (currentUser.user_metadata.full_name || currentUser.email || 'U')[0].toUpperCase();
       const avatarHtml = currentUser.user_metadata.avatar_url 
-        ? `<img src="${currentUser.user_metadata.avatar_url}" alt="Profile" class="nav-profile-img">`
-        : `<div class="nav-profile-placeholder">${currentUser.user_metadata.full_name?.[0] || '?'}</div>`;
+        ? `<img src="${currentUser.user_metadata.avatar_url}" alt="Profile" class="nav-profile-img" decoding="async" loading="lazy">`
+        : `<div class="nav-profile-placeholder">${initial}</div>`;
 
       container.innerHTML = `
         <div class="nav-profile-dropdown-wrapper">
@@ -384,8 +385,8 @@ function renderReviewCards() {
         <div class="review-card-top">
           <div class="review-card-header">
             ${r.avatar_url
-              ? `<img src="${r.avatar_url}" alt="${r.name}" loading="lazy">`
-              : `<div class="reviewer-avatar-placeholder">${r.name?.[0] || '?'}</div>`
+              ? `<img src="${r.avatar_url}" alt="${r.name}" decoding="async" loading="lazy">`
+              : `<div class="reviewer-avatar-placeholder">${(r.name || 'U')[0].toUpperCase()}</div>`
             }
             <div class="reviewer-meta">
               <div class="reviewer-name">${r.name} <span style="font-weight: 400; color: #71717a; margin: 0 2px;">rated</span> <span style="color: #f59e0b; letter-spacing: 1px; font-size: 0.85rem;">${starsHTML(r.rating)}</span></div>

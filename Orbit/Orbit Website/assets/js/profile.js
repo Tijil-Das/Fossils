@@ -28,9 +28,10 @@ function renderNavbarProfile() {
     if (!currentUser) {
       container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Sign In</button>`;
     } else {
+      const initial = (currentUser.user_metadata.full_name || currentUser.email || 'U')[0].toUpperCase();
       const avatarHtml = currentUser.user_metadata.avatar_url
-        ? `<img src="${currentUser.user_metadata.avatar_url}" alt="Profile" class="nav-profile-img">`
-        : `<div class="nav-profile-placeholder">${currentUser.user_metadata.full_name?.[0] || '?'}</div>`;
+        ? `<img src="${currentUser.user_metadata.avatar_url}" alt="Profile" class="nav-profile-img" decoding="async" loading="lazy">`
+        : `<div class="nav-profile-placeholder">${initial}</div>`;
       container.innerHTML = `
         <div class="nav-profile-dropdown-wrapper">
           <button class="nav-profile-trigger navProfileTrigger">${avatarHtml}</button>
@@ -110,8 +111,9 @@ function loadProfile() {
     avatarEl.src = avatar;
   } else {
     avatarEl.style.display = 'none';
+    const initial = (name || email || 'U')[0].toUpperCase();
     avatarEl.insertAdjacentHTML('afterend', `
-      <div class="profile-avatar-placeholder">${name[0] || '?'}</div>`);
+      <div class="profile-avatar-placeholder">${initial}</div>`);
   }
   document.getElementById('profileName').textContent = name;
   document.getElementById('nameInput').value = name;
