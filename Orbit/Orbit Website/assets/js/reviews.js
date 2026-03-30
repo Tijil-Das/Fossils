@@ -125,7 +125,10 @@ async function detectOrbitApp() {
   try {
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 1500);
-    const res = await fetch('http://127.0.0.1:57482/accounts', { signal: controller.signal });
+    const res = await fetch('http://127.0.0.1:57482/accounts', { 
+      signal: controller.signal,
+      mode: 'cors'
+    });
     if (!res.ok) return false;
     const data = await res.json();
     if (data && data.accounts && data.accounts.length > 0) {
@@ -135,6 +138,7 @@ async function detectOrbitApp() {
     }
     return false;
   } catch (e) {
+    console.warn('[Orbit Bridge] detectOrbitApp failed:', e.message);
     localAppAccounts = false;
     return false;
   }
