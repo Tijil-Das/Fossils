@@ -36,9 +36,10 @@ async function detectOrbitApp() {
 
 async function renderNavbarProfile() {
   const containers = document.querySelectorAll('.nav-profile-container');
-  if (containers.length === 0) return;
-  
   const bridgeAccounts = await detectOrbitApp();
+  console.log('[Bridge] renderNavbarProfile called, bridgeAccounts:', bridgeAccounts, 'found containers:', containers.length);
+  
+  if (containers.length === 0) return;
 
   containers.forEach(container => {
     // Note: currentUser is global state set by supabase initialization
@@ -106,3 +107,30 @@ window.signOut = async function() {
   await window.sb.auth.signOut();
   window.location.href = window.location.pathname + window.location.search;
 };
+
+// ── Global Auth Sync & Initial Render ──────────────────────────────────────────
+(async function initBridgeAuth() {
+  // 1. Wait for Supabase to be ready and session promise to exist
+  if (!window.sb || !window.sbSessionPromise) {
+    // If supabase.js hasn't run yet, wait a tiny bit
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  
+  // 2. Sync initial session state
+  try {
+    const { data: { session } } = await window.sbSessionPromise;
+    window.currentUser = session?.user || null;
+  } catch (e) {
+    console.warn('[Bridge] Error fetching initial session:', e);
+  }
+
+  // 3. Listen for future auth changes globally
+  window.sb.auth.onAuthStateChange((event, session) => {
+    console.log('[Bridge] Global Auth State Change:', event);
+    window.currentUser = session?.user || null;
+    renderNavbarProfile();
+  });
+
+  // 4. Initial render (Bridge detection happens inside here)
+  renderNavbarProfile();
+})();
