@@ -108,6 +108,65 @@ const catppuccinMocha = {
     // Ensure tokens have no hidden backgrounds
     "span": { background: "transparent", border: "none" }
 };
+
+const STARTER_PROMPTS = [
+  "Give me a motivation boost",
+  "Create a 30-minute study plan",
+  "Make a 1-hour focused study routine",
+  "Test my general knowledge",
+  "Ask me 5 quick quiz questions",
+  "Explain a random science concept",
+  "Teach me something new in 2 minutes",
+  "Give me a brain teaser",
+  "Share a memory trick",
+  "Give me a quick revision checklist",
+  "Explain photosynthesis simply",
+  "Explain Newton's laws simply",
+  "Explain the periodic table basics",
+  "Explain how the internet works",
+  "Explain gravity in simple terms",
+  "Explain atoms in a fun way",
+  "Explain algebra basics",
+  "Explain probability basics",
+  "Explain the human brain simply",
+  "Explain electricity basics",
+  "Give me 5 vocabulary words with meanings",
+  "Improve my English vocabulary",
+  "Give me synonyms for common words",
+  "Teach me 5 new phrases",
+  "Give me a short grammar lesson",
+  "Correct common grammar mistakes",
+  "Give me a spelling challenge",
+  "Teach me one useful idiom",
+  "Give me a sentence improvement exercise",
+  "Give me a quick writing tip",
+  "Give me a mini mock test",
+  "Create a 5-question math quiz",
+  "Create a 5-question science quiz",
+  "Give me a logic puzzle",
+  "Give me a reasoning challenge",
+  "Give me a quick aptitude test",
+  "Give me a true or false quiz",
+  "Give me a rapid-fire quiz",
+  "Challenge me with a tricky question",
+  "Give me a timed quiz",
+  "Give me a study tip",
+  "Share a productivity hack",
+  "Help me focus right now",
+  "Suggest a break activity",
+  "Give me a quick relaxation exercise",
+  "Teach me a concentration technique",
+  "Give me a goal-setting tip",
+  "Suggest a study technique",
+  "Help me beat procrastination",
+  "Give me a confidence boost"
+];
+
+function getRandomPrompts(count = 2) {
+  const shuffled = [...STARTER_PROMPTS].sort(() => Math.random() - 0.5);
+  return shuffled.slice(0, count);
+}
+
 const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const [messages, setMessages] = useState([]);
     const [aiTheme, setAiTheme] = useState(getAiTheme());
@@ -117,6 +176,14 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const [error, setError] = useState(null);
     const [showRawError, setShowRawError] = useState(false);
     const [showScrollButton, setShowScrollButton] = useState(false);
+    const [visibleStarterPrompts, setVisibleStarterPrompts] = useState([]);
+    
+    useEffect(() => {
+        if (messages.length === 0) {
+            setVisibleStarterPrompts(getRandomPrompts(2));
+        }
+    }, [messages.length]);
+
     useEffect(() => {
         if (isOpen) {
             setAiTheme(getAiTheme());
@@ -705,9 +772,10 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         const files = Array.from(e.clipboardData?.files || []);
         if (files.length > 0) { e.preventDefault(); await processFiles(files); }
     };
-    const handleSend = async () => {
-        if ((!input.trim() && attachments.length === 0) || isStreaming || isGeneratingMindMap || editingIndex !== null) return;
-        const userText = input.trim();
+    const handleSend = async (overrideText = null) => {
+        const textToUse = typeof overrideText === 'string' ? overrideText : input;
+        if ((!textToUse.trim() && attachments.length === 0) || isStreaming || isGeneratingMindMap || editingIndex !== null) return;
+        const userText = textToUse.trim();
         const userAtts = [...attachments];
         setInput('');
         setAttachments([]);
@@ -1415,9 +1483,9 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                         <h3 className="text-[17px] font-medium text-white/80 mb-2">How can I help you today?</h3>
                         <p className="text-[13px] opacity-70">Ask questions, analyze images, or paste a file — I'm here to help.</p>
                         <div className="mt-8 flex flex-wrap justify-center gap-2">
-                            {["Summarize the last topic", "Create a study plan", "Explain quantum physics", "Give me a motivation boost"].map(prompt => (
-                                <button key={prompt} onClick={() => setInput(prompt)}
-                                    className="px-4 py-2 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 transition-colors text-[11px] font-medium text-white/60">
+                            {visibleStarterPrompts.map(prompt => (
+                                <button key={prompt} onClick={() => handleSend(prompt)}
+                                    className="px-4 py-2 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 transition-colors text-[13px] font-medium text-white/80 shrink-0">
                                     {prompt}
                                 </button>
                             ))}
