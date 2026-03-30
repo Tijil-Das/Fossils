@@ -58,15 +58,6 @@ window.electron = {
         /** Check if ANY provider has a key saved (used for chat panel state). */
         hasAnyKey: () => ipcRenderer.invoke('has-any-provider-key'),
     },
-    
-    /** Accounts API for local bridge auth sync */
-    accounts: {
-        getAll: () => ipcRenderer.invoke('get-all-accounts'),
-        setActive: (googleUserId) => ipcRenderer.invoke('set-active-account', googleUserId),
-        remove: (googleUserId) => ipcRenderer.invoke('remove-account', googleUserId),
-        checkSupabaseSession: () => ipcRenderer.invoke('check-supabase-session'),
-        supabaseSignout: () => ipcRenderer.invoke('supabase-signout')
-    }
 };
 
 window.addEventListener('DOMContentLoaded', () => {

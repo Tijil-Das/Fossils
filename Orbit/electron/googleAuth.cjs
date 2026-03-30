@@ -5,8 +5,7 @@ const path = require('path');
 const { shell, app } = require('electron');
 const Store = require('electron-store');
 const fs = require('fs');
-const { supabase } = require('./supabaseClient.cjs');
-const { upsertAccount, setActiveAccount, refreshLastUsed } = require('./accountStore.cjs');
+
 // One oAuth2Client per account (keyed by accountName)
 const _clients = {};
 let _getAccount = () => 'Account 1';
@@ -404,44 +403,6 @@ function authenticateUser() {
                     client.setCredentials(tokens);
                     _getStore(acct).set('tokens', tokens);
 
-                    // Decode ID token to extract display profile info
-                    let googleProfile = { sub: null, email: null, name: null, picture: null };
-                    if (tokens.id_token) {
-                        try {
-                            const base64Url = tokens.id_token.split('.')[1];
-                            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-                            const jsonPayload = Buffer.from(base64, 'base64').toString('utf8');
-                            googleProfile = JSON.parse(jsonPayload);
-                        } catch (e) {
-                            console.warn('Failed to parse google id_token:', e);
-                        }
-                    }
-
-                    // Sync to Supabase
-                    let supabaseId = null;
-                    if (tokens.id_token && googleProfile.sub) {
-                         const { data, error } = await supabase.auth.signInWithIdToken({
-                             provider: 'google',
-                             token: tokens.id_token
-                         });
-                         if (error) {
-                             console.error('Supabase sync failed:', error.message);
-                         } else if (data && data.session) {
-                             supabaseId = data.session.user.id;
-                         }
-                         
-                         // Update local account store for the bridge
-                         upsertAccount({
-                             googleUserId: googleProfile.sub,
-                             email: googleProfile.email || '',
-                             name: googleProfile.name || googleProfile.email || 'Orbit User',
-                             avatar: googleProfile.picture || '',
-                             supabaseUserId: supabaseId
-                         });
-                         setActiveAccount(googleProfile.sub);
-                         refreshLastUsed(googleProfile.sub);
-                    }
-
                     res.writeHead(200, { 'Content-Type': 'text/html' });
                     res.end(`<!DOCTYPE html>
 <html lang="en">
@@ -724,16 +685,10 @@ function copyTokensToCurrentAccount(fromAccount) {
     return true;
 }
 
-async function getSupabaseSession() {
-    const { data: { session } } = await supabase.auth.getSession();
-    return session;
-}
-
 module.exports = {
     init, migrateLegacyTokens: _migrateLegacyTokens,
     getOAuthClient,
     authenticateUser, cancelAuthentication,
     getUserProfile, logout,
     listLinkedAccounts, copyTokensToCurrentAccount,
-    getSupabaseSession
 };

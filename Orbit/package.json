@@ -27,7 +27,6 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@google/genai": "^1.43.0",
-    "@supabase/supabase-js": "^2.101.0",
     "@tanstack/react-virtual": "^3.13.23",
     "adm-zip": "^0.5.16",
     "archiver": "^7.0.1",
