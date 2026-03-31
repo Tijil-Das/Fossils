@@ -141,6 +141,7 @@ const Settings = () => {
     // Only when 'Edit Key' is clicked does this become true.
     const [editingProviders, setEditingProviders] = useState({}); // { [providerId]: boolean }
 
+    const [showProfilesInfo, setShowProfilesInfo] = useState(false);
     // Set status for one provider
     const _setStatus = (id, status, msg = '') => {
         setProviderStatuses(s => ({ ...s, [id]: status }));
@@ -546,7 +547,7 @@ const Settings = () => {
                             className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'account' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
                         >
                             <Users size={18} className="shrink-0" />
-                            Accounts
+                            App Profiles
                         </button>
                         <button
                             onClick={() => setActiveTab('ai')}
@@ -608,15 +609,32 @@ const Settings = () => {
                             {/* Unified Accounts Section */}
                             <div className="bg-surface border border-zinc-800 rounded-xl p-6">
                                 <div className="flex items-center justify-between mb-4">
-                                    <h2 className="text-xl font-semibold">Accounts</h2>
+                                    <div className="flex items-center gap-3">
+                                        <h2 className="text-xl font-semibold">App Profiles</h2>
+                                        <button 
+                                            onClick={() => setShowProfilesInfo(!showProfilesInfo)}
+                                            className="text-xs text-secondary hover:text-primary transition-colors font-medium"
+                                        >
+                                            {showProfilesInfo ? 'Hide details' : 'Learn more'}
+                                        </button>
+                                    </div>
                                     <span className="px-3 py-1 bg-primary/20 text-primary rounded-full text-sm">
-                                        {getAccountCount()} account{getAccountCount() > 1 ? 's' : ''}
+                                        {getAccountCount()} profile{getAccountCount() > 1 ? 's' : ''}
                                     </span>
                                 </div>
 
+                                {showProfilesInfo && (
+                                    <div className="mb-6 p-4 bg-zinc-800/20 border border-zinc-700/30 rounded-xl animate-in fade-in slide-in-from-top-1">
+                                        <p className="text-sm text-zinc-400 leading-relaxed italic">
+                                            App Profiles allow you to maintain completely separate environments within Orbit. Each profile has its own data, settings, AI history, and files. This is perfect for separating different subjects, projects, or users on the same device. Switching between profiles is instant and secure.
+                                        </p>
+                                    </div>
+                                )}
+
+
                                 <div className="space-y-2">
                                     {accounts.map(acc => (
-                                        <div key={acc} className={`rounded-lg ${acc === currentAccountName ? 'bg-primary/10 border border-primary/30' : 'bg-zinc-900'}`}>
+                                        <div key={acc} className={`transition-all ${acc === currentAccountName ? 'bg-zinc-800 border-l-4 border-primary rounded-r-xl' : 'bg-zinc-900 rounded-xl'}`}>
                                             <div className="flex items-center justify-between p-3">
                                                 <div className="flex items-center gap-3 flex-1">
                                                     <div className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center overflow-hidden border border-zinc-700">
@@ -655,7 +673,12 @@ const Settings = () => {
                                                             )}
                                                         </div>
                                                     )}
-                                                    {acc === currentAccountName && <span className="text-xs text-primary px-2 py-0.5 bg-primary/20 rounded-full">current</span>}
+                                                    {acc === currentAccountName && (
+                                                        <span className="flex items-center gap-1 text-[10px] uppercase tracking-wider font-bold text-primary px-2 py-1 bg-primary/10 border border-primary/20 rounded-full select-none">
+                                                            <Check size={10} strokeWidth={3} />
+                                                            current
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 <div className="flex items-center gap-2">
                                                     {acc !== currentAccountName && !editingAccountName && (
@@ -850,7 +873,7 @@ const Settings = () => {
                                             onClick={() => setIsCreatingAccount(true)}
                                             className="px-6 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg flex items-center justify-center gap-2 text-sm transition-colors"
                                         >
-                                            <Plus size={16} /> Create a New Account
+                                            <Plus size={16} /> Create a New Profile
                                         </button>
                                     ) : (
                                         <div className="flex gap-2 items-center animate-in fade-in slide-in-from-top-1 w-full max-w-sm">
@@ -858,7 +881,7 @@ const Settings = () => {
                                                 type="text"
                                                 value={newAccountName}
                                                 onChange={(e) => setNewAccountName(e.target.value)}
-                                                placeholder="Enter account name..."
+                                                placeholder="Enter profile name..."
                                                 className="flex-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-sm"
                                                 onKeyDown={(e) => {
                                                     if (e.key === 'Enter') handleCreateAccount();
@@ -882,7 +905,7 @@ const Settings = () => {
                                             </button>
                                         </div>
                                     )}
-                                    <p className="text-xs text-secondary mt-2 text-center">Each Account has its Separate Configuration and Data</p>
+                                    <p className="text-xs text-secondary mt-2 text-center">Each Profile has its Separate Configuration and Data</p>
                                 </div>
                             </div>
 
@@ -890,7 +913,7 @@ const Settings = () => {
                             {accountToDelete && (
                                 <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setAccountToDelete(null)}>
                                     <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-96 shadow-2xl" onClick={e => e.stopPropagation()}>
-                                        <h3 className="text-lg font-semibold text-red-400 mb-2">Delete Account?</h3>
+                                        <h3 className="text-lg font-semibold text-red-400 mb-2">Delete Profile?</h3>
                                         <p className="text-secondary text-sm mb-5">This permanently removes all data for <strong className="text-white">{accountToDelete}</strong> and cannot be undone.</p>
                                         <label className="flex items-center gap-2 text-sm text-zinc-400 mb-5 cursor-pointer select-none">
                                             <input type="checkbox" checked={deleteNoAsk} onChange={e => setDeleteNoAsk(e.target.checked)}
