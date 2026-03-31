@@ -38,9 +38,25 @@ function _migrateLegacyTokens() {
     } catch { }
 }
 
-const CLIENT_ID = '914468334943-g0a3jnsfm82uj8opngo9e0tgucaecdca.apps.googleusercontent.com';
-const CLIENT_SECRET = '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';
-const REDIRECT_URI = 'http://localhost:10001'; // We will append port dynamically if needed, but Google accepts localhost with any port
+let CLIENT_ID = '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com'; // Hardcoded New ID
+let CLIENT_SECRET = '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'; // Hardcoded New Secret
+const REDIRECT_URI = 'http://localhost:10001';
+
+// Load from public/Client_ID.json if available
+try {
+    const configPath = path.join(__dirname, '../public/Client_ID.json');
+    if (fs.existsSync(configPath)) {
+        const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+        if (config.installed) {
+            CLIENT_ID = config.installed.client_id || CLIENT_ID;
+            CLIENT_SECRET = config.installed.client_secret || CLIENT_SECRET;
+            console.log('[GoogleAuth] Loaded credentials from Client_ID.json');
+        }
+    }
+} catch (e) {
+    console.error('[GoogleAuth] Failed to load Client_ID.json', e);
+}
+
 
 function getErrorHtml() {
     let tutorialImgData = '';
