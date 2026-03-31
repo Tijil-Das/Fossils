@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2 } from 'lucide-react';
+import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2, Brain } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
 
@@ -544,42 +544,55 @@ const Settings = () => {
                     <div className="bg-surface border border-zinc-800 rounded-xl overflow-hidden">
                         <button
                             onClick={() => setActiveTab('account')}
-                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'account' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left border-l-2 transition-all whitespace-nowrap ${activeTab === 'account' ? 'bg-primary/10 text-primary border-primary' : 'text-zinc-500 border-transparent hover:bg-zinc-800/50 hover:text-zinc-300'}`}
                         >
                             <Users size={18} className="shrink-0" />
-                            App Profiles
+                            Accounts
                         </button>
                         <button
                             onClick={() => setActiveTab('ai')}
-                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'ai' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left border-l-2 transition-all whitespace-nowrap ${activeTab === 'ai' ? 'bg-primary/10 text-primary border-primary' : 'text-zinc-500 border-transparent hover:bg-zinc-800/50 hover:text-zinc-300'}`}
                         >
-                            <img src="/brain.svg" alt="" className={`w-[18px] h-[18px] shrink-0 object-contain brightness-0 invert ${activeTab === 'ai' ? 'opacity-100' : 'opacity-70'}`} />
+                            <div 
+                                className="w-5 h-5 shrink-0"
+                                style={{
+                                    maskImage: 'url(/AI.svg)',
+                                    maskRepeat: 'no-repeat',
+                                    maskPosition: 'center',
+                                    maskSize: 'contain',
+                                    WebkitMaskImage: 'url(/AI.svg)',
+                                    WebkitMaskRepeat: 'no-repeat',
+                                    WebkitMaskPosition: 'center',
+                                    WebkitMaskSize: 'contain',
+                                    backgroundColor: 'currentColor'
+                                }}
+                            />
                             AI Centre
                         </button>
                         <button
                             onClick={() => setActiveTab('general')}
-                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'general' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left border-l-2 transition-all whitespace-nowrap ${activeTab === 'general' ? 'bg-primary/10 text-primary border-primary' : 'text-zinc-500 border-transparent hover:bg-zinc-800/50 hover:text-zinc-300'}`}
                         >
                             <SettingsIcon size={18} className="shrink-0" />
                             General
                         </button>
                         <button
                             onClick={() => setActiveTab('theme')}
-                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'theme' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left border-l-2 transition-all whitespace-nowrap ${activeTab === 'theme' ? 'bg-primary/10 text-primary border-primary' : 'text-zinc-500 border-transparent hover:bg-zinc-800/50 hover:text-zinc-300'}`}
                         >
                             <Palette size={18} className="shrink-0" />
                             Theme
                         </button>
                         <button
                             onClick={() => setActiveTab('sharing')}
-                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'sharing' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left border-l-2 transition-all whitespace-nowrap ${activeTab === 'sharing' ? 'bg-primary/10 text-primary border-primary' : 'text-zinc-500 border-transparent hover:bg-zinc-800/50 hover:text-zinc-300'}`}
                         >
                             <Share2 size={18} className="shrink-0" />
                             Sharing
                         </button>
                         <button
                             onClick={() => setActiveTab('data')}
-                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors whitespace-nowrap ${activeTab === 'data' ? 'bg-primary/10 text-primary border-l-2 border-primary' : 'text-secondary hover:bg-zinc-800'}`}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left border-l-2 transition-all whitespace-nowrap ${activeTab === 'data' ? 'bg-primary/10 text-primary border-primary' : 'text-zinc-500 border-transparent hover:bg-zinc-800/50 hover:text-zinc-300'}`}
                         >
                             <Database size={18} className="shrink-0" />
                             Data Control
@@ -1026,10 +1039,10 @@ const Settings = () => {
                                                             onClick={() => handleToggleProvider(p.id)}
                                                             className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
                                                                 isExpanded
-                                                                    ? 'bg-blue-600/20 border-blue-500/50 text-blue-300'
+                                                                    ? 'bg-blue-600/15 border-blue-500 text-blue-300 shadow-lg shadow-blue-500/10'
                                                                     : isConnected
-                                                                        ? 'bg-green-500/10 border-green-500/20 text-green-400 hover:bg-green-500/20 hover:border-green-500/40'
-                                                                        : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200 hover:border-zinc-600'
+                                                                        ? 'bg-green-500/5 border-green-500/40 text-green-400 hover:bg-green-500/10 hover:border-green-500/60'
+                                                                        : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 hover:border-zinc-600'
                                                             }`}
                                                         >
                                                             {p.icon && <img src={`/${p.icon}`} alt="" className={`w-5 h-5 object-contain rounded-md shadow-sm ${!isConnected && !isExpanded ? 'opacity-90' : ''}`} />}
