@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2, Brain } from 'lucide-react';
+import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2, Brain, Settings2 } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
 
@@ -595,7 +595,7 @@ const Settings = () => {
                             className={`w-full flex items-center gap-3 px-4 py-2.5 text-left border-l-2 transition-all whitespace-nowrap ${activeTab === 'data' ? 'bg-primary/10 text-primary border-primary' : 'text-zinc-500 border-transparent hover:bg-zinc-800/50 hover:text-zinc-300'}`}
                         >
                             <Database size={18} className="shrink-0" />
-                            Data Control
+                            Data Controls
                         </button>
                         {/* DEV TOOLS - SAFELY REMOVABLE */}
                         <button
@@ -811,12 +811,12 @@ const Settings = () => {
                                                                                 {/* Only show Current Password field if the account already has one */}
                                                                                 {accountPasswords[acc] && (
                                                                                     <input type="password" value={curPwdInput} onChange={e => setCurPwdInput(e.target.value)}
-                                                                                        placeholder="Current password" className="w-full px-3 py-1.5 bg-green-500/10 border border-green-500/20 rounded-lg text-xs text-green-50 focus:outline-none focus:border-green-500/50" />
+                                                                                        placeholder="Current password" className="w-full px-3 py-1.5 bg-black border border-zinc-800 rounded-lg text-xs text-secondary focus:outline-none focus:border-primary/50" />
                                                                                 )}
                                                                                 <input type="password" value={newPwdInput} onChange={e => setNewPwdInput(e.target.value)}
-                                                                                    placeholder="New password" className="w-full px-3 py-1.5 bg-green-500/10 border border-green-500/20 rounded-lg text-xs text-green-50 focus:outline-none focus:border-green-500/50" />
+                                                                                    placeholder="New password" className="w-full px-3 py-1.5 bg-black border border-zinc-800 rounded-lg text-xs text-secondary focus:outline-none focus:border-primary/50" />
                                                                                 <input type="password" value={confirmPwdInput} onChange={e => setConfirmPwdInput(e.target.value)}
-                                                                                    placeholder="Confirm new password" className="w-full px-3 py-1.5 bg-green-500/10 border border-green-500/20 rounded-lg text-xs text-green-50 focus:outline-none focus:border-green-500/50" />
+                                                                                    placeholder="Confirm new password" className="w-full px-3 py-1.5 bg-black border border-zinc-800 rounded-lg text-xs text-secondary focus:outline-none focus:border-primary/50" />
                                                                                 {pwdMgmtError && <p className="text-red-400 text-xs">{pwdMgmtError}</p>}
                                                                                 <button onClick={async () => {
                                                                                     setPwdMgmtError('');
@@ -1153,7 +1153,7 @@ const Settings = () => {
                                                                         value={inputVal}
                                                                         onChange={e => setProviderInputs(s => ({ ...s, [expandedProvider]: e.target.value }))}
                                                                         placeholder={activeP?.keyPlaceholder || 'Paste your API key here'}
-                                                                        className="w-full pl-9 pr-9 py-2.5 bg-zinc-900 border border-zinc-700 rounded-xl focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-xs font-mono shadow-inner transition-all placeholder:text-zinc-600"
+                                                                        className="w-full pl-9 pr-9 py-2.5 bg-black border border-zinc-700 rounded-xl focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-xs font-mono shadow-inner transition-all placeholder:text-zinc-600"
                                                                         onKeyDown={e => e.key === 'Enter' && handleValidateKey(expandedProvider)}
                                                                         autoFocus
                                                                     />
@@ -1259,7 +1259,7 @@ const Settings = () => {
                                                                                             value={borrowPwd}
                                                                                             onChange={e => { setBorrowPwd(e.target.value); setBorrowError(''); }}
                                                                                             placeholder="Enter account password"
-                                                                                            className="px-3 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500 w-44"
+                                                                                            className="px-3 py-1.5 bg-black border border-zinc-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500 w-44"
                                                                                             onKeyDown={async e => {
                                                                                                 if (e.key === 'Enter') {
                                                                                                     const res = await window.electron.invoke('get-provider-key-for-account', { accountName: d.accountName, provider: expandedProvider, password: borrowPwd });
@@ -1904,6 +1904,7 @@ const Settings = () => {
 
 
 
+
                             <div className="bg-surface border border-zinc-800 rounded-xl p-6">
                                 <h2 className="text-xl font-semibold mb-4 text-red-400">Reset Data</h2>
                                 <p className="text-secondary mb-6">
@@ -1911,24 +1912,7 @@ const Settings = () => {
                                 </p>
 
                                 {!showResetConfirm ? (
-                                    <div className="w-fit bg-red-500/10 hover:bg-red-500/20 rounded-full p-1.5 flex items-center gap-2 pl-6 shadow-sm transition-all duration-300 group ring-1 ring-red-500/20">
-                                        {/* Main Action Text Button */}
-                                        <button
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setShowResetConfirm(true);
-                                                setResetConfirmText('');
-                                                setTimeout(() => resetInputRef.current?.focus(), 50);
-                                                setShowResetConfig(false);
-                                            }}
-                                            className="flex items-center text-red-500 group-hover:text-red-400 outline-none pr-1 py-1 transition-colors"
-                                        >
-                                            <div className="flex items-center gap-2 leading-tight">
-                                                <AlertTriangle size={18} />
-                                                <span className="text-[15px] font-medium tracking-wide">Reset Current Account's Data</span>
-                                            </div>
-                                        </button>
-
+                                    <div className="w-fit bg-red-500/10 hover:bg-red-500/20 rounded-full p-1.5 flex items-center gap-1 pl-2 shadow-sm transition-all duration-300 group ring-1 ring-red-500/20">
                                         {/* Cog Button & Dropdown */}
                                         <div className="relative">
                                             <button 
@@ -1936,11 +1920,8 @@ const Settings = () => {
                                                     e.stopPropagation(); 
                                                     if (!showResetConfig) {
                                                         const rect = e.currentTarget.getBoundingClientRect();
-                                                        // Require ~400px of space to safely open downwards
                                                         const spaceBelow = window.innerHeight - rect.bottom;
                                                         const spaceAbove = rect.top;
-                                                        
-                                                        // Default to opening upwards, but if scarce and more space exists below, open downwards
                                                         if (spaceAbove < 400 && spaceBelow > spaceAbove) {
                                                             setResetConfigPos('bottom');
                                                         } else {
@@ -1949,14 +1930,14 @@ const Settings = () => {
                                                     }
                                                     setShowResetConfig(!showResetConfig); 
                                                 }}
-                                                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-90 border overflow-hidden ${showResetConfig ? 'bg-black border-zinc-600 text-white shadow-inner' : 'bg-black border-zinc-700/50 text-white/80 hover:text-white'}`}
+                                                className={`p-2 rounded-full flex items-center justify-center transition-all active:scale-90 overflow-hidden ${showResetConfig ? 'bg-red-500/20 text-red-500' : 'text-red-500/80 hover:text-red-500'}`}
                                                 title="Configure what to Reset"
                                             >
-                                                <SettingsIcon size={20} />
+                                                <SettingsIcon size={18} />
                                             </button>
                                             
                                             {showResetConfig && (
-                                                <div ref={resetConfigRef} className={`absolute ${resetConfigPos === 'top' ? 'bottom-full mb-2 origin-bottom' : 'top-full mt-2 origin-top'} right-0 w-[340px] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden transform animate-in fade-in zoom-in-95 duration-100`}>
+                                                <div ref={resetConfigRef} className={`absolute ${resetConfigPos === 'top' ? 'bottom-full mb-2 origin-bottom' : 'top-full mt-2 origin-top'} left-0 w-[340px] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden transform animate-in fade-in zoom-in-95 duration-100`}>
                                                     <div className="p-4 border-b border-zinc-800 bg-zinc-800/20">
                                                         <h3 className="font-semibold text-zinc-100">Configure Reset Data</h3>
                                                         <p className="text-xs text-zinc-400 mt-1">Select data to include when resetting your account.</p>
@@ -1986,19 +1967,46 @@ const Settings = () => {
                                                                     }}
                                                                     className={`w-full flex items-center justify-between p-3 hover:bg-zinc-800/80 rounded-lg group transition-colors text-left ${isChecked ? '' : 'opacity-75'}`}
                                                                 >
-                                                                    <span className={`text-sm pr-4 transition-colors ${isChecked ? 'text-zinc-200 font-medium' : 'text-zinc-400'}`}>
-                                                                        {label}
-                                                                    </span>
-                                                                    <div className={`w-5 h-5 rounded flex-shrink-0 flex items-center justify-center border transition-all duration-200 ${isChecked ? 'bg-primary border-primary shadow-[0_0_8px_rgba(var(--color-primary),0.4)]' : 'border-zinc-600 bg-zinc-800/50 group-hover:border-zinc-500'}`}>
-                                                                        {isChecked && <Check size={14} className="text-zinc-900 stroke-[3]" />}
+                                                                    <div className="flex items-center gap-3">
+                                                                        <div className={`p-1.5 rounded-lg transition-colors ${isChecked ? 'bg-red-500/10 text-red-500' : 'bg-zinc-800 text-zinc-500'}`}>
+                                                                            <Settings2 size={16} />
+                                                                        </div>
+                                                                        <span className="text-sm font-medium text-zinc-200">{label}</span>
+                                                                    </div>
+                                                                    <div className={`w-5 h-5 rounded-md border flex items-center justify-center transition-all ${isChecked ? 'bg-red-500 border-red-500' : 'border-zinc-700 bg-zinc-900'}`}>
+                                                                        {isChecked && <Check size={14} className="text-white" />}
                                                                     </div>
                                                                 </button>
-                                                            )
+                                                            );
                                                         })}
+                                                    </div>
+                                                    <div className="p-3 bg-zinc-950/30 border-t border-zinc-800 flex justify-end gap-2">
+                                                        <button 
+                                                            onClick={(e) => { e.stopPropagation(); setShowResetConfig(false); }}
+                                                            className="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium transition-all"
+                                                        >
+                                                            Done
+                                                        </button>
                                                     </div>
                                                 </div>
                                             )}
                                         </div>
+
+                                        {/* Main Action Text Button */}
+                                        <button
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setShowResetConfirm(true);
+                                                setResetConfirmText('');
+                                                setTimeout(() => resetInputRef.current?.focus(), 50);
+                                                setShowResetConfig(false);
+                                            }}
+                                            className="flex items-center text-red-500 group-hover:text-red-400 outline-none pr-4 py-1 transition-colors"
+                                        >
+                                            <div className="flex items-center gap-2 leading-tight">
+                                                <span className="text-[15px] font-medium tracking-wide">Reset Current Account's Data</span>
+                                            </div>
+                                        </button>
                                     </div>
                                 ) : (
                                     <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg">
@@ -2016,7 +2024,7 @@ const Settings = () => {
                                                         handleReset();
                                                     }
                                                 }}
-                                                className="px-4 py-2 bg-zinc-900 border border-red-500/50 rounded-lg focus:outline-none focus:border-red-400 flex-1"
+                                                className="px-4 py-2 bg-black border border-red-500/50 rounded-lg focus:outline-none focus:border-red-400 flex-1"
                                             />
                                             <button
                                                 onClick={handleReset}
@@ -2078,12 +2086,7 @@ const Settings = () => {
                                 </p>
                                 <AbandonedDataScanner showStatus={showStatus} />
                             </div>
-                        </div>
-                    )}
-                </div>
 
-
-            </div>
 
             {/* Priority Order Editor overlay */}
             {isPriorityEditorOpen && (
@@ -2131,7 +2134,7 @@ const Settings = () => {
                                 }
                                 if (e.key === 'Escape') { const cb = pwdModal.onVerify; setPwdModal(null); cb(false); }
                             }}
-                            className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 mb-1 focus:outline-none focus:border-blue-500 text-white"
+                            className="w-full bg-black border border-zinc-700 rounded-lg px-3 py-2 mb-1 focus:outline-none focus:border-blue-500 text-white"
                         />
                         {pwdError && <p className="text-red-400 text-xs mb-3">{pwdError}</p>}
                         <div className="flex justify-end gap-3 mt-4">
@@ -2158,7 +2161,11 @@ const Settings = () => {
                     </div>
                 </div>
             )}
-        </div >
+        </div>
+                    )}
+                </div>
+            </div>
+        </div>
     );
 };
 
@@ -2705,11 +2712,11 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                     )}
 
                     {/* Primary CTA */}
-                    <div className={`flex flex-row gap-3 ${isGoogleConnecting ? 'w-auto' : 'w-full max-w-md'}`}>
+                    <div className={`flex flex-row gap-3 ${isGoogleConnecting ? 'w-auto' : 'w-fit'}`}>
                         <button
                             onClick={handleConnect}
                             disabled={isGoogleConnecting}
-                            className={`px-6 py-2.5 bg-black hover:bg-zinc-900 border border-zinc-700/50 text-white font-medium rounded-full flex items-center justify-center gap-2 transition-colors disabled:opacity-80 ${isGoogleConnecting ? 'cursor-default' : 'w-full flex-1'}`}
+                            className={`px-6 py-2.5 bg-black hover:bg-zinc-900 border border-zinc-700/50 text-white font-medium rounded-full flex items-center justify-center gap-2 transition-colors disabled:opacity-80 ${isGoogleConnecting ? 'cursor-default' : 'flex-none'}`}
                         >
                             {isGoogleConnecting ? (
                                 <>
@@ -2719,7 +2726,7 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                             ) : (
                                 <>
                                     <img src="/Google_Drive.svg" alt="Google Drive" className="w-5 h-5 object-contain" />
-                                    Connect Google Drive
+                                    Connect to Google Drive
                                 </>
                             )}
                         </button>
@@ -3329,7 +3336,7 @@ function InlineModelManager({ provider, apiKey, savedModels, onSave }) {
                         value={query}
                         onChange={e => setQuery(e.target.value)}
                         placeholder="Filter OpenRouter models..."
-                        className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500 transition-colors placeholder:text-zinc-600 pr-10"
+                        className="w-full bg-black border border-zinc-700 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500 transition-colors placeholder:text-zinc-600 pr-10"
                     />
                     {loading && <div className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />}
                 </div>
