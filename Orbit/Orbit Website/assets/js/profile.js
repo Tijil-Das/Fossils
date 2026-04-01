@@ -40,7 +40,7 @@ function renderNavbarProfile() {
               <span class="dropdown-name">${currentUser.user_metadata.full_name || 'User'}</span>
               <span class="dropdown-email">${currentUser.email || ''}</span>
             </div>
-            <a href="profile.html" class="dropdown-item">Profile</a>
+            <a href="profile.html" class="dropdown-item">Orbit Account</a>
             <button class="dropdown-item text-danger navSignOutBtn">Sign Out</button>
           </div>
         </div>`;
