@@ -152,7 +152,7 @@ function renderNavbarProfile() {
           </button>
           <div class="nav-profile-dropdown navProfileDropdown">
             <div class="dropdown-header">
-               <span class="dropdown-name">${currentUser.user_metadata.full_name || 'User'}</span>
+               <span class="dropdown-name">${window.orbitProfile?.full_name || currentUser.user_metadata?.full_name || currentUser.user_metadata?.name || 'User'}</span>
                <span class="dropdown-email">${currentUser.email || ''}</span>
             </div>
             <a href="profile.html" class="dropdown-item">Orbit Account</a>
