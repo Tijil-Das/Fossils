@@ -323,7 +323,13 @@ function initProfileEventHandlers() {
     // 1. Update Supabase Auth user_metadata (always works for authenticated user)
     const { error: authError } = await sb.auth.updateUser({ data: { full_name: newName } });
     if (!authError) {
+      // Update in-memory user so navbar and other UI reflects immediately
+      if (currentUser && currentUser.user_metadata) {
+        currentUser.user_metadata.full_name = newName;
+      }
+
       document.getElementById('profileName').textContent = newName;
+      renderNavbarProfile();
 
       // 2. Also sync to profiles table (best-effort)
       const { error: profileError } = await sb.from('profiles')
