@@ -1050,9 +1050,9 @@ const Settings = ({
                                         <div className="flex items-center gap-4">
                                             <div className="flex flex-col items-center justify-center">
                                                 <div className="w-12 h-12 mb-2 rounded-full overflow-hidden border-2 border-zinc-600 bg-zinc-800 flex items-center justify-center">
-                                                    {(authProfile?.avatar_url) ? (
+                                                    {(authProfile?.avatar_url || authSession?.user?.user_metadata?.avatar_url || authSession?.user?.user_metadata?.picture) ? (
                                                         <img
-                                                            src={authProfile?.avatar_url}
+                                                            src={authProfile?.avatar_url || authSession?.user?.user_metadata?.avatar_url || authSession?.user?.user_metadata?.picture}
                                                             alt="User avatar"
                                                             className="w-full h-full object-cover"
                                                             referrerPolicy="no-referrer"
@@ -1087,7 +1087,7 @@ const Settings = ({
                                                                     if (e.key === 'Escape') setIsEditingOrbitName(false);
                                                                 }}
                                                             />
-                                                            {(editedOrbitName.trim() !== (authProfile?.full_name || 'Orbit Member')) && (
+                                                            {(editedOrbitName.trim() !== (authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member')) && (
                                                                 <button 
                                                                     onClick={handleSaveOrbitName} 
                                                                     disabled={isSavingOrbitName} 
@@ -1106,10 +1106,10 @@ const Settings = ({
                                                         </div>
                                                     ) : (
                                                         <>
-                                                            <p className="text-white font-medium">{authProfile?.full_name || 'Orbit Member'}</p>
+                                                            <p className="text-white font-medium">{authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member'}</p>
                                                             <button 
                                                                 onClick={() => {
-                                                                    setEditedOrbitName(authProfile?.full_name || 'Orbit Member');
+                                                                    setEditedOrbitName(authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member');
                                                                     setIsEditingOrbitName(true);
                                                                 }} 
                                                                 className="text-zinc-500 hover:text-white transition-colors p-1"
@@ -1124,9 +1124,7 @@ const Settings = ({
                                         </div>
                                         <button 
                                             onClick={async () => {
-                                                if (realtimeChannel) supabase.removeChannel(realtimeChannel);
                                                 setAuthProfile(null);
-                                                setRealtimeChannel(null);
                                                 setAuthStatus('idle');
                                                 await supabase.auth.signOut();
                                                 setAuthSession(null);
