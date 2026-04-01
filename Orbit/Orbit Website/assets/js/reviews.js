@@ -140,9 +140,9 @@ function renderNavbarProfile() {
     if (!currentUser) {
       container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Sign In</button>`;
     } else {
-      const initial = (currentUser.user_metadata.full_name || currentUser.email || 'U')[0].toUpperCase();
-      const avatarHtml = currentUser.user_metadata.avatar_url 
-        ? `<img src="${currentUser.user_metadata.avatar_url}" alt="Profile" class="nav-profile-img" decoding="async" loading="lazy">`
+      const initial = (window.orbitProfile?.full_name || currentUser.email || 'U')[0].toUpperCase();
+      const avatarHtml = window.orbitProfile?.avatar_url 
+        ? `<img src="${window.orbitProfile.avatar_url}" alt="Profile" class="nav-profile-img" decoding="async" loading="lazy">`
         : `<div class="nav-profile-placeholder">${initial}</div>`;
 
       container.innerHTML = `
@@ -191,7 +191,7 @@ async function loadReviews() {
     const result = await Promise.race([
       Promise.all([
         sb.from('reviews').select('id, user_id, rating, review_text'),         // all ratings — for summary+auth
-        sb.from('reviews').select('*').order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1)
+        sb.from('reviews').select('*, profiles(full_name, avatar_url)').order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1)
       ]),
       new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 30000))
     ]);
@@ -384,12 +384,12 @@ function renderReviewCards() {
       <div class="review-card" id="card-${r.id}">
         <div class="review-card-top">
           <div class="review-card-header">
-            ${r.avatar_url
-              ? `<img src="${r.avatar_url}" alt="${r.name}" decoding="async" loading="lazy">`
-              : `<div class="reviewer-avatar-placeholder">${(r.name || 'U')[0].toUpperCase()}</div>`
+            ${r.profiles?.avatar_url
+              ? `<img src="${r.profiles.avatar_url}" alt="${r.profiles?.full_name || 'User'}" decoding="async" loading="lazy">`
+              : `<div class="reviewer-avatar-placeholder">${(r.profiles?.full_name || 'U')[0].toUpperCase()}</div>`
             }
             <div class="reviewer-meta">
-              <div class="reviewer-name">${r.name} <span style="font-weight: 400; color: #71717a; margin: 0 2px;">rated</span> <span style="color: #f59e0b; letter-spacing: 1px; font-size: 0.85rem;">${starsHTML(r.rating)}</span></div>
+              <div class="reviewer-name">${r.profiles?.full_name || 'Orbit Member'} <span style="font-weight: 400; color: #71717a; margin: 0 2px;">rated</span> <span style="color: #f59e0b; letter-spacing: 1px; font-size: 0.85rem;">${starsHTML(r.rating)}</span></div>
               <div class="review-date">${r.updated_at ? '<span style="font-size: 0.75rem; color: #71717a; font-style: italic; margin-right: 4px;">Edited</span>' + formatDate(r.updated_at) : formatDate(r.created_at)}</div>
             </div>
           </div>
@@ -432,7 +432,7 @@ async function loadMoreReviews() {
 
   const { data, error } = await sb
     .from('reviews')
-    .select('*')
+    .select('*, profiles(full_name, avatar_url)')
     .order('created_at', { ascending: false })
     .range(reviewsOffset, reviewsOffset + PAGE_SIZE - 1);
 
@@ -491,6 +491,12 @@ document.addEventListener('click', async (e) => {
     
     // Find the review to update optimistically
     const review = allReviews.find(r => r.id === reviewId);
+    
+    // Snapshot state for rollback
+    const prevVotes = { ...helpfulVotes };
+    const prevHelpfulCount = review?.helpful_count ?? 0;
+    const prevNotHelpfulCount = review?.not_helpful_count ?? 0;
+
     const prevVote = helpfulVotes[reviewId];
 
     if (prevVote === vote) {
@@ -526,28 +532,14 @@ document.addEventListener('click', async (e) => {
 
     if (voteErr) {
       console.error('Vote RPC error:', voteErr);
+      // Roll back optimistic update
+      helpfulVotes = { ...prevVotes };
+      if (review) {
+        review.helpful_count = prevHelpfulCount;
+        review.not_helpful_count = prevNotHelpfulCount;
+      }
+      renderReviewCards();
     }
-
-    // Always re-fetch both vote state and counts from DB to stay accurate
-    const [votesResult, reviewResult] = await Promise.all([
-      sb.from('review_helpful_votes').select('review_id, vote_type').eq('user_id', currentUser.id),
-      sb.from('reviews').select('id, helpful_count, not_helpful_count').eq('id', reviewId).single()
-    ]);
-
-    // Sync vote state
-    if (votesResult.data) {
-      helpfulVotes = {};
-      votesResult.data.forEach(v => { helpfulVotes[v.review_id] = v.vote_type; });
-    }
-
-    // Sync counts on the in-memory review
-    if (reviewResult.data && review) {
-      review.helpful_count = reviewResult.data.helpful_count;
-      review.not_helpful_count = reviewResult.data.not_helpful_count;
-    }
-
-    // Final re-render with confirmed DB state
-    renderReviewCards();
     return;
   }
 
@@ -661,8 +653,6 @@ document.addEventListener('click', async (e) => {
     } else {
       const { error } = await sb.from('reviews').insert({
         user_id: currentUser.id,
-        name: currentUser.user_metadata.full_name || 'Orbit User',
-        avatar_url: currentUser.user_metadata.avatar_url || null,
         rating: selectedRating,
         review_text: combinedText
       });
@@ -946,33 +936,10 @@ window.onSbReady(() => {
     window.initReviewsPage();
   }
 
-  let navbarProfileChannel = null;
-
-  // ── 2. Navbar sync — all pages ────────────────────────────────────────────────
+  // Navbar syncing listener (Realtime updates from profile are now caught globally and dispatched to renderNavbarProfile)
   sb.auth.onAuthStateChange(async (event, session) => {
     if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
       currentUser = session?.user || null;
-
-      if (navbarProfileChannel) {
-          sb.removeChannel(navbarProfileChannel);
-          navbarProfileChannel = null;
-      }
-      
-      if (currentUser) {
-          navbarProfileChannel = sb.channel('profile-realtime-navbar')
-              .on('postgres_changes', {
-                  event: '*',
-                  schema: 'public',
-                  table: 'profiles',
-                  filter: `id=eq.${currentUser.id}`
-              }, (payload) => {
-                  if (payload.new?.full_name) {
-                      window.currentUser.user_metadata.full_name = payload.new.full_name;
-                      renderNavbarProfile();
-                  }
-              })
-              .subscribe();
-      }
 
       if (isOnReviewsPage() && reviewsPageAlreadyInit) {
         if (event === 'SIGNED_IN') {

@@ -28,16 +28,16 @@ function renderNavbarProfile() {
     if (!currentUser) {
       container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Sign In</button>`;
     } else {
-      const initial = (currentUser.user_metadata.full_name || currentUser.email || 'U')[0].toUpperCase();
-      const avatarHtml = currentUser.user_metadata.avatar_url
-        ? `<img src="${currentUser.user_metadata.avatar_url}" alt="Profile" class="nav-profile-img" decoding="async" loading="lazy">`
+      const initial = (window.orbitProfile?.full_name || currentUser.email || 'U')[0].toUpperCase();
+      const avatarHtml = window.orbitProfile?.avatar_url
+        ? `<img src="${window.orbitProfile.avatar_url}" alt="Profile" class="nav-profile-img" decoding="async" loading="lazy">`
         : `<div class="nav-profile-placeholder">${initial}</div>`;
       container.innerHTML = `
         <div class="nav-profile-dropdown-wrapper">
           <button class="nav-profile-trigger navProfileTrigger">${avatarHtml}</button>
           <div class="nav-profile-dropdown navProfileDropdown">
             <div class="dropdown-header">
-              <span class="dropdown-name">${currentUser.user_metadata.full_name || 'User'}</span>
+              <span class="dropdown-name">${window.orbitProfile?.full_name || 'User'}</span>
               <span class="dropdown-email">${currentUser.email || ''}</span>
             </div>
             <a href="profile.html" class="dropdown-item">Orbit Account</a>
@@ -103,8 +103,8 @@ function loadProfile() {
       if (contentEl) contentEl.style.display = 'block';
 
       // Profile info
-      const avatar = currentUser.user_metadata.avatar_url;
-      const name = currentUser.user_metadata.full_name || 'Orbit User';
+      const avatar = window.orbitProfile?.avatar_url;
+      const name = window.orbitProfile?.full_name || 'Orbit User';
       const email = currentUser.email || '';
 
   const avatarEl = document.getElementById('profileAvatar');
@@ -120,35 +120,26 @@ function loadProfile() {
   document.getElementById('nameInput').value = name;
   document.getElementById('profileEmail').textContent = email;
 
-  // Realtime Sync Subscription
-  window.profileChannel = sb
-    .channel('profile-realtime')
-    .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'profiles',
-        filter: `id=eq.${currentUser.id}`
-    }, (payload) => {
-        if (payload.new?.full_name) {
-            window.currentUser.user_metadata.full_name = payload.new.full_name;
-            document.getElementById('profileName').textContent = payload.new.full_name;
-            const input = document.getElementById('nameInput');
-            if (input) input.value = payload.new.full_name;
-            renderNavbarProfile();
-        }
-        if (payload.new?.avatar_url) {
-            window.currentUser.user_metadata.avatar_url = payload.new.avatar_url;
-            const currentAvatarEl = document.getElementById('profileAvatar');
-            if (currentAvatarEl) {
-                currentAvatarEl.src = payload.new.avatar_url;
-                currentAvatarEl.style.display = 'block';
-            }
-            const placeholder = document.querySelector('.profile-avatar-placeholder');
-            if (placeholder) placeholder.style.display = 'none';
-            renderNavbarProfile();
-        }
-    })
-    .subscribe();
+  // Realtime Sync Subscription (managed globally via window.updateProfileUI)
+  window.updateProfileUI = () => {
+      const gAvatar = window.orbitProfile?.avatar_url;
+      const gName = window.orbitProfile?.full_name || 'Orbit User';
+      
+      const pAvatarEl = document.getElementById('profileAvatar');
+      if (pAvatarEl && gAvatar) {
+         pAvatarEl.src = gAvatar;
+         pAvatarEl.style.display = 'block';
+         const placeholder = document.querySelector('.profile-avatar-placeholder');
+         if (placeholder) placeholder.style.display = 'none';
+      }
+      const pNameEl = document.getElementById('profileName');
+      if (pNameEl) pNameEl.textContent = gName;
+      const pInputEl = document.getElementById('nameInput');
+      // only update input if not focused to prevent overwriting user typing
+      if (pInputEl && document.activeElement !== pInputEl) {
+          pInputEl.value = gName;
+      }
+  };
 
   // Load data in parallel
       await Promise.all([loadMyReviews(), loadMyVotes()]);
@@ -305,7 +296,7 @@ function initProfileEventHandlers() {
   document.getElementById('cancelEditNameBtn').addEventListener('click', () => {
     document.getElementById('nameEditRow').style.display = 'none';
     document.getElementById('editNameBtn').style.display = 'inline-flex';
-    document.getElementById('nameInput').value = currentUser.user_metadata.full_name || '';
+    document.getElementById('nameInput').value = window.orbitProfile?.full_name || '';
   });
 
   document.getElementById('saveNameBtn').addEventListener('click', async () => {
@@ -321,33 +312,16 @@ function initProfileEventHandlers() {
     btn.textContent = 'Saving…';
     btn.disabled = true;
 
-    // 1. Update Supabase Auth user_metadata (always works for authenticated user)
-    const { data: updatedData, error: authError } = await sb.auth.updateUser({ data: { full_name: newName } });
-    if (!authError) {
-      if (updatedData?.user) {
-          window.currentUser = updatedData.user;
-      }
-
-      document.getElementById('profileName').textContent = newName;
-      renderNavbarProfile();
-
-      // 2. Also sync to profiles table (best-effort).
-      //    Use upsert so the row is created if it doesn't exist yet
-      //    (a bare UPDATE silently affects 0 rows for new users, meaning
-      //    the name is never persisted and Realtime never broadcasts the change).
-      const { error: profileError } = await sb.from('profiles')
-        .upsert({ id: currentUser.id, full_name: newName }, { onConflict: 'id' });
-      if (profileError) {
-        console.warn('[Orbit profiles table update warning]:', profileError.message);
-      }
-
-      // 3. Also update name in any existing reviews
-      await sb.from('reviews').update({ name: newName }).eq('user_id', currentUser.id);
-
+    // 1. Update profiles table directly (upsert handles new vs existing)
+    // The global Realtime subscription in supabase.js will catch this and update the UI
+    const { error: profileError } = await sb.from('profiles')
+      .upsert({ id: currentUser.id, full_name: newName }, { onConflict: 'id' });
+    
+    if (!profileError) {
       document.getElementById('nameEditRow').style.display = 'none';
       document.getElementById('editNameBtn').style.display = 'inline-flex';
     } else {
-      console.error('[Orbit auth update error]:', authError);
+      console.warn('[Orbit profiles table update warning]:', profileError.message);
       alert("Couldn't save changes. Please try again.");
     }
     btn.textContent = 'Save';

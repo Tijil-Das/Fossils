@@ -15,6 +15,72 @@ window.sb = window.supabase.createClient(
     'sb_publishable_yKnFz2NhIk-HwKal1huTBg_5mwcYjg0'
 );
 window.currentUser = null;
+window.orbitProfile = { full_name: null, avatar_url: null };
+window.renderAllProfileNodes = function() {
+    if (typeof window.renderNavbarProfile === 'function') window.renderNavbarProfile();
+    // Custom trigger for profile.js rendering logic if available
+    if (typeof window.updateProfileUI === 'function') window.updateProfileUI();
+};
+
+let globalProfileChannel = null;
+
+window.sb.auth.onAuthStateChange(async (event, session) => {
+    // Only INITIAL_SESSION, SIGNED_IN, SIGNED_OUT events matter here
+    if (event !== 'INITIAL_SESSION' && event !== 'SIGNED_IN' && event !== 'SIGNED_OUT') return;
+
+    window.currentUser = session?.user || null;
+    
+    if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN') {
+        if (!window.currentUser) {
+            window.orbitProfile = { full_name: null, avatar_url: null };
+            window.renderAllProfileNodes();
+            return;
+        }
+
+        const { data } = await window.sb
+            .from('profiles')
+            .select('full_name, avatar_url')
+            .eq('id', window.currentUser.id)
+            .single();
+            
+        if (data) {
+            window.orbitProfile = {
+                full_name: data.full_name,
+                avatar_url: data.avatar_url
+            };
+        } else {
+            window.orbitProfile = { full_name: null, avatar_url: null };
+        }
+        window.renderAllProfileNodes();
+
+        if (globalProfileChannel) {
+            window.sb.removeChannel(globalProfileChannel);
+        }
+        globalProfileChannel = window.sb
+            .channel('global-profile-realtime')
+            .on('postgres_changes', {
+                event: '*',
+                schema: 'public',
+                table: 'profiles',
+                filter: `id=eq.${window.currentUser.id}`
+            }, (payload) => {
+                if (payload.new) {
+                    if (payload.new.full_name !== undefined) window.orbitProfile.full_name = payload.new.full_name;
+                    if (payload.new.avatar_url !== undefined) window.orbitProfile.avatar_url = payload.new.avatar_url;
+                    window.renderAllProfileNodes();
+                }
+            })
+            .subscribe();
+
+    } else if (event === 'SIGNED_OUT') {
+        window.orbitProfile = { full_name: null, avatar_url: null };
+        if (globalProfileChannel) {
+            window.sb.removeChannel(globalProfileChannel);
+            globalProfileChannel = null;
+        }
+        window.renderAllProfileNodes();
+    }
+});
 
 // ── Eagerly pre-fetch auth session on every page ──────────────────────────────
 // Fired immediately so that pages loaded after this one (e.g. navigating to
