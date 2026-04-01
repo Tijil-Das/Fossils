@@ -16,6 +16,24 @@ window.sb = window.supabase.createClient(
 );
 window.currentUser = null;
 window.orbitProfile = { full_name: null, avatar_url: null };
+
+// ── SYNC Optimistic Auth ──────────────────────────────────────────────────────
+// Prevent "Flash of Unauthenticated State" across page navigations by synchronously 
+// grabbing the cached session before the async Supabase exchange happens.
+try {
+  const localSessionStr = localStorage.getItem('sb-wqpkigvdbxuzpjthnkyv-auth-token');
+  if (localSessionStr) {
+    const sessionObj = JSON.parse(localSessionStr);
+    window.currentUser = sessionObj.user || null;
+    if (window.currentUser) {
+      window.orbitProfile = {
+          avatar_url: window.currentUser.user_metadata?.avatar_url || window.currentUser.user_metadata?.picture || null,
+          full_name: window.currentUser.user_metadata?.full_name || window.currentUser.user_metadata?.name || null
+      };
+    }
+  }
+} catch(e) {}
+
 window.renderAllProfileNodes = function() {
     window.renderNavbarProfile();
     if (typeof window.updateProfileUI === 'function') window.updateProfileUI();

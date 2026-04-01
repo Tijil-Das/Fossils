@@ -166,17 +166,23 @@ async function loadReviews() {
   skel.style.display = 'none';
   grid.style.display = 'grid';
 
-  if (metaResult.error || pageResult.error || !metaResult.data || !pageResult.data) {
-    grid.innerHTML = `<div class="reviews-empty">
-      <div class="empty-icon">⚠️</div>
-      <p>Couldn't Load Reviews. Please Reload the page</p>
-      <button onclick="window.location.reload()" style="margin-top: 15px; background: transparent; border: 1px solid #3b82f6; color: #3b82f6; border-radius: 999px; padding: 8px 20px; font-weight: 600; cursor: pointer; transition: all 0.2s;">Reload Page</button>
-    </div>`;
-    return;
+  if (metaResult.error || pageResult.error) {
+    // Treat PGRST116 (No rows found) as normal empty state, not an error.
+    const isMetaRealError = metaResult.error && metaResult.error.code !== 'PGRST116';
+    const isPageRealError = pageResult.error && pageResult.error.code !== 'PGRST116';
+    
+    if (isMetaRealError || isPageRealError) {
+      grid.innerHTML = `<div class="reviews-empty">
+        <div class="empty-icon">⚠️</div>
+        <p>Couldn't Load Reviews. Please Reload the page</p>
+        <button onclick="window.location.reload()" style="margin-top: 15px; background: transparent; border: 1px solid #3b82f6; color: #3b82f6; border-radius: 999px; padding: 8px 20px; font-weight: 600; cursor: pointer; transition: all 0.2s;">Reload Page</button>
+      </div>`;
+      return;
+    }
   }
 
-  allRatingsMeta = metaResult.data;
-  allReviews = pageResult.data;
+  allRatingsMeta = metaResult.data || [];
+  allReviews = pageResult.data || [];
   reviewsOffset = allReviews.length;
   hasMoreReviews = allReviews.length === PAGE_SIZE;
 
@@ -184,9 +190,6 @@ async function loadReviews() {
   if (allRatingsMeta.length >= 2) {
     const sidebar = document.getElementById('reviewsSidebar');
     if (sidebar) sidebar.style.display = 'block';
-  } else if (allRatingsMeta.length === 0) {
-    // DB confirmed empty — no reviews exist at all
-    grid.innerHTML = `<div class="reviews-empty"><p>No Ratings or Reviews yet. Be the first!</p></div>`;
   }
 
   await loadUserVotes();
@@ -312,11 +315,19 @@ function renderReviewCards() {
   const displayableReviews = currentFiltered.filter(r => r.review_text && r.review_text.trim() !== '');
 
   if (!displayableReviews.length) {
-    grid.innerHTML = `
-      <div class="reviews-empty">
-        <div class="empty-icon">💬</div>
-        <p>No Ratings or Reviews yet.</p>
-      </div>`;
+    if (allRatingsMeta.length === 0) {
+      grid.innerHTML = `
+        <div class="reviews-empty">
+          <div class="empty-icon">💬</div>
+          <p>No Ratings or Reviews yet.</p>
+        </div>`;
+    } else {
+      grid.innerHTML = `
+        <div class="reviews-empty">
+          <div class="empty-icon">💬</div>
+          <p>No Reviews Yet.</p>
+        </div>`;
+    }
     return;
   }
 
