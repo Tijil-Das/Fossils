@@ -25,7 +25,11 @@ import { generateRandomTestData, clearTestData, getTestDataStats } from '../util
 import { MODEL_PRIORITY } from '../../public/Chatbot_Model_Priority';
 import PriorityOrderEditor from './PriorityOrderEditor';
 
-const Settings = () => {
+const Settings = ({ 
+    authSession, setAuthSession, 
+    authProfile, setAuthProfile, 
+    authStatus, setAuthStatus 
+}) => {
     const [activeTab, setActiveTab] = useState('account');
     const [userProfile, setUserProfile] = useState(() => getUserProfile() || {
         name: 'Student',
@@ -51,11 +55,7 @@ const Settings = () => {
     const hasAiThemeChange = JSON.stringify(aiThemeConfig) !== appliedAiThemeString;
     const needsReload = hasThemeChange || hasAiThemeChange;
 
-    const [authSession, setAuthSession] = useState(null);
-    const [authStatus, setAuthStatus] = useState('idle'); // 'idle' | 'connecting' | 'fetching' | 'done'
     const [authWindow, setAuthWindow] = useState(null);
-    const [authProfile, setAuthProfile] = useState(null);
-    const [realtimeChannel, setRealtimeChannel] = useState(null);
 
     // Orbit Profile Edit State
     const [isEditingOrbitName, setIsEditingOrbitName] = useState(false);
@@ -74,197 +74,83 @@ const Settings = () => {
             return;
         }
 
-        // Optimistically exit edit mode & update UI immediately
-        setIsEditingOrbitName(false);
-        setAuthProfile(prev => prev ? { ...prev, full_name: newName } : { full_name: newName });
-
-        // 1. Update Supabase Auth user_metadata (always works for authenticated user)
-        const { error: authError } = await supabase.auth.updateUser({
-            data: { full_name: newName }
-        });
-        if (authError) {
-            console.error('[Orbit Auth Update Error]:', authError);
-            showStatus("Couldn't save changes. Please try again.");
+        // Capture user ID synchronously from the current session snapshot
+        // BEFORE any awaits — avoids stale-closure race where authSession
+        // could be null or outdated by the time step 3 runs.
+        const userId = authSession?.user?.id;
+        if (!userId) {
+            showStatus("Not signed in. Please sign in and try again.");
             return;
         }
 
-        // 2. Refresh the local session cache so the new name is reflected immediately
-        //    and persists across app reloads (getSession() returns stale data otherwise)
-        const { data: refreshed } = await supabase.auth.refreshSession();
-        if (refreshed?.session) {
-            setAuthSession(refreshed.session);
-        }
+        // Optimistically exit edit mode & update UI immediately
+        setIsEditingOrbitName(false);
+        setAuthProfile(prev => prev ? { ...prev, full_name: newName } : { full_name: newName });
+        // Also patch the session's user_metadata so the fallback display
+        // (authSession?.user?.user_metadata?.full_name) stays in sync.
+        setAuthSession(prev => prev ? {
+            ...prev,
+            user: {
+                ...prev.user,
+                user_metadata: { ...prev.user.user_metadata, full_name: newName }
+            }
+        } : prev);
 
-        // 3. Also sync to profiles table (best-effort, may be blocked by RLS)
-        const { error: profileError } = await supabase
-            .from('profiles')
-            .update({ full_name: newName })
-            .eq('id', authSession.user.id);
-        if (profileError) {
-            console.warn('[Orbit Profiles Table Update Warning]:', profileError.message);
-        }
+        setIsSavingOrbitName(true);
+        try {
+            // 1. Update Supabase Auth user_metadata (always works for authenticated user)
+            //    Use the return value directly to update our local session state.
+            const { data: updatedData, error: authError } = await supabase.auth.updateUser({
+                data: { full_name: newName }
+            });
 
-        showStatus("Profile name updated!");
+            if (authError) {
+                console.error('[Orbit Auth Update Error]:', authError);
+                showStatus("Couldn't save changes. Please try again.");
+                return;
+            }
+
+            if (updatedData?.user) {
+                // Update local session state with the new user metadata returned from the server.
+                setAuthSession(prev => prev ? { ...prev, user: updatedData.user } : prev);
+            }
+
+            // 2. Also sync to profiles table (best-effort, may be blocked by RLS).
+            //    Use upsert so the row is created if it doesn't exist yet.
+            const { error: profileError } = await supabase
+                .from('profiles')
+                .upsert({ id: userId, full_name: newName }, { onConflict: 'id' });
+            if (profileError) {
+                console.warn('[Orbit Profiles Table Update Warning]:', profileError.message);
+            }
+
+            showStatus("Profile name updated!");
+        } finally {
+            setIsSavingOrbitName(false);
+        }
     };
 
-    // Initial Cold Start - App Open
-    useEffect(() => {
-        let mounted = true;
-        async function restoreSession() {
-            setAuthStatus('idle');
-            const { data: { session } } = await supabase.auth.getSession();
-            if (!session) return;
-            
-            if (mounted) {
-                setAuthSession(session);
-                setAuthStatus('fetching');
-            }
 
-            // Using 'profiles' as the best-effort heuristic since the website does not expose an explicit user table in its JS.
-            const { data: profile } = await supabase
-                .from('profiles')
-                .select('*')
-                .eq('id', session.user.id)
-                .single();
-
-            if (mounted) {
-                setAuthProfile(profile || null); // Note: still relies mostly on user_metadata for avatar/name
-                setAuthStatus('done');
-                
-                // Realtime Sync Subscription
-                const channel = supabase
-                    .channel('profile-changes-cold')
-                    .on('postgres_changes', {
-                        event: 'UPDATE',
-                        schema: 'public',
-                        table: 'profiles',
-                        filter: `id=eq.${session.user.id}`
-                    }, (payload) => {
-                        setAuthProfile(payload.new);
-                    })
-                    .subscribe();
-                
-                setRealtimeChannel(channel);
-            }
-        }
-        restoreSession();
-        
-        return () => { mounted = false; };
-    }, []);
-
-    // Active session watcher
-    useEffect(() => {
-        const {
-            data: { subscription },
-        } = supabase.auth.onAuthStateChange((_event, session) => {
-            setAuthSession(session);
-        });
-
-        // Deep-link handler
-        if (window.electron && window.electron.onAuthCallback) {
-            console.log('[Auth Debug] React successfully hooked window.electron.onAuthCallback!');
-            window.electron.onAuthCallback(async (url) => {
-                console.log('[Auth Debug] React received callback URL from Electron:', url);
-                try {
-                    const parsed = new URL(url);
-                    const code = parsed.searchParams.get('code');
-                    
-                    if (!code && !parsed.hash) { 
-                        setAuthStatus('idle'); 
-                        return; 
-                    }
-
-                    let sessionData = null;
-
-                    if (code) {
-                        const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-                        if (error || !data?.session) { setAuthStatus('idle'); return; }
-                        sessionData = data;
-                    } else if (parsed.hash) {
-                        const hashParams = new URLSearchParams(parsed.hash.substring(1));
-                        const access_token = hashParams.get('access_token');
-                        const refresh_token = hashParams.get('refresh_token');
-                        if (access_token && refresh_token) {
-                            const { data, error } = await supabase.auth.setSession({ access_token, refresh_token });
-                            if (error || !data?.session) { setAuthStatus('idle'); return; }
-                            sessionData = data;
-                        }
-                    }
-
-                    if (!sessionData?.session) {
-                        setAuthStatus('idle');
-                        return;
-                    }
-
-                    // ── Session established ──────────────────────────────────────────────────
-                    // Use a local flag so the catch block can't accidentally reset authStatus
-                    // to 'idle' after auth already succeeded (stale closure bug fix).
-                    let authSucceeded = false;
-
-                    setAuthSession(sessionData.session);
-                    setAuthStatus('fetching');
-
-                    const { data: profile } = await supabase
-                        .from('profiles')
-                        .select('*')
-                        .eq('id', sessionData.session.user.id)
-                        .single();
-
-                    setAuthProfile(profile || null);
-                    setAuthStatus('done');
-                    authSucceeded = true;
-
-                    // Realtime setup for explicit deep-link auth
-                    // (wrapped separately so a channel error doesn't undo the 'done' status)
-                    try {
-                        if (realtimeChannel) supabase.removeChannel(realtimeChannel);
-                        const channel = supabase
-                            .channel('profile-changes')
-                            .on('postgres_changes', {
-                                event: 'UPDATE',
-                                schema: 'public',
-                                table: 'profiles',
-                                filter: `id=eq.${sessionData.session.user.id}`
-                            }, (payload) => {
-                                setAuthProfile(payload.new);
-                            })
-                            .subscribe();
-                        setRealtimeChannel(channel);
-                    } catch (realtimeErr) {
-                        console.warn('[Auth Debug] Realtime channel setup failed (non-critical):', realtimeErr);
-                    }
-
-                } catch (err) {
-                    console.error('[Auth Debug] CRITICAL URL PARSE ERROR:', err);
-                    // Only reset to idle if we never actually completed auth.
-                    // Using a local flag avoids the stale closure problem where
-                    // authSession is still null in this closure even though React state was updated.
-                    if (!authSucceeded) {
-                        setAuthStatus('idle');
-                    }
-                }
-            });
-        } else {
-            console.error('[Auth Debug] WARNING - window.electron or window.electron.onAuthCallback is completely missing. IPC bridge failed.');
-        }
-
-        return () => subscription.unsubscribe();
-    }, []);
 
     async function handleGoogleLogin() {
         setAuthStatus('connecting');
+
+        await window.electron.startAuthServer();
+
         const { data, error } = await supabase.auth.signInWithOAuth({
             provider: 'google',
             options: {
-                redirectTo: 'https://orbit-software-site.pages.dev/app-auth-success.html',
+                redirectTo: 'http://localhost:54321/callback',
                 skipBrowserRedirect: true,
             }
         });
+
         if (error) { setAuthStatus('idle'); return; }
         if (data?.url) window.electron.openExternal(data.url);
     }
 
     function handleCancel() {
+        window.electron.stopAuthServer();
         setAuthStatus('idle');
         // best-effort: can't programmatically close a system browser tab from Electron
         // but reset the state so the user can try again

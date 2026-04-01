@@ -1,4 +1,4 @@
-import { useState, useEffect, Suspense, lazy } from 'react';
+import { useState, useRef, useEffect, Suspense, lazy } from 'react';
 import Navbar from './components/Navbar';
 import FloatingProfileIcon from './components/FloatingProfileIcon';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -12,6 +12,7 @@ import { getTheme, getNavbarMode, initMusicDefaults, updateStreak } from './util
 import { MusicProvider } from './contexts/MusicProvider';
 import { useMusic } from './contexts/MusicContext';
 import { useTransferStore } from './store/transferStore';
+import { supabase } from './supabaseClient';
 import NotificationManager from './components/NotificationManager';
 import { AgentContext } from './lib/agent/AgentContext';
 import { initOrbitAPI } from './lib/agent/OrbitAPI';
@@ -188,6 +189,87 @@ function MainAppContent() {
   const [isGeminiOpen, setIsGeminiOpen] = useState(false);
   const { showFullPlayer, setShowFullPlayer, showMiniPlayer, isMiniPlayerCollapsed, playTrack, togglePlayPause, stop } = useMusic();
 
+  // --- Global Auth State ---
+  const [authSession, setAuthSession] = useState(null);
+  const [authProfile, setAuthProfile] = useState(null);
+  const [authStatus, setAuthStatus] = useState('idle'); // 'idle' | 'connecting' | 'fetching' | 'done'
+  const realtimeChannelRef = useRef(null);
+
+  // 1. Initial Cold Start - Session Restoration
+  useEffect(() => {
+    let mounted = true;
+    async function restoreSession() {
+      setAuthStatus('idle');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return;
+
+      if (mounted) {
+        setAuthSession(session);
+        setAuthStatus('fetching');
+      }
+
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', session.user.id)
+        .single();
+
+      if (mounted) {
+        setAuthProfile(profile || null);
+        setAuthStatus('done');
+      }
+    }
+    restoreSession();
+    return () => { mounted = false; };
+  }, []);
+
+  // 2. Active Session & Realtime Profile Watcher
+  useEffect(() => {
+    // Auth state watcher
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session) {
+        setAuthSession(session);
+      } else {
+        setAuthSession(null);
+        setAuthProfile(null);
+        setAuthStatus('idle');
+        if (realtimeChannelRef.current) {
+          supabase.removeChannel(realtimeChannelRef.current);
+          realtimeChannelRef.current = null;
+        }
+      }
+    });
+
+    // Profile Realtime Sync
+    if (authSession?.user?.id) {
+      if (realtimeChannelRef.current) {
+        supabase.removeChannel(realtimeChannelRef.current);
+      }
+
+      const channel = supabase
+        .channel('profile-changes')
+        .on('postgres_changes', {
+          event: '*',
+          schema: 'public',
+          table: 'profiles',
+          filter: `id=eq.${authSession.user.id}`
+        }, (payload) => {
+          setAuthProfile(prev => ({ ...prev, ...payload.new }));
+        })
+        .subscribe();
+      
+      realtimeChannelRef.current = channel;
+    }
+
+    return () => {
+      subscription.unsubscribe();
+      if (realtimeChannelRef.current) {
+        supabase.removeChannel(realtimeChannelRef.current);
+        realtimeChannelRef.current = null;
+      }
+    };
+  }, [authSession?.user?.id]);
+
   // Global IPC listeners for transfer progress - persists across navigation
   useEffect(() => {
     const { ipcRenderer } = window.require('electron');
@@ -315,7 +397,16 @@ function MainAppContent() {
             {currentView === 'music' && <MusicLibrary />}
             {currentView === 'study' && <FocusTimer />}
             {currentView === 'analytics' && <Analytics />}
-            {currentView === 'settings' && <Settings />}
+            {currentView === 'settings' && (
+              <Settings 
+                authSession={authSession} 
+                setAuthSession={setAuthSession}
+                authProfile={authProfile}
+                setAuthProfile={setAuthProfile}
+                authStatus={authStatus}
+                setAuthStatus={setAuthStatus}
+              />
+            )}
           </Suspense>
         </div>
 

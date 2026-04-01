@@ -13,7 +13,9 @@ window.electron = {
     removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel),
     showNotification: (title, body) => ipcRenderer.invoke('show-notification', { title, body }),
     openExternal: (url) => shell.openExternal(url),
-    onAuthCallback: (callback) => ipcRenderer.on('auth-callback', (_event, url) => callback(url)),
+    startAuthServer: () => ipcRenderer.invoke('auth:start-server'),
+    stopAuthServer: () => ipcRenderer.invoke('auth:stop-server'),
+    onAuthCallback: (callback) => ipcRenderer.on('auth-callback', (_event, code) => callback(code)),
 
     // EXPOSE FULL INSTANCE for checks like (window.electron && window.electron.ipcRenderer)
     ipcRenderer: ipcRenderer,

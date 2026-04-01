@@ -4,36 +4,65 @@ const path = require('path');
 
 // Ensure Taskbar Grouping
 app.setAppUserModelId('com.tijil.orbit');
-if (process.defaultApp) {
-  app.setAsDefaultProtocolClient('orbit', process.execPath, [path.resolve(process.argv[1])]);
-} else {
-  app.setAsDefaultProtocolClient('orbit');
+const http = require('http');
+const { URL } = require('url');
+
+let authServer = null;
+
+function startAuthServer(mainWindow) {
+  return new Promise((resolve) => {
+    authServer = http.createServer((req, res) => {
+      const url = new URL(req.url, 'http://localhost:54321');
+      const code = url.searchParams.get('code');
+      const accessToken = url.searchParams.get('access_token');
+
+      if (code || accessToken) {
+        // Send the full query string to the renderer
+        mainWindow.webContents.send('auth-callback', url.searchParams.toString());
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end(`
+          <html>
+            <body style="background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+              <div style="text-align:center;">
+                <h2>✓ Authentication complete</h2>
+                <p>You can close this tab and return to Orbit.</p>
+              </div>
+            </body>
+          </html>
+        `);
+        stopAuthServer();
+      } else {
+        // Hash fragment case — extract it client-side and POST it back
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end(`
+          <html>
+            <body>
+              <script>
+                const params = new URLSearchParams(window.location.hash.substring(1));
+                const code = params.get('code');
+                const accessToken = params.get('access_token');
+                if (code || accessToken) {
+                  fetch('http://localhost:54321/callback?' + params.toString())
+                    .catch(() => {});
+                }
+              </script>
+            </body>
+          </html>
+        `);
+      }
+    });
+
+    authServer.listen(54321, 'localhost', () => {
+      resolve(null);
+    });
+  });
 }
 
-console.log('[Auth Debug] Is "orbit://" protocol registered successfully in Windows OS?', app.isDefaultProtocolClient('orbit'));
-
-const gotTheLock = app.requestSingleInstanceLock();
-if (!gotTheLock) {
-    app.quit();
-} else {
-    // This is the ONLY second-instance listener — Electron fires it exactly once,
-    // so we must handle BOTH window-focus AND auth deep-links here.
-    app.on('second-instance', (event, commandLine, workingDirectory) => {
-        // Always focus / restore the main window first
-        if (mainWindow) {
-            if (mainWindow.isMinimized()) mainWindow.restore();
-            mainWindow.focus();
-        }
-        // Then check for an orbit:// deep-link in the arguments
-        console.log('[Auth Debug] second-instance fired. Args:', commandLine);
-        const url = commandLine.find(arg => arg.startsWith('orbit://'));
-        if (url) {
-            console.log('[Auth Debug] Matched orbit:// protocol URL:', url);
-            handleAuthCallback(url);
-        } else {
-            console.log('[Auth Debug] No orbit:// protocol found in second-instance args.');
-        }
-    });
+function stopAuthServer() {
+  if (authServer) {
+    authServer.close();
+    authServer = null;
+  }
 }
 
 const fs = require('fs');
@@ -732,29 +761,14 @@ ipcMain.on('broadcast-note-updated', (event, data) => {
     });
 });
 
-// NOTE: The second-instance handler is registered near the top of the file
-// (inside the gotTheLock block) so it is the FIRST and ONLY listener Electron fires.
-// That handler now covers both window focus AND orbit:// deep-link auth routing.
-
-function handleAuthCallback(url) {
-  console.log('[Auth Debug] handleAuthCallback executing with URL:', url);
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    console.log('[Auth Debug] mainWindow is available. Emitting auth-callback to renderer.');
-    mainWindow.webContents.send('auth-callback', url);
-  } else {
-    console.log('[Auth Debug] mainWindow is NOT available (cold launch). Deferring emit until window finish-load.');
-    app.once('browser-window-created', (event, win) => {
-      win.webContents.once('did-finish-load', () => {
-        console.log('[Auth Debug] mainWindow finished loading. Emitting deferred auth-callback.');
-        win.webContents.send('auth-callback', url);
-      });
-    });
-  }
-}
-
 app.whenReady().then(async () => {
-    const coldUrl = process.argv.find(arg => arg.startsWith('orbit://'));
-    if (coldUrl) handleAuthCallback(coldUrl);
+    ipcMain.handle('auth:start-server', async () => {
+      await startAuthServer(mainWindow);
+    });
+
+    ipcMain.handle('auth:stop-server', () => {
+      stopAuthServer();
+    });
 
     // Enforce 'Orbit' capitalization for AppData folder
     const appData = app.getPath('appData');
