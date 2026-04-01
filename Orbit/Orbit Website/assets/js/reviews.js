@@ -946,10 +946,33 @@ window.onSbReady(() => {
     window.initReviewsPage();
   }
 
+  let navbarProfileChannel = null;
+
   // ── 2. Navbar sync — all pages ────────────────────────────────────────────────
   sb.auth.onAuthStateChange(async (event, session) => {
     if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
       currentUser = session?.user || null;
+
+      if (navbarProfileChannel) {
+          sb.removeChannel(navbarProfileChannel);
+          navbarProfileChannel = null;
+      }
+      
+      if (currentUser) {
+          navbarProfileChannel = sb.channel('profile-realtime-navbar')
+              .on('postgres_changes', {
+                  event: '*',
+                  schema: 'public',
+                  table: 'profiles',
+                  filter: `id=eq.${currentUser.id}`
+              }, (payload) => {
+                  if (payload.new?.full_name) {
+                      window.currentUser.user_metadata.full_name = payload.new.full_name;
+                      renderNavbarProfile();
+                  }
+              })
+              .subscribe();
+      }
 
       if (isOnReviewsPage() && reviewsPageAlreadyInit) {
         if (event === 'SIGNED_IN') {

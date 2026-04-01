@@ -69,6 +69,7 @@ async function signIn() {
 }
 
 async function signOut() {
+  if (window.profileChannel) sb.removeChannel(window.profileChannel);
   await sb.auth.signOut();
   window.location.href = window.location.pathname + window.location.search;
 }
@@ -120,21 +121,23 @@ function loadProfile() {
   document.getElementById('profileEmail').textContent = email;
 
   // Realtime Sync Subscription
-  sb.channel('profile-changes')
+  window.profileChannel = sb
+    .channel('profile-realtime')
     .on('postgres_changes', {
-      event: 'UPDATE',
-      schema: 'public',
-      table: 'profiles',
-      filter: `id=eq.${currentUser.id}`
+        event: '*',
+        schema: 'public',
+        table: 'profiles',
+        filter: `id=eq.${currentUser.id}`
     }, (payload) => {
-        if (payload.new.full_name) {
+        if (payload.new?.full_name) {
+            window.currentUser.user_metadata.full_name = payload.new.full_name;
             document.getElementById('profileName').textContent = payload.new.full_name;
-            const dropName = document.querySelector('.dropdown-name');
-            if (dropName) dropName.textContent = payload.new.full_name;
             const input = document.getElementById('nameInput');
             if (input) input.value = payload.new.full_name;
+            renderNavbarProfile();
         }
-        if (payload.new.avatar_url) {
+        if (payload.new?.avatar_url) {
+            window.currentUser.user_metadata.avatar_url = payload.new.avatar_url;
             const currentAvatarEl = document.getElementById('profileAvatar');
             if (currentAvatarEl) {
                 currentAvatarEl.src = payload.new.avatar_url;
@@ -142,9 +145,7 @@ function loadProfile() {
             }
             const placeholder = document.querySelector('.profile-avatar-placeholder');
             if (placeholder) placeholder.style.display = 'none';
-            
-            const dropImg = document.querySelector('.nav-profile-img');
-            if (dropImg) dropImg.src = payload.new.avatar_url;
+            renderNavbarProfile();
         }
     })
     .subscribe();
@@ -321,11 +322,10 @@ function initProfileEventHandlers() {
     btn.disabled = true;
 
     // 1. Update Supabase Auth user_metadata (always works for authenticated user)
-    const { error: authError } = await sb.auth.updateUser({ data: { full_name: newName } });
+    const { data: updatedData, error: authError } = await sb.auth.updateUser({ data: { full_name: newName } });
     if (!authError) {
-      // Update in-memory user so navbar and other UI reflects immediately
-      if (currentUser && currentUser.user_metadata) {
-        currentUser.user_metadata.full_name = newName;
+      if (updatedData?.user) {
+          window.currentUser = updatedData.user;
       }
 
       document.getElementById('profileName').textContent = newName;
