@@ -22,6 +22,35 @@ let hasMoreReviews = false; // true when DB has more rows beyond what's fetched
 let allRatingsMeta = [];    // lightweight [{id,user_id,rating}] — full table, not paginated
 let _authResolved = false;  // true only after getSession() has resolved in initReviewsPage
 
+// ── Global Background Prefetch ────────────────────────────────────────────────
+let _preloadedMeta = null;
+let _preloadedPage = null;
+
+if (window.sb) {
+  setTimeout(async () => {
+    try {
+      const [mRes, pRes] = await Promise.all([
+        window.sb.from('reviews').select('id, user_id, rating, review_text'),
+        window.sb.from('reviews').select('*').order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1)
+      ]);
+      if (mRes.data && pRes.data) {
+        let pData = pRes.data;
+        if (pData.length > 0) {
+          const userIds = [...new Set(pData.map(r => r.user_id))];
+          const { data: profs } = await window.sb.from('profiles').select('id, full_name, avatar_url').in('id', userIds);
+          if (profs) {
+            const pMap = {};
+            profs.forEach(p => pMap[p.id] = p);
+            pData.forEach(r => r.profiles = pMap[r.user_id] || null);
+          }
+        }
+        _preloadedMeta = mRes;
+        _preloadedPage = { error: null, data: pData };
+      }
+    } catch(e) {}
+  }, 100);
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function starsHTML(rating) {
   return '\u2605'.repeat(rating) + '\u2606'.repeat(5 - rating);
@@ -139,28 +168,36 @@ async function loadReviews() {
   allReviews = [];
   hasMoreReviews = false;
 
-  // Hard 30-second timeout — fetch summary meta + first page in parallel.
   let metaResult, pageResult;
-  try {
-    const result = await Promise.race([
-      Promise.all([
-        window.sb.from('reviews').select('id, user_id, rating, review_text'),         // all ratings — for summary+auth
-        window.sb.from('reviews').select('*').order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1)
-      ]),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 30000))
-    ]);
-    [metaResult, pageResult] = result;
-  } catch (err) {
-    const sidebar = document.getElementById('reviewsSidebar');
-    if (sidebar) sidebar.style.display = 'none';
-    skel.style.display = 'none';
-    grid.style.display = 'grid';
-    grid.innerHTML = `<div class="reviews-empty">
-      <div class="empty-icon">⚠️</div>
-      <p>Couldn't Load Reviews. Please Reload the page</p>
-      <button onclick="window.location.reload()" style="margin-top: 15px; background: transparent; border: 1px solid #3b82f6; color: #3b82f6; border-radius: 999px; padding: 8px 20px; font-weight: 600; cursor: pointer; transition: all 0.2s;">Reload Page</button>
-    </div>`;
-    return;
+  if (_preloadedMeta !== null && _preloadedPage !== null) {
+    // Consume pre-warmed SPA cache
+    metaResult = _preloadedMeta;
+    pageResult = _preloadedPage;
+    _preloadedMeta = null;
+    _preloadedPage = null;
+  } else {
+    // Hard 30-second timeout — fetch summary meta + first page in parallel.
+    try {
+      const result = await Promise.race([
+        Promise.all([
+          window.sb.from('reviews').select('id, user_id, rating, review_text'),         // all ratings — for summary+auth
+          window.sb.from('reviews').select('*').order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1)
+        ]),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 30000))
+      ]);
+      [metaResult, pageResult] = result;
+    } catch (err) {
+      const sidebar = document.getElementById('reviewsSidebar');
+      if (sidebar) sidebar.style.display = 'none';
+      skel.style.display = 'none';
+      grid.style.display = 'grid';
+      grid.innerHTML = `<div class="reviews-empty">
+        <div class="empty-icon">⚠️</div>
+        <p>Couldn't Load Reviews. Please Reload the page</p>
+        <button onclick="window.location.reload()" style="margin-top: 15px; background: transparent; border: 1px solid #3b82f6; color: #3b82f6; border-radius: 999px; padding: 8px 20px; font-weight: 600; cursor: pointer; transition: all 0.2s;">Reload Page</button>
+      </div>`;
+      return;
+    }
   }
 
   skel.style.display = 'none';
@@ -185,7 +222,8 @@ async function loadReviews() {
   allReviews = pageResult.data || [];
 
   // Hydrate profiles manually to bypass missing DB foreign key relation constraint (PGRST200)
-  if (allReviews.length > 0) {
+  if (pageResult && pageResult.data && pageResult.data.length > 0 && !pageResult.data[0].profiles) {
+    // Only fetch profiles if they weren't already hydrated by the preloader
     const userIds = [...new Set(allReviews.map(r => r.user_id))];
     const { data: pData } = await window.sb.from('profiles').select('id, full_name, avatar_url').in('id', userIds);
     if (pData) {
