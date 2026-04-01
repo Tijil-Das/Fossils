@@ -310,17 +310,37 @@ function initProfileEventHandlers() {
   document.getElementById('saveNameBtn').addEventListener('click', async () => {
     const newName = document.getElementById('nameInput').value.trim();
     if (!newName) return;
+
+    if (!navigator.onLine) {
+      alert("Couldn't Save. Make sure you are connected to the Internet");
+      return;
+    }
+
     const btn = document.getElementById('saveNameBtn');
     btn.textContent = 'Saving…';
     btn.disabled = true;
 
-    const { error } = await sb.auth.updateUser({ data: { full_name: newName } });
-    if (!error) {
+    // 1. Update Supabase Auth user_metadata (always works for authenticated user)
+    const { error: authError } = await sb.auth.updateUser({ data: { full_name: newName } });
+    if (!authError) {
       document.getElementById('profileName').textContent = newName;
-      // Also update the review name in the DB
+
+      // 2. Also sync to profiles table (best-effort)
+      const { error: profileError } = await sb.from('profiles')
+        .update({ full_name: newName })
+        .eq('id', currentUser.id);
+      if (profileError) {
+        console.warn('[Orbit profiles table update warning]:', profileError.message);
+      }
+
+      // 3. Also update name in any existing reviews
       await sb.from('reviews').update({ name: newName }).eq('user_id', currentUser.id);
+
       document.getElementById('nameEditRow').style.display = 'none';
       document.getElementById('editNameBtn').style.display = 'inline-flex';
+    } else {
+      console.error('[Orbit auth update error]:', authError);
+      alert("Couldn't save changes. Please try again.");
     }
     btn.textContent = 'Save';
     btn.disabled = false;
