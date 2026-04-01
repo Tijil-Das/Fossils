@@ -16,11 +16,22 @@ const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
     app.quit();
 } else {
+    // This is the ONLY second-instance listener — Electron fires it exactly once,
+    // so we must handle BOTH window-focus AND auth deep-links here.
     app.on('second-instance', (event, commandLine, workingDirectory) => {
-        // Someone tried to run a second instance, we should focus our window.
+        // Always focus / restore the main window first
         if (mainWindow) {
             if (mainWindow.isMinimized()) mainWindow.restore();
             mainWindow.focus();
+        }
+        // Then check for an orbit:// deep-link in the arguments
+        console.log('[Auth Debug] second-instance fired. Args:', commandLine);
+        const url = commandLine.find(arg => arg.startsWith('orbit://'));
+        if (url) {
+            console.log('[Auth Debug] Matched orbit:// protocol URL:', url);
+            handleAuthCallback(url);
+        } else {
+            console.log('[Auth Debug] No orbit:// protocol found in second-instance args.');
         }
     });
 }
@@ -721,16 +732,9 @@ ipcMain.on('broadcast-note-updated', (event, data) => {
     });
 });
 
-app.on('second-instance', (event, commandLine) => {
-  console.log('[Auth Debug] Main process received second-instance event. Args:', commandLine);
-  const url = commandLine.find(arg => arg.startsWith('orbit://'));
-  if (url) {
-      console.log('[Auth Debug] Matched orbit:// protocol URL:', url);
-      handleAuthCallback(url);
-  } else {
-      console.log('[Auth Debug] No orbit:// protocol found in opened parameters.');
-  }
-});
+// NOTE: The second-instance handler is registered near the top of the file
+// (inside the gotTheLock block) so it is the FIRST and ONLY listener Electron fires.
+// That handler now covers both window focus AND orbit:// deep-link auth routing.
 
 function handleAuthCallback(url) {
   console.log('[Auth Debug] handleAuthCallback executing with URL:', url);

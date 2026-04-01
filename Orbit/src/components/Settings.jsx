@@ -55,13 +55,99 @@ const Settings = () => {
     const [authStatus, setAuthStatus] = useState('idle'); // 'idle' | 'connecting' | 'fetching' | 'done'
     const [authWindow, setAuthWindow] = useState(null);
     const [authProfile, setAuthProfile] = useState(null);
+    const [realtimeChannel, setRealtimeChannel] = useState(null);
 
-    useEffect(() => {
-        // Check active session on mount
-        supabase.auth.getSession().then(({ data: { session } }) => {
-            setAuthSession(session);
+    // Orbit Profile Edit State
+    const [isEditingOrbitName, setIsEditingOrbitName] = useState(false);
+    const [editedOrbitName, setEditedOrbitName] = useState('');
+    const [isSavingOrbitName, setIsSavingOrbitName] = useState(false);
+
+    const handleSaveOrbitName = async () => {
+        if (!navigator.onLine) {
+            showStatus("Couldn't Save. Make sure you are connected to the Internet");
+            return;
+        }
+        
+        const newName = editedOrbitName.trim();
+        if (!newName) {
+            showStatus("Name cannot be empty");
+            return;
+        }
+
+        // Optimistically exit edit mode & update UI immediately
+        setIsEditingOrbitName(false);
+        setAuthProfile(prev => prev ? { ...prev, full_name: newName } : { full_name: newName });
+
+        // 1. Update Supabase Auth user_metadata (always works for authenticated user)
+        const { error: authError } = await supabase.auth.updateUser({
+            data: { full_name: newName }
         });
+        if (authError) {
+            console.error('[Orbit Auth Update Error]:', authError);
+            showStatus("Couldn't save changes. Please try again.");
+            return;
+        }
 
+        // 2. Also sync to profiles table (best-effort, may be blocked by RLS)
+        const { error: profileError } = await supabase
+            .from('profiles')
+            .update({ full_name: newName })
+            .eq('id', authSession.user.id);
+        if (profileError) {
+            console.warn('[Orbit Profiles Table Update Warning]:', profileError.message);
+            // Auth update succeeded, so name is saved — just log the warning
+        }
+
+        showStatus("Profile name updated!");
+    };
+
+    // Initial Cold Start - App Open
+    useEffect(() => {
+        let mounted = true;
+        async function restoreSession() {
+            setAuthStatus('idle');
+            const { data: { session } } = await supabase.auth.getSession();
+            if (!session) return;
+            
+            if (mounted) {
+                setAuthSession(session);
+                setAuthStatus('fetching');
+            }
+
+            // Using 'profiles' as the best-effort heuristic since the website does not expose an explicit user table in its JS.
+            const { data: profile } = await supabase
+                .from('profiles')
+                .select('*')
+                .eq('id', session.user.id)
+                .single();
+
+            if (mounted) {
+                setAuthProfile(profile || null); // Note: still relies mostly on user_metadata for avatar/name
+                setAuthStatus('done');
+                
+                // Realtime Sync Subscription
+                const channel = supabase
+                    .channel('profile-changes-cold')
+                    .on('postgres_changes', {
+                        event: 'UPDATE',
+                        schema: 'public',
+                        table: 'profiles',
+                        filter: `id=eq.${session.user.id}`
+                    }, (payload) => {
+                        setAuthProfile(payload.new);
+                    })
+                    .subscribe();
+                
+                setRealtimeChannel(channel);
+            }
+        }
+        restoreSession();
+        
+        return () => { mounted = false; };
+    }, []);
+
+    // Active session watcher
+    useEffect(() => {
         const {
             data: { subscription },
         } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -83,7 +169,7 @@ const Settings = () => {
                     }
 
                     let sessionData = null;
-                    
+
                     if (code) {
                         const { data, error } = await supabase.auth.exchangeCodeForSession(code);
                         if (error || !data?.session) { setAuthStatus('idle'); return; }
@@ -103,31 +189,53 @@ const Settings = () => {
                         setAuthStatus('idle');
                         return;
                     }
-                    
+
+                    // ── Session established ──────────────────────────────────────────────────
+                    // Use a local flag so the catch block can't accidentally reset authStatus
+                    // to 'idle' after auth already succeeded (stale closure bug fix).
+                    let authSucceeded = false;
+
                     setAuthSession(sessionData.session);
                     setAuthStatus('fetching');
 
-                    // Fetch user profile from your Supabase table (NOT from Google)
-                    // We'll use 'profiles' as the table name proxy since 'reviews' was used prior.
-                    const { data: profile, error: profileError } = await supabase
+                    const { data: profile } = await supabase
                         .from('profiles')
                         .select('*')
                         .eq('id', sessionData.session.user.id)
                         .single();
 
-                    if (profileError) {
-                        // fallback to auth metadata if no separate profile table
-                        console.warn('No profile table row found, using auth user metadata');
-                        setAuthProfile(sessionData.session.user.user_metadata);
-                    } else {
-                        setAuthProfile(profile);
+                    setAuthProfile(profile || null);
+                    setAuthStatus('done');
+                    authSucceeded = true;
+
+                    // Realtime setup for explicit deep-link auth
+                    // (wrapped separately so a channel error doesn't undo the 'done' status)
+                    try {
+                        if (realtimeChannel) supabase.removeChannel(realtimeChannel);
+                        const channel = supabase
+                            .channel('profile-changes')
+                            .on('postgres_changes', {
+                                event: 'UPDATE',
+                                schema: 'public',
+                                table: 'profiles',
+                                filter: `id=eq.${sessionData.session.user.id}`
+                            }, (payload) => {
+                                setAuthProfile(payload.new);
+                            })
+                            .subscribe();
+                        setRealtimeChannel(channel);
+                    } catch (realtimeErr) {
+                        console.warn('[Auth Debug] Realtime channel setup failed (non-critical):', realtimeErr);
                     }
 
-                    // store session and profile in state/context
-                    setAuthStatus('done');
                 } catch (err) {
                     console.error('[Auth Debug] CRITICAL URL PARSE ERROR:', err);
-                    setAuthStatus('idle');
+                    // Only reset to idle if we never actually completed auth.
+                    // Using a local flag avoids the stale closure problem where
+                    // authSession is still null in this closure even though React state was updated.
+                    if (!authSucceeded) {
+                        setAuthStatus('idle');
+                    }
                 }
             });
         } else {
@@ -155,11 +263,6 @@ const Settings = () => {
         // best-effort: can't programmatically close a system browser tab from Electron
         // but reset the state so the user can try again
     }
-
-    // Set authStatus to done natively if session exists on load
-    useEffect(() => {
-        if (authSession) setAuthStatus('done');
-    }, [authSession]);
 
     useEffect(() => {
         setTheme(themeConfig);
@@ -1034,29 +1137,91 @@ const Settings = () => {
                             {/* Orbit Account Section */}
                             <div className="bg-surface border border-zinc-800 rounded-xl p-6">
                                 <h2 className="text-xl font-semibold mb-2 text-white">Orbit Account</h2>
-                                {authStatus === 'done' && authSession ? (
+                                {authSession ? (
                                     <div className="flex items-center justify-between mt-2 p-4 bg-zinc-800/50 border border-zinc-700/50 rounded-xl">
                                         <div className="flex items-center gap-4">
-                                            <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-zinc-600 bg-zinc-800 flex items-center justify-center">
-                                                {(authProfile?.avatar_url || authSession.user.user_metadata?.avatar_url) ? (
-                                                    <img 
-                                                        src={authProfile?.avatar_url || authSession.user.user_metadata.avatar_url} 
-                                                        alt="User avatar"
-                                                        className="w-full h-full object-cover"
-                                                    />
-                                                ) : (
-                                                    <User size={24} className="text-zinc-400" />
+                                            <div className="flex flex-col items-center justify-center">
+                                                <div className="w-12 h-12 mb-2 rounded-full overflow-hidden border-2 border-zinc-600 bg-zinc-800 flex items-center justify-center">
+                                                    {(authProfile?.avatar_url || authSession?.user?.user_metadata?.avatar_url || authSession?.user?.user_metadata?.picture) ? (
+                                                        <img
+                                                            src={authProfile?.avatar_url || authSession?.user?.user_metadata?.avatar_url || authSession?.user?.user_metadata?.picture}
+                                                            alt="User avatar"
+                                                            className="w-full h-full object-cover"
+                                                            referrerPolicy="no-referrer"
+                                                            crossOrigin="anonymous"
+                                                        />
+                                                    ) : authStatus !== 'done' ? (
+                                                        <span className="spinner" />
+                                                    ) : (
+                                                        <User size={24} className="text-zinc-400" />
+                                                    )}
+                                                </div>
+                                                {isEditingOrbitName && (
+                                                    <p className="text-[10px] text-zinc-400 text-center leading-tight animate-in fade-in zoom-in duration-200">
+                                                        Change your picture<br />
+                                                        via your <button onClick={() => window.electron?.openExternal('https://myaccount.google.com/personal-info')} className="text-blue-500 hover:underline">Google</button><br />
+                                                        <button onClick={() => window.electron?.openExternal('https://myaccount.google.com/personal-info')} className="text-blue-500 hover:underline">Account</button>
+                                                    </p>
                                                 )}
                                             </div>
                                             <div>
-                                                <p className="text-white font-medium">{authProfile?.full_name || authSession.user.user_metadata?.full_name || 'Orbit Member'}</p>
-                                                <p className="text-zinc-400 text-sm">{authSession.user.email}</p>
+                                                <div className="flex items-center gap-2">
+                                                    {isEditingOrbitName ? (
+                                                        <div className="flex items-center gap-2">
+                                                            <input
+                                                                type="text"
+                                                                value={editedOrbitName}
+                                                                onChange={(e) => setEditedOrbitName(e.target.value)}
+                                                                className="bg-zinc-900 border border-zinc-600 text-white px-3 py-1.5 rounded-lg text-sm w-48 focus:outline-none focus:border-primary"
+                                                                autoFocus
+                                                                onKeyDown={(e) => {
+                                                                    if (e.key === 'Enter') handleSaveOrbitName();
+                                                                    if (e.key === 'Escape') setIsEditingOrbitName(false);
+                                                                }}
+                                                            />
+                                                            {(editedOrbitName.trim() !== (authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member')) && (
+                                                                <button 
+                                                                    onClick={handleSaveOrbitName} 
+                                                                    disabled={isSavingOrbitName} 
+                                                                    className="px-4 py-1.5 bg-green-500 hover:bg-green-600 text-black font-bold rounded-lg transition-all active:scale-[0.95] text-sm"
+                                                                >
+                                                                    {isSavingOrbitName ? 'Saving...' : 'Save'}
+                                                                </button>
+                                                            )}
+                                                            <button 
+                                                                onClick={() => setIsEditingOrbitName(false)} 
+                                                                className="text-zinc-500 hover:text-white transition-colors p-1"
+                                                                title="Cancel"
+                                                            >
+                                                                <X size={18} />
+                                                            </button>
+                                                        </div>
+                                                    ) : (
+                                                        <>
+                                                            <p className="text-white font-medium">{authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member'}</p>
+                                                            <button 
+                                                                onClick={() => {
+                                                                    setEditedOrbitName(authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member');
+                                                                    setIsEditingOrbitName(true);
+                                                                }} 
+                                                                className="text-zinc-500 hover:text-white transition-colors p-1"
+                                                            >
+                                                                <Edit2 size={14} />
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                </div>
+                                                {!isEditingOrbitName && <p className="text-zinc-400 text-sm mt-1">{authSession.user.email}</p>}
                                             </div>
                                         </div>
                                         <button 
-                                            onClick={() => {
-                                                supabase.auth.signOut();
+                                            onClick={async () => {
+                                                if (realtimeChannel) supabase.removeChannel(realtimeChannel);
+                                                setAuthProfile(null);
+                                                setRealtimeChannel(null);
                                                 setAuthStatus('idle');
+                                                await supabase.auth.signOut();
+                                                setAuthSession(null);
                                             }}
                                             className="px-4 py-2 border border-zinc-700 hover:bg-zinc-800 text-white rounded-lg transition-colors text-sm font-medium"
                                         >
@@ -1071,11 +1236,11 @@ const Settings = () => {
                                         
                                         <div className="flex flex-col items-center">
                                             {authStatus === 'idle' && (
-                                                <button onClick={handleGoogleLogin} className="gsi-material-button relative overflow-hidden" style={{ width: '225px' }}>
-                                                    <div className="gsi-material-button-state absolute inset-0 bg-black opacity-0"></div>
-                                                    <div className="gsi-material-button-content-wrapper flex items-center px-3 py-2 border border-[#747775] rounded bg-[#131314] text-[#e3e3e3]">
-                                                        <div className="gsi-material-button-icon mr-3 flex-shrink-0">
-                                                            <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" className="w-[18px] h-[18px] block">
+                                                <button onClick={handleGoogleLogin} className="gsi-material-button" style={{ width: '225px' }}>
+                                                    <div className="gsi-material-button-state"></div>
+                                                    <div className="gsi-material-button-content-wrapper">
+                                                        <div className="gsi-material-button-icon">
+                                                            <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style={{ display: 'block' }}>
                                                                 <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
                                                                 <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
                                                                 <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
@@ -1083,17 +1248,18 @@ const Settings = () => {
                                                                 <path fill="none" d="M0 0h48v48H0z"></path>
                                                             </svg>
                                                         </div>
-                                                        <span className="gsi-material-button-contents font-roboto font-medium text-sm flex-grow text-center text-white">Continue with Google</span>
+                                                        <span className="gsi-material-button-contents text-white">Continue with Google</span>
+                                                        <span style={{ display: 'none' }}>Continue with Google</span>
                                                     </div>
                                                 </button>
                                             )}
 
                                             {authStatus === 'connecting' && (
-                                                <div className="flex flex-col items-center gap-3">
-                                                    <button disabled className="flex justify-center items-center px-6 py-2 border border-zinc-700 bg-zinc-800 text-zinc-400 rounded transition-opacity cursor-not-allowed" style={{ width: '225px' }}>
+                                                <div className="flex flex-row items-center justify-center gap-3 w-full">
+                                                    <button disabled className="flex justify-center items-center px-6 py-2 bg-black text-white rounded-full border border-zinc-800 transition-opacity cursor-not-allowed text-sm font-medium">
                                                         <span className="spinner"></span> Connecting...
                                                     </button>
-                                                    <button onClick={handleCancel} className="text-sm font-medium hover:text-white hover:underline text-zinc-400 transition-colors">
+                                                    <button onClick={handleCancel} className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white rounded-full transition-colors text-sm font-medium shadow-lg shadow-red-900/20">
                                                         Cancel
                                                     </button>
                                                 </div>
@@ -1101,7 +1267,7 @@ const Settings = () => {
 
                                             {authStatus === 'fetching' && (
                                                 <div className="flex flex-col items-center gap-3">
-                                                    <button disabled className="flex justify-center items-center px-6 py-2 border border-zinc-700 bg-zinc-800 text-zinc-400 rounded transition-opacity cursor-not-allowed" style={{ width: '225px' }}>
+                                                    <button disabled className="flex justify-center items-center px-8 py-2 bg-black text-white rounded-full border border-zinc-800 transition-opacity cursor-not-allowed text-sm font-medium shadow-xl">
                                                         <span className="spinner"></span> Fetching Details...
                                                     </button>
                                                 </div>
