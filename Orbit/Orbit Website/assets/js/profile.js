@@ -157,7 +157,7 @@ async function loadMyReviews() {
     return;
   }
   if (!data || data.length === 0) {
-    container.innerHTML = `<p class="profile-empty">No Ratings or Reviews yet. <a href="user-opinion.html?write=true">Leave one!</a></p>`;
+    container.innerHTML = `<p class="profile-empty">You haven't given any Ratings or written any Reviews. <a href="user-opinion.html?write=true" style="color: #3b82f6; text-decoration: none; font-weight: 500;">Leave one!</a></p>`;
     return;
   }
 
@@ -208,16 +208,26 @@ async function loadMyVotes() {
     return;
   }
   if (!votes || votes.length === 0) {
-    document.getElementById('votesForList').innerHTML     = `<p class="profile-empty">No Ratings or Reviews yet.</p>`;
-    document.getElementById('votesAgainstList').innerHTML = `<p class="profile-empty">No Ratings or Reviews yet.</p>`;
+    document.getElementById('votesForList').innerHTML     = `<p class="profile-empty">None</p>`;
+    document.getElementById('votesAgainstList').innerHTML = `<p class="profile-empty">None</p>`;
     return;
   }
 
   const reviewIds = votes.map(v => v.review_id);
   const { data: reviews } = await window.sb
     .from('reviews')
-    .select('id, rating, review_text, created_at, updated_at, profiles(full_name, avatar_url)')
+    .select('id, rating, review_text, created_at, updated_at, user_id')
     .in('id', reviewIds);
+
+  if (reviews && reviews.length > 0) {
+    const userIds = [...new Set(reviews.map(r => r.user_id))];
+    const { data: pData } = await window.sb.from('profiles').select('id, full_name, avatar_url').in('id', userIds);
+    if (pData) {
+      const pMap = {};
+      pData.forEach(p => pMap[p.id] = p);
+      reviews.forEach(r => r.profiles = pMap[r.user_id] || null);
+    }
+  }
 
   const reviewMap = {};
   (reviews || []).forEach(r => { reviewMap[r.id] = r; });
@@ -229,7 +239,7 @@ async function loadMyVotes() {
 function renderVoteList(containerId, votes, reviewMap, voteType) {
   const container   = document.getElementById(containerId);
   if (votes.length === 0) {
-    container.innerHTML = `<p class="profile-empty">No votes here.</p>`;
+    container.innerHTML = `<p class="profile-empty">None</p>`;
     return;
   }
 

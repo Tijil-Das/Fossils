@@ -145,7 +145,7 @@ async function loadReviews() {
     const result = await Promise.race([
       Promise.all([
         window.sb.from('reviews').select('id, user_id, rating, review_text'),         // all ratings — for summary+auth
-        window.sb.from('reviews').select('*, profiles(full_name, avatar_url)').order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1)
+        window.sb.from('reviews').select('*').order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1)
       ]),
       new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 30000))
     ]);
@@ -183,6 +183,18 @@ async function loadReviews() {
 
   allRatingsMeta = metaResult.data || [];
   allReviews = pageResult.data || [];
+
+  // Hydrate profiles manually to bypass missing DB foreign key relation constraint (PGRST200)
+  if (allReviews.length > 0) {
+    const userIds = [...new Set(allReviews.map(r => r.user_id))];
+    const { data: pData } = await window.sb.from('profiles').select('id, full_name, avatar_url').in('id', userIds);
+    if (pData) {
+      const pMap = {};
+      pData.forEach(p => pMap[p.id] = p);
+      allReviews.forEach(r => r.profiles = pMap[r.user_id] || null);
+    }
+  }
+
   reviewsOffset = allReviews.length;
   hasMoreReviews = allReviews.length === PAGE_SIZE;
 
@@ -398,11 +410,19 @@ async function loadMoreReviews() {
 
   const { data, error } = await window.sb
     .from('reviews')
-    .select('*, profiles(full_name, avatar_url)')
+    .select('*')
     .order('created_at', { ascending: false })
     .range(reviewsOffset, reviewsOffset + PAGE_SIZE - 1);
 
   if (!error && data && data.length > 0) {
+    const userIds = [...new Set(data.map(r => r.user_id))];
+    const { data: pData } = await window.sb.from('profiles').select('id, full_name, avatar_url').in('id', userIds);
+    if (pData) {
+      const pMap = {};
+      pData.forEach(p => pMap[p.id] = p);
+      data.forEach(r => r.profiles = pMap[r.user_id] || null);
+    }
+
     allReviews = [...allReviews, ...data];
     reviewsOffset += data.length;
     hasMoreReviews = data.length === PAGE_SIZE;
