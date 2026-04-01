@@ -331,10 +331,12 @@ function initProfileEventHandlers() {
       document.getElementById('profileName').textContent = newName;
       renderNavbarProfile();
 
-      // 2. Also sync to profiles table (best-effort)
+      // 2. Also sync to profiles table (best-effort).
+      //    Use upsert so the row is created if it doesn't exist yet
+      //    (a bare UPDATE silently affects 0 rows for new users, meaning
+      //    the name is never persisted and Realtime never broadcasts the change).
       const { error: profileError } = await sb.from('profiles')
-        .update({ full_name: newName })
-        .eq('id', currentUser.id);
+        .upsert({ id: currentUser.id, full_name: newName }, { onConflict: 'id' });
       if (profileError) {
         console.warn('[Orbit profiles table update warning]:', profileError.message);
       }
