@@ -119,6 +119,36 @@ function loadProfile() {
   document.getElementById('nameInput').value = name;
   document.getElementById('profileEmail').textContent = email;
 
+  // Realtime Sync Subscription
+  sb.channel('profile-changes')
+    .on('postgres_changes', {
+      event: 'UPDATE',
+      schema: 'public',
+      table: 'profiles',
+      filter: `id=eq.${currentUser.id}`
+    }, (payload) => {
+        if (payload.new.full_name) {
+            document.getElementById('profileName').textContent = payload.new.full_name;
+            const dropName = document.querySelector('.dropdown-name');
+            if (dropName) dropName.textContent = payload.new.full_name;
+            const input = document.getElementById('nameInput');
+            if (input) input.value = payload.new.full_name;
+        }
+        if (payload.new.avatar_url) {
+            const currentAvatarEl = document.getElementById('profileAvatar');
+            if (currentAvatarEl) {
+                currentAvatarEl.src = payload.new.avatar_url;
+                currentAvatarEl.style.display = 'block';
+            }
+            const placeholder = document.querySelector('.profile-avatar-placeholder');
+            if (placeholder) placeholder.style.display = 'none';
+            
+            const dropImg = document.querySelector('.nav-profile-img');
+            if (dropImg) dropImg.src = payload.new.avatar_url;
+        }
+    })
+    .subscribe();
+
   // Load data in parallel
       await Promise.all([loadMyReviews(), loadMyVotes()]);
       initProfileEventHandlers();
