@@ -17,10 +17,78 @@ window.sb = window.supabase.createClient(
 window.currentUser = null;
 window.orbitProfile = { full_name: null, avatar_url: null };
 window.renderAllProfileNodes = function() {
-    if (typeof window.renderNavbarProfile === 'function') window.renderNavbarProfile();
-    // Custom trigger for profile.js rendering logic if available
+    window.renderNavbarProfile();
     if (typeof window.updateProfileUI === 'function') window.updateProfileUI();
 };
+
+// ── Global Navbar Profile Renderer ────────────────────────────────────────────
+// Defined here (in supabase.js) so it is available on EVERY page including
+// index.html, changelog, tutorials etc. — not just reviews/profile pages.
+window.renderNavbarProfile = function() {
+    const containers = document.querySelectorAll('.nav-profile-container');
+    if (containers.length === 0) return;
+    containers.forEach(function(container) {
+        if (!window.currentUser) {
+            container.innerHTML = '<button class="nav-login-btn" id="navSignInBtn">Sign In</button>';
+        } else {
+            const name = window.orbitProfile?.full_name
+                || window.currentUser.user_metadata?.full_name
+                || window.currentUser.user_metadata?.name
+                || window.currentUser.email
+                || 'User';
+            const avatarSrc = window.orbitProfile?.avatar_url
+                || window.currentUser.user_metadata?.avatar_url
+                || window.currentUser.user_metadata?.picture
+                || null;
+            const initial = name[0].toUpperCase();
+            const avatarHtml = avatarSrc
+                ? '<img src="' + avatarSrc + '" alt="Profile" class="nav-profile-img" decoding="async" referrerpolicy="no-referrer">'
+                : '<div class="nav-profile-placeholder">' + initial + '</div>';
+            container.innerHTML =
+                '<div class="nav-profile-dropdown-wrapper">' +
+                  '<button class="nav-profile-trigger navProfileTrigger">' + avatarHtml + '</button>' +
+                  '<div class="nav-profile-dropdown navProfileDropdown">' +
+                    '<div class="dropdown-header">' +
+                      '<span class="dropdown-name">' + name + '</span>' +
+                      '<span class="dropdown-email">' + (window.currentUser.email || '') + '</span>' +
+                    '</div>' +
+                    '<a href="profile.html" class="dropdown-item">Orbit Account</a>' +
+                    '<button class="dropdown-item text-danger navSignOutBtn">Sign Out</button>' +
+                  '</div>' +
+                '</div>';
+        }
+    });
+};
+
+// ── Global navbar click delegation (sign-in, sign-out, dropdown) ──────────────
+// Must live here so it covers pages that don't load reviews.js or profile.js.
+document.addEventListener('click', function(e) {
+    const trigger = e.target.closest('.navProfileTrigger');
+    const dropdown = document.querySelector('.navProfileDropdown');
+    if (trigger) {
+        if (dropdown) dropdown.classList.toggle('show');
+        return;
+    }
+    if (dropdown && !e.target.closest('.nav-profile-dropdown-wrapper')) {
+        dropdown.classList.remove('show');
+    }
+    if (e.target.closest('.navSignOutBtn')) {
+        window.sb.auth.signOut().then(function() {
+            window.currentUser = null;
+            window.orbitProfile = { full_name: null, avatar_url: null };
+            window.renderNavbarProfile();
+            window.location.href = window.location.pathname + window.location.search;
+        });
+        return;
+    }
+    if (e.target.closest('#navSignInBtn')) {
+        window.sb.auth.signInWithOAuth({
+            provider: 'google',
+            options: { redirectTo: window.location.href }
+        });
+        return;
+    }
+});
 
 let globalProfileChannel = null;
 

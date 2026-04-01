@@ -1,14 +1,16 @@
 // ── Supabase ──────────────────────────────────────────────────────────────────
-// Initialized in supabase.js globally
+// All globals (window.sb, window.currentUser, window.orbitProfile,
+// window.renderNavbarProfile, window.onSbReady, window.sbSessionPromise)
+// are set synchronously in supabase.js which is deferred before this file.
 
 // ── Page-loader ownership ─────────────────────────────────────────────────────
-// Profile page owns the loader; supabase.js must NOT auto-dismiss it.
-// We dismiss after INITIAL_SESSION so the auth state is known first.
 const _pjs_t0 = performance.now();
 console.log('[Orbit profile] profile.js executing at', _pjs_t0.toFixed(1) + 'ms');
 window.__pageOwnsLoader = true;
 
-// ── State ─────────────────────────────────────────────────────────────────────
+// ── Module-scoped state ───────────────────────────────────────────────────────
+let currentUser = null;
+let profileInitialised = false; // true once initProfile() has finished resolving the session
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function starsHTML(rating) {
@@ -21,152 +23,119 @@ function formatDate(iso) {
   });
 }
 
-// ── Navbar Profile (shared pattern) ──────────────────────────────────────────
-function renderNavbarProfile() {
-  const containers = document.querySelectorAll('.nav-profile-container');
-  containers.forEach(container => {
-    if (!currentUser) {
-      container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Sign In</button>`;
-    } else {
-      const initial = (window.orbitProfile?.full_name || currentUser.email || 'U')[0].toUpperCase();
-      const avatarHtml = window.orbitProfile?.avatar_url
-        ? `<img src="${window.orbitProfile.avatar_url}" alt="Profile" class="nav-profile-img" decoding="async" loading="lazy">`
-        : `<div class="nav-profile-placeholder">${initial}</div>`;
-      container.innerHTML = `
-        <div class="nav-profile-dropdown-wrapper">
-          <button class="nav-profile-trigger navProfileTrigger">${avatarHtml}</button>
-          <div class="nav-profile-dropdown navProfileDropdown">
-            <div class="dropdown-header">
-              <span class="dropdown-name">${window.orbitProfile?.full_name || 'User'}</span>
-              <span class="dropdown-email">${currentUser.email || ''}</span>
-            </div>
-            <a href="profile.html" class="dropdown-item">Orbit Account</a>
-            <button class="dropdown-item text-danger navSignOutBtn">Sign Out</button>
-          </div>
-        </div>`;
-    }
-  });
-}
+// ── updateProfileUI ───────────────────────────────────────────────────────────
+// Defined at module scope IMMEDIATELY so supabase.js can call it as soon as its
+// DB fetch completes — even if that happens before initProfile() has finished.
+// The `if (!currentUser) return` guard prevents it from touching the DOM until
+// the page is ready.
+window.updateProfileUI = function () {
+  if (!currentUser) return;
+  const gAvatar = window.orbitProfile?.avatar_url;
+  const gName   = window.orbitProfile?.full_name || 'Orbit User';
 
-document.addEventListener('click', (e) => {
-  const trigger = e.target.closest('.navProfileTrigger');
-  const dropdown = document.querySelector('.navProfileDropdown');
-  if (trigger) {
-    if (dropdown) dropdown.classList.toggle('show');
-  } else if (dropdown && !e.target.closest('.nav-profile-dropdown-wrapper')) {
-    dropdown.classList.remove('show');
+  const pAvatarEl = document.getElementById('profileAvatar');
+  if (pAvatarEl && gAvatar) {
+    pAvatarEl.src = gAvatar;
+    pAvatarEl.style.display = 'block';
+    const placeholder = document.querySelector('.profile-avatar-placeholder');
+    if (placeholder) placeholder.style.display = 'none';
   }
-  if (e.target.closest('.navSignOutBtn')) signOut();
-  // Sign In button on profile page (signed-out state)
-  if (e.target.closest('#navSignInBtn')) signIn();
+  const pNameEl = document.getElementById('profileName');
+  if (pNameEl) pNameEl.textContent = gName;
+  const pInputEl = document.getElementById('nameInput');
+  if (pInputEl && document.activeElement !== pInputEl) pInputEl.value = gName;
+};
+
+// ── React to SIGNED_IN / SIGNED_OUT AFTER initial load ───────────────────────
+// supabase.js owns INITIAL_SESSION; we only handle post-init auth changes here.
+// This listener is registered synchronously (window.sb exists by the time
+// profile.js runs because supabase.js is deferred before it.)
+window.sb.auth.onAuthStateChange((event, session) => {
+  // Ignore everything until initProfile() has resolved the session.
+  if (!profileInitialised) return;
+  if (event !== 'SIGNED_IN' && event !== 'SIGNED_OUT') return;
+
+  const newId     = session?.user?.id || null;
+  const currentId = currentUser?.id   || null;
+  // Only reload when the signed-in account actually changed.
+  if (newId !== currentId) {
+    window.location.href = window.location.pathname + window.location.search;
+  }
 });
 
-async function signIn() {
-  await sb.auth.signInWithOAuth({
-    provider: 'google',
-    options: { redirectTo: window.location.href }
-  });
-}
+// ── Main init ─────────────────────────────────────────────────────────────────
+async function initProfile() {
+  console.log('[Orbit profile] initProfile() start at', (performance.now() - _pjs_t0).toFixed(1) + 'ms');
 
-async function signOut() {
-  if (window.profileChannel) sb.removeChannel(window.profileChannel);
-  await sb.auth.signOut();
-  window.location.href = window.location.pathname + window.location.search;
-}
+  // Consume the pre-warmed promise from supabase.js (no extra network round-trip).
+  let session = null;
+  try {
+    const result = await (window.sbSessionPromise || window.sb.auth.getSession());
+    session = result?.data?.session || null;
+  } catch (e) {
+    console.warn('[Orbit profile] getSession error:', e);
+  }
 
-// ── Load Profile ──────────────────────────────────────────────────────────────
-function loadProfile() {
-  let initialised = false; // Guard: true after INITIAL_SESSION fires
-  console.log('[Orbit profile] ④ loadProfile called at', (performance.now() - _pjs_t0).toFixed(1) + 'ms');
+  currentUser = session?.user || null;
+  // Keep window.currentUser in sync in case supabase.js is still mid-fetch.
+  if (currentUser && !window.currentUser) window.currentUser = currentUser;
+  profileInitialised = true;
 
-  // Use onAuthStateChange with INITIAL_SESSION as the primary initializer
-  sb.auth.onAuthStateChange(async (event, session) => {
-    if (event === 'INITIAL_SESSION') {
-      initialised = true;
-      currentUser = session?.user || null;
-      console.log('[Orbit profile] ⑤ INITIAL_SESSION fired at', (performance.now() - _pjs_t0).toFixed(1) + 'ms',
-                  '| user:', currentUser ? currentUser.email : '(none)');
-      
-      const loadingEl = document.getElementById('profileLoading');
-      if (loadingEl) loadingEl.style.display = 'none';
+  console.log('[Orbit profile] session resolved | user:', currentUser ? currentUser.email : '(none)');
 
-      if (!currentUser) {
-        const notSignedInEl = document.getElementById('profileNotSignedIn');
-        if (notSignedInEl) notSignedInEl.style.display = 'block';
-        renderNavbarProfile();
-        if (typeof window.dismissPageLoader === 'function') window.dismissPageLoader('profile — no user');
-        return;
-      }
+  const loadingEl = document.getElementById('profileLoading');
+  if (loadingEl) loadingEl.style.display = 'none';
 
-      renderNavbarProfile();
-      const contentEl = document.getElementById('profileContent');
-      if (contentEl) contentEl.style.display = 'block';
+  if (!currentUser) {
+    const notSignedInEl = document.getElementById('profileNotSignedIn');
+    if (notSignedInEl) notSignedInEl.style.display = 'block';
+    window.renderNavbarProfile();
+    window.dismissPageLoader('profile — no user');
+    return;
+  }
 
-      // Profile info
-      const avatar = window.orbitProfile?.avatar_url;
-      const name = window.orbitProfile?.full_name || 'Orbit User';
-      const email = currentUser.email || '';
+  window.renderNavbarProfile();
+  const contentEl = document.getElementById('profileContent');
+  if (contentEl) contentEl.style.display = 'block';
+
+  // ── Initial render ────────────────────────────────────────────────────────
+  // Use window.orbitProfile if supabase.js has already populated it (fast path).
+  // Otherwise fall back to user_metadata so the picture is visible immediately —
+  // window.updateProfileUI() will patch the DOM once the DB fetch finishes.
+  const meta   = currentUser.user_metadata || {};
+  const avatar = window.orbitProfile?.avatar_url || meta.avatar_url || meta.picture || null;
+  const name   = window.orbitProfile?.full_name  || meta.full_name  || meta.name   || 'Orbit User';
+  const email  = currentUser.email || '';
 
   const avatarEl = document.getElementById('profileAvatar');
-  if (avatar) {
-    avatarEl.src = avatar;
-  } else {
-    avatarEl.style.display = 'none';
-    const initial = (name || email || 'U')[0].toUpperCase();
-    avatarEl.insertAdjacentHTML('afterend', `
-      <div class="profile-avatar-placeholder">${initial}</div>`);
+  if (avatarEl) {
+    if (avatar) {
+      avatarEl.src = avatar;
+      avatarEl.style.display = 'block';
+    } else {
+      avatarEl.style.display = 'none';
+      const initial = (name || email || 'U')[0].toUpperCase();
+      avatarEl.insertAdjacentHTML('afterend',
+        `<div class="profile-avatar-placeholder">${initial}</div>`);
+    }
   }
-  document.getElementById('profileName').textContent = name;
-  document.getElementById('nameInput').value = name;
-  document.getElementById('profileEmail').textContent = email;
-
-  // Realtime Sync Subscription (managed globally via window.updateProfileUI)
-  window.updateProfileUI = () => {
-      const gAvatar = window.orbitProfile?.avatar_url;
-      const gName = window.orbitProfile?.full_name || 'Orbit User';
-      
-      const pAvatarEl = document.getElementById('profileAvatar');
-      if (pAvatarEl && gAvatar) {
-         pAvatarEl.src = gAvatar;
-         pAvatarEl.style.display = 'block';
-         const placeholder = document.querySelector('.profile-avatar-placeholder');
-         if (placeholder) placeholder.style.display = 'none';
-      }
-      const pNameEl = document.getElementById('profileName');
-      if (pNameEl) pNameEl.textContent = gName;
-      const pInputEl = document.getElementById('nameInput');
-      // only update input if not focused to prevent overwriting user typing
-      if (pInputEl && document.activeElement !== pInputEl) {
-          pInputEl.value = gName;
-      }
-  };
+  const nameEl  = document.getElementById('profileName');
+  if (nameEl)  nameEl.textContent  = name;
+  const inputEl = document.getElementById('nameInput');
+  if (inputEl) inputEl.value       = name;
+  const emailEl = document.getElementById('profileEmail');
+  if (emailEl) emailEl.textContent = email;
 
   // Load data in parallel
-      await Promise.all([loadMyReviews(), loadMyVotes()]);
-      initProfileEventHandlers();
-      console.log('[Orbit profile] ⑥ profile data loaded — dismissing loader at', (performance.now() - _pjs_t0).toFixed(1) + 'ms');
-      if (typeof window.dismissPageLoader === 'function') window.dismissPageLoader('profile data ready');
-      
-    } else if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
-      // Only react to state changes that happen AFTER initialisation
-      // (i.e. a real explicit sign-in or sign-out by the user).
-      // Supabase fires SIGNED_IN on every background token refresh — we must
-      // ignore those or we get an infinite reload loop.
-      if (!initialised) return;
-
-      const newId = session?.user?.id || null;
-      const currentId = currentUser?.id || null;
-      // Only reload if the signed-in user actually changed
-      if (newId !== currentId) {
-        window.location.href = window.location.pathname + window.location.search;
-      }
-    }
-  });
+  await Promise.all([loadMyReviews(), loadMyVotes()]);
+  initProfileEventHandlers();
+  console.log('[Orbit profile] data loaded — dismissing loader at', (performance.now() - _pjs_t0).toFixed(1) + 'ms');
+  window.dismissPageLoader('profile data ready');
 }
 
 // ── My Reviews ────────────────────────────────────────────────────────────────
 async function loadMyReviews() {
-  const { data, error } = await sb
+  const { data, error } = await window.sb
     .from('reviews')
     .select('*')
     .eq('user_id', currentUser.id)
@@ -181,7 +150,7 @@ async function loadMyReviews() {
 
   container.innerHTML = data.map(r => {
     let title = '';
-    let body = r.review_text || '';
+    let body  = r.review_text || '';
     const match = r.review_text ? r.review_text.match(/^\*\*(.*?)\*\*(?:\n\n([\s\S]*))?$/) : null;
     if (match) { title = match[1]; body = match[2] || ''; }
 
@@ -194,7 +163,7 @@ async function loadMyReviews() {
               <div class="review-date" style="margin-top: 2px;">${r.updated_at ? '<span style="font-size: 0.75rem; color: #71717a; font-style: italic; margin-right: 4px;">Edited</span>' : ''}${formatDate(r.created_at)}</div>
             </div>
             ${title ? `<div class="review-title">${title}</div>` : ''}
-            ${body ? `<p class="profile-review-body">${body}</p>` : ''}
+            ${body  ? `<p class="profile-review-body">${body}</p>` : ''}
             ${!title && !body ? `<p class="profile-review-body" style="color:#555;">Rating only</p>` : ''}
           </div>
         </div>
@@ -215,19 +184,19 @@ async function loadMyReviews() {
 
 // ── My Votes ──────────────────────────────────────────────────────────────────
 async function loadMyVotes() {
-  const { data: votes, error } = await sb
+  const { data: votes, error } = await window.sb
     .from('review_helpful_votes')
     .select('vote_type, review_id')
     .eq('user_id', currentUser.id);
 
   if (error || !votes || votes.length === 0) {
-    document.getElementById('votesForList').innerHTML = `<p class="profile-empty">No votes yet.</p>`;
+    document.getElementById('votesForList').innerHTML     = `<p class="profile-empty">No votes yet.</p>`;
     document.getElementById('votesAgainstList').innerHTML = `<p class="profile-empty">No votes yet.</p>`;
     return;
   }
 
   const reviewIds = votes.map(v => v.review_id);
-  const { data: reviews } = await sb
+  const { data: reviews } = await window.sb
     .from('reviews')
     .select('id, rating, review_text, created_at, updated_at, profiles(full_name, avatar_url)')
     .in('id', reviewIds);
@@ -235,29 +204,26 @@ async function loadMyVotes() {
   const reviewMap = {};
   (reviews || []).forEach(r => { reviewMap[r.id] = r; });
 
-  const forVotes = votes.filter(v => v.vote_type === 'yes');
-  const againstVotes = votes.filter(v => v.vote_type === 'no');
-
-  renderVoteList('votesForList', forVotes, reviewMap, 'yes');
-  renderVoteList('votesAgainstList', againstVotes, reviewMap, 'no');
+  renderVoteList('votesForList',     votes.filter(v => v.vote_type === 'yes'), reviewMap, 'yes');
+  renderVoteList('votesAgainstList', votes.filter(v => v.vote_type === 'no'),  reviewMap, 'no');
 }
 
 function renderVoteList(containerId, votes, reviewMap, voteType) {
-  const container = document.getElementById(containerId);
+  const container   = document.getElementById(containerId);
   if (votes.length === 0) {
     container.innerHTML = `<p class="profile-empty">No votes here.</p>`;
     return;
   }
 
   const switchLabel = voteType === 'yes' ? 'Change vote to Not Helpful' : 'Change vote to Helpful';
-  const switchVote = voteType === 'yes' ? 'no' : 'yes';
+  const switchVote  = voteType === 'yes' ? 'no' : 'yes';
 
   container.innerHTML = votes.map(v => {
     const r = reviewMap[v.review_id];
     if (!r) return '';
 
     let title = '';
-    let body = r.review_text || '';
+    let body  = r.review_text || '';
     const match = r.review_text ? r.review_text.match(/^\*\*(.*?)\*\*(?:\n\n([\s\S]*))?$/) : null;
     if (match) { title = match[1]; body = match[2] || ''; }
 
@@ -275,7 +241,7 @@ function renderVoteList(containerId, votes, reviewMap, voteType) {
           </div>
         </div>
         ${title ? `<div class="review-title" style="margin-top:10px;">${title}</div>` : ''}
-        ${body ? `<p class="profile-review-body">${body}</p>` : ''}
+        ${body  ? `<p class="profile-review-body">${body}</p>` : ''}
         <div class="helpful-row" style="margin-top:12px;">
           <button class="helpful-btn profile-vote-switch" data-id="${r.id}" data-vote="${switchVote}">${switchLabel}</button>
           <button class="helpful-btn profile-vote-remove" data-id="${r.id}" data-vote="${voteType}" style="color:#ef4444; border-color:#ef4444;">Remove my vote</button>
@@ -310,102 +276,98 @@ function initProfileEventHandlers() {
 
     const btn = document.getElementById('saveNameBtn');
     btn.textContent = 'Saving…';
-    btn.disabled = true;
+    btn.disabled    = true;
 
-    // 1. Update profiles table directly (upsert handles new vs existing)
-    // The global Realtime subscription in supabase.js will catch this and update the UI
-    const { error: profileError } = await sb.from('profiles')
+    const { error: profileError } = await window.sb
+      .from('profiles')
       .upsert({ id: currentUser.id, full_name: newName }, { onConflict: 'id' });
-    
+
     if (!profileError) {
       document.getElementById('nameEditRow').style.display = 'none';
-      document.getElementById('editNameBtn').style.display = 'inline-flex';
+      document.getElementById('editNameBtn').style.display  = 'inline-flex';
     } else {
-      console.warn('[Orbit profiles table update warning]:', profileError.message);
+      console.warn('[Orbit] profiles upsert error:', profileError.message);
       alert("Couldn't save changes. Please try again.");
     }
     btn.textContent = 'Save';
-    btn.disabled = false;
+    btn.disabled    = false;
   });
 
-  // Sign out
-  document.getElementById('profileSignOutBtn').addEventListener('click', signOut);
+  // Page-level sign out button (separate from navbar dropdown)
+  const profileSignOutBtn = document.getElementById('profileSignOutBtn');
+  if (profileSignOutBtn) {
+    profileSignOutBtn.addEventListener('click', async () => {
+      await window.sb.auth.signOut();
+      window.location.href = 'index.html';
+    });
+  }
 
   // Delete account
   const deleteConfirmInput = document.getElementById('deleteConfirmInput');
-  const confirmDeleteBtn = document.getElementById('confirmDeleteBtn');
+  const confirmDeleteBtn   = document.getElementById('confirmDeleteBtn');
 
   document.getElementById('deleteAccountBtn').addEventListener('click', () => {
     document.getElementById('deleteConfirmOverlay').style.display = 'flex';
-    deleteConfirmInput.value = '';
-    confirmDeleteBtn.disabled = true;
-    confirmDeleteBtn.style.opacity = '0.5';
-    confirmDeleteBtn.style.cursor = 'not-allowed';
-    deleteConfirmInput.style.borderColor = '#2a2a2a';
+    deleteConfirmInput.value              = '';
+    confirmDeleteBtn.disabled             = true;
+    confirmDeleteBtn.style.opacity        = '0.5';
+    confirmDeleteBtn.style.cursor         = 'not-allowed';
+    deleteConfirmInput.style.borderColor  = '#2a2a2a';
     setTimeout(() => deleteConfirmInput.focus(), 100);
   });
-  
+
   document.getElementById('cancelDeleteBtn').addEventListener('click', () => {
     document.getElementById('deleteConfirmOverlay').style.display = 'none';
   });
-  
+
   document.getElementById('deleteConfirmOverlay').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) e.currentTarget.style.display = 'none';
   });
 
   deleteConfirmInput.addEventListener('input', (e) => {
-    if (e.target.value.trim() === 'DELETE') {
-      confirmDeleteBtn.disabled = false;
-      confirmDeleteBtn.style.opacity = '1';
-      confirmDeleteBtn.style.cursor = 'pointer';
-      deleteConfirmInput.style.borderColor = '#ef4444';
-    } else {
-      confirmDeleteBtn.disabled = true;
-      confirmDeleteBtn.style.opacity = '0.5';
-      confirmDeleteBtn.style.cursor = 'not-allowed';
-      deleteConfirmInput.style.borderColor = '#2a2a2a';
-    }
+    const isDELETE = e.target.value.trim() === 'DELETE';
+    confirmDeleteBtn.disabled            = !isDELETE;
+    confirmDeleteBtn.style.opacity       = isDELETE ? '1'          : '0.5';
+    confirmDeleteBtn.style.cursor        = isDELETE ? 'pointer'    : 'not-allowed';
+    deleteConfirmInput.style.borderColor = isDELETE ? '#ef4444'    : '#2a2a2a';
   });
+
   document.getElementById('confirmDeleteBtn').addEventListener('click', async () => {
     const btn = document.getElementById('confirmDeleteBtn');
     btn.textContent = 'Deleting…';
-    btn.disabled = true;
-
+    btn.disabled    = true;
     try {
-      // Delete all user data then the auth account
-      await sb.rpc('delete_user_account');
-      await sb.auth.signOut();
+      await window.sb.rpc('delete_user_account');
+      await window.sb.auth.signOut();
       window.location.href = 'index.html';
     } catch (err) {
       btn.textContent = 'Error – try again';
-      btn.disabled = false;
+      btn.disabled    = false;
     }
   });
 
-  // Vote switch/remove delegation
+  // Vote switch / remove delegation
   document.addEventListener('click', async (e) => {
     const switchBtn = e.target.closest('.profile-vote-switch');
     const removeBtn = e.target.closest('.profile-vote-remove');
 
     if (switchBtn || removeBtn) {
-      const btn = switchBtn || removeBtn;
-      const reviewId = btn.dataset.id;
-      const voteType = btn.dataset.vote;
+      const btn        = switchBtn || removeBtn;
+      const reviewId   = btn.dataset.id;
+      const voteType   = btn.dataset.vote;
+      btn.textContent  = '…';
+      btn.disabled     = true;
 
-      btn.textContent = '…';
-      btn.disabled = true;
-
-      await sb.rpc('cast_helpful_vote', {
+      await window.sb.rpc('cast_helpful_vote', {
         p_review_id: reviewId,
-        p_user_id: currentUser.id,
+        p_user_id:   currentUser.id,
         p_vote_type: voteType
       });
-
-      // Reload votes section
       await loadMyVotes();
+      return;
     }
-    
-    // Edit review
+
+    // Edit review → redirect to reviews page
     const editBtn = e.target.closest('.profile-edit-review');
     if (editBtn) {
       window.location.href = `user-opinion.html?edit=${editBtn.dataset.id}`;
@@ -417,22 +379,23 @@ function initProfileEventHandlers() {
     if (delBtn) {
       if (!confirm('Delete your review? This cannot be undone.')) return;
       delBtn.textContent = '...';
-      delBtn.disabled = true;
+      delBtn.disabled    = true;
       try {
-        await sb.from('reviews').delete().eq('id', delBtn.dataset.id).eq('user_id', currentUser.id);
+        await window.sb.from('reviews').delete()
+          .eq('id', delBtn.dataset.id)
+          .eq('user_id', currentUser.id);
         await loadMyReviews();
       } catch (err) {
         console.error('Failed to delete review:', err);
         delBtn.textContent = 'Error';
-        delBtn.disabled = false;
+        delBtn.disabled    = false;
       }
-      return;
     }
   });
 }
 
-// ── Init ──────────────────────────────────────────────────────────────────────────────
+// ── Boot ──────────────────────────────────────────────────────────────────────
 window.onSbReady(() => {
-  console.log('[Orbit profile] ④ sbReady resolved at', (performance.now() - _pjs_t0).toFixed(1) + 'ms');
-  loadProfile();
+  console.log('[Orbit profile] onSbReady fired at', (performance.now() - _pjs_t0).toFixed(1) + 'ms');
+  initProfile();
 });

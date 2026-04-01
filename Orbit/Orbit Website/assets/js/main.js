@@ -278,8 +278,8 @@ async function navigateTo(url, push = true) {
             window.scrollTo(0, 0);
 
             // Re-render the navbar profile on every SPA navigation
-            if (typeof renderNavbarProfile === 'function') {
-                renderNavbarProfile();
+            if (typeof window.renderNavbarProfile === 'function') {
+                window.renderNavbarProfile();
             }
 
             // Rebind contact form if navigating to contact page

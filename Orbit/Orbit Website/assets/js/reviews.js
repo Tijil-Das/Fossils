@@ -118,52 +118,6 @@ function renderAuthBar() {
   }
 }
 
-// ── Auth ──────────────────────────────────────────────────────────────────────
-async function signIn() {
-  await sb.auth.signInWithOAuth({
-    provider: 'google',
-    options: { redirectTo: window.location.href }
-  });
-}
-
-async function signOut() {
-  await sb.auth.signOut();
-  window.location.href = window.location.pathname + window.location.search;
-}
-
-// ── Navbar Profile ────────────────────────────────────────────────────────────
-function renderNavbarProfile() {
-  const containers = document.querySelectorAll('.nav-profile-container');
-  if (containers.length === 0) return;
-  
-  containers.forEach(container => {
-    if (!currentUser) {
-      container.innerHTML = `<button class="nav-login-btn" id="navSignInBtn">Sign In</button>`;
-    } else {
-      const initial = (window.orbitProfile?.full_name || currentUser.email || 'U')[0].toUpperCase();
-      const avatarHtml = window.orbitProfile?.avatar_url 
-        ? `<img src="${window.orbitProfile.avatar_url}" alt="Profile" class="nav-profile-img" decoding="async" loading="lazy">`
-        : `<div class="nav-profile-placeholder">${initial}</div>`;
-
-      container.innerHTML = `
-        <div class="nav-profile-dropdown-wrapper">
-          <button class="nav-profile-trigger navProfileTrigger">
-            ${avatarHtml}
-          </button>
-          <div class="nav-profile-dropdown navProfileDropdown">
-            <div class="dropdown-header">
-               <span class="dropdown-name">${window.orbitProfile?.full_name || currentUser.user_metadata?.full_name || currentUser.user_metadata?.name || 'User'}</span>
-               <span class="dropdown-email">${currentUser.email || ''}</span>
-            </div>
-            <a href="profile.html" class="dropdown-item">Orbit Account</a>
-            <button class="dropdown-item text-danger navSignOutBtn">Sign Out</button>
-          </div>
-        </div>
-      `;
-    }
-  });
-}
-
 // ── Reviews ───────────────────────────────────────────────────────────────────
 async function loadUserVotes() {
   if (!currentUser) { helpfulVotes = {}; return; }
@@ -190,8 +144,8 @@ async function loadReviews() {
   try {
     const result = await Promise.race([
       Promise.all([
-        sb.from('reviews').select('id, user_id, rating, review_text'),         // all ratings — for summary+auth
-        sb.from('reviews').select('*, profiles(full_name, avatar_url)').order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1)
+        window.sb.from('reviews').select('id, user_id, rating, review_text'),         // all ratings — for summary+auth
+        window.sb.from('reviews').select('*, profiles(full_name, avatar_url)').order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1)
       ]),
       new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 30000))
     ]);
@@ -252,7 +206,7 @@ async function loadReviews() {
         // Find review in fetched page; if not present, fetch it directly by ID
         let review = allReviews.find(r => r.id === editParam);
         if (!review) {
-          const { data } = await sb.from('reviews').select('*').eq('id', editParam).single();
+          const { data } = await window.sb.from('reviews').select('*').eq('id', editParam).single();
           review = data;
         }
         if (review && review.user_id === currentUser.id) {
@@ -451,32 +405,6 @@ async function loadMoreReviews() {
 
 // ── Submit / Edit ─────────────────────────────────────────────────────────────
 document.addEventListener('click', async (e) => {
-  // Dropdown toggle logic for Navbar Profile
-  const trigger = e.target.closest('.navProfileTrigger');
-  const dropdown = document.querySelector('.navProfileDropdown');
-  
-  if (trigger) {
-    if (dropdown) dropdown.classList.toggle('show');
-  } else if (dropdown && !e.target.closest('.nav-profile-dropdown-wrapper')) {
-    dropdown.classList.remove('show');
-  }
-
-  // Navbar login/logout and form sign in
-  if (e.target.closest('#navSignInBtn') || e.target.closest('#modalSignInBtn') || e.target.closest('#signInBtn')) {
-    signIn();
-    return;
-  }
-  if (e.target.closest('.navSignOutBtn') || e.target.closest('#signOutBtn')) {
-    signOut();
-    return;
-  }
-
-  // Load More logic — fetch next page from DB and append
-  if (e.target.closest('#loadMoreReviewsBtn')) {
-    loadMoreReviews();
-    return;
-  }
-
   // Helpful vote
   const helpfulBtn = e.target.closest('.helpful-btn');
   if (helpfulBtn) {
@@ -524,7 +452,7 @@ document.addEventListener('click', async (e) => {
     renderReviewCards();
 
     // Persist to DB
-    const { error: voteErr } = await sb.rpc('cast_helpful_vote', {
+    const { error: voteErr } = await window.sb.rpc('cast_helpful_vote', {
       p_review_id: reviewId,
       p_user_id: currentUser.id,
       p_vote_type: vote
@@ -550,7 +478,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (e.target.closest('#voteSignInBtn')) {
-    signIn();
+    window.sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.href } });
     return;
   }
 
@@ -651,7 +579,7 @@ document.addEventListener('click', async (e) => {
         return;
       }
     } else {
-      const { error } = await sb.from('reviews').insert({
+      const { error } = await window.sb.from('reviews').insert({
         user_id: currentUser.id,
         rating: selectedRating,
         review_text: combinedText
@@ -777,7 +705,7 @@ function initCharacterCounters() {
 
 async function deleteReview(id) {
   if (!confirm('Delete your review? This cannot be undone.')) return;
-  await sb.from('reviews').delete().eq('user_id', currentUser.id);
+  await window.sb.from('reviews').delete().eq('user_id', currentUser.id);
   await loadReviews();
 }
 
@@ -785,12 +713,12 @@ async function deleteReview(id) {
 async function loadDownloadCount() {
   const el = document.getElementById('downloadCountNum');
   if (!el) return;
-  const { data } = await sb.from('download_stats').select('count').eq('id', 1).single();
+  const { data } = await window.sb.from('download_stats').select('count').eq('id', 1).single();
   if (data) el.textContent = formatCount(data.count);
 }
 
 async function incrementDownload() {
-  await sb.rpc('increment_downloads');
+  await window.sb.rpc('increment_downloads');
   const el = document.getElementById('downloadCountNum');
   if (el) {
     const current = parseInt(el.textContent.replace(/,/g, '')) || 0;
@@ -890,7 +818,7 @@ window.initReviewsPage = async function () {
     try {
       // Consume the pre-warmed promise from supabase.js.
       const result = await Promise.race([
-        window.sbSessionPromise || sb.auth.getSession(),
+        window.sbSessionPromise || window.sb.auth.getSession(),
         new Promise(resolve => setTimeout(() => resolve({ data: { session: null } }), 3000))
       ]);
       const user = result?.data?.session?.user ?? null;
@@ -920,7 +848,7 @@ window.initReviewsPage = async function () {
   currentUser = user;
   _authResolved = true;
   if (currentUser) await loadUserVotes();
-  renderNavbarProfile();
+  window.renderNavbarProfile();
   renderAuthBar();
   patchOwnCard();
   await loadDownloadCount().catch(() => {});
@@ -937,7 +865,7 @@ window.onSbReady(() => {
   }
 
   // Navbar syncing listener (Realtime updates from profile are now caught globally and dispatched to renderNavbarProfile)
-  sb.auth.onAuthStateChange(async (event, session) => {
+  window.sb.auth.onAuthStateChange(async (event, session) => {
     if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
       currentUser = session?.user || null;
 
@@ -973,7 +901,7 @@ window.onSbReady(() => {
 
       // Always sync the navbar regardless of page or event, so currentUser
       // changes are never missed due to branching order.
-      renderNavbarProfile();
+      window.renderNavbarProfile();
     }
   });
 });
