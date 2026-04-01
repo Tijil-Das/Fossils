@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Authentication Successful - Orbit</title>
+    <!-- Use the same modern typography and styling tokens as the main site -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #09090b;
+            --surface-color: #18181b;
+            --text-primary: #ffffff;
+            --text-secondary: #a1a1aa;
+            --accent-color: #3b82f6;
+            --success-color: #10b981;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background-color: var(--bg-color);
+            font-family: 'Inter', sans-serif;
+            color: var(--text-primary);
+        }
+
+        .container {
+            background-color: var(--surface-color);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+            padding: 40px;
+            max-width: 400px;
+            text-align: center;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+            animation: slideUp 0.5s ease-out;
+        }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .icon-container {
+            width: 80px;
+            height: 80px;
+            background-color: rgba(16, 185, 129, 0.1);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 24px;
+        }
+
+        .icon {
+            width: 40px;
+            height: 40px;
+            stroke: var(--success-color);
+            stroke-width: 2.5;
+            fill: none;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        h1 {
+            margin: 0 0 12px;
+            font-size: 24px;
+            font-weight: 600;
+        }
+
+        p {
+            margin: 0 0 24px;
+            color: var(--text-secondary);
+            font-size: 15px;
+            line-height: 1.5;
+        }
+
+        p.note {
+            font-size: 13px;
+            opacity: 0.7;
+        }
+
+        .loader {
+            width: 24px;
+            height: 24px;
+            border: 3px solid rgba(255, 255, 255, 0.1);
+            border-radius: 50%;
+            border-top-color: var(--accent-color);
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="icon-container">
+            <svg class="icon" viewBox="0 0 24 24">
+                <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+        </div>
+        <h1>Authentication Successful</h1>
+        <p>You have successfully connected your Google account. You may now close this tab and return to the Orbit app.</p>
+        
+        <div class="loader" id="loader"></div>
+        <p class="note" style="margin-top: 16px; display: none;" id="fallback-msg">
+            If the app didn't open automatically, please click <a href="#" id="manual-link" style="color: var(--accent-color);">here</a>.
+        </p>
+    </div>
+
+    <script>
+        // Immediately execute the deep-link redirect back to the app
+        document.addEventListener('DOMContentLoaded', () => {
+            // Extract the Supabase auth tokens from the URL (usually in the hash, sometimes query params)
+            const hash = window.location.hash;
+            const search = window.location.search;
+            
+            if (hash || search) {
+                const deepLinkUrl = `orbit://auth/callback${search}${hash}`;
+                
+                // Attempt automatic redirect
+                window.location.href = deepLinkUrl;
+
+                // Show manual fallback link just in case the browser blocks the automatic protocol launch
+                setTimeout(() => {
+                    document.getElementById('loader').style.display = 'none';
+                    document.getElementById('fallback-msg').style.display = 'block';
+                    document.getElementById('manual-link').href = deepLinkUrl;
+                }, 1500);
+            } else {
+                // No tokens found
+                document.getElementById('loader').style.display = 'none';
+                document.querySelector('p').textContent = "We couldn't find the authentication tokens. Please try signing in from the app again.";
+                document.querySelector('.icon').innerHTML = '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>';
+                document.querySelector('.icon').style.stroke = '#ef4444';
+                document.querySelector('.icon-container').style.backgroundColor = 'rgba(239, 68, 68, 0.1)';
+            }
+        });
+    </script>
+</body>
+</html>
