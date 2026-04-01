@@ -988,7 +988,6 @@ window.onSbReady(() => {
           if (_authResolved) {
             window.sbSessionPromise = null;
             if (currentUser) await loadUserVotes();
-            renderNavbarProfile();
             renderAuthBar();
             patchOwnCard();
             applyFilterSort();
@@ -997,19 +996,17 @@ window.onSbReady(() => {
           // patch auth nodes itself once authPromise resolves — nothing to do here.
         } else if (event === 'SIGNED_OUT') {
           helpfulVotes = {};
-          renderNavbarProfile();
           if (_authResolved) {
             renderAuthBar();
             applyFilterSort();
           }
-        } else {
-          // INITIAL_SESSION — just update navbara
-          renderNavbarProfile();
         }
-      } else {
-        // Non-reviews pages: just sync the navbar
-        renderNavbarProfile();
+        // INITIAL_SESSION: no extra work needed here; navbar is synced below.
       }
+
+      // Always sync the navbar regardless of page or event, so currentUser
+      // changes are never missed due to branching order.
+      renderNavbarProfile();
     }
   });
 });
