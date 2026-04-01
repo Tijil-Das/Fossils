@@ -8,8 +8,10 @@ const _pjs_t0 = performance.now();
 console.log('[Orbit profile] profile.js executing at', _pjs_t0.toFixed(1) + 'ms');
 window.__pageOwnsLoader = true;
 
-// ── Module-scoped state ───────────────────────────────────────────────────────
-let currentUser = null;
+// ── NO module-scoped currentUser — always read window.currentUser ─────────────
+// Having a local `let currentUser` shadowed window.currentUser and caused
+// updateProfileUI / initProfile to see null even when the user was signed in.
+
 let profileInitialised = false; // true once initProfile() has finished resolving the session
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -24,12 +26,11 @@ function formatDate(iso) {
 }
 
 // ── updateProfileUI ───────────────────────────────────────────────────────────
-// Defined at module scope IMMEDIATELY so supabase.js can call it as soon as its
-// DB fetch completes — even if that happens before initProfile() has finished.
-// The `if (!currentUser) return` guard prevents it from touching the DOM until
-// the page is ready.
+// Called by supabase.js via window.renderAllProfileNodes() whenever the global
+// orbitProfile is updated (DB fetch or Realtime push). Reads window.currentUser
+// and window.orbitProfile directly — no local shadow.
 window.updateProfileUI = function () {
-  if (!currentUser) return;
+  if (!window.currentUser) return;
   const gAvatar = window.orbitProfile?.avatar_url;
   const gName   = window.orbitProfile?.full_name || 'Orbit User';
 
@@ -46,47 +47,55 @@ window.updateProfileUI = function () {
   if (pInputEl && document.activeElement !== pInputEl) pInputEl.value = gName;
 };
 
-// ── React to SIGNED_IN / SIGNED_OUT AFTER initial load ───────────────────────
-// supabase.js owns INITIAL_SESSION; we only handle post-init auth changes here.
-// This listener is registered synchronously (window.sb exists by the time
-// profile.js runs because supabase.js is deferred before it.)
-window.sb.auth.onAuthStateChange((event, session) => {
-  // Ignore everything until initProfile() has resolved the session.
-  if (!profileInitialised) return;
-  if (event !== 'SIGNED_IN' && event !== 'SIGNED_OUT') return;
-
-  const newId     = session?.user?.id || null;
-  const currentId = currentUser?.id   || null;
-  // Only reload when the signed-in account actually changed.
-  if (newId !== currentId) {
-    window.location.href = window.location.pathname + window.location.search;
-  }
-});
-
 // ── Main init ─────────────────────────────────────────────────────────────────
+// We wait for the INITIAL_SESSION event from supabase.js instead of racing
+// against sbSessionPromise. supabase.js always fires INITIAL_SESSION (even for
+// null sessions) once the Supabase client has exchanged any OAuth tokens.
 async function initProfile() {
   console.log('[Orbit profile] initProfile() start at', (performance.now() - _pjs_t0).toFixed(1) + 'ms');
 
-  // Consume the pre-warmed promise from supabase.js (no extra network round-trip).
-  let session = null;
-  try {
-    const result = await (window.sbSessionPromise || window.sb.auth.getSession());
-    session = result?.data?.session || null;
-  } catch (e) {
-    console.warn('[Orbit profile] getSession error:', e);
+  // If window.currentUser was already populated by supabase.js (INITIAL_SESSION
+  // fired before this function ran), skip the wait and proceed immediately.
+  // Otherwise suspend for up to 5 s for INITIAL_SESSION to arrive.
+  if (window.currentUser === undefined || window.currentUser === null) {
+    // Try the prewarmed promise first (fast path — covers most page loads)
+    try {
+      const result = await Promise.race([
+        window.sbSessionPromise || window.sb.auth.getSession(),
+        new Promise(resolve => setTimeout(() => resolve(null), 5000))
+      ]);
+      const user = result?.data?.session?.user ?? null;
+      if (user) {
+        window.currentUser = user;
+      } else {
+        // getSession returned null — could be OAuth redirect mid-exchange.
+        // Wait a little longer for INITIAL_SESSION / SIGNED_IN to resolve it.
+        await new Promise(resolve => {
+          const unsub = window.sb.auth.onAuthStateChange((evt, sess) => {
+            if (evt === 'INITIAL_SESSION' || evt === 'SIGNED_IN') {
+              window.currentUser = sess?.user || null;
+              // onAuthStateChange returns { data: { subscription } }
+              // We can't call unsub() directly; schedule it micro-task.
+              Promise.resolve().then(() => { try { unsub.data?.subscription?.unsubscribe?.(); } catch(_){} });
+              resolve();
+            }
+          });
+          // Absolute deadline: 6 s
+          setTimeout(resolve, 6000);
+        });
+      }
+    } catch (e) {
+      console.warn('[Orbit profile] session resolution error:', e);
+    }
   }
 
-  currentUser = session?.user || null;
-  // Keep window.currentUser in sync in case supabase.js is still mid-fetch.
-  if (currentUser && !window.currentUser) window.currentUser = currentUser;
   profileInitialised = true;
-
-  console.log('[Orbit profile] session resolved | user:', currentUser ? currentUser.email : '(none)');
+  console.log('[Orbit profile] session resolved | user:', window.currentUser ? window.currentUser.email : '(none)');
 
   const loadingEl = document.getElementById('profileLoading');
   if (loadingEl) loadingEl.style.display = 'none';
 
-  if (!currentUser) {
+  if (!window.currentUser) {
     const notSignedInEl = document.getElementById('profileNotSignedIn');
     if (notSignedInEl) notSignedInEl.style.display = 'block';
     window.renderNavbarProfile();
@@ -102,10 +111,10 @@ async function initProfile() {
   // Use window.orbitProfile if supabase.js has already populated it (fast path).
   // Otherwise fall back to user_metadata so the picture is visible immediately —
   // window.updateProfileUI() will patch the DOM once the DB fetch finishes.
-  const meta   = currentUser.user_metadata || {};
+  const meta   = window.currentUser.user_metadata || {};
   const avatar = window.orbitProfile?.avatar_url || meta.avatar_url || meta.picture || null;
   const name   = window.orbitProfile?.full_name  || meta.full_name  || meta.name   || 'Orbit User';
-  const email  = currentUser.email || '';
+  const email  = window.currentUser.email || '';
 
   const avatarEl = document.getElementById('profileAvatar');
   if (avatarEl) {
@@ -135,16 +144,20 @@ async function initProfile() {
 
 // ── My Reviews ────────────────────────────────────────────────────────────────
 async function loadMyReviews() {
+  const container = document.getElementById('myReviewsList');
   const { data, error } = await window.sb
     .from('reviews')
     .select('*')
-    .eq('user_id', currentUser.id)
+    .eq('user_id', window.currentUser.id)
     .order('created_at', { ascending: false });
 
-  const container = document.getElementById('myReviewsList');
-
-  if (error || !data || data.length === 0) {
-    container.innerHTML = `<p class="profile-empty">You haven't rated or written any reviews yet. <a href="user-opinion.html?write=true">Leave one!</a></p>`;
+  // Only show "no reviews" when DB confirmed an empty result (not on error)
+  if (error) {
+    container.innerHTML = `<p class="profile-empty" style="color:#a1a1aa;">Couldn't load your reviews. Please refresh.</p>`;
+    return;
+  }
+  if (!data || data.length === 0) {
+    container.innerHTML = `<p class="profile-empty">No Ratings or Reviews yet. <a href="user-opinion.html?write=true">Leave one!</a></p>`;
     return;
   }
 
@@ -187,11 +200,16 @@ async function loadMyVotes() {
   const { data: votes, error } = await window.sb
     .from('review_helpful_votes')
     .select('vote_type, review_id')
-    .eq('user_id', currentUser.id);
+    .eq('user_id', window.currentUser.id);
 
-  if (error || !votes || votes.length === 0) {
-    document.getElementById('votesForList').innerHTML     = `<p class="profile-empty">No votes yet.</p>`;
-    document.getElementById('votesAgainstList').innerHTML = `<p class="profile-empty">No votes yet.</p>`;
+  if (error) {
+    document.getElementById('votesForList').innerHTML     = `<p class="profile-empty" style="color:#a1a1aa;">Couldn't load votes. Please refresh.</p>`;
+    document.getElementById('votesAgainstList').innerHTML = `<p class="profile-empty" style="color:#a1a1aa;">Couldn't load votes. Please refresh.</p>`;
+    return;
+  }
+  if (!votes || votes.length === 0) {
+    document.getElementById('votesForList').innerHTML     = `<p class="profile-empty">No Ratings or Reviews yet.</p>`;
+    document.getElementById('votesAgainstList').innerHTML = `<p class="profile-empty">No Ratings or Reviews yet.</p>`;
     return;
   }
 
@@ -280,7 +298,7 @@ function initProfileEventHandlers() {
 
     const { error: profileError } = await window.sb
       .from('profiles')
-      .upsert({ id: currentUser.id, full_name: newName }, { onConflict: 'id' });
+      .upsert({ id: window.currentUser.id, full_name: newName }, { onConflict: 'id' });
 
     if (!profileError) {
       document.getElementById('nameEditRow').style.display = 'none';
@@ -360,7 +378,7 @@ function initProfileEventHandlers() {
 
       await window.sb.rpc('cast_helpful_vote', {
         p_review_id: reviewId,
-        p_user_id:   currentUser.id,
+        p_user_id:   window.currentUser.id,
         p_vote_type: voteType
       });
       await loadMyVotes();
@@ -383,7 +401,7 @@ function initProfileEventHandlers() {
       try {
         await window.sb.from('reviews').delete()
           .eq('id', delBtn.dataset.id)
-          .eq('user_id', currentUser.id);
+          .eq('user_id', window.currentUser.id);
         await loadMyReviews();
       } catch (err) {
         console.error('Failed to delete review:', err);

@@ -85,7 +85,7 @@ function renderAuthBar() {
   if (!bar) return;
   
   // Clean, centered auth action bar (user info is in navbar)
-  const hasReview = currentUser && allRatingsMeta.some(r => r.user_id === currentUser.id);
+  const hasReview = window.currentUser && allRatingsMeta.some(r => r.user_id === window.currentUser.id);
 
   if (!hasReview) {
     bar.innerHTML = `
@@ -94,7 +94,7 @@ function renderAuthBar() {
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
           </svg>
-          Rate & Write a Review
+          Rate &amp; Write a Review
         </button>
       </div>
     `;
@@ -105,13 +105,13 @@ function renderAuthBar() {
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
           </svg>
-          Edit your Rating & Review
+          Edit your Rating &amp; Review
         </button>
         <button class="btn-delete-auth" id="deleteMainReviewBtn" style="padding: 12px 28px;">
           <svg style="width: 18px; height: 18px; fill: currentColor;" viewBox="0 0 24 24">
             <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
           </svg>
-          Delete your Rating & Review
+          Delete your Rating &amp; Review
         </button>
       </div>
     `;
@@ -120,11 +120,11 @@ function renderAuthBar() {
 
 // ── Reviews ───────────────────────────────────────────────────────────────────
 async function loadUserVotes() {
-  if (!currentUser) { helpfulVotes = {}; return; }
-  const { data } = await sb
+  if (!window.currentUser) { helpfulVotes = {}; return; }
+  const { data } = await window.sb
     .from('review_helpful_votes')
     .select('review_id, vote_type')
-    .eq('user_id', currentUser.id);
+    .eq('user_id', window.currentUser.id);
   helpfulVotes = {};
   if (data) data.forEach(v => { helpfulVotes[v.review_id] = v.vote_type; });
 }
@@ -185,7 +185,8 @@ async function loadReviews() {
     const sidebar = document.getElementById('reviewsSidebar');
     if (sidebar) sidebar.style.display = 'block';
   } else if (allRatingsMeta.length === 0) {
-    grid.innerHTML = `<div class="reviews-empty"><p>No reviews yet. Be the first!</p></div>`;
+    // DB confirmed empty — no reviews exist at all
+    grid.innerHTML = `<div class="reviews-empty"><p>No Ratings or Reviews yet. Be the first!</p></div>`;
   }
 
   await loadUserVotes();
@@ -201,7 +202,7 @@ async function loadReviews() {
   const editParam = urlParams.get('edit');
 
   if (writeParam === 'true' || editParam) {
-    if (currentUser) {
+    if (window.currentUser) {
       if (editParam) {
         // Find review in fetched page; if not present, fetch it directly by ID
         let review = allReviews.find(r => r.id === editParam);
@@ -209,7 +210,7 @@ async function loadReviews() {
           const { data } = await window.sb.from('reviews').select('*').eq('id', editParam).single();
           review = data;
         }
-        if (review && review.user_id === currentUser.id) {
+        if (review && review.user_id === window.currentUser.id) {
           const escapedText = (review.review_text || '').replace(/`/g, '\\`').replace(/\\/g, '\\\\');
           startEdit(review.id, review.rating, escapedText);
         }
@@ -314,13 +315,13 @@ function renderReviewCards() {
     grid.innerHTML = `
       <div class="reviews-empty">
         <div class="empty-icon">💬</div>
-        <p>No written reviews found.</p>
+        <p>No Ratings or Reviews yet.</p>
       </div>`;
     return;
   }
 
   let html = displayableReviews.map(r => {
-    const isOwn = currentUser && r.user_id === currentUser.id;
+    const isOwn = window.currentUser && r.user_id === window.currentUser.id;
     let displayTitle = '';
     let displayBody = r.review_text || '';
     const match = r.review_text ? r.review_text.match(/^\*\*(.*?)\*\*(?:\n\n([\s\S]*))?$/) : null;
@@ -384,7 +385,7 @@ async function loadMoreReviews() {
   const btn = document.getElementById('loadMoreReviewsBtn');
   if (btn) { btn.textContent = 'Loading...'; btn.disabled = true; }
 
-  const { data, error } = await sb
+  const { data, error } = await window.sb
     .from('reviews')
     .select('*, profiles(full_name, avatar_url)')
     .order('created_at', { ascending: false })
@@ -409,7 +410,7 @@ document.addEventListener('click', async (e) => {
   const helpfulBtn = e.target.closest('.helpful-btn');
   if (helpfulBtn) {
     // Auth check first
-    if (!currentUser) {
+    if (!window.currentUser) {
       document.getElementById('voteSignInOverlay').style.display = 'flex';
       return;
     }
@@ -454,7 +455,7 @@ document.addEventListener('click', async (e) => {
     // Persist to DB
     const { error: voteErr } = await window.sb.rpc('cast_helpful_vote', {
       p_review_id: reviewId,
-      p_user_id: currentUser.id,
+      p_user_id: window.currentUser.id,
       p_vote_type: vote
     });
 
@@ -482,16 +483,28 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  // Review login modal — sign-in button (the modal shown when unauthenticated user clicks "Write a Review")
+  if (e.target.closest('#modalSignInBtn')) {
+    window.sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.href } });
+    return;
+  }
+
+  // Load More Reviews button (rendered dynamically in reviewsGrid innerHTML)
+  if (e.target.closest('#loadMoreReviewsBtn')) {
+    loadMoreReviews();
+    return;
+  }
+
   // Write Review Button
   if (e.target.closest('#writeReviewBtn')) {
-    if (!currentUser) {
+    if (!window.currentUser) {
       const modal = document.getElementById('loginModalOverlay');
       if (modal) modal.style.display = 'flex';
       return;
     }
 
     // Check if user already has a review
-    const existingReview = allReviews.find(r => r.user_id === currentUser.id);
+    const existingReview = allReviews.find(r => r.user_id === window.currentUser.id);
     if (existingReview) {
       const escapedText = (existingReview.review_text || '').replace(/`/g, '\\`').replace(/\\/g, '\\\\');
       startEdit(existingReview.id, existingReview.rating, escapedText);
@@ -517,7 +530,7 @@ document.addEventListener('click', async (e) => {
 
   // Delete Main Review Button (from auth bar)
   if (e.target.closest('#deleteMainReviewBtn')) {
-    if (!currentUser) return;
+    if (!window.currentUser) return;
     deleteReview();
     return;
   }
@@ -562,7 +575,7 @@ document.addEventListener('click', async (e) => {
     clearFormMsg();
 
     if (isEditing) {
-      const { error } = await sb
+      const { error } = await window.sb
         .from('reviews')
         .update({ 
           rating: selectedRating, 
@@ -570,7 +583,7 @@ document.addEventListener('click', async (e) => {
           updated_at: new Date().toISOString(),
           created_at: new Date().toISOString()
         })
-        .eq('user_id', currentUser.id);
+        .eq('user_id', window.currentUser.id);
 
       if (error) {
         showFormMsg('Something went wrong. Please try again.', 'error');
@@ -580,7 +593,7 @@ document.addEventListener('click', async (e) => {
       }
     } else {
       const { error } = await window.sb.from('reviews').insert({
-        user_id: currentUser.id,
+        user_id: window.currentUser.id,
         rating: selectedRating,
         review_text: combinedText
       });
@@ -705,7 +718,7 @@ function initCharacterCounters() {
 
 async function deleteReview(id) {
   if (!confirm('Delete your review? This cannot be undone.')) return;
-  await window.sb.from('reviews').delete().eq('user_id', currentUser.id);
+  await window.sb.from('reviews').delete().eq('user_id', window.currentUser.id);
   await loadReviews();
 }
 
@@ -765,8 +778,8 @@ function setNavAuthPending() {
  * Silent-exits if: no user, user has no review, or the card isn't in the DOM yet.
  */
 function patchOwnCard() {
-  if (!currentUser) return;
-  const ownReview = allReviews.find(r => r.user_id === currentUser.id);
+  if (!window.currentUser) return;
+  const ownReview = allReviews.find(r => r.user_id === window.currentUser.id);
   if (!ownReview) return;
   const card = document.getElementById(`card-${ownReview.id}`);
   if (!card) return; // card not rendered (e.g. filtered out or not yet in DOM) — silent exit
@@ -824,7 +837,7 @@ window.initReviewsPage = async function () {
       const user = result?.data?.session?.user ?? null;
       if (user) {
         // Got a real user — done.
-        currentUser = user;
+        window.currentUser = user;
         return user;
       }
       // Got null — this is the OAuth redirect case where getSession() fired
@@ -834,7 +847,7 @@ window.initReviewsPage = async function () {
         authDeferredPromise,
         new Promise(resolve => setTimeout(() => resolve(null), 8000))
       ]);
-      currentUser = signedInResult;
+      window.currentUser = signedInResult;
       return signedInResult;
     } catch { return null; }
   })();
@@ -844,10 +857,9 @@ window.initReviewsPage = async function () {
   console.log('[Orbit reviews] ⑤ loadReviews complete at', (performance.now() - _rjs_t0).toFixed(1) + 'ms');
 
   // ── Patch: Apply auth result to the three auth-dependent UI nodes ─────────────
-  const user = await authPromise;
-  currentUser = user;
+  await authPromise;
   _authResolved = true;
-  if (currentUser) await loadUserVotes();
+  if (window.currentUser) await loadUserVotes();
   window.renderNavbarProfile();
   renderAuthBar();
   patchOwnCard();
@@ -867,14 +879,14 @@ window.onSbReady(() => {
   // Navbar syncing listener (Realtime updates from profile are now caught globally and dispatched to renderNavbarProfile)
   window.sb.auth.onAuthStateChange(async (event, session) => {
     if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
-      currentUser = session?.user || null;
+      window.currentUser = session?.user || null;
 
       if (isOnReviewsPage() && reviewsPageAlreadyInit) {
         if (event === 'SIGNED_IN') {
           // Resolve the deferred so initReviewsPage's authPromise unblocks
           // (handles the OAuth redirect case where getSession() returned null).
           if (window._authDeferred) {
-            window._authDeferred(currentUser);
+            window._authDeferred(window.currentUser);
             window._authDeferred = null; // fire-once
           }
 
@@ -882,7 +894,7 @@ window.onSbReady(() => {
           // do a surgical patch of just the auth-dependent nodes — no DB re-fetch.
           if (_authResolved) {
             window.sbSessionPromise = null;
-            if (currentUser) await loadUserVotes();
+            if (window.currentUser) await loadUserVotes();
             renderAuthBar();
             patchOwnCard();
             applyFilterSort();
@@ -899,7 +911,7 @@ window.onSbReady(() => {
         // INITIAL_SESSION: no extra work needed here; navbar is synced below.
       }
 
-      // Always sync the navbar regardless of page or event, so currentUser
+      // Always sync the navbar regardless of page or event, so window.currentUser
       // changes are never missed due to branching order.
       window.renderNavbarProfile();
     }
