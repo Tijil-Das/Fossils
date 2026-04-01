@@ -86,42 +86,17 @@ const Settings = ({
         // Optimistically exit edit mode & update UI immediately
         setIsEditingOrbitName(false);
         setAuthProfile(prev => prev ? { ...prev, full_name: newName } : { full_name: newName });
-        // Also patch the session's user_metadata so the fallback display
-        // (authSession?.user?.user_metadata?.full_name) stays in sync.
-        setAuthSession(prev => prev ? {
-            ...prev,
-            user: {
-                ...prev.user,
-                user_metadata: { ...prev.user.user_metadata, full_name: newName }
-            }
-        } : prev);
 
         setIsSavingOrbitName(true);
         try {
-            // 1. Update Supabase Auth user_metadata (always works for authenticated user)
-            //    Use the return value directly to update our local session state.
-            const { data: updatedData, error: authError } = await supabase.auth.updateUser({
-                data: { full_name: newName }
-            });
-
-            if (authError) {
-                console.error('[Orbit Auth Update Error]:', authError);
-                showStatus("Couldn't save changes. Please try again.");
-                return;
-            }
-
-            if (updatedData?.user) {
-                // Update local session state with the new user metadata returned from the server.
-                setAuthSession(prev => prev ? { ...prev, user: updatedData.user } : prev);
-            }
-
-            // 2. Also sync to profiles table (best-effort, may be blocked by RLS).
-            //    Use upsert so the row is created if it doesn't exist yet.
             const { error: profileError } = await supabase
                 .from('profiles')
                 .upsert({ id: userId, full_name: newName }, { onConflict: 'id' });
+            
             if (profileError) {
-                console.warn('[Orbit Profiles Table Update Warning]:', profileError.message);
+                console.error('[Orbit Profiles Table Update Error]:', profileError.message);
+                showStatus("Couldn't save changes. Please try again.");
+                return;
             }
 
             showStatus("Profile name updated!");
@@ -155,6 +130,47 @@ const Settings = ({
         // best-effort: can't programmatically close a system browser tab from Electron
         // but reset the state so the user can try again
     }
+
+    useEffect(() => {
+        if (!window.electron?.onAuthCallback) return;
+
+        window.electron.onAuthCallback(async (queryString) => {
+            console.log('Received auth callback:', queryString);
+            setAuthStatus('fetching');
+
+            const params = new URLSearchParams(queryString);
+            const accessToken = params.get('access_token');
+            const refreshToken = params.get('refresh_token');
+            const code = params.get('code');
+            const error = params.get('error');
+
+            if (error) {
+                console.error("OAuth error:", error);
+                setAuthStatus('idle');
+                showStatus("Login cancelled or failed.");
+                return;
+            }
+
+            try {
+                if (accessToken && refreshToken) {
+                    await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+                } else if (code) {
+                    await supabase.auth.exchangeCodeForSession(code);
+                }
+                setAuthStatus('done');
+            } catch (err) {
+                console.error("Error setting session:", err);
+                setAuthStatus('idle');
+                showStatus("Login failed. Please try again.");
+            }
+        });
+
+        return () => {
+            if (window.electron?.removeAllListeners) {
+                window.electron.removeAllListeners('auth-callback');
+            }
+        };
+    }, []);
 
     useEffect(() => {
         setTheme(themeConfig);
@@ -1034,9 +1050,9 @@ const Settings = ({
                                         <div className="flex items-center gap-4">
                                             <div className="flex flex-col items-center justify-center">
                                                 <div className="w-12 h-12 mb-2 rounded-full overflow-hidden border-2 border-zinc-600 bg-zinc-800 flex items-center justify-center">
-                                                    {(authProfile?.avatar_url || authSession?.user?.user_metadata?.avatar_url || authSession?.user?.user_metadata?.picture) ? (
+                                                    {(authProfile?.avatar_url) ? (
                                                         <img
-                                                            src={authProfile?.avatar_url || authSession?.user?.user_metadata?.avatar_url || authSession?.user?.user_metadata?.picture}
+                                                            src={authProfile?.avatar_url}
                                                             alt="User avatar"
                                                             className="w-full h-full object-cover"
                                                             referrerPolicy="no-referrer"
@@ -1071,7 +1087,7 @@ const Settings = ({
                                                                     if (e.key === 'Escape') setIsEditingOrbitName(false);
                                                                 }}
                                                             />
-                                                            {(editedOrbitName.trim() !== (authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member')) && (
+                                                            {(editedOrbitName.trim() !== (authProfile?.full_name || 'Orbit Member')) && (
                                                                 <button 
                                                                     onClick={handleSaveOrbitName} 
                                                                     disabled={isSavingOrbitName} 
@@ -1090,10 +1106,10 @@ const Settings = ({
                                                         </div>
                                                     ) : (
                                                         <>
-                                                            <p className="text-white font-medium">{authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member'}</p>
+                                                            <p className="text-white font-medium">{authProfile?.full_name || 'Orbit Member'}</p>
                                                             <button 
                                                                 onClick={() => {
-                                                                    setEditedOrbitName(authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member');
+                                                                    setEditedOrbitName(authProfile?.full_name || 'Orbit Member');
                                                                     setIsEditingOrbitName(true);
                                                                 }} 
                                                                 className="text-zinc-500 hover:text-white transition-colors p-1"
