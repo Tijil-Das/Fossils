@@ -88,14 +88,20 @@ const Settings = () => {
             return;
         }
 
-        // 2. Also sync to profiles table (best-effort, may be blocked by RLS)
+        // 2. Refresh the local session cache so the new name is reflected immediately
+        //    and persists across app reloads (getSession() returns stale data otherwise)
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        if (refreshed?.session) {
+            setAuthSession(refreshed.session);
+        }
+
+        // 3. Also sync to profiles table (best-effort, may be blocked by RLS)
         const { error: profileError } = await supabase
             .from('profiles')
             .update({ full_name: newName })
             .eq('id', authSession.user.id);
         if (profileError) {
             console.warn('[Orbit Profiles Table Update Warning]:', profileError.message);
-            // Auth update succeeded, so name is saved — just log the warning
         }
 
         showStatus("Profile name updated!");
