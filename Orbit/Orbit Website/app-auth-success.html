@@ -119,13 +119,22 @@
         document.addEventListener('DOMContentLoaded', () => {
             if (document.location.hash) {
                 const deepLinkUrl = document.location.hash.replace('#', 'orbit://auth/callback#');
-                window.location.href = deepLinkUrl;
+                
+                // Aggressive redirect strategies to bypass browser silent-redirect mitigations
+                setTimeout(() => {
+                    const fallbackLink = document.createElement('a');
+                    fallbackLink.href = deepLinkUrl;
+                    document.body.appendChild(fallbackLink);
+                    fallbackLink.click();
+                    document.body.removeChild(fallbackLink);
+                    window.location.replace(deepLinkUrl);
+                }, 100);
 
                 setTimeout(() => {
                     document.getElementById('loader').style.display = 'none';
                     document.getElementById('fallback-msg').style.display = 'block';
                     document.getElementById('manual-link').href = deepLinkUrl;
-                }, 1500);
+                }, 1000);
             } else {
                 document.getElementById('loader').style.display = 'none';
                 document.querySelector('p').textContent = "We couldn't find the authentication tokens. Please try signing in from the app again.";
