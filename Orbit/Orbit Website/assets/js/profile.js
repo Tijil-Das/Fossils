@@ -229,7 +229,7 @@ async function loadMyVotes() {
   const reviewIds = votes.map(v => v.review_id);
   const { data: reviews } = await sb
     .from('reviews')
-    .select('id, name, avatar_url, rating, review_text, created_at, updated_at')
+    .select('id, rating, review_text, created_at, updated_at, profiles(full_name, avatar_url)')
     .in('id', reviewIds);
 
   const reviewMap = {};
@@ -265,11 +265,11 @@ function renderVoteList(containerId, votes, reviewMap, voteType) {
       <div class="profile-review-card" id="vote-card-${r.id}">
         <div class="profile-review-top">
           <div class="review-card-header">
-            ${r.avatar_url
-              ? `<img src="${r.avatar_url}" alt="${r.name}" style="width:36px;height:36px;border-radius:50%;">`
-              : `<div class="reviewer-avatar-placeholder">${r.name?.[0] || '?'}</div>`}
+            ${r.profiles?.avatar_url
+              ? `<img src="${r.profiles.avatar_url}" alt="${r.profiles?.full_name || 'User'}" style="width:36px;height:36px;border-radius:50%;">`
+              : `<div class="reviewer-avatar-placeholder">${r.profiles?.full_name?.[0] || '?'}</div>`}
             <div class="reviewer-meta">
-              <div class="reviewer-name">${r.name} <span style="font-weight: 400; color: #71717a; margin: 0 2px;">rated</span> <span style="color: #f59e0b; letter-spacing: 1px; font-size: 0.85rem;">${starsHTML(r.rating)}</span></div>
+              <div class="reviewer-name">${r.profiles?.full_name || 'Orbit Member'} <span style="font-weight: 400; color: #71717a; margin: 0 2px;">rated</span> <span style="color: #f59e0b; letter-spacing: 1px; font-size: 0.85rem;">${starsHTML(r.rating)}</span></div>
               <div class="review-date">${r.updated_at ? '<span style="font-size: 0.75rem; color: #71717a; font-style: italic; margin-right: 4px;">Edited</span>' : ''}${formatDate(r.created_at)}</div>
             </div>
           </div>

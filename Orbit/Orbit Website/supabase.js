@@ -37,6 +37,10 @@ window.sb.auth.onAuthStateChange(async (event, session) => {
             return;
         }
 
+        const metadata = window.currentUser.user_metadata || {};
+        const defaultName = metadata.full_name || metadata.name || null;
+        const defaultAvatar = metadata.avatar_url || metadata.picture || null;
+
         const { data } = await window.sb
             .from('profiles')
             .select('full_name, avatar_url')
@@ -45,11 +49,11 @@ window.sb.auth.onAuthStateChange(async (event, session) => {
             
         if (data) {
             window.orbitProfile = {
-                full_name: data.full_name,
-                avatar_url: data.avatar_url
+                full_name: data.full_name || defaultName,
+                avatar_url: data.avatar_url || defaultAvatar
             };
         } else {
-            window.orbitProfile = { full_name: null, avatar_url: null };
+            window.orbitProfile = { full_name: defaultName, avatar_url: defaultAvatar };
         }
         window.renderAllProfileNodes();
 
