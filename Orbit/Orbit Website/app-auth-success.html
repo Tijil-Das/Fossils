@@ -116,26 +116,17 @@
     </div>
 
     <script>
-        // Immediately execute the deep-link redirect back to the app
         document.addEventListener('DOMContentLoaded', () => {
-            // Extract the Supabase auth tokens from the URL (usually in the hash, sometimes query params)
-            const hash = window.location.hash;
-            const search = window.location.search;
-            
-            if (hash || search) {
-                const deepLinkUrl = `orbit://auth/callback${search}${hash}`;
-                
-                // Attempt automatic redirect
+            if (document.location.hash) {
+                const deepLinkUrl = document.location.hash.replace('#', 'orbit://auth/callback#');
                 window.location.href = deepLinkUrl;
 
-                // Show manual fallback link just in case the browser blocks the automatic protocol launch
                 setTimeout(() => {
                     document.getElementById('loader').style.display = 'none';
                     document.getElementById('fallback-msg').style.display = 'block';
                     document.getElementById('manual-link').href = deepLinkUrl;
                 }, 1500);
             } else {
-                // No tokens found
                 document.getElementById('loader').style.display = 'none';
                 document.querySelector('p').textContent = "We couldn't find the authentication tokens. Please try signing in from the app again.";
                 document.querySelector('.icon').innerHTML = '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>';
