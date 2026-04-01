@@ -1,16 +1,16 @@
-const { app, BrowserWindow, ipcMain, dialog, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, globalShortcut, shell } = require('electron');
 const path = require('path');
 
 
 // Ensure Taskbar Grouping
 app.setAppUserModelId('com.tijil.orbit');
 if (process.defaultApp) {
-    if (process.argv.length >= 2) {
-        app.setAsDefaultProtocolClient('orbit', process.execPath, [path.resolve(process.argv[1])]);
-    }
+  app.setAsDefaultProtocolClient('orbit', process.execPath, [path.resolve(process.argv[1])]);
 } else {
-    app.setAsDefaultProtocolClient('orbit');
+  app.setAsDefaultProtocolClient('orbit');
 }
+
+console.log('[Auth Debug] Is "orbit://" protocol registered successfully in Windows OS?', app.isDefaultProtocolClient('orbit'));
 
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
@@ -721,7 +721,37 @@ ipcMain.on('broadcast-note-updated', (event, data) => {
     });
 });
 
+app.on('second-instance', (event, commandLine) => {
+  console.log('[Auth Debug] Main process received second-instance event. Args:', commandLine);
+  const url = commandLine.find(arg => arg.startsWith('orbit://'));
+  if (url) {
+      console.log('[Auth Debug] Matched orbit:// protocol URL:', url);
+      handleAuthCallback(url);
+  } else {
+      console.log('[Auth Debug] No orbit:// protocol found in opened parameters.');
+  }
+});
+
+function handleAuthCallback(url) {
+  console.log('[Auth Debug] handleAuthCallback executing with URL:', url);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    console.log('[Auth Debug] mainWindow is available. Emitting auth-callback to renderer.');
+    mainWindow.webContents.send('auth-callback', url);
+  } else {
+    console.log('[Auth Debug] mainWindow is NOT available (cold launch). Deferring emit until window finish-load.');
+    app.once('browser-window-created', (event, win) => {
+      win.webContents.once('did-finish-load', () => {
+        console.log('[Auth Debug] mainWindow finished loading. Emitting deferred auth-callback.');
+        win.webContents.send('auth-callback', url);
+      });
+    });
+  }
+}
+
 app.whenReady().then(async () => {
+    const coldUrl = process.argv.find(arg => arg.startsWith('orbit://'));
+    if (coldUrl) handleAuthCallback(coldUrl);
+
     // Enforce 'Orbit' capitalization for AppData folder
     const appData = app.getPath('appData');
     if (appData.includes('\\roaming') || appData.includes('\\Roaming')) {

@@ -2,8 +2,7 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2, Brain, Settings2 } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
-
-import {
+import { supabase } from '../supabaseClient';import {
     getUserProfile, setUserProfile as saveUserProfile,
 
     resetAllData,
@@ -51,6 +50,116 @@ const Settings = () => {
     const hasThemeChange = JSON.stringify(themeConfig) !== appliedThemeString;
     const hasAiThemeChange = JSON.stringify(aiThemeConfig) !== appliedAiThemeString;
     const needsReload = hasThemeChange || hasAiThemeChange;
+
+    const [authSession, setAuthSession] = useState(null);
+    const [authStatus, setAuthStatus] = useState('idle'); // 'idle' | 'connecting' | 'fetching' | 'done'
+    const [authWindow, setAuthWindow] = useState(null);
+    const [authProfile, setAuthProfile] = useState(null);
+
+    useEffect(() => {
+        // Check active session on mount
+        supabase.auth.getSession().then(({ data: { session } }) => {
+            setAuthSession(session);
+        });
+
+        const {
+            data: { subscription },
+        } = supabase.auth.onAuthStateChange((_event, session) => {
+            setAuthSession(session);
+        });
+
+        // Deep-link handler
+        if (window.electron && window.electron.onAuthCallback) {
+            console.log('[Auth Debug] React successfully hooked window.electron.onAuthCallback!');
+            window.electron.onAuthCallback(async (url) => {
+                console.log('[Auth Debug] React received callback URL from Electron:', url);
+                try {
+                    const parsed = new URL(url);
+                    const code = parsed.searchParams.get('code');
+                    
+                    if (!code && !parsed.hash) { 
+                        setAuthStatus('idle'); 
+                        return; 
+                    }
+
+                    let sessionData = null;
+                    
+                    if (code) {
+                        const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+                        if (error || !data?.session) { setAuthStatus('idle'); return; }
+                        sessionData = data;
+                    } else if (parsed.hash) {
+                        const hashParams = new URLSearchParams(parsed.hash.substring(1));
+                        const access_token = hashParams.get('access_token');
+                        const refresh_token = hashParams.get('refresh_token');
+                        if (access_token && refresh_token) {
+                            const { data, error } = await supabase.auth.setSession({ access_token, refresh_token });
+                            if (error || !data?.session) { setAuthStatus('idle'); return; }
+                            sessionData = data;
+                        }
+                    }
+
+                    if (!sessionData?.session) {
+                        setAuthStatus('idle');
+                        return;
+                    }
+                    
+                    setAuthSession(sessionData.session);
+                    setAuthStatus('fetching');
+
+                    // Fetch user profile from your Supabase table (NOT from Google)
+                    // We'll use 'profiles' as the table name proxy since 'reviews' was used prior.
+                    const { data: profile, error: profileError } = await supabase
+                        .from('profiles')
+                        .select('*')
+                        .eq('id', sessionData.session.user.id)
+                        .single();
+
+                    if (profileError) {
+                        // fallback to auth metadata if no separate profile table
+                        console.warn('No profile table row found, using auth user metadata');
+                        setAuthProfile(sessionData.session.user.user_metadata);
+                    } else {
+                        setAuthProfile(profile);
+                    }
+
+                    // store session and profile in state/context
+                    setAuthStatus('done');
+                } catch (err) {
+                    console.error('[Auth Debug] CRITICAL URL PARSE ERROR:', err);
+                    setAuthStatus('idle');
+                }
+            });
+        } else {
+            console.error('[Auth Debug] WARNING - window.electron or window.electron.onAuthCallback is completely missing. IPC bridge failed.');
+        }
+
+        return () => subscription.unsubscribe();
+    }, []);
+
+    async function handleGoogleLogin() {
+        setAuthStatus('connecting');
+        const { data, error } = await supabase.auth.signInWithOAuth({
+            provider: 'google',
+            options: {
+                redirectTo: 'https://orbit-software-site.pages.dev/app-auth-success.html',
+                skipBrowserRedirect: true,
+            }
+        });
+        if (error) { setAuthStatus('idle'); return; }
+        if (data?.url) window.electron.openExternal(data.url);
+    }
+
+    function handleCancel() {
+        setAuthStatus('idle');
+        // best-effort: can't programmatically close a system browser tab from Electron
+        // but reset the state so the user can try again
+    }
+
+    // Set authStatus to done natively if session exists on load
+    useEffect(() => {
+        if (authSession) setAuthStatus('done');
+    }, [authSession]);
 
     useEffect(() => {
         setTheme(themeConfig);
@@ -925,28 +1034,81 @@ const Settings = () => {
                             {/* Orbit Account Section */}
                             <div className="bg-surface border border-zinc-800 rounded-xl p-6">
                                 <h2 className="text-xl font-semibold mb-2 text-white">Orbit Account</h2>
-                                <p className="text-zinc-400 text-sm mb-6 leading-relaxed">
-                                    Make an Orbit User Account & join the community. Sign in to browse the Orbit Resource Library and share study materials privately with friends.
-                                </p>
-                                
-                                <div className="flex justify-center pt-2">
-                                    <button className="gsi-material-button" style={{ width: '225px' }}>
-                                        <div className="gsi-material-button-state"></div>
-                                        <div className="gsi-material-button-content-wrapper">
-                                            <div className="gsi-material-button-icon">
-                                                <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style={{ display: 'block' }}>
-                                                    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
-                                                    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
-                                                    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
-                                                    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
-                                                    <path fill="none" d="M0 0h48v48H0z"></path>
-                                                </svg>
+                                {authStatus === 'done' && authSession ? (
+                                    <div className="flex items-center justify-between mt-2 p-4 bg-zinc-800/50 border border-zinc-700/50 rounded-xl">
+                                        <div className="flex items-center gap-4">
+                                            <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-zinc-600 bg-zinc-800 flex items-center justify-center">
+                                                {(authProfile?.avatar_url || authSession.user.user_metadata?.avatar_url) ? (
+                                                    <img 
+                                                        src={authProfile?.avatar_url || authSession.user.user_metadata.avatar_url} 
+                                                        alt="User avatar"
+                                                        className="w-full h-full object-cover"
+                                                    />
+                                                ) : (
+                                                    <User size={24} className="text-zinc-400" />
+                                                )}
                                             </div>
-                                            <span className="gsi-material-button-contents">Continue with Google</span>
-                                            <span style={{ display: 'none' }}>Continue with Google</span>
+                                            <div>
+                                                <p className="text-white font-medium">{authProfile?.full_name || authSession.user.user_metadata?.full_name || 'Orbit Member'}</p>
+                                                <p className="text-zinc-400 text-sm">{authSession.user.email}</p>
+                                            </div>
                                         </div>
-                                    </button>
-                                </div>
+                                        <button 
+                                            onClick={() => {
+                                                supabase.auth.signOut();
+                                                setAuthStatus('idle');
+                                            }}
+                                            className="px-4 py-2 border border-zinc-700 hover:bg-zinc-800 text-white rounded-lg transition-colors text-sm font-medium"
+                                        >
+                                            Sign Out
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <p className="text-zinc-400 text-sm mb-6 leading-relaxed">
+                                            Make an Orbit User Account & join the community. Sign in to browse the Orbit Resource Library and share study materials privately with friends.
+                                        </p>
+                                        
+                                        <div className="flex flex-col items-center">
+                                            {authStatus === 'idle' && (
+                                                <button onClick={handleGoogleLogin} className="gsi-material-button relative overflow-hidden" style={{ width: '225px' }}>
+                                                    <div className="gsi-material-button-state absolute inset-0 bg-black opacity-0"></div>
+                                                    <div className="gsi-material-button-content-wrapper flex items-center px-3 py-2 border border-[#747775] rounded bg-[#131314] text-[#e3e3e3]">
+                                                        <div className="gsi-material-button-icon mr-3 flex-shrink-0">
+                                                            <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" className="w-[18px] h-[18px] block">
+                                                                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
+                                                                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
+                                                                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
+                                                                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
+                                                                <path fill="none" d="M0 0h48v48H0z"></path>
+                                                            </svg>
+                                                        </div>
+                                                        <span className="gsi-material-button-contents font-roboto font-medium text-sm flex-grow text-center text-white">Continue with Google</span>
+                                                    </div>
+                                                </button>
+                                            )}
+
+                                            {authStatus === 'connecting' && (
+                                                <div className="flex flex-col items-center gap-3">
+                                                    <button disabled className="flex justify-center items-center px-6 py-2 border border-zinc-700 bg-zinc-800 text-zinc-400 rounded transition-opacity cursor-not-allowed" style={{ width: '225px' }}>
+                                                        <span className="spinner"></span> Connecting...
+                                                    </button>
+                                                    <button onClick={handleCancel} className="text-sm font-medium hover:text-white hover:underline text-zinc-400 transition-colors">
+                                                        Cancel
+                                                    </button>
+                                                </div>
+                                            )}
+
+                                            {authStatus === 'fetching' && (
+                                                <div className="flex flex-col items-center gap-3">
+                                                    <button disabled className="flex justify-center items-center px-6 py-2 border border-zinc-700 bg-zinc-800 text-zinc-400 rounded transition-opacity cursor-not-allowed" style={{ width: '225px' }}>
+                                                        <span className="spinner"></span> Fetching Details...
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </>
+                                )}
                             </div>
 
                             {/* Delete confirmation modal — with don't-show-again */}

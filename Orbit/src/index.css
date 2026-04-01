@@ -96,6 +96,23 @@ body {
   animation: slide-in-right 0.2s ease-out forwards;
 }
 
+/* Spinner Animation */
+.spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
 /* Thin scrollbar variant */
 .scrollbar-thin::-webkit-scrollbar {
   width: 4px;
