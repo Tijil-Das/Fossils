@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2, Brain, Settings2 } from 'lucide-react';
+import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2, Brain, Settings2, LayoutTemplate } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
 import { supabase } from '../supabaseClient';import {
@@ -795,7 +795,7 @@ const Settings = ({
                                                                     if (e.key === 'Enter') handleRenameAccount(acc, editedAccountName);
                                                                     if (e.key === 'Escape') setEditingAccountName(null);
                                                                 }}
-                                                                className="px-2 py-1 bg-zinc-800 border border-zinc-600 rounded text-sm focus:outline-none focus:border-primary"
+                                                                className="px-2 py-1 bg-black border border-zinc-600 rounded text-sm focus:outline-none focus:border-primary"
                                                                 autoFocus
                                                             />
                                                             <button onClick={() => handleRenameAccount(acc, editedAccountName)} className="p-1 hover:bg-green-500/20 text-green-400 rounded"><Save size={14} /></button>
@@ -849,7 +849,7 @@ const Settings = ({
                                                                         type="text"
                                                                         value={userProfile.name}
                                                                         onChange={(e) => setUserProfile({ ...userProfile, name: e.target.value })}
-                                                                        className="w-full px-3 h-12 bg-zinc-800 border border-zinc-700/50 rounded-lg focus:outline-none focus:border-primary text-sm font-medium text-white placeholder-zinc-500"
+                                                                        className="w-full px-3 h-12 bg-black border border-zinc-700/50 rounded-lg focus:outline-none focus:border-primary text-sm font-medium text-white placeholder-zinc-500"
                                                                     />
                                                                 </div>
 
@@ -877,7 +877,7 @@ const Settings = ({
                                                                     type="text"
                                                                     value={userProfile.targetExam}
                                                                     onChange={(e) => setUserProfile({ ...userProfile, targetExam: e.target.value })}
-                                                                    className="w-full px-3 py-1.5 bg-zinc-800 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-sm"
+                                                                    className="w-full px-3 py-1.5 bg-black border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-sm"
                                                                 />
                                                             </div>
                                                             <div>
@@ -887,7 +887,7 @@ const Settings = ({
                                                                     value={userProfile.examDate || ''}
                                                                     min={new Date().toISOString().split('T')[0]} // Block past dates
                                                                     onChange={(e) => setUserProfile({ ...userProfile, examDate: e.target.value })}
-                                                                    className="w-full px-3 py-1.5 bg-zinc-800 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-sm"
+                                                                    className="w-full px-3 py-1.5 bg-black border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-sm"
                                                                 />
                                                             </div>
                                                             {hasChanges && (
@@ -1023,7 +1023,7 @@ const Settings = ({
                                                 value={newAccountName}
                                                 onChange={(e) => setNewAccountName(e.target.value)}
                                                 placeholder="Enter profile name..."
-                                                className="flex-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-sm"
+                                                className="flex-1 px-3 py-2 bg-black border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-sm"
                                                 onKeyDown={(e) => {
                                                     if (e.key === 'Enter') handleCreateAccount();
                                                     if (e.key === 'Escape') setIsCreatingAccount(false);
@@ -1054,7 +1054,7 @@ const Settings = ({
                             <div className="bg-surface border border-zinc-800 rounded-xl p-6">
                                 <h2 className="text-xl font-semibold mb-2 text-white">Orbit Account</h2>
                                 {authSession ? (
-                                    <div className="flex items-center justify-between mt-2 p-4 bg-zinc-800/50 border border-zinc-700/50 rounded-xl">
+                                    <div className="flex items-center justify-between mt-2 p-4 bg-black/40 border border-zinc-700/50 rounded-xl">
                                         <div className="flex items-center gap-4">
                                             <div className="flex flex-col items-center justify-center">
                                                 <div className="w-12 h-12 mb-2 rounded-full overflow-hidden border-2 border-zinc-600 bg-zinc-800 flex items-center justify-center">
@@ -1088,7 +1088,7 @@ const Settings = ({
                                                                 type="text"
                                                                 value={editedOrbitName}
                                                                 onChange={(e) => setEditedOrbitName(e.target.value)}
-                                                                className="bg-zinc-900 border border-zinc-600 text-white px-3 py-1.5 rounded-lg text-sm w-48 focus:outline-none focus:border-primary"
+                                                                className="bg-black border border-zinc-600 text-white px-3 py-1.5 rounded-lg text-sm w-48 focus:outline-none focus:border-primary"
                                                                 autoFocus
                                                                 onKeyDown={(e) => {
                                                                     if (e.key === 'Enter') handleSaveOrbitName();
@@ -1144,7 +1144,7 @@ const Settings = ({
                                                 await supabase.auth.signOut();
                                                 setAuthSession(null);
                                             }}
-                                            className="px-4 py-2 border border-zinc-700 hover:bg-zinc-800 text-white rounded-lg transition-colors text-sm font-medium"
+                                            className="px-4 py-2 border border-zinc-700 hover:bg-zinc-800 text-white rounded-full transition-colors text-sm font-medium"
                                         >
                                             Sign Out
                                         </button>
@@ -1954,6 +1954,12 @@ const Settings = ({
                                     >
                                         AI Chat
                                     </button>
+                                    <button 
+                                        onClick={() => setActiveThemeTab('lib')}
+                                        className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${activeThemeTab === 'lib' ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300 transition-colors'}`}
+                                    >
+                                        Resource Library
+                                    </button>
                                 </div>
 
                                 {needsReload && (
@@ -2006,7 +2012,12 @@ const Settings = ({
                                                     surface: 'rgba(9, 9, 9, 1)',
                                                     navbarBg: 'rgba(5, 5, 5, 1)',
                                                     musicBarBg: 'rgba(9, 9, 9, 1)',
-                                                    fontColor: '#ffffff'
+                                                    fontColor: '#ffffff',
+                                                    libBg: '#1e1e1e',
+                                                    libCard: '#2f2f2f',
+                                                    libAccent: '#e9f1de',
+                                                    libIcon: '#a5c096',
+                                                    libText: '#000000'
                                                 };
                                                 setThemeConfig(defaultAppTheme);
                                                 setTheme(defaultAppTheme);
@@ -2016,6 +2027,46 @@ const Settings = ({
                                         >
                                             <RefreshCw size={16} />
                                             Reset App Theme to Defaults and Reload
+                                        </button>
+                                    </div>
+                                ) : activeThemeTab === 'lib' ? (
+                                    <div className="space-y-6 animate-in fade-in slide-in-from-left-2 duration-300">
+                                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                            <div className="space-y-6">
+                                                <ColorPickerRow label="Library Background" color={themeConfig.libBg || '#1e1e1e'} onChange={(hex) => setThemeConfig({ ...themeConfig, libBg: hex })} />
+                                                <ColorPickerRow label="Card Background" color={themeConfig.libCard || '#2f2f2f'} onChange={(hex) => setThemeConfig({ ...themeConfig, libCard: hex })} />
+                                                <ColorPickerRow label="Accent Color (Top/Filter)" color={themeConfig.libAccent || '#e9f1de'} onChange={(hex) => setThemeConfig({ ...themeConfig, libAccent: hex })} />
+                                            </div>
+                                            <div className="space-y-6">
+                                                <FontColorPickerRow label="Icon Color" color={themeConfig.libIcon || '#a5c096'} onChange={(hex) => setThemeConfig({ ...themeConfig, libIcon: hex })} />
+                                                <FontColorPickerRow label="Contrast Text color" color={themeConfig.libText || '#000000'} onChange={(hex) => setThemeConfig({ ...themeConfig, libText: hex })} />
+                                                
+                                                <div className="p-4 bg-zinc-900/50 border border-zinc-800 rounded-xl">
+                                                    <p className="text-xs text-zinc-500 italic">
+                                                        Note: Contrast text color is used for text overlapping the accent color (e.g., active filter labels).
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <button 
+                                            onClick={() => {
+                                                const defaultLibTheme = {
+                                                    ...themeConfig,
+                                                    libBg: '#1e1e1e',
+                                                    libCard: '#2f2f2f',
+                                                    libAccent: '#e9f1de',
+                                                    libIcon: '#a5c096',
+                                                    libText: '#000000'
+                                                };
+                                                setThemeConfig(defaultLibTheme);
+                                                setTheme(defaultLibTheme);
+                                                window.location.reload();
+                                            }} 
+                                            className="mt-8 px-6 py-2 bg-red-600/20 hover:bg-red-600 text-red-500 hover:text-white border border-red-500/20 rounded-lg transition-colors flex items-center gap-2 text-sm font-medium w-full lg:w-fit justify-center"
+                                        >
+                                            <RefreshCw size={16} />
+                                            Reset Resource Library Theme and Reload
                                         </button>
                                     </div>
                                 ) : (
@@ -2073,19 +2124,40 @@ const Settings = ({
                     )}
 
                     {activeTab === 'sharing' && (
-                        <div className="bg-surface border border-zinc-800 rounded-xl p-6">
-                            <h2 className="text-xl font-semibold mb-6 text-white">Sharing</h2>
-                            
-
-                            {/* Placeholder for now / Blank Section */}
-                            <div className="flex flex-col items-center justify-center py-20 text-zinc-500 bg-zinc-900/30 border border-zinc-800/80 rounded-2xl border-dashed">
-                                <div className="w-16 h-16 rounded-3xl bg-primary/10 flex items-center justify-center mb-6 ring-1 ring-primary/20">
-                                    <Share2 size={32} className="text-primary mb-0.5 opacity-80" />
+                        <div className="space-y-6">
+                            {/* Resource Library Section */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <div className="flex items-center justify-between mb-4">
+                                    <div className="flex items-center gap-3">
+                                        <div className="p-2 bg-blue-600/10 rounded-lg">
+                                            <LayoutTemplate className="text-blue-500" size={24} />
+                                        </div>
+                                        <h2 className="text-xl font-semibold text-white">Orbit Resource Library</h2>
+                                    </div>
+                                    <button 
+                                        className="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-full text-sm font-bold transition-all active:scale-[0.95] shadow-lg shadow-blue-500/20"
+                                        onClick={() => {}}
+                                    >
+                                        Publish
+                                    </button>
                                 </div>
-                                <h3 className="text-lg font-medium text-zinc-200 mb-1">Coming Soon</h3>
-                                <p className="max-w-[280px] text-center text-sm text-zinc-500 leading-relaxed">
-                                    Connect your account to share progress and stats with friends.
+                                <p className="text-zinc-400 text-sm max-w-2xl leading-relaxed">
+                                    Contribute to the global student community by publishing your notes, study plans, and custom templates. Your shared resources will appear in the public Resource Library for others to discover.
                                 </p>
+                            </div>
+
+                            {/* General Sharing Section */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <h2 className="text-xl font-semibold mb-6 text-white">Orbit Social</h2>
+                                <div className="flex flex-col items-center justify-center py-16 text-zinc-500 bg-zinc-900/30 border border-zinc-800/80 rounded-2xl border-dashed">
+                                    <div className="w-16 h-16 rounded-3xl bg-primary/10 flex items-center justify-center mb-6 ring-1 ring-primary/20">
+                                        <Share2 size={32} className="text-primary mb-0.5 opacity-80" />
+                                    </div>
+                                    <h3 className="text-lg font-medium text-zinc-200 mb-1">Coming Soon</h3>
+                                    <p className="max-w-[280px] text-center text-sm text-zinc-500 leading-relaxed">
+                                        Connect your account to share progress, track study streaks, and compete on the global leaderboard.
+                                    </p>
+                                </div>
                             </div>
                         </div>
                     )}

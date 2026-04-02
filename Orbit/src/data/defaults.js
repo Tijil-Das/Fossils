@@ -112,7 +112,12 @@ export const DEFAULT_ACCOUNT_CONFIG = {
         surface: 'rgba(83, 0, 138, 0.25)',
         navbarBg: 'rgba(138, 0, 0, 1)',
         fontColor: '#ffffff',
-        musicBarBg: 'rgba(9, 9, 9, 1)'
+        musicBarBg: 'rgba(9, 9, 9, 1)',
+        libBg: '#1e1e1e',
+        libCard: '#2f2f2f',
+        libAccent: '#e9f1de',
+        libIcon: '#a5c096',
+        libText: '#000000'
     },
     aiTheme: {
         topBar: "#000000",

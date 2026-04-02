@@ -23,6 +23,7 @@ const Syllabus = lazy(() => import('./components/Syllabus'));
 const Planner = lazy(() => import('./components/Planner'));
 const FocusTimer = lazy(() => import('./components/FocusTimer'));
 const Library = lazy(() => import('./components/Library'));
+const ResourceLibrary = lazy(() => import('./components/ResourceLibrary'));
 const PDFReader = lazy(() => import('./components/PDFReader'));
 const Analytics = lazy(() => import('./components/Analytics'));
 const Settings = lazy(() => import('./components/Settings'));
@@ -396,6 +397,7 @@ function MainAppContent() {
             {currentView === 'syllabus' && <Syllabus />}
             {currentView === 'planner' && <Planner />}
             {currentView === 'library' && <Library onOpenBook={handleOpenBook} />}
+            {currentView === 'resource-library' && <ResourceLibrary />}
             {currentView === 'notebook' && <Notebooks />}
             {/* Unwind Section Split into Game and Music */}
             {currentView === 'game' && <GameSection onNavigate={setCurrentView} />}
