@@ -1,6 +1,7 @@
 import React from 'react';
-import { LayoutTemplate } from 'lucide-react';
+import { LayoutTemplate, Cloud } from 'lucide-react';
 import { getTheme } from '../utils/store';
+import { connectGoogleDrive } from '../utils/driveAuth';
 
 export default function ResourceLibrary() {
     const theme = getTheme();
@@ -11,18 +12,21 @@ export default function ResourceLibrary() {
     return (
         <div className="flex flex-col h-full text-white" style={{ backgroundColor: libBg }}>
             {/* Header */}
-            <div className="h-14 border-b border-zinc-800 flex items-center justify-center font-semibold text-lg">
-                Resource Library
+            <div className="h-14 px-6 border-b border-zinc-800 flex items-center justify-between">
+                <div className="w-20" /> {/* Left Spacer */}
+                <span className="font-semibold text-lg">Resource Library</span>
+                {/* Publish row button has been moved to the action bar area previously, but let's replace this empty one too if it exists */}
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 max-w-6xl mx-auto w-full">
                 {/* Action Bar / Publish Row */}
                 <div className="flex items-center justify-end mb-8 pb-6 border-b border-zinc-800/50">
                     <button 
-                        className="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-full text-sm font-bold transition-all active:scale-[0.95] shadow-lg shadow-blue-500/20"
-                        onClick={() => {}}
+                        className="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-full text-sm font-bold transition-all active:scale-[0.95] shadow-lg shadow-blue-500/20 flex items-center gap-2"
+                        onClick={() => connectGoogleDrive()}
                     >
-                        Publish
+                        <Cloud size={16} />
+                        Connect & Publish
                     </button>
                 </div>
 

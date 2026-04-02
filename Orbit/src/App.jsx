@@ -196,6 +196,22 @@ function MainAppContent() {
   const [authStatus, setAuthStatus] = useState('idle'); // 'idle' | 'connecting' | 'fetching' | 'done'
   const realtimeChannelRef = useRef(null);
 
+  const [isConnectingDrive, setIsConnectingDrive] = useState(false);
+
+  // Global listener for Drive OAuth Spinner
+  useEffect(() => {
+    const handleStart = () => setIsConnectingDrive(true);
+    const handleFinish = () => setIsConnectingDrive(false);
+    
+    window.addEventListener('orbit-drive-auth-started', handleStart);
+    window.addEventListener('orbit-drive-auth-finished', handleFinish);
+    
+    return () => {
+      window.removeEventListener('orbit-drive-auth-started', handleStart);
+      window.removeEventListener('orbit-drive-auth-finished', handleFinish);
+    };
+  }, []);
+
   // 1. Session state tracker
   useEffect(() => {
     let mounted = true;
@@ -208,7 +224,7 @@ function MainAppContent() {
     });
 
     // Auth state watcher
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (mounted) {
         if (session) {
           setAuthSession(session);
@@ -371,6 +387,16 @@ function MainAppContent() {
             <MusicPlayer onClose={() => setShowFullPlayer(false)} />
           </Suspense>
         </div>
+      </div>
+    );
+  }
+
+  if (isConnectingDrive) {
+    return (
+      <div className="h-screen w-screen bg-black overflow-hidden flex flex-col items-center justify-center text-white" style={{ backgroundColor: theme.background }}>
+         <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4 shadow-lg shadow-blue-500/20"></div>
+         <h2 className="text-xl font-bold tracking-tight">Connecting Google Drive...</h2>
+         <p className="text-zinc-400 mt-2 text-sm">Securely storing your authorization.</p>
       </div>
     );
   }

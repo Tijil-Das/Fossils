@@ -20,10 +20,10 @@ import { supabase } from '../supabaseClient';import {
 } from '../utils/store';
 import { useUIStore } from '../utils/uiStore';
 import { useTransferStore } from '../store/transferStore';
-// DEV TOOLS - SAFELY REMOVABLE
 import { generateRandomTestData, clearTestData, getTestDataStats } from '../utils/testDataGenerator';
 import { MODEL_PRIORITY } from '../../public/Chatbot_Model_Priority';
 import PriorityOrderEditor from './PriorityOrderEditor';
+import { connectGoogleDrive } from '../utils/driveAuth';
 
 const Settings = ({ 
     authSession, setAuthSession, 
@@ -2135,10 +2135,11 @@ const Settings = ({
                                         <h2 className="text-xl font-semibold text-white">Orbit Resource Library</h2>
                                     </div>
                                     <button 
-                                        className="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-full text-sm font-bold transition-all active:scale-[0.95] shadow-lg shadow-blue-500/20"
-                                        onClick={() => {}}
+                                        className="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-full text-sm font-bold transition-all active:scale-[0.95] shadow-lg shadow-blue-500/20 flex items-center gap-2"
+                                        onClick={() => connectGoogleDrive()}
                                     >
-                                        Publish
+                                        <Cloud size={16} />
+                                        Connect & Publish
                                     </button>
                                 </div>
                                 <p className="text-zinc-400 text-sm max-w-2xl leading-relaxed">
@@ -3060,38 +3061,38 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                     )}
 
                     {/* Primary CTA */}
-                    <div className={`flex flex-row gap-3 ${isGoogleConnecting ? 'w-auto' : 'w-fit'}`}>
-                        <button
-                            onClick={handleConnect}
-                            disabled={isGoogleConnecting}
-                            className={`px-6 py-2.5 bg-black hover:bg-zinc-900 border border-zinc-700/50 text-white font-medium rounded-full flex items-center justify-center gap-2 transition-colors disabled:opacity-80 ${isGoogleConnecting ? 'cursor-default' : 'flex-none'}`}
-                        >
-                            {isGoogleConnecting ? (
-                                <>
+                    <div className={`flex flex-row gap-3 ${isGoogleConnecting ? 'w-full max-w-sm' : 'w-fit'}`}>
+                        {isGoogleConnecting ? (
+                            <div className="flex gap-2 w-full">
+                                <button
+                                    disabled
+                                    className="flex-1 px-6 py-2.5 bg-zinc-800 text-zinc-400 font-semibold rounded-full flex items-center justify-center gap-2 transition-colors cursor-default"
+                                >
                                     <RefreshCw className="animate-spin" size={18} />
-                                    Connecting to Google Drive
-                                </>
-                            ) : (
-                                <>
-                                    <img src="/Google_Drive.svg" alt="Google Drive" className="w-5 h-5 object-contain" />
-                                    Connect to Google Drive
-                                </>
-                            )}
-                        </button>
-                        {isGoogleConnecting && (
+                                    Connecting...
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        if(setIsGoogleConnecting) setIsGoogleConnecting(false);
+                                        if (window.electron && window.electron.invoke) {
+                                            window.electron.invoke('google-login-cancel').catch(() => { });
+                                        } else {
+                                            window.require('electron').ipcRenderer.invoke('google-login-cancel').catch(() => { });
+                                        }
+                                    }}
+                                    className="px-6 py-2.5 bg-red-600/10 hover:bg-red-600/20 text-red-500 text-sm font-semibold rounded-full flex items-center justify-center gap-2 transition-colors"
+                                >
+                                    <X size={16} />
+                                    Cancel
+                                </button>
+                            </div>
+                        ) : (
                             <button
-                                onClick={() => {
-                                    if(setIsGoogleConnecting) setIsGoogleConnecting(false);
-                                    if (window.electron && window.electron.invoke) {
-                                        window.electron.invoke('google-login-cancel').catch(() => { });
-                                    } else {
-                                        window.require('electron').ipcRenderer.invoke('google-login-cancel').catch(() => { });
-                                    }
-                                }}
-                                className="px-6 py-2.5 bg-red-600 hover:bg-red-500 text-white font-medium rounded-lg flex items-center justify-center gap-2 transition-colors"
+                                onClick={handleConnect}
+                                className="px-6 py-2.5 bg-black hover:bg-zinc-900 border border-zinc-700/50 text-white font-medium rounded-full flex items-center justify-center gap-2 transition-colors flex-none"
                             >
-                                <X size={16} />
-                                Cancel
+                                <img src="/Google_Drive.svg" alt="Google Drive" className="w-5 h-5 object-contain" />
+                                Connect to Google Drive
                             </button>
                         )}
                     </div>

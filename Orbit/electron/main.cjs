@@ -770,6 +770,82 @@ app.whenReady().then(async () => {
       stopAuthServer();
     });
 
+    // Handle Google Drive OAuth in the System Browser
+    ipcMain.handle('google-drive-system-auth', async (event, userEmail) => {
+        return new Promise((resolve, reject) => {
+            let serverPort;
+            
+            const tempServer = http.createServer((req, res) => {
+                const reqUrl = req.url;
+                if (!reqUrl) return;
+                
+                // Safely get port, if null (server closing), ignore request
+                const address = tempServer.address();
+                const port = address ? address.port : serverPort;
+                if (!port) return;
+                
+                const dynamicRedirectUri = `http://127.0.0.1:${port}`;
+                const parsedUrl = new URL(reqUrl, dynamicRedirectUri);
+                const code = parsedUrl.searchParams.get('code');
+                const error = parsedUrl.searchParams.get('error');
+
+                if (code || error) {
+                    res.writeHead(200, { 'Content-Type': 'text/html' });
+                    res.end(`
+                        <html>
+                          <body style="background:#111;color:#fff;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;">
+                            <h2>Authentication ${code ? 'Complete' : 'Failed'}</h2>
+                            <p>You can close this tab and return to Orbit.</p>
+                            <script>setTimeout(() => window.close(), 1000);</script>
+                          </body>
+                        </html>
+                    `);
+                    
+                    try {
+                        tempServer.close();
+                    } catch(e) {}
+                    
+                    if (code) {
+                        resolve({ code, redirectUri: dynamicRedirectUri });
+                    } else {
+                        reject(new Error(error || 'Authentication denied'));
+                    }
+                } else {
+                    // Ignore favicon.ico or other rogue requests
+                    res.writeHead(404);
+                    res.end();
+                }
+            });
+
+            tempServer.listen(0, '127.0.0.1', () => {
+                serverPort = tempServer.address().port;
+                const dynamicRedirectUri = `http://127.0.0.1:${serverPort}`;
+                
+                // Hardcoded Client ID for Orbit Google Drive Integration
+                const clientId = '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com';
+
+                const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?` + 
+                    `client_id=${clientId}&` +
+                    `redirect_uri=${encodeURIComponent(dynamicRedirectUri)}&` +
+                    `response_type=code&` +
+                    `scope=${encodeURIComponent('https://www.googleapis.com/auth/drive.file')}&` +
+                    `access_type=offline&` +
+                    `prompt=consent` + 
+                    (userEmail ? `&login_hint=${encodeURIComponent(userEmail)}` : '');
+
+                shell.openExternal(authUrl);
+            });
+            
+            // Timeout after 2 minutes
+            setTimeout(() => {
+                try {
+                    tempServer.close();
+                    reject(new Error("Timeout waiting for Google Auth"));
+                } catch(e) {}
+            }, 120000);
+        });
+    });
+
     // Enforce 'Orbit' capitalization for AppData folder
     const appData = app.getPath('appData');
     if (appData.includes('\\roaming') || appData.includes('\\Roaming')) {
