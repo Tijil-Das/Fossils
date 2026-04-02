@@ -195,57 +195,63 @@ function MainAppContent() {
   const [authStatus, setAuthStatus] = useState('idle'); // 'idle' | 'connecting' | 'fetching' | 'done'
   const realtimeChannelRef = useRef(null);
 
-  // 1. Initial Cold Start - Session Restoration
+  // 1. Session state tracker
   useEffect(() => {
     let mounted = true;
-    async function restoreSession() {
-      setAuthStatus('idle');
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return;
-
-      if (mounted) {
+    
+    // Initial fetch to prevent UI delay
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (mounted && session) {
         setAuthSession(session);
-        setAuthStatus('fetching');
       }
+    });
 
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', session.user.id)
-        .single();
-
-      if (mounted) {
-        setAuthProfile(profile || null);
-        setAuthStatus('done');
-      }
-    }
-    restoreSession();
-    return () => { mounted = false; };
-  }, []);
-
-  // 2. Active Session & Realtime Profile Watcher
-  useEffect(() => {
     // Auth state watcher
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session) {
-        setAuthSession(session);
-      } else {
-        setAuthSession(null);
-        setAuthProfile(null);
-        setAuthStatus('idle');
-        if (realtimeChannelRef.current) {
-          supabase.removeChannel(realtimeChannelRef.current);
-          realtimeChannelRef.current = null;
+      if (mounted) {
+        if (session) {
+          setAuthSession(session);
+        } else {
+          setAuthSession(null);
+          setAuthProfile(null);
+          setAuthStatus('idle');
         }
       }
     });
 
-    // Profile Realtime Sync
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  // 2. Profile fetcher and Realtime watcher
+  useEffect(() => {
+    let isSubscribed = true;
+
     if (authSession?.user?.id) {
+      setAuthStatus('fetching');
+
+      // Fetch profile ONLY ONCE per auth session id
+      const fetchProfile = async () => {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', authSession.user.id)
+          .single();
+        
+        if (isSubscribed) {
+          setAuthProfile(profile || null);
+          setAuthStatus('done');
+        }
+      };
+      fetchProfile();
+
+      // Setup realtime subscription
       if (realtimeChannelRef.current) {
         supabase.removeChannel(realtimeChannelRef.current);
       }
-
+      
       const channel = supabase
         .channel('profile-changes')
         .on('postgres_changes', {
@@ -262,7 +268,7 @@ function MainAppContent() {
     }
 
     return () => {
-      subscription.unsubscribe();
+      isSubscribed = false;
       if (realtimeChannelRef.current) {
         supabase.removeChannel(realtimeChannelRef.current);
         realtimeChannelRef.current = null;

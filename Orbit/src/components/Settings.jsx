@@ -152,12 +152,20 @@ const Settings = ({
             }
 
             try {
+                let newSession = null;
                 if (accessToken && refreshToken) {
-                    await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+                    const { data } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+                    newSession = data?.session;
                 } else if (code) {
-                    await supabase.auth.exchangeCodeForSession(code);
+                    const { data } = await supabase.auth.exchangeCodeForSession(code);
+                    newSession = data?.session;
                 }
-                setAuthStatus('done');
+                
+                if (newSession) {
+                    setAuthSession(newSession);
+                }
+                // Removed explicit setAuthStatus('done') here. 
+                // App.jsx will automatically detect authSession, set 'fetching', load the profile, and then set 'done'.
             } catch (err) {
                 console.error("Error setting session:", err);
                 setAuthStatus('idle');
@@ -1106,16 +1114,23 @@ const Settings = ({
                                                         </div>
                                                     ) : (
                                                         <>
-                                                            <p className="text-white font-medium">{authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member'}</p>
-                                                            <button 
-                                                                onClick={() => {
-                                                                    setEditedOrbitName(authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member');
-                                                                    setIsEditingOrbitName(true);
-                                                                }} 
-                                                                className="text-zinc-500 hover:text-white transition-colors p-1"
-                                                            >
-                                                                <Edit2 size={14} />
-                                                            </button>
+                                                            <p className="text-white font-medium">
+                                                                {authStatus !== 'done' 
+                                                                    ? 'Loading...' 
+                                                                    : (authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member')
+                                                                }
+                                                            </p>
+                                                            {authStatus === 'done' && (
+                                                                <button 
+                                                                    onClick={() => {
+                                                                        setEditedOrbitName(authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member');
+                                                                        setIsEditingOrbitName(true);
+                                                                    }} 
+                                                                    className="text-zinc-500 hover:text-white transition-colors p-1"
+                                                                >
+                                                                    <Edit2 size={14} />
+                                                                </button>
+                                                            )}
                                                         </>
                                                     )}
                                                 </div>
