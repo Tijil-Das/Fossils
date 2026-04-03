@@ -6,6 +6,8 @@ const { shell, app } = require('electron');
 const Store = require('electron-store');
 const fs = require('fs');
 
+const { getEnv } = require('./env.cjs');
+
 // One oAuth2Client per account (keyed by accountName)
 const _clients = {};
 let _getAccount = () => 'Account 1';
@@ -38,19 +40,20 @@ function _migrateLegacyTokens() {
     } catch { }
 }
 
-let CLIENT_ID = '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com'; // Hardcoded New ID
-let CLIENT_SECRET = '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'; // Hardcoded New Secret
+const env = getEnv();
+let CLIENT_ID = env.GOOGLE_DRIVE_CLIENT_ID || '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com'; // Hardcoded Fallback
+let CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET || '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'; // Hardcoded Fallback
 const REDIRECT_URI = 'http://localhost:10001';
 
-// Load from public/Client_ID.json if available
+// Load from public/Client_ID.json as second fallback
 try {
     const configPath = path.join(__dirname, '../public/Client_ID.json');
-    if (fs.existsSync(configPath)) {
+    if (fs.existsSync(configPath) && (!env.GOOGLE_DRIVE_CLIENT_ID || !env.GOOGLE_DRIVE_CLIENT_SECRET)) {
         const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
         if (config.installed) {
             CLIENT_ID = config.installed.client_id || CLIENT_ID;
             CLIENT_SECRET = config.installed.client_secret || CLIENT_SECRET;
-            console.log('[GoogleAuth] Loaded credentials from Client_ID.json');
+            console.log('[GoogleAuth] Loaded credentials from Client_ID.json (Credentials.env was missing some)');
         }
     }
 } catch (e) {

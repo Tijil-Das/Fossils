@@ -10,17 +10,17 @@ const { URL } = require('url');
 let authServer = null;
 
 function startAuthServer(mainWindow) {
-  return new Promise((resolve) => {
-    authServer = http.createServer((req, res) => {
-      const url = new URL(req.url, 'http://localhost:54321');
-      const code = url.searchParams.get('code');
-      const accessToken = url.searchParams.get('access_token');
+    return new Promise((resolve) => {
+        authServer = http.createServer((req, res) => {
+            const url = new URL(req.url, 'http://localhost:54321');
+            const code = url.searchParams.get('code');
+            const accessToken = url.searchParams.get('access_token');
 
-      if (code || accessToken) {
-        // Send the full query string to the renderer
-        mainWindow.webContents.send('auth-callback', url.searchParams.toString());
-        res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end(`
+            if (code || accessToken) {
+                // Send the full query string to the renderer
+                mainWindow.webContents.send('auth-callback', url.searchParams.toString());
+                res.writeHead(200, { 'Content-Type': 'text/html' });
+                res.end(`
           <html>
             <body style="background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
               <div style="text-align:center;">
@@ -30,11 +30,11 @@ function startAuthServer(mainWindow) {
             </body>
           </html>
         `);
-        stopAuthServer();
-      } else {
-        // Hash fragment case — extract it client-side and POST it back
-        res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end(`
+                stopAuthServer();
+            } else {
+                // Hash fragment case — extract it client-side and POST it back
+                res.writeHead(200, { 'Content-Type': 'text/html' });
+                res.end(`
           <html>
             <body>
               <script>
@@ -49,20 +49,20 @@ function startAuthServer(mainWindow) {
             </body>
           </html>
         `);
-      }
-    });
+            }
+        });
 
-    authServer.listen(54321, 'localhost', () => {
-      resolve(null);
+        authServer.listen(54321, 'localhost', () => {
+            resolve(null);
+        });
     });
-  });
 }
 
 function stopAuthServer() {
-  if (authServer) {
-    authServer.close();
-    authServer = null;
-  }
+    if (authServer) {
+        authServer.close();
+        authServer = null;
+    }
 }
 
 const fs = require('fs');
@@ -76,6 +76,23 @@ const keyManager = require('./keyManager.cjs');
 const googleAuth = require('./googleAuth.cjs');
 const dbModule = require('./db.cjs');
 const accPwd = require('./accountPassword.cjs');
+
+// ============================================
+// SUPABASE CLIENT (Main Process)
+// Using Admin client (service_role) to bypass RLS for resource publishing.
+// ============================================
+const { createClient: createSupabaseClient } = require('@supabase/supabase-js');
+const { getEnv } = require('./env.cjs');
+
+const env = getEnv();
+const SUPABASE_URL = env.SUPABASE_URL || 'https://wqpkigvdbxuzpjthnkyv.supabase.co';
+const SUPABASE_ANON_KEY = env.SUPABASE_ANON_KEY;
+const SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
+
+const supabaseMain = createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const supabaseAdmin = SUPABASE_SERVICE_ROLE_KEY 
+    ? createSupabaseClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) 
+    : supabaseMain; // Fallback to main if service role is missing (will fail RLS but won't crash)
 
 
 const isDev = process.env.NODE_ENV === 'development';
@@ -157,7 +174,7 @@ async function executeAccountAction(type, accountName, newName = null, options =
                         for (const item of filesAndDirs) {
                             const itemPath = path.join(targetDir, item);
                             let shouldDelete = true;
-                            
+
                             // Check exclusions based on options. By default options are true (meaning delete/reset).
                             if (item === 'google-auth.json' && options.googleAccount === false) shouldDelete = false;
                             else if ((item === 'notebooks.json' || item === 'notes' || item === 'annotations') && options.notebooks === false) shouldDelete = false;
@@ -170,7 +187,7 @@ async function executeAccountAction(type, accountName, newName = null, options =
                             else if ((item === 'chat_sessions.json' || item === 'chatSessions' || item === 'chat.json' || item === 'chat_history.db' || item === 'chats.db' || item === 'chat_db.sqlite') && options.chatsWithAi === false) shouldDelete = false;
                             // history.json has mixed config, the frontend handles the keys inside it, so we don't delete the file completely if either is false.
                             else if (item === 'history.json' && (options.analyticsAndRefill === false || options.syllabusAndSessions === false)) shouldDelete = false;
-                            
+
                             if (shouldDelete) {
                                 fs.rmSync(itemPath, { recursive: true, force: true });
                             }
@@ -763,27 +780,27 @@ ipcMain.on('broadcast-note-updated', (event, data) => {
 
 app.whenReady().then(async () => {
     ipcMain.handle('auth:start-server', async () => {
-      await startAuthServer(mainWindow);
+        await startAuthServer(mainWindow);
     });
 
     ipcMain.handle('auth:stop-server', () => {
-      stopAuthServer();
+        stopAuthServer();
     });
 
     // Handle Google Drive OAuth in the System Browser
     ipcMain.handle('google-drive-system-auth', async (event, userEmail) => {
         return new Promise((resolve, reject) => {
             let serverPort;
-            
-            const tempServer = http.createServer((req, res) => {
+
+            const tempServer = http.createServer(async (req, res) => {
                 const reqUrl = req.url;
                 if (!reqUrl) return;
-                
+
                 // Safely get port, if null (server closing), ignore request
                 const address = tempServer.address();
                 const port = address ? address.port : serverPort;
                 if (!port) return;
-                
+
                 const dynamicRedirectUri = `http://127.0.0.1:${port}`;
                 const parsedUrl = new URL(reqUrl, dynamicRedirectUri);
                 const code = parsedUrl.searchParams.get('code');
@@ -800,13 +817,27 @@ app.whenReady().then(async () => {
                           </body>
                         </html>
                     `);
-                    
+
                     try {
                         tempServer.close();
-                    } catch(e) {}
-                    
+                    } catch (e) { }
+
                     if (code) {
-                        resolve({ code, redirectUri: dynamicRedirectUri });
+                        try {
+                            const axios = require('axios');
+                            const tokenResponse = await axios.post("https://oauth2.googleapis.com/token", new URLSearchParams({
+                                client_id: '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com',
+                                client_secret: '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',
+                                code: code,
+                                grant_type: 'authorization_code',
+                                redirect_uri: dynamicRedirectUri
+                            }).toString(), {
+                                headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+                            });
+                            resolve({ success: true, tokenData: tokenResponse.data });
+                        } catch (err) {
+                            reject(new Error("Failed to exchange token: " + (err.response?.data?.error_description || err.message)));
+                        }
                     } else {
                         reject(new Error(error || 'Authentication denied'));
                     }
@@ -820,28 +851,28 @@ app.whenReady().then(async () => {
             tempServer.listen(0, '127.0.0.1', () => {
                 serverPort = tempServer.address().port;
                 const dynamicRedirectUri = `http://127.0.0.1:${serverPort}`;
-                
+
                 // Hardcoded Client ID for Orbit Google Drive Integration
                 const clientId = '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com';
 
-                const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?` + 
+                const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?` +
                     `client_id=${clientId}&` +
                     `redirect_uri=${encodeURIComponent(dynamicRedirectUri)}&` +
                     `response_type=code&` +
                     `scope=${encodeURIComponent('https://www.googleapis.com/auth/drive.file')}&` +
                     `access_type=offline&` +
-                    `prompt=consent` + 
+                    `prompt=consent` +
                     (userEmail ? `&login_hint=${encodeURIComponent(userEmail)}` : '');
 
                 shell.openExternal(authUrl);
             });
-            
+
             // Timeout after 2 minutes
             setTimeout(() => {
                 try {
                     tempServer.close();
                     reject(new Error("Timeout waiting for Google Auth"));
-                } catch(e) {}
+                } catch (e) { }
             }, 120000);
         });
     });
@@ -1562,12 +1593,12 @@ ipcMain.handle('agent-execute-note-command', async (event, { code }) => {
         if (noteWindowsByNoteId.size === 0) {
             return { success: false, error: "No Advanced Note window is currently open." };
         }
-        
+
         // Grab the first active Note Window (assuming the user is looking at it)
         const targetWin = Array.from(noteWindowsByNoteId.values())[0];
-        
+
         if (!targetWin || targetWin.isDestroyed()) {
-             return { success: false, error: "Note window is destroyed." };
+            return { success: false, error: "Note window is destroyed." };
         }
 
         const wrappedCode = `
@@ -1585,9 +1616,9 @@ ipcMain.handle('agent-execute-note-command', async (event, { code }) => {
         `;
 
         const executionResult = await targetWin.webContents.executeJavaScript(wrappedCode, true);
-        
+
         if (executionResult && executionResult.success === false) {
-             return { success: false, error: executionResult.error };
+            return { success: false, error: executionResult.error };
         }
         return { success: true, result: executionResult?.result };
     } catch (e) {
@@ -3188,7 +3219,7 @@ ipcMain.handle('restore-backup', async (event, { fileId }) => {
                     const existing = await keytar.getPassword('OrbitPassword', `password::${acc}`);
                     if (!existing) {
                         // Only restore if account doesn't already have a password
-                        try { await keytar.deletePassword('OrbitPassword', `password::${acc}`); } catch (e) {}
+                        try { await keytar.deletePassword('OrbitPassword', `password::${acc}`); } catch (e) { }
                         await keytar.setPassword('OrbitPassword', `password::${acc}`, hash);
                         console.log('[Restore] Restored password hash for account:', acc);
                     } else {
@@ -3452,6 +3483,45 @@ ipcMain.handle('show-notification', (event, { title, body }) => {
     return false;
 });
 
+// --- THUMBNAIL UPLOAD (Cloudinary via Main Process) ---
+
+ipcMain.handle('upload-thumbnail', async (event, { filePath }) => {
+    try {
+        const { uploadThumbnail } = require('./cloudinary.cjs');
+        const result = await uploadThumbnail(filePath);
+        return { success: true, ...result };
+    } catch (error) {
+        console.error('[Thumbnail] Upload failed:', error.message);
+        return { success: false, error: error.message };
+    }
+});
+
+ipcMain.handle('delete-thumbnail', async (event, { thumbnailUrl }) => {
+    try {
+        const { deleteThumbnail } = require('./cloudinary.cjs');
+        await deleteThumbnail(thumbnailUrl);
+        return { success: true };
+    } catch (error) {
+        console.error('[Thumbnail] Delete failed:', error.message);
+        return { success: false, error: error.message };
+    }
+});
+
+// Read a local file as a base64 data URL (for thumbnail preview in renderer)
+ipcMain.handle('read-file-as-base64', async (event, { filePath }) => {
+    try {
+        const buf = await fs.promises.readFile(filePath);
+        const ext = path.extname(filePath).toLowerCase().replace('.', '');
+        const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
+            : ext === 'png' ? 'image/png'
+                : ext === 'webp' ? 'image/webp'
+                    : 'application/octet-stream';
+        return { success: true, dataUrl: `data:${mime};base64,${buf.toString('base64')}` };
+    } catch (error) {
+        return { success: false, error: error.message };
+    }
+});
+
 // --- PUBLISHING RESOURCES ---
 ipcMain.handle('dialog:openFile', async () => {
     const result = await dialog.showOpenDialog({
@@ -3462,36 +3532,190 @@ ipcMain.handle('dialog:openFile', async () => {
     return result.filePaths[0];
 });
 
-ipcMain.handle('publish-resource-file', async (event, { filePath, title, uuid }) => {
-    try {
-        const { getDriveClient, getPublishFolderId, resumableUploadToDrive } = require('./drive.cjs');
-        const drive = await getDriveClient();
-        const publishFolderId = await getPublishFolderId(drive);
+ipcMain.handle('dialog:openImageFile', async () => {
+    const result = await dialog.showOpenDialog({
+        properties: ['openFile'],
+        title: 'Select Thumbnail Image',
+        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
+    });
+    if (result.canceled) return null;
+    return result.filePaths[0];
+});
 
-        const session = {
-            zipPath: filePath,
-            customFileName: uuid, // This sets the file name in Drive to the Supabase ID
-            targetFolderId: publishFolderId
-        };
 
-        const fileId = await resumableUploadToDrive(session, null, null);
+// ============================================
+// UNIFIED PUBLISH HANDLER
+// ============================================
+ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, title, description, category, tags, publisherTokens, publisherId, accessToken }) => {
+    const { randomUUID } = require('crypto');
+    const { uploadThumbnail, deleteThumbnail } = require('./cloudinary.cjs');
+    const { google } = require('googleapis');
+    const axios = require('axios');
+    const fs = require('fs');
+    const path = require('path');
+    const { getOrCreateFolder } = require('./drive.cjs');
 
-        // Optionally, apply properties to the file in Google Drive after upload
-        // E.g., tagging it with the orbit UUID
-        await drive.files.update({
-            fileId: fileId,
-            requestBody: {
-                appProperties: {
-                    orbitId: uuid
-                }
-            }
-        });
+    const env = getEnv();
+    const OAUTH_CLIENT_ID = env.GOOGLE_DRIVE_CLIENT_ID || '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com';
+    const OAUTH_CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET || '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';
+    const MAX_RETRIES = 3;
 
-        return { success: true, fileId };
-    } catch (error) {
-        console.error('[PublishResource] Upload failed:', error);
-        return { success: false, error: error.message };
+    // --- Validate credentials ---
+    if (!publisherTokens?.access_token) {
+        return { success: false, error: 'No publisher credentials. Please reconnect Google Drive in Publish settings.' };
     }
+
+    // --- Refresh access token once (shared across all retry attempts) ---
+    let { access_token, refresh_token, token_expiry } = publisherTokens;
+    const isExpired = !token_expiry || new Date(token_expiry) < new Date(Date.now() + 60000);
+    if (isExpired && refresh_token) {
+        console.log('[Publish] Access token expired, refreshing...');
+        try {
+            const refreshResponse = await axios.post(
+                'https://oauth2.googleapis.com/token',
+                new URLSearchParams({
+                    client_id: OAUTH_CLIENT_ID,
+                    client_secret: OAUTH_CLIENT_SECRET,
+                    grant_type: 'refresh_token',
+                    refresh_token
+                }).toString(),
+                { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+            );
+            access_token = refreshResponse.data.access_token;
+            if (!access_token) throw new Error('Token refresh returned no access_token.');
+        } catch (err) {
+            return { success: false, error: 'Failed to refresh access token. Please reconnect Google Drive.' };
+        }
+    }
+
+    // --- Build Drive client once (re-used across retry attempts) ---
+    const oAuth = new google.auth.OAuth2(OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET);
+    oAuth.setCredentials({ access_token, refresh_token });
+    const drive = google.drive({ version: 'v3', auth: oAuth });
+
+    // --- Resolve publish folder once ---
+    let publishFolderId;
+    try {
+        const orbitFolderId = await getOrCreateFolder(drive, 'Orbit', 'root');
+        publishFolderId = await getOrCreateFolder(drive, 'Published Resources', orbitFolderId);
+    } catch (err) {
+        return { success: false, error: 'Failed to resolve Google Drive folder: ' + err.message };
+    }
+
+    // --- Progress helpers ---
+    // total = 5 when thumbnail is present, 4 when it is not.
+    const total = thumbnailPath ? 5 : 4;
+
+    // Map logical roles to step numbers based on whether thumbnail is included
+    const STEPS = thumbnailPath
+        ? { prepare: 1, thumbUpload: 2, driveUpload: 3, dbInsert: 4, done: 5 }
+        : { prepare: 1, driveUpload: 2, dbInsert: 3, done: 4 };
+
+    const progress = (step, message, status) => {
+        try {
+            if (event.sender && !event.sender.isDestroyed()) {
+                event.sender.send('publish-progress', { step, total, message, status });
+            }
+        } catch (_) { /* renderer may have closed */ }
+    };
+
+    // --- Retry loop (handles UUID collisions) ---
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        const uuid = randomUUID();
+        let uploadedThumbnailCdnUrl = null;
+        let uploadedDriveFileId = null;
+
+        try {
+            // ── Step: Prepare ────────────────────────────────────────────────
+            progress(STEPS.prepare, 'Preparing your resource…', 'active');
+            // Preparation is synchronous; mark done before first async call
+            progress(STEPS.prepare, 'Preparing your resource…', 'done');
+
+            // ── Step: Thumbnail (conditional) ────────────────────────────────
+            let thumbnailCdnUrl = null;
+            if (thumbnailPath) {
+                progress(STEPS.thumbUpload, 'Uploading thumbnail…', 'active');
+                console.log(`[Publish] Uploading thumbnail (attempt ${attempt + 1}) id=${uuid}`);
+                const thumbResult = await uploadThumbnail(thumbnailPath, uuid);
+                thumbnailCdnUrl = thumbResult.cdnUrl;
+                uploadedThumbnailCdnUrl = thumbnailCdnUrl;
+                progress(STEPS.thumbUpload, 'Thumbnail uploaded ✓', 'done');
+            }
+
+            // ── Step: Google Drive ───────────────────────────────────────────
+            progress(STEPS.driveUpload, 'Uploading file to Google Drive…', 'active');
+            const extension = path.extname(filePath);
+            const driveFileName = extension ? `${uuid}${extension}` : uuid;
+            console.log(`[Publish] Uploading to Drive: ${driveFileName}`);
+
+            const uploadResponse = await drive.files.create({
+                requestBody: {
+                    name: driveFileName,
+                    parents: [publishFolderId],
+                    appProperties: { orbitId: uuid }
+                },
+                media: { body: fs.createReadStream(filePath) },
+                fields: 'id',
+                uploadType: 'multipart'
+            });
+
+            const driveFileId = uploadResponse.data.id;
+            uploadedDriveFileId = driveFileId;
+            const driveUrl = `https://drive.google.com/file/d/${driveFileId}/view`;
+            console.log(`[Publish] Drive upload complete. File ID: ${driveFileId}`);
+            progress(STEPS.driveUpload, 'File uploaded to Google Drive ✓', 'done');
+
+            // ── Step: Supabase INSERT ────────────────────────────────────────
+            progress(STEPS.dbInsert, 'Registering resource…', 'active');
+
+            const { error: insertError } = await supabaseAdmin
+                .from('resources')
+                .insert({
+                    id: uuid,
+                    publisher_id: publisherId,
+                    title: title.trim(),
+                    description: description?.trim() || null,
+                    drive_url: driveUrl,
+                    thumbnail_url: thumbnailCdnUrl,
+                    category: category,
+                    tags: tags || []
+                });
+
+            if (insertError) {
+                // 23505 = unique_violation (duplicate primary key)
+                if (insertError.code === '23505' && attempt < MAX_RETRIES) {
+                    console.log(`[Publish] UUID collision on attempt ${attempt + 1}, regenerating...`);
+                    if (uploadedThumbnailCdnUrl) await deleteThumbnail(uploadedThumbnailCdnUrl).catch(() => { });
+                    await drive.files.delete({ fileId: uploadedDriveFileId }).catch(() => { });
+                    continue; // next iteration with a fresh UUID
+                }
+                throw new Error(`Database insert failed: ${insertError.message}`);
+            }
+
+            // ── Step: Done ───────────────────────────────────────────────────
+            console.log(`[Publish] Resource published successfully. ID: ${uuid}`);
+            progress(STEPS.done, 'Resource published successfully!', 'done');
+            return { success: true };
+
+        } catch (err) {
+            // Non-collision error (or retries exhausted) — clean up and signal the renderer
+            console.error('[Publish] Error on attempt', attempt + 1, ':', err.message);
+            if (uploadedThumbnailCdnUrl) await deleteThumbnail(uploadedThumbnailCdnUrl).catch(() => { });
+            if (uploadedDriveFileId) await drive.files.delete({ fileId: uploadedDriveFileId }).catch(() => { });
+
+            // Attach error to whichever step was last active
+            const errorStep = uploadedDriveFileId
+                ? STEPS.dbInsert
+                : (thumbnailPath && !uploadedThumbnailCdnUrl ? STEPS.thumbUpload : STEPS.driveUpload);
+            progress(errorStep, err.message, 'error');
+
+            return { success: false, error: err.message };
+        }
+    }
+
+    const msg = 'Publish failed: max UUID collision retries exceeded.';
+    progress(STEPS.dbInsert, msg, 'error');
+    return { success: false, error: msg };
 });
 
 // End of file cleanup

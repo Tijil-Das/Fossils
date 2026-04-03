@@ -20,26 +20,35 @@ export async function connectGoogleDrive() {
     // Trigger the global UI spinner in App.jsx
     window.dispatchEvent(new CustomEvent('orbit-drive-auth-started'));
 
-    // 2. Instruct Electron Main Process to handle System Browser OAuth
+    // 2. Instruct Electron Main Process to handle System Browser OAuth and Token Exchange
     const { ipcRenderer } = window.require('electron');
-    const { code, redirectUri } = await ipcRenderer.invoke('google-drive-system-auth', userEmail);
+    const result = await ipcRenderer.invoke('google-drive-system-auth', userEmail);
 
-    if (!code) throw new Error("No authorization code received.");
-
-    // 3. Send securely received code to Edge Function for Token Exchange & Store
-    const { data, error: edgeError } = await supabase.functions.invoke('store-drive-tokens', {
-      body: {
-        code,
-        redirect_uri: redirectUri
-      }
-    });
-
-    if (edgeError) {
-      throw new Error(edgeError.message || "Failed to connect to backend service.");
+    if (!result || !result.success || !result.tokenData) {
+      throw new Error("Failed to secure authorization tokens locally.");
     }
 
-    if (data && data.success === false) {
-      throw new Error(data.error || "Failed to secure authorization tokens.");
+    const { access_token, refresh_token, expires_in } = result.tokenData;
+
+    const expiresAt = new Date();
+    expiresAt.setSeconds(expiresAt.getSeconds() + (expires_in || 3600));
+
+    // 3. Upsert tokens directly into Supabase
+    const { error: upsertError } = await supabase
+      .from('publisher_tokens')
+      .upsert(
+        {
+          user_id: session.user.id,
+          drive_access_token: access_token,
+          ...(refresh_token ? { drive_refresh_token: refresh_token } : {}),
+          token_expiry: expiresAt.toISOString(),
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: 'user_id' }
+      );
+
+    if (upsertError) {
+      throw new Error("Database Error: " + upsertError.message);
     }
 
     alert('Successfully connected Google Drive!');

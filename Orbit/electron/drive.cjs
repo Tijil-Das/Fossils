@@ -30,19 +30,36 @@ async function getOrCreateFolder(drive, name, parentId = 'root') {
     const creationPromise = (async () => {
         try {
             console.log(`Searching for existing folder: ${name} in ${parentId}`);
-            const query = parentId === 'root' 
-                ? `mimeType='application/vnd.google-apps.folder' and name='${name}' and trashed=false`
-                : `mimeType='application/vnd.google-apps.folder' and name='${name}' and '${parentId}' in parents and trashed=false`;
+            const query = `mimeType='application/vnd.google-apps.folder' and name='${name}' and '${parentId}' in parents and trashed=false`;
             
+            const targetColor = name === 'Orbit' ? '#ff7537' : 
+                                name === 'Published Resources' ? '#7bd148' : 
+                                name === 'Backup' ? '#f83a22' : null;
+
             const res = await drive.files.list({
                 q: query,
-                fields: 'files(id, name, webViewLink, modifiedTime)',
+                fields: 'files(id, name, webViewLink, modifiedTime, folderColorRgb)',
                 orderBy: 'modifiedTime desc',
             });
 
             if (res.data.files.length > 0) {
                 const folder = res.data.files[0];
                 console.log(`Found existing folder ${name}: ${folder.webViewLink}`);
+                
+                // Colorize the existing folder if it isn't already the correct color
+                if (targetColor && (!folder.folderColorRgb || folder.folderColorRgb.toLowerCase() !== targetColor.toLowerCase())) {
+                    try {
+                        await drive.files.update({
+                            fileId: folder.id,
+                            requestBody: { folderColorRgb: targetColor },
+                            fields: 'id'
+                        });
+                        console.log(`[Drive] Updated color for existing folder '${name}' to ${targetColor}`);
+                    } catch (e) {
+                        console.error(`[Drive] Failed to update folder color for '${name}':`, e.message);
+                    }
+                }
+
                 folderCache.set(cacheKey, folder.id);
                 return folder.id;
             }
@@ -51,13 +68,16 @@ async function getOrCreateFolder(drive, name, parentId = 'root') {
             const fileMetadata = {
                 name: name,
                 mimeType: 'application/vnd.google-apps.folder',
+                parents: [parentId]
             };
-            if (parentId !== 'root') {
-                fileMetadata.parents = [parentId];
+
+            if (targetColor) {
+                fileMetadata.folderColorRgb = targetColor;
             }
+
             const folder = await drive.files.create({
-                resource: fileMetadata,
-                fields: 'id, webViewLink',
+                requestBody: fileMetadata,
+                fields: 'id, webViewLink, folderColorRgb',
             });
 
             console.log(`Created new folder ${name}: ${folder.data.webViewLink}`);
@@ -555,5 +575,6 @@ module.exports = {
     getOrbitFolderId, // Retained for backwards compatibility if any
     getBackupFolderId,
     getPublishFolderId,
-    getDriveClient
+    getDriveClient,
+    getOrCreateFolder
 };

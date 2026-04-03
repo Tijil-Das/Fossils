@@ -28,7 +28,7 @@ serve(async (req) => {
       },
       body: new URLSearchParams({
         client_id: Deno.env.get('GOOGLE_CLIENT_ID') || '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com',
-        client_secret: Deno.env.get('GOOGLE_CLIENT_SECRET') || '',
+        client_secret: Deno.env.get('GOOGLE_CLIENT_SECRET') || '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',
         code: code,
         grant_type: 'authorization_code',
         redirect_uri: redirect_uri
@@ -87,13 +87,14 @@ serve(async (req) => {
 
     return new Response(
       JSON.stringify({ success: true }),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
     )
 
   } catch (error) {
+    console.error('[StoreTokens] Error:', error.message);
     return new Response(
-      JSON.stringify({ error: error.message }),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
+      JSON.stringify({ success: false, error: error.message }),
+      { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
     )
   }
 })
