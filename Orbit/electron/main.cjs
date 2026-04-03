@@ -3740,16 +3740,16 @@ ipcMain.handle('log-resource-event', async (event, { resourceId, eventType }) =>
 // ============================================
 // RESOURCE LIBRARY FEED
 // ============================================
-ipcMain.handle('get-home-feed', async (event, { offset }) => {
+ipcMain.handle('get-home-feed', async (event, { offset, userId }) => {
     try {
-        const { data: { user } } = await supabaseMain.auth.getUser();
-        if (!user) return { success: false, error: 'Unauthorized' };
+        if (!userId) return { success: false, error: 'Unauthorized: Missing User ID' };
 
         const { data: resources, error } = await supabaseAdmin.rpc('get_home_feed', {
-            p_user_id: user.id,
+            p_user_id: userId,
             p_limit: 20,
             p_offset: offset
         });
+        console.log('[Main] Home Feed Data:', resources);
         
         if (error) throw new Error(error.message);
         return { success: true, resources };

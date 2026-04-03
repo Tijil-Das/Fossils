@@ -12,23 +12,31 @@ const memoryImageCache = new Map();
 // =============================================================
 const CF_BASE         = 'https://orbit-thumbnails.orbit-software-lab.workers.dev/';
 const CLOUDINARY_BASE = 'https://res.cloudinary.com/dapsqerov/image/upload/';
-const IMAGEKIT_BASE   = 'https://ik.imagekit.io/orbit/';
-const STATICALLY_BASE = 'https://cdn.statically.io/img/res.cloudinary.com/dapsqerov/image/upload/';
+const IMAGEKIT_BASE   = 'https://ik.imagekit.io/xsp13lxb7/';
 
 /**
- * Given a Cloudflare Workers thumbnail URL (primary), returns all four CDN
- * URLs in priority order: Cloudflare → ImageKit → Statically → Cloudinary.
- * UUID-based sharding is preserved — the Cloudflare URL is already shard-assigned.
+ * Given a thumbnail URL and the resource UUID, returns three CDN
+ * URLs in priority order based on UUID-sharding.
  */
-function buildCdnChain(cfUrl) {
-    if (!cfUrl) return [];
-    const assetPath = cfUrl.replace(CF_BASE, ''); // e.g. "orbit-thumbnails/uuid.webp"
-    return [
-        cfUrl,
-        `${IMAGEKIT_BASE}${assetPath}`,
-        `${STATICALLY_BASE}${assetPath}`,
-        `${CLOUDINARY_BASE}${assetPath}`,
+function buildCdnChain(cfUrl, uuid) {
+    if (!cfUrl || !uuid) return [];
+    
+    // Get the raw asset path, stripping CF_BASE and any 'orbit-thumbnails/' prefix
+    const assetPath = cfUrl.replace(CF_BASE, '').replace(/^orbit-thumbnails\//, '');
+    
+    const cdns = [
+        `${CF_BASE}${assetPath}`, // Cloudflare
+        `${IMAGEKIT_BASE}${assetPath}`, // ImageKit
+        `${CLOUDINARY_BASE}${assetPath}`, // Cloudinary
     ];
+
+    const shardValue = parseInt(uuid[0], 16);
+    let startIndex = 0;
+    if (shardValue >= 6 && shardValue <= 10) startIndex = 1;
+    else if (shardValue >= 11 && shardValue <= 15) startIndex = 2;
+
+    // Rotate so the sharded primary is first, followed by the rest in fixed order
+    return [...cdns.slice(startIndex), ...cdns.slice(0, startIndex)];
 }
 
 /**
@@ -83,7 +91,7 @@ function ThumbnailImage({ cfUrl, alt, uuid }) {
             }
 
             // 3. Fallback to CDN Chain
-            const chain = buildCdnChain(cfUrl);
+            const chain = buildCdnChain(cfUrl, uuid);
             const primaryUrl = chain[0];
             const fallbackUrls = chain.slice(1);
             
@@ -152,7 +160,14 @@ export default function ResourceLibrary() {
         const fetchResources = async () => {
             setLoading(true);
             try {
-                const res = await window.electron.invoke('get-home-feed', { offset });
+                const { data: { user } } = await supabase.auth.getUser();
+                if (!user) return; // Prevent fetch if no user is found
+
+                const res = await window.electron.invoke('get-home-feed', { 
+                    offset, 
+                    userId: user.id 
+                });
+                console.log('[ResourceLibrary] get-home-feed result:', res);
                 if (res.success && res.resources) {
                     setResources(prev => {
                         // Prevent duplicates from React strict mode
