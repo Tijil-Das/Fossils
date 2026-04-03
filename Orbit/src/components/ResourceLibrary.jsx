@@ -3,6 +3,7 @@ import { LayoutTemplate, Loader2 } from 'lucide-react';
 import { getTheme } from '../utils/store';
 import PublishButton from './PublishButton';
 import { supabase } from '../supabaseClient';
+import { getDriveUrl } from '../utils/driveUtils';
 
 const viewedThisSession = new Set();
 const memoryImageCache = new Map();
@@ -275,7 +276,10 @@ export default function ResourceLibrary() {
                                     ) : (
                                         <div className="w-full h-full flex items-center justify-center text-zinc-700 bg-zinc-900">No Image</div>
                                     )}
-                                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                    <div 
+                                        onClick={() => window.open(getDriveUrl(res.drive_id), '_blank')}
+                                        className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
+                                    >
                                         <span className="text-white text-sm font-medium">View Resource</span>
                                     </div>
                                 </div>

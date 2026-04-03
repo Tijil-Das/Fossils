@@ -3661,7 +3661,6 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
 
             const driveFileId = uploadResponse.data.id;
             uploadedDriveFileId = driveFileId;
-            const driveUrl = `https://drive.google.com/file/d/${driveFileId}/view`;
             console.log(`[Publish] Drive upload complete. File ID: ${driveFileId}`);
             progress(STEPS.driveUpload, 'File uploaded to Google Drive ✓', 'done');
 
@@ -3675,7 +3674,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     publisher_id: publisherId,
                     title: title.trim(),
                     description: description?.trim() || null,
-                    drive_url: driveUrl,
+                    drive_id: driveFileId,
                     thumbnail_url: thumbnailCdnUrl,
                     category: category,
                     tags: tags || []
