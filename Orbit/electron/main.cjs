@@ -3718,6 +3718,84 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     return { success: false, error: msg };
 });
 
+// ============================================
+// RESOURCE LIBRARY EVENTS
+// ============================================
+ipcMain.handle('log-resource-event', async (event, { resourceId, eventType }) => {
+    try {
+        const { data: { user } } = await supabaseMain.auth.getUser();
+        if (!user) return { success: false, error: 'Unauthorized' };
+
+        const { error } = await supabaseAdmin
+            .from('resource_events')
+            .insert({ user_id: user.id, resource_id: resourceId, event_type: eventType });
+        if (error) throw new Error(error.message);
+        return { success: true };
+    } catch (err) {
+        console.error('[Resource Event]', err);
+        return { success: false, error: err.message };
+    }
+});
+
+// ============================================
+// RESOURCE LIBRARY FEED
+// ============================================
+ipcMain.handle('get-home-feed', async (event, { offset }) => {
+    try {
+        const { data: { user } } = await supabaseMain.auth.getUser();
+        if (!user) return { success: false, error: 'Unauthorized' };
+
+        const { data: resources, error } = await supabaseAdmin.rpc('get_home_feed', {
+            p_user_id: user.id,
+            p_limit: 20,
+            p_offset: offset
+        });
+        
+        if (error) throw new Error(error.message);
+        return { success: true, resources };
+    } catch (err) {
+        console.error('[Get Home Feed]', err);
+        return { success: false, error: err.message };
+    }
+});
+
+// ============================================
+// RESOURCE THUMBNAIL CACHE
+// ============================================
+ipcMain.handle('get-cached-thumbnail', async (event, { uuid }) => {
+    try {
+        const cacheDir = path.join(app.getPath('userData'), 'thumbnail-cache');
+        const filePath = path.join(cacheDir, `${uuid}.webp`);
+        if (fs.existsSync(filePath)) {
+            const buffer = fs.readFileSync(filePath);
+            const base64 = buffer.toString('base64');
+            return { found: true, dataUrl: `data:image/webp;base64,${base64}` };
+        }
+        return { found: false };
+    } catch (err) {
+        console.error('[Thumbnail Cache] Read error:', err);
+        return { found: false };
+    }
+});
+
+ipcMain.handle('save-thumbnail-to-cache', async (event, { uuid, base64 }) => {
+    try {
+        const cacheDir = path.join(app.getPath('userData'), 'thumbnail-cache');
+        if (!fs.existsSync(cacheDir)) {
+            fs.mkdirSync(cacheDir, { recursive: true });
+        }
+        const filePath = path.join(cacheDir, `${uuid}.webp`);
+        // The base64 string might contain the data URL prefix (e.g. data:image/webp;base64,)
+        // But the user said: passing "raw base64 string of the image". So we write directly.
+        const buffer = Buffer.from(base64, 'base64');
+        fs.writeFileSync(filePath, buffer);
+        return { success: true };
+    } catch (err) {
+        console.error('[Thumbnail Cache] Write error:', err);
+        return { success: false, error: err.message };
+    }
+});
+
 // End of file cleanup
 app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
