@@ -3452,6 +3452,48 @@ ipcMain.handle('show-notification', (event, { title, body }) => {
     return false;
 });
 
+// --- PUBLISHING RESOURCES ---
+ipcMain.handle('dialog:openFile', async () => {
+    const result = await dialog.showOpenDialog({
+        properties: ['openFile'],
+        title: 'Select File to Publish'
+    });
+    if (result.canceled) return null;
+    return result.filePaths[0];
+});
+
+ipcMain.handle('publish-resource-file', async (event, { filePath, title, uuid }) => {
+    try {
+        const { getDriveClient, getPublishFolderId, resumableUploadToDrive } = require('./drive.cjs');
+        const drive = await getDriveClient();
+        const publishFolderId = await getPublishFolderId(drive);
+
+        const session = {
+            zipPath: filePath,
+            customFileName: uuid, // This sets the file name in Drive to the Supabase ID
+            targetFolderId: publishFolderId
+        };
+
+        const fileId = await resumableUploadToDrive(session, null, null);
+
+        // Optionally, apply properties to the file in Google Drive after upload
+        // E.g., tagging it with the orbit UUID
+        await drive.files.update({
+            fileId: fileId,
+            requestBody: {
+                appProperties: {
+                    orbitId: uuid
+                }
+            }
+        });
+
+        return { success: true, fileId };
+    } catch (error) {
+        console.error('[PublishResource] Upload failed:', error);
+        return { success: false, error: error.message };
+    }
+});
+
 // End of file cleanup
 app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2, Brain, Settings2, LayoutTemplate } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
+import PublishButton from './PublishButton';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
 import { supabase } from '../supabaseClient';import {
     getUserProfile, setUserProfile as saveUserProfile,
@@ -243,7 +244,10 @@ const Settings = ({
     const [availableModelsList, setAvailableModelsList] = useState([]);
     const [customModelPriority, setCustomModelPriorityState] = useState(() => getCustomModelPriority());
     const [isPriorityEditorOpen, setIsPriorityEditorOpen] = useState(false);
-    
+
+    // --- Publish Resource States ---
+    const [imgVersion] = useState(() => Date.now());
+
     const prioritizedModels = useMemo(() => resolveModelPriorities(availableModelsList, customModelPriority), [availableModelsList, customModelPriority]);
 
     useEffect(() => {
@@ -429,7 +433,6 @@ const Settings = ({
     const [resetConfirmText, setResetConfirmText] = useState('');
     const [isResetting, setIsResetting] = useState(false);
     const resetInputRef = useRef(null);
-    const [imgVersion] = useState(() => Date.now());
 
     // Password gate state
     const [pwdModal, setPwdModal] = useState(null); // { purpose, accountName, onVerify, label }
@@ -2134,13 +2137,7 @@ const Settings = ({
                                         </div>
                                         <h2 className="text-xl font-semibold text-white">Orbit Resource Library</h2>
                                     </div>
-                                    <button 
-                                        className="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-full text-sm font-bold transition-all active:scale-[0.95] shadow-lg shadow-blue-500/20 flex items-center gap-2"
-                                        onClick={() => connectGoogleDrive()}
-                                    >
-                                        <Cloud size={16} />
-                                        Connect & Publish
-                                    </button>
+                                    <PublishButton />
                                 </div>
                                 <p className="text-zinc-400 text-sm max-w-2xl leading-relaxed">
                                     Contribute to the global student community by publishing your notes, study plans, and custom templates. Your shared resources will appear in the public Resource Library for others to discover.
@@ -2162,6 +2159,9 @@ const Settings = ({
                             </div>
                         </div>
                     )}
+
+                    {/* Publish Form Modal */}
+
 
                     {activeTab === 'devtools' && (
                         <div className="space-y-6">

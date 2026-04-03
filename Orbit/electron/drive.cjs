@@ -7,127 +7,105 @@ const Store = require('electron-store');
 
 const store = new Store({ name: 'google-auth' });
 const MANIFEST_FILENAME = 'Backup_Details.json';
-const FOLDER_NAME = 'Orbit Backup';
+const CHUNK_SIZE = 8 * 1024 * 1024; // 8MB chunks
+const FOLDER_NAMES = {
+    ROOT: 'Orbit',
+    BACKUP: 'Backup',
+    PUBLISHED: 'Published Resources'
+};
 
-// Chunk size for resumable upload (5MB - Google's minimum for resumable)
-const CHUNK_SIZE = 5 * 1024 * 1024;
+const folderCache = new Map();
+const folderLocks = new Map();
 
-async function getDriveClient() {
-    const auth = getOAuthClient();
-    return google.drive({ version: 'v3', auth });
-}
+async function getOrCreateFolder(drive, name, parentId = 'root') {
+    const cacheKey = `${parentId}_${name}`;
 
-let folderCreationPromise = null;
-let cachedFolderId = null;
-
-// Helper: Find or Create 'Orbit Backup' Folder (Persistent & Robust)
-// Uses a mutex-like pattern to prevent duplicate folder creation
-async function getOrbitFolderId(drive) {
-    // Fast path: return cached ID immediately
-    if (cachedFolderId) {
-        return cachedFolderId;
+    if (folderCache.has(cacheKey)) {
+        return folderCache.get(cacheKey);
+    }
+    if (folderLocks.has(cacheKey)) {
+        return folderLocks.get(cacheKey);
     }
 
-    // If another call is already in progress, wait for it
-    if (folderCreationPromise) {
-        return folderCreationPromise;
-    }
-
-    // Create a new promise that will be shared by all concurrent callers
-    folderCreationPromise = (async () => {
+    const creationPromise = (async () => {
         try {
-            // Double-check cache after acquiring lock (another call might have finished)
-            if (cachedFolderId) {
-                return cachedFolderId;
-            }
-
-            const storedId = store.get('orbitFolderId');
-
-            if (storedId) {
-                try {
-                    console.log(`Verifying persistent Orbit Folder ID: ${storedId}`);
-                    const res = await drive.files.get({
-                        fileId: storedId,
-                        fields: 'id, name, trashed, webViewLink'
-                    });
-
-                    if (!res.data.trashed) {
-                        console.log(`Persistent Orbit Backup Folder is valid: ${res.data.webViewLink}`);
-                        cachedFolderId = storedId;
-                        return storedId;
-                    } else {
-                        console.log("Persistent Orbit Folder is trashed. Removing from store.");
-                        store.delete('orbitFolderId');
-                    }
-                } catch (e) {
-                    console.log("Persistent Orbit Folder is invalid/inaccessible (404). Removing from store.");
-                    store.delete('orbitFolderId');
-                }
-            }
-
-            console.log("Searching for existing Orbit Backup folder...");
+            console.log(`Searching for existing folder: ${name} in ${parentId}`);
+            const query = parentId === 'root' 
+                ? `mimeType='application/vnd.google-apps.folder' and name='${name}' and trashed=false`
+                : `mimeType='application/vnd.google-apps.folder' and name='${name}' and '${parentId}' in parents and trashed=false`;
+            
             const res = await drive.files.list({
-                q: `mimeType='application/vnd.google-apps.folder' and name='${FOLDER_NAME}' and trashed=false`,
+                q: query,
                 fields: 'files(id, name, webViewLink, modifiedTime)',
                 orderBy: 'modifiedTime desc',
             });
 
             if (res.data.files.length > 0) {
                 const folder = res.data.files[0];
-                console.log(`Found existing Orbit Backup Folder (Newest): ${folder.webViewLink}`);
-                cachedFolderId = folder.id;
-                store.set('orbitFolderId', folder.id);
+                console.log(`Found existing folder ${name}: ${folder.webViewLink}`);
+                folderCache.set(cacheKey, folder.id);
                 return folder.id;
             }
 
-            console.log("Creating new Orbit Backup folder...");
+            console.log(`Creating new folder: ${name} in ${parentId}`);
             const fileMetadata = {
-                name: FOLDER_NAME,
+                name: name,
                 mimeType: 'application/vnd.google-apps.folder',
             };
+            if (parentId !== 'root') {
+                fileMetadata.parents = [parentId];
+            }
             const folder = await drive.files.create({
                 resource: fileMetadata,
                 fields: 'id, webViewLink',
             });
 
-            console.log(`Created Orbit Backup Folder: ${folder.data.webViewLink}`);
-            cachedFolderId = folder.data.id;
-            store.set('orbitFolderId', folder.data.id);
+            console.log(`Created new folder ${name}: ${folder.data.webViewLink}`);
+            folderCache.set(cacheKey, folder.data.id);
             return folder.data.id;
-
-        } catch (error) {
-            console.error('Error getting/creating Orbit Backup folder:', error);
-            // Clear the promise on error so next call can retry
-            folderCreationPromise = null;
-            throw error;
+        } finally {
+            folderLocks.delete(cacheKey);
         }
     })();
 
-    // Wait for result, then clear the promise lock (success case)
-    try {
-        const result = await folderCreationPromise;
-        // Only clear after success - cachedFolderId is now set, so fast path will be used
-        folderCreationPromise = null;
-        return result;
-    } catch (e) {
-        // Promise already cleared in catch block above
-        throw e;
-    }
+    folderLocks.set(cacheKey, creationPromise);
+    return creationPromise;
+}
+
+// Helpers for specific folders
+async function getOrbitFolderId(drive) {
+    // Retained for backward compat in legacy functions or rename
+    return getOrCreateFolder(drive, FOLDER_NAMES.ROOT, 'root');
+}
+
+async function getBackupFolderId(drive) {
+    const orbitId = await getOrCreateFolder(drive, FOLDER_NAMES.ROOT, 'root');
+    return getOrCreateFolder(drive, FOLDER_NAMES.BACKUP, orbitId);
+}
+
+async function getPublishFolderId(drive) {
+    const orbitId = await getOrCreateFolder(drive, FOLDER_NAMES.ROOT, 'root');
+    return getOrCreateFolder(drive, FOLDER_NAMES.PUBLISHED, orbitId);
 }
 
 // ============================================
 // TRUE RESUMABLE UPLOAD (Google Drive Protocol)
 // ============================================
 
+async function getDriveClient() {
+    const auth = getOAuthClient();
+    return google.drive({ version: 'v3', auth });
+}
+
 /**
  * Initiate a resumable upload session
  * @returns {Promise<{sessionUri: string, folderId: string}>}
  */
-async function initiateResumableUpload(fileName, fileSize) {
+async function initiateResumableUpload(fileName, fileSize, targetFolderId = null) {
     const auth = getOAuthClient();
     const accessToken = (await auth.getAccessToken()).token;
     const drive = await getDriveClient();
-    const folderId = await getOrbitFolderId(drive);
+    const folderId = targetFolderId || await getBackupFolderId(drive);
 
     const response = await axios.post(
         'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable',
@@ -139,7 +117,6 @@ async function initiateResumableUpload(fileName, fileSize) {
             headers: {
                 'Authorization': `Bearer ${accessToken}`,
                 'Content-Type': 'application/json; charset=UTF-8',
-                'X-Upload-Content-Type': 'application/zip',
                 'X-Upload-Content-Length': fileSize.toString()
             }
         }
@@ -237,7 +214,7 @@ async function uploadChunk(sessionUri, filePath, startByte, totalSize, abortSign
  */
 async function resumableUploadToDrive(session, onProgress, abortSignal) {
     const filePath = session.zipPath;
-    const fileName = path.basename(filePath);
+    const fileName = session.customFileName || path.basename(filePath);
 
     // Bug fix: Use async stat instead of blocking statSync
     const fileStat = await fs.promises.stat(filePath);
@@ -248,7 +225,7 @@ async function resumableUploadToDrive(session, onProgress, abortSignal) {
 
     // Initialize session if needed
     if (!sessionUri) {
-        const initResult = await initiateResumableUpload(fileName, totalSize);
+        const initResult = await initiateResumableUpload(fileName, totalSize, session.targetFolderId);
         sessionUri = initResult.sessionUri;
         // Immediately report to persist the new sessionUri
         if (onProgress) onProgress(0, totalSize, sessionUri);
@@ -575,6 +552,8 @@ module.exports = {
     getManifest,
     saveManifest,
     deleteFromDrive,
-    getOrbitFolderId,
+    getOrbitFolderId, // Retained for backwards compatibility if any
+    getBackupFolderId,
+    getPublishFolderId,
     getDriveClient
 };
