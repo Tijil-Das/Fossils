@@ -20,4 +20,4 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-public/Cloudinary_Credentials.env
+public/Credentials.env
