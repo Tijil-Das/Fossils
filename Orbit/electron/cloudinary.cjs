@@ -85,22 +85,31 @@ async function uploadThumbnail(filePath, publicId = null) {
         uploadStream.end(webpBuffer);
     });
 
-    // 5. Swap base URL for Cloudflare CDN
-    const rawUrl = uploadResult.secure_url;
-    const cdnUrl = rawUrl.replace(CLOUDINARY_UPLOAD_BASE, CLOUDFLARE_CDN_BASE);
+    // 5. Derive the relative asset path (what gets stored in the database)
+    //    Cloudinary returns secure_url like:
+    //      https://res.cloudinary.com/dapsqerov/image/upload/v1775317084/orbit-thumbnails/uuid.webp
+    //    We strip the Cloudinary base to get:
+    //      v1775317084/orbit-thumbnails/uuid.webp
+    //    This path is CDN-agnostic — any CDN base can be prepended later.
+    const assetPath = uploadResult.secure_url.replace(CLOUDINARY_UPLOAD_BASE, '');
 
-    console.log(`[Cloudinary] Uploaded thumbnail: ${cdnUrl}`);
-    return { cdnUrl };
+    console.log(`[Cloudinary] Uploaded thumbnail. Asset path stored: ${assetPath}`);
+    return { cdnUrl: assetPath };
 }
 
 /**
  * Delete a thumbnail from Cloudinary by its thumbnail URL.
  * @param {string} thumbnailUrl - The CDN URL of the asset
  */
-async function deleteThumbnail(thumbnailUrl) {
-    if (!thumbnailUrl) return;
-    const publicId = thumbnailUrl
+async function deleteThumbnail(thumbnailPath) {
+    if (!thumbnailPath) return;
+    // thumbnailPath may be a relative path like "v1775317084/orbit-thumbnails/uuid.webp"
+    // or a legacy full Cloudflare URL. Normalise to a Cloudinary public_id.
+    let cleaned = thumbnailPath
         .replace('https://orbit-thumbnails.orbit-software-lab.workers.dev/', '')
+        .replace('https://res.cloudinary.com/dapsqerov/image/upload/', '');
+    // Strip leading version segment (e.g. "v1775317084/") — Cloudinary doesn't use it in public_id
+    const publicId = cleaned
         .replace(/^v\d+\//, '')
         .replace(/\.[^.]+$/, '');
     const { cloudName, apiKey, apiSecret } = getCredentials();

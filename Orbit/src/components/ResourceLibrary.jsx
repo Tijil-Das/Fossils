@@ -16,27 +16,37 @@ const CLOUDINARY_BASE = 'https://res.cloudinary.com/dapsqerov/image/upload/';
 const IMAGEKIT_BASE   = 'https://ik.imagekit.io/xsp13lxb7/';
 
 /**
- * Given a thumbnail URL and the resource UUID, returns three CDN
- * URLs in priority order based on UUID-sharding.
+ * Given the stored asset path (e.g. "v1775317084/orbit-thumbnails/uuid.webp")
+ * and the resource UUID, builds three full CDN URLs in priority order
+ * based on UUID sharding.
+ *
+ * Each CDN mounts the same asset at a different base:
+ *   - Cloudflare:  https://orbit-thumbnails.orbit-software-lab.workers.dev/{assetPath}
+ *   - ImageKit:    https://ik.imagekit.io/xsp13lxb7/{assetPath}
+ *   - Cloudinary:  https://res.cloudinary.com/dapsqerov/image/upload/{assetPath}
  */
-function buildCdnChain(cfUrl, uuid) {
-    if (!cfUrl || !uuid) return [];
-    
-    // Get the raw asset path, stripping CF_BASE and any 'orbit-thumbnails/' prefix
-    const assetPath = cfUrl.replace(CF_BASE, '').replace(/^orbit-thumbnails\//, '');
-    
+function buildCdnChain(thumbnailPath, uuid) {
+    if (!thumbnailPath || !uuid) return [];
+
+    // Normalise: strip any CDN prefix that may have been stored in older records
+    let assetPath = thumbnailPath
+        .replace(CF_BASE, '')
+        .replace(CLOUDINARY_BASE, '')
+        .replace(IMAGEKIT_BASE, '');
+
     const cdns = [
-        `${CF_BASE}${assetPath}`, // Cloudflare
-        `${IMAGEKIT_BASE}${assetPath}`, // ImageKit
+        `${CF_BASE}${assetPath}`,         // Cloudflare
+        `${IMAGEKIT_BASE}${assetPath}`,   // ImageKit
         `${CLOUDINARY_BASE}${assetPath}`, // Cloudinary
     ];
 
+    // Shard by first hex char of UUID for load distribution
     const shardValue = parseInt(uuid[0], 16);
     let startIndex = 0;
     if (shardValue >= 6 && shardValue <= 10) startIndex = 1;
     else if (shardValue >= 11 && shardValue <= 15) startIndex = 2;
 
-    // Rotate so the sharded primary is first, followed by the rest in fixed order
+    // Rotate so the sharded primary CDN is first
     return [...cdns.slice(startIndex), ...cdns.slice(0, startIndex)];
 }
 
@@ -62,13 +72,14 @@ async function fetchWithFallback(url, fallbackUrls) {
 /**
  * Renders a thumbnail with CDN fallback chain.
  * Manages the blob object URL lifecycle internally.
+ * @param {string} thumbnailPath - The raw asset path stored in the DB (CDN-agnostic)
  */
-function ThumbnailImage({ cfUrl, alt, uuid }) {
+function ThumbnailImage({ thumbnailPath, alt, uuid }) {
     const [src, setSrc] = useState(null);
     const objectUrlRef = useRef(null);
 
     useEffect(() => {
-        if (!cfUrl || !uuid) return;
+        if (!thumbnailPath || !uuid) return;
         let cancelled = false;
 
         // 1. Check Memory Cache
@@ -91,11 +102,11 @@ function ThumbnailImage({ cfUrl, alt, uuid }) {
                 console.error('[Disk Cache] Read error:', err);
             }
 
-            // 3. Fallback to CDN Chain
-            const chain = buildCdnChain(cfUrl, uuid);
+            // 3. Build CDN chain from the stored asset path and try each in order
+            const chain = buildCdnChain(thumbnailPath, uuid);
             const primaryUrl = chain[0];
             const fallbackUrls = chain.slice(1);
-            
+
             const objectUrl = await fetchWithFallback(primaryUrl, fallbackUrls);
             if (cancelled) {
                 if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -112,7 +123,7 @@ function ThumbnailImage({ cfUrl, alt, uuid }) {
             try {
                 const blobRes = await fetch(objectUrl);
                 const blob = await blobRes.blob();
-                
+
                 const reader = new FileReader();
                 reader.onloadend = () => {
                     const base64data = reader.result.split(',')[1];
@@ -132,7 +143,7 @@ function ThumbnailImage({ cfUrl, alt, uuid }) {
                 objectUrlRef.current = null;
             }
         };
-    }, [cfUrl, uuid]);
+    }, [thumbnailPath, uuid]);
 
     if (!src) return <div className="w-full h-full flex items-center justify-center text-zinc-700 bg-zinc-900">No Image</div>;
     return <img src={src} alt={alt} className="w-full h-full object-contain" />;
@@ -272,7 +283,7 @@ export default function ResourceLibrary() {
                             >
                                 <div className="w-[230px] h-[138px] bg-black rounded-lg overflow-hidden flex-shrink-0 cursor-pointer relative group">
                                     {res.thumbnail_url ? (
-                                        <ThumbnailImage cfUrl={res.thumbnail_url} alt={res.title} uuid={res.id} />
+                                        <ThumbnailImage thumbnailPath={res.thumbnail_url} alt={res.title} uuid={res.id} />
                                     ) : (
                                         <div className="w-full h-full flex items-center justify-center text-zinc-700 bg-zinc-900">No Image</div>
                                     )}
