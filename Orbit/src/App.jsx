@@ -251,13 +251,32 @@ function MainAppContent() {
 
       // Fetch profile ONLY ONCE per auth session id
       const fetchProfile = async () => {
-        const { data: profile } = await supabase
+        const { data: profile, error } = await supabase
           .from('profiles')
           .select('*')
           .eq('id', authSession.user.id)
           .single();
-        
-        if (isSubscribed) {
+
+        if (error && error.code === 'PGRST116') {
+          // PGRST116 means zero rows returned from .single()
+          // Automatically create a default profile for existing users
+          const newProfile = {
+            id: authSession.user.id,
+            full_name: authSession.user.user_metadata?.full_name || authSession.user.email?.split('@')[0] || 'Orbit User',
+            email: authSession.user.email
+          };
+
+          const { data: createdProfile } = await supabase
+            .from('profiles')
+            .upsert(newProfile)
+            .select()
+            .single();
+
+          if (isSubscribed) {
+            setAuthProfile(createdProfile || null);
+            setAuthStatus('done');
+          }
+        } else if (isSubscribed) {
           setAuthProfile(profile || null);
           setAuthStatus('done');
         }

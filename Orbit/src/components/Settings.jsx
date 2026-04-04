@@ -92,7 +92,11 @@ const Settings = ({
         try {
             const { error: profileError } = await supabase
                 .from('profiles')
-                .upsert({ id: userId, full_name: newName }, { onConflict: 'id' });
+                .upsert({ 
+                    id: userId, 
+                    full_name: newName,
+                    email: authSession.user.email // Ensure email is saved in database
+                }, { onConflict: 'id' });
             
             if (profileError) {
                 console.error('[Orbit Profiles Table Update Error]:', profileError.message);
@@ -1137,7 +1141,11 @@ const Settings = ({
                                                         </>
                                                     )}
                                                 </div>
-                                                {!isEditingOrbitName && <p className="text-zinc-400 text-sm mt-1">{authSession.user.email}</p>}
+                                                {!isEditingOrbitName && (
+                                                    <p className="text-zinc-400 text-sm mt-1">
+                                                        {authProfile?.email || authSession.user.email}
+                                                    </p>
+                                                )}
                                             </div>
                                         </div>
                                         <button 
