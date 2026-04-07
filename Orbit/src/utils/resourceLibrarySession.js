@@ -1,0 +1,41 @@
+import { supabase } from '../supabaseClient';
+
+// A singleton module to cache the deeply verified user ID
+// Specifically to be used by the Resource Library so we don't query 
+// the Supabase API multiple times on mount, or rely on stale local storage.
+
+let _cachedUserId = null;
+let _cachedUserEmail = null;
+
+/**
+ * Returns the verified user.id by calling supabase.auth.getUser(),
+ * which skips relying purely on local storage. Once authenticated,
+ * it caches the ID module-wide so it can be re-used safely by 
+ * child components and observers without redundant API hits.
+ */
+export async function getResolvedUserId() {
+  if (_cachedUserId) {
+    return _cachedUserId;
+  }
+
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error || !user) throw new Error('User not authenticated');
+
+  // If the account changed, bust the cache
+  if (_cachedUserEmail && _cachedUserEmail !== user.email) {
+    _cachedUserId = null;
+  }
+
+  _cachedUserId = user.id;
+  _cachedUserEmail = user.email;
+  
+  return _cachedUserId;
+}
+
+// Global auth listener to clean up cache on sign out or account swap
+supabase.auth.onAuthStateChange((event) => {
+  if (event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
+    _cachedUserId = null;
+    _cachedUserEmail = null;
+  }
+});

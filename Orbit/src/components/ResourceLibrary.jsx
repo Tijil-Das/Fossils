@@ -2,8 +2,13 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { LayoutTemplate, Loader2 } from 'lucide-react';
 import { getTheme } from '../utils/store';
 import PublishButton from './PublishButton';
-import { supabase } from '../supabaseClient';
+import { getResolvedUserId } from '../utils/resourceLibrarySession';
 import { getDriveUrl } from '../utils/driveUtils';
+import { startTracking, stopTracking, recordView, recordDownload } from '../utils/interestDelta';
+import { startSyncScheduler, stopSyncScheduler, flushSync } from '../utils/interestSyncScheduler';
+import { loadScoredFeed, searchScoredFeed } from '../utils/feedLoader';
+import { Search } from 'lucide-react';
+import ProfileDebugPanel from './ProfileDebugPanel';
 
 const viewedThisSession = new Set();
 const memoryImageCache = new Map();
@@ -162,6 +167,14 @@ export default function ResourceLibrary() {
     const [loading, setLoading] = useState(false);
     const [hasMore, setHasMore] = useState(true);
 
+    const resourcesRef = useRef(resources);
+    useEffect(() => {
+        resourcesRef.current = resources;
+    }, [resources]);
+
+    const [searchQuery, setSearchQuery] = useState('');
+    const searchTimeoutRef = useRef(null);
+
     const observerRef = useRef();
     const lastResourceElementRef = useCallback(node => {
         if (loading) return;
@@ -174,49 +187,85 @@ export default function ResourceLibrary() {
         if (node) observerRef.current.observe(node);
     }, [loading, hasMore]);
 
+    const fetchResources = useCallback(async () => {
+        const uid = await getResolvedUserId();
+        if (!uid) return resourcesRef.current;
+
+        const res = await window.electron.invoke('get-home-feed', { 
+            offset, 
+            userId: uid 
+        });
+        console.log('[ResourceLibrary] get-home-feed result:', res);
+        
+        if (res.success && res.resources) {
+            setHasMore(res.resources.length === 20);
+            
+            // Merge with existing
+            const existingIds = new Set(resourcesRef.current.map(r => r.id));
+            const newResources = res.resources.filter(r => !existingIds.has(r.id));
+            return [...resourcesRef.current, ...newResources];
+        }
+        
+        return resourcesRef.current;
+    }, [offset]);
+
     useEffect(() => {
-        const fetchResources = async () => {
+        const loadContent = async () => {
+            if (searchQuery) return; // Prevent initial loadScoredFeed overriding searchScoredFeed if query is present
             setLoading(true);
             try {
-                const { data: { user } } = await supabase.auth.getUser();
-                if (!user) return; // Prevent fetch if no user is found
-
-                const res = await window.electron.invoke('get-home-feed', { 
-                    offset, 
-                    userId: user.id 
-                });
-                console.log('[ResourceLibrary] get-home-feed result:', res);
-                if (res.success && res.resources) {
-                    setResources(prev => {
-                        // Prevent duplicates from React strict mode
-                        const existingIds = new Set(prev.map(r => r.id));
-                        const newResources = res.resources.filter(r => !existingIds.has(r.id));
-                        return [...prev, ...newResources];
-                    });
-                    setHasMore(res.resources.length === 20);
-                }
+                const scored = await loadScoredFeed(fetchResources);
+                setResources(scored);
             } catch (err) {
                 console.error(err);
             } finally {
                 setLoading(false);
             }
         };
-        fetchResources();
-    }, [offset]);
+        
+        loadContent();
+    }, [fetchResources, searchQuery]); // Note: In a real app we might decouple offset from search, but following constraints
+
+    const handleSearchChange = (e) => {
+        const query = e.target.value;
+        setSearchQuery(query);
+        
+        if (searchTimeoutRef.current) {
+            clearTimeout(searchTimeoutRef.current);
+        }
+        
+        searchTimeoutRef.current = setTimeout(async () => {
+            setLoading(true);
+            try {
+                const scored = await searchScoredFeed(fetchResources, query);
+                setResources(scored);
+            } catch (err) {
+                console.error(err);
+            } finally {
+                setLoading(false);
+            }
+        }, 300);
+    };
 
     useEffect(() => {
-        let authSession = null;
-        supabase.auth.getSession().then(({ data: { session } }) => {
-            authSession = session;
-        });
+        let resolvedUid = null;
+        getResolvedUserId().then(id => {
+            resolvedUid = id;
+        }).catch(console.error);
 
         const observer = new IntersectionObserver((entries) => {
             entries.forEach(entry => {
                 if (entry.isIntersecting) {
                     const resourceId = entry.target.dataset.resourceId;
-                    const userId = authSession?.user?.id;
+                    const userId = resolvedUid;
                     if (resourceId && userId && !viewedThisSession.has(resourceId)) {
                         viewedThisSession.add(resourceId);
+                        
+                        const resource = resourcesRef.current.find(r => r.id === resourceId);
+                        if (resource) {
+                            recordView(resource);
+                        }
+
                         window.electron.invoke('log-resource-event', {
                             userId,
                             resourceId,
@@ -252,6 +301,17 @@ export default function ResourceLibrary() {
         };
     }, []);
 
+    useEffect(() => {
+        startTracking();
+        startSyncScheduler();
+        
+        return () => {
+            flushSync();
+            stopSyncScheduler();
+            stopTracking();
+        };
+    }, []);
+
     // Theme Variables
     const libBg = theme.libBg || '#1e1e1e';
 
@@ -265,7 +325,17 @@ export default function ResourceLibrary() {
 
             <div className="flex-1 overflow-y-auto p-6 max-w-6xl mx-auto w-full">
                 {/* Action Bar / Publish Row */}
-                <div className="flex items-center justify-end mb-8 pb-6 border-b border-zinc-800/50">
+                <div className="flex items-center justify-between mb-8 pb-6 border-b border-zinc-800/50">
+                    <div className="relative">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" size={18} />
+                        <input 
+                            type="text" 
+                            placeholder="Search library..." 
+                            value={searchQuery}
+                            onChange={handleSearchChange}
+                            className="w-80 pl-10 pr-4 py-2 bg-zinc-900 border border-zinc-800 rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-zinc-700 transition-colors"
+                        />
+                    </div>
                     <PublishButton />
                 </div>
 
@@ -294,7 +364,10 @@ export default function ResourceLibrary() {
                                         <div className="w-full h-full flex items-center justify-center text-zinc-700 bg-zinc-900">No Image</div>
                                     )}
                                     <div 
-                                        onClick={() => window.open(getDriveUrl(res.drive_id), '_blank')}
+                                        onClick={() => {
+                                            window.open(getDriveUrl(res.drive_id), '_blank');
+                                            recordDownload(res);
+                                        }}
                                         className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
                                     >
                                         <span className="text-white text-sm font-medium">View Resource</span>
@@ -315,6 +388,7 @@ export default function ResourceLibrary() {
                     </div>
                 )}
             </div>
+            <ProfileDebugPanel />
         </div>
     );
 }

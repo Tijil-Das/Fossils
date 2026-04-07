@@ -3,10 +3,11 @@ import { supabase } from '../supabaseClient';
 // Drive Auth Utility
 
 /**
- * Initiates the Google Drive Incremental Authorization Flow using the System Browser
- * so that Google's security checks accept the OAuth request.
+ * Core logic for initiating Google Drive Incremental Authorization 
+ * and storing the tokens. Returns a boolean indicating success.
+ * Does NOT throw unhandled errors or show alerts (except on the caller side).
  */
-export async function connectGoogleDrive() {
+export async function connectGoogleDriveCore() {
   try {
     // 1. Ensure user is logged in natively
     const { data: { session }, error: sessionError } = await supabase.auth.getSession();
@@ -51,12 +52,26 @@ export async function connectGoogleDrive() {
       throw new Error("Database Error: " + upsertError.message);
     }
 
-    alert('Successfully connected Google Drive!');
+    return true;
 
   } catch (error) {
-    alert(error.message || "Failed to connect Google Drive.");
+    console.error('[driveAuth] Error:', error);
+    return false;
   } finally {
     // Hide the global UI spinner
     window.dispatchEvent(new CustomEvent('orbit-drive-auth-finished'));
+  }
+}
+
+/**
+ * Wrapper for backward compatibility or direct UI calls that 
+ * want an alert upon completion.
+ */
+export async function connectGoogleDrive() {
+  const success = await connectGoogleDriveCore();
+  if (success) {
+    alert('Successfully connected Google Drive!');
+  } else {
+    alert("Failed to connect Google Drive.");
   }
 }
