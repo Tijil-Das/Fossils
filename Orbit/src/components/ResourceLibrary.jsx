@@ -11,7 +11,7 @@ const memoryImageCache = new Map();
 // =============================================================
 // CDN CONSTANTS
 // =============================================================
-const CF_BASE         = 'https://orbit-thumbnails.orbit-software-lab.workers.dev/';
+const CF_BASE         = 'https://orbit-thumbnails.mttd01081992.workers.dev/';
 const CLOUDINARY_BASE = 'https://res.cloudinary.com/dapsqerov/image/upload/';
 const IMAGEKIT_BASE   = 'https://ik.imagekit.io/xsp13lxb7/';
 
@@ -21,7 +21,7 @@ const IMAGEKIT_BASE   = 'https://ik.imagekit.io/xsp13lxb7/';
  * based on UUID sharding.
  *
  * Each CDN mounts the same asset at a different base:
- *   - Cloudflare:  https://orbit-thumbnails.orbit-software-lab.workers.dev/{assetPath}
+ *   - Cloudflare:  https://orbit-thumbnails.mttd01081992.workers.dev/{assetPath}
  *   - ImageKit:    https://ik.imagekit.io/xsp13lxb7/{assetPath}
  *   - Cloudinary:  https://res.cloudinary.com/dapsqerov/image/upload/{assetPath}
  */
@@ -40,11 +40,17 @@ function buildCdnChain(thumbnailPath, uuid) {
         `${CLOUDINARY_BASE}${assetPath}`, // Cloudinary
     ];
 
-    // Shard by first hex char of UUID for load distribution
+    // Shard by first hex char of UUID (0-15) for weighted load distribution.
+    // Free-tier limits research (as of 2025):
+    //   Cloudflare Workers: 100,000 req/day → most generous, heaviest weight
+    //   ImageKit:           20 GB/month hard cap → medium weight
+    //   Cloudinary:         25 credits/month shared (bandwidth + storage + transforms) → lightest weight
+    //
+    // Target split: Cloudflare ~50% (0-7), ImageKit ~34% (8-12), Cloudinary ~16% (13-15)
     const shardValue = parseInt(uuid[0], 16);
-    let startIndex = 0;
-    if (shardValue >= 6 && shardValue <= 10) startIndex = 1;
-    else if (shardValue >= 11 && shardValue <= 15) startIndex = 2;
+    let startIndex = 0;            // Cloudflare primary  (hex 0-7,  8 values = 50%)
+    if (shardValue >= 8 && shardValue <= 12) startIndex = 1;  // ImageKit primary (5 values = ~31%)
+    else if (shardValue >= 13)               startIndex = 2;  // Cloudinary primary (3 values = ~19%)
 
     // Rotate so the sharded primary CDN is first
     return [...cdns.slice(startIndex), ...cdns.slice(0, startIndex)];

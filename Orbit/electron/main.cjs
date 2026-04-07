@@ -3487,7 +3487,7 @@ ipcMain.handle('show-notification', (event, { title, body }) => {
 
 ipcMain.handle('upload-thumbnail', async (event, { filePath }) => {
     try {
-        const { uploadThumbnail } = require('./cloudinary.cjs');
+        const { uploadThumbnail } = require('./thumbnailManager.cjs');
         const result = await uploadThumbnail(filePath);
         return { success: true, ...result };
     } catch (error) {
@@ -3498,7 +3498,7 @@ ipcMain.handle('upload-thumbnail', async (event, { filePath }) => {
 
 ipcMain.handle('delete-thumbnail', async (event, { thumbnailUrl }) => {
     try {
-        const { deleteThumbnail } = require('./cloudinary.cjs');
+        const { deleteThumbnail } = require('./thumbnailManager.cjs');
         await deleteThumbnail(thumbnailUrl);
         return { success: true };
     } catch (error) {
@@ -3548,7 +3548,7 @@ ipcMain.handle('dialog:openImageFile', async () => {
 // ============================================
 ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, title, description, category, tags, publisherTokens, publisherId, accessToken }) => {
     const { randomUUID } = require('crypto');
-    const { uploadThumbnail, deleteThumbnail } = require('./cloudinary.cjs');
+    const { uploadThumbnail, deleteThumbnail } = require('./thumbnailManager.cjs');
     const { google } = require('googleapis');
     const axios = require('axios');
     const fs = require('fs');
@@ -3608,7 +3608,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
 
     // Map logical roles to step numbers based on whether thumbnail is included
     const STEPS = thumbnailPath
-        ? { prepare: 1, thumbUpload: 2, driveUpload: 3, dbInsert: 4, done: 5 }
+        ? { prepare: 1, driveUpload: 2, dbInsert: 3, thumbUpload: 4, done: 5 }
         : { prepare: 1, driveUpload: 2, dbInsert: 3, done: 4 };
 
     const progress = (step, message, status) => {
@@ -3630,17 +3630,6 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             progress(STEPS.prepare, 'Preparing your resource…', 'active');
             // Preparation is synchronous; mark done before first async call
             progress(STEPS.prepare, 'Preparing your resource…', 'done');
-
-            // ── Step: Thumbnail (conditional) ────────────────────────────────
-            let thumbnailCdnUrl = null;
-            if (thumbnailPath) {
-                progress(STEPS.thumbUpload, 'Uploading thumbnail…', 'active');
-                console.log(`[Publish] Uploading thumbnail (attempt ${attempt + 1}) id=${uuid}`);
-                const thumbResult = await uploadThumbnail(thumbnailPath, uuid);
-                thumbnailCdnUrl = thumbResult.cdnUrl;
-                uploadedThumbnailCdnUrl = thumbnailCdnUrl;
-                progress(STEPS.thumbUpload, 'Thumbnail uploaded ✓', 'done');
-            }
 
             // ── Step: Google Drive ───────────────────────────────────────────
             progress(STEPS.driveUpload, 'Uploading file to Google Drive…', 'active');
@@ -3667,7 +3656,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             // ── Step: Supabase INSERT ────────────────────────────────────────
             progress(STEPS.dbInsert, 'Registering resource…', 'active');
 
-            const { error: insertError } = await supabaseAdmin
+            const { data: resourceData, error: insertError } = await supabaseAdmin
                 .from('resources')
                 .insert({
                     id: uuid,
@@ -3675,20 +3664,38 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     title: title.trim(),
                     description: description?.trim() || null,
                     drive_id: driveFileId,
-                    thumbnail_url: thumbnailCdnUrl,
                     category: category,
                     tags: tags || []
-                });
+                })
+                .select('thumbnail_index')
+                .single();
 
             if (insertError) {
                 // 23505 = unique_violation (duplicate primary key)
                 if (insertError.code === '23505' && attempt < MAX_RETRIES) {
                     console.log(`[Publish] UUID collision on attempt ${attempt + 1}, regenerating...`);
-                    if (uploadedThumbnailCdnUrl) await deleteThumbnail(uploadedThumbnailCdnUrl).catch(() => { });
                     await drive.files.delete({ fileId: uploadedDriveFileId }).catch(() => { });
                     continue; // next iteration with a fresh UUID
                 }
                 throw new Error(`Database insert failed: ${insertError.message}`);
+            }
+
+            const thumbnailIndex = resourceData.thumbnail_index;
+            progress(STEPS.dbInsert, 'Resource registered ✓', 'done');
+
+            // ── Step: Thumbnail (conditional) ────────────────────────────────
+            if (thumbnailPath) {
+                progress(STEPS.thumbUpload, 'Uploading thumbnail…', 'active');
+                console.log(`[Publish] Uploading thumbnail (attempt ${attempt + 1}) id=${thumbnailIndex}`);
+                
+                try {
+                    await uploadThumbnail(thumbnailPath, thumbnailIndex);
+                    progress(STEPS.thumbUpload, 'Thumbnail uploaded ✓', 'done');
+                } catch (thumbError) {
+                    console.error('[Publish] Thumbnail upload failed, rolling back...', thumbError);
+                    await supabaseAdmin.from('resources').delete().eq('id', uuid);
+                    throw new Error(`Thumbnail upload failed: ${thumbError.message}`);
+                }
             }
 
             // ── Step: Done ───────────────────────────────────────────────────
@@ -3699,13 +3706,13 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
         } catch (err) {
             // Non-collision error (or retries exhausted) — clean up and signal the renderer
             console.error('[Publish] Error on attempt', attempt + 1, ':', err.message);
-            if (uploadedThumbnailCdnUrl) await deleteThumbnail(uploadedThumbnailCdnUrl).catch(() => { });
             if (uploadedDriveFileId) await drive.files.delete({ fileId: uploadedDriveFileId }).catch(() => { });
 
-            // Attach error to whichever step was last active
-            const errorStep = uploadedDriveFileId
-                ? STEPS.dbInsert
-                : (thumbnailPath && !uploadedThumbnailCdnUrl ? STEPS.thumbUpload : STEPS.driveUpload);
+            // Determine error step conceptually. If the error came from thumbnail upload,
+            // we'll see "Thumbnail upload failed" string.
+            const isThumbErr = err.message.includes('Thumbnail upload failed');
+            const errorStep = isThumbErr ? STEPS.thumbUpload : (uploadedDriveFileId ? STEPS.dbInsert : STEPS.driveUpload);
+            
             progress(errorStep, err.message, 'error');
 
             return { success: false, error: err.message };
