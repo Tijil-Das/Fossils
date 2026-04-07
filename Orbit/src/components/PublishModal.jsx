@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Upload, X, ImageIcon, CheckCircle2, AlertCircle } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { connectGoogleDrive } from '../utils/driveAuth';
+import TaxonomyPicker from './TaxonomyPicker';
 
 const THUMBNAIL_MAX_WIDTH  = 230;
 const THUMBNAIL_MAX_HEIGHT = 138;
@@ -40,7 +41,6 @@ export default function PublishModal({ isOpen, onClose }) {
     const [thumbnailError,  setThumbnailError]  = useState('');
     const [category,        setCategory]        = useState('');
     const [tags,            setTags]            = useState([]);
-    const [tagInput,        setTagInput]        = useState('');
 
     // ── auth / preflight ────────────────────────────────────────────────────
     const [authSession,     setAuthSession]     = useState(null);
@@ -78,7 +78,6 @@ export default function PublishModal({ isOpen, onClose }) {
         setThumbnailError('');
         setCategory('');
         setTags([]);
-        setTagInput('');
         setIsChecking(true);
         resetProgress();
     }, [resetProgress]);
@@ -286,21 +285,6 @@ export default function PublishModal({ isOpen, onClose }) {
         'Code', 'Template', '3D Asset', 'Audio', 'Document', 'Other'
     ];
 
-    const handleAddTag = (e) => {
-        if (e.key === 'Enter' || e.key === ',') {
-            e.preventDefault();
-            const val = tagInput.trim().toLowerCase();
-            if (val && !tags.includes(val) && tags.length < 10) {
-                setTags([...tags, val]);
-                setTagInput('');
-            }
-        }
-    };
-
-    const removeTag = (index) => {
-        setTags(tags.filter((_, i) => i !== index));
-    };
-
     return (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
             <div className="bg-[#18181b] border border-zinc-800 rounded-2xl w-full max-w-lg p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
@@ -434,39 +418,18 @@ export default function PublishModal({ isOpen, onClose }) {
 
                             {/* Tags */}
                             <div>
-                                <label className="block text-sm font-medium text-zinc-300 mb-1">
+                                <label className="block text-sm font-medium text-zinc-300 mb-2">
                                     Tags <span className="text-red-400">*</span>
                                     <span className="text-zinc-600 text-xs font-normal ml-2">
-                                        (min 3, max 10. Press Enter or comma to add)
+                                        (Select at least 3 relevant tags covering your topics)
                                     </span>
                                 </label>
-                                <div className="min-h-[46px] w-full bg-black border border-zinc-800 rounded-lg p-2 focus-within:border-blue-500/60 transition-colors flex flex-wrap gap-2 items-center">
-                                    {tags.map((tag, idx) => (
-                                        <span key={`${tag}-${idx}`} className="bg-zinc-800 text-zinc-100 px-2 py-1 rounded-md text-xs flex items-center gap-1.5 border border-zinc-700">
-                                            {tag}
-                                            <button
-                                                type="button"
-                                                onClick={() => removeTag(idx)}
-                                                className="hover:text-red-400 transition-colors"
-                                            >
-                                                <X size={12} />
-                                            </button>
-                                        </span>
-                                    ))}
-                                    {tags.length < 10 && (
-                                        <input
-                                            type="text"
-                                            value={tagInput}
-                                            onChange={(e) => setTagInput(e.target.value)}
-                                            onKeyDown={handleAddTag}
-                                            placeholder={tags.length < 3 ? `Enter at least ${3 - tags.length} more...` : "Add tags..."}
-                                            className="flex-1 bg-transparent border-none outline-none text-sm text-white placeholder-zinc-600 min-w-[120px]"
-                                        />
-                                    )}
-                                </div>
+                                
+                                <TaxonomyPicker selectedTags={tags} onChange={setTags} />
+
                                 {tags.length < 3 && tags.length > 0 && (
                                     <p className="mt-1.5 text-[10px] text-amber-500/80 uppercase tracking-wider font-semibold">
-                                        Fewer than 3 tags
+                                        Fewer than 3 tags selected
                                     </p>
                                 )}
                             </div>

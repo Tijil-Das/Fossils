@@ -25,6 +25,7 @@ import { generateRandomTestData, clearTestData, getTestDataStats } from '../util
 import { MODEL_PRIORITY } from '../../public/Chatbot_Model_Priority';
 import PriorityOrderEditor from './PriorityOrderEditor';
 import { connectGoogleDrive } from '../utils/driveAuth';
+import TaxonomyPicker from './TaxonomyPicker';
 
 const Settings = ({ 
     authSession, setAuthSession, 
