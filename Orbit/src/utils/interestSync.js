@@ -1,6 +1,6 @@
 // src/utils/interestSync.js
 
-import turso from '../tursoClient'
+import db from '../dbClient'
 import { consumeDelta, hasMeaningfulData } from './interestDelta'
 import { getResolvedUserId } from './resourceLibrarySession'
 
@@ -67,13 +67,10 @@ export async function syncInterestProfile() {
   const userId = await getResolvedUserId()
   const delta = consumeDelta() // resets local delta immediately
 
-  // 1. Fetch existing profile from Turso
-  const existing = await turso.execute({
-    sql: `SELECT * FROM user_interest_profile WHERE user_id = ?`,
-    args: [userId],
-  })
-
-  const row = existing.rows[0]
+  // 1. Fetch existing profile from D1
+  const row = await db.prepare(`SELECT * FROM user_interest_profile WHERE user_id = ?`)
+    .bind(userId)
+    .first();
 
   const existingTagWeights = row ? JSON.parse(row.tag_weights) : {}
   const existingPubAffinity = row ? JSON.parse(row.pub_affinity) : {}
@@ -95,33 +92,30 @@ export async function syncInterestProfile() {
   const newDepth = deriveEngagementDepth(delta.views, delta.downloads, existingDepth)
   const newSessionType = deriveSessionType(delta.views, delta.downloads, existingSessionType)
 
-  // 4. Upsert into Turso
-  await turso.execute({
-    sql: `
-      INSERT INTO user_interest_profile
-        (user_id, tag_weights, pub_affinity, pref_quality, pref_freshness,
-         engagement_depth, session_type, last_synced_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch(), unixepoch())
-      ON CONFLICT(user_id) DO UPDATE SET
-        tag_weights      = excluded.tag_weights,
-        pub_affinity     = excluded.pub_affinity,
-        pref_quality     = excluded.pref_quality,
-        pref_freshness   = excluded.pref_freshness,
-        engagement_depth = excluded.engagement_depth,
-        session_type     = excluded.session_type,
-        last_synced_at   = unixepoch(),
-        updated_at       = unixepoch()
-    `,
-    args: [
-      userId,
-      JSON.stringify(newTagWeights),
-      JSON.stringify(newPubAffinity),
-      newQuality,
-      newFreshness,
-      newDepth,
-      newSessionType,
-    ],
-  })
+  // 4. Upsert into D1
+  await db.prepare(`
+    INSERT INTO user_interest_profile
+      (user_id, tag_weights, pub_affinity, pref_quality, pref_freshness,
+       engagement_depth, session_type, last_synced_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch(), unixepoch())
+    ON CONFLICT(user_id) DO UPDATE SET
+      tag_weights      = excluded.tag_weights,
+      pub_affinity     = excluded.pub_affinity,
+      pref_quality     = excluded.pref_quality,
+      pref_freshness   = excluded.pref_freshness,
+      engagement_depth = excluded.engagement_depth,
+      session_type     = excluded.session_type,
+      last_synced_at   = unixepoch(),
+      updated_at       = unixepoch()
+  `).bind(
+    userId,
+    JSON.stringify(newTagWeights),
+    JSON.stringify(newPubAffinity),
+    newQuality,
+    newFreshness,
+    newDepth,
+    newSessionType,
+  ).run();
 
   return { synced: true }
 }

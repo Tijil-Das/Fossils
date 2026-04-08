@@ -1,7 +1,7 @@
 // src/utils/feedLoader.js
 
 import { getResolvedUserId } from './resourceLibrarySession';
-import tursoClient from '../tursoClient';
+import db from '../dbClient';
 import { scoreAndRankResources, reScoreWithQuery } from './feedScorer';
 
 /**
@@ -25,14 +25,13 @@ export async function loadScoredFeed(fetchResources) {
     try {
       const user_id = await getResolvedUserId();
       
-      const res = await tursoClient.execute({
-        sql: `SELECT tag_weights, pub_affinity, pref_quality, pref_freshness, engagement_depth 
-              FROM user_interest_profile WHERE user_id = ?`,
-        args: [user_id]
-      });
+      const row = await db.prepare(`
+        SELECT tag_weights, pub_affinity, pref_quality, pref_freshness, engagement_depth 
+        FROM user_interest_profile WHERE user_id = ?
+      `).bind(user_id).first();
 
-      if (res.rows && res.rows.length > 0) {
-        const row = res.rows[0];
+
+      if (row) {
         profile = {
           tag_weights: typeof row.tag_weights === 'string' ? JSON.parse(row.tag_weights) : row.tag_weights || {},
           pub_affinity: typeof row.pub_affinity === 'string' ? JSON.parse(row.pub_affinity) : row.pub_affinity || {},
@@ -41,6 +40,7 @@ export async function loadScoredFeed(fetchResources) {
           engagement_depth: row.engagement_depth
         };
       }
+
     } catch (dbErr) {
       console.warn("Failed to retrieve or apply Turso interest profile, continuing with defaults.", dbErr);
     }
@@ -75,14 +75,12 @@ export async function searchScoredFeed(fetchResources, query) {
     try {
       const user_id = await getResolvedUserId();
       
-      const res = await tursoClient.execute({
-        sql: `SELECT tag_weights, pub_affinity, pref_quality, pref_freshness, engagement_depth 
-              FROM user_interest_profile WHERE user_id = ?`,
-        args: [user_id]
-      });
+      const row = await db.prepare(`
+        SELECT tag_weights, pub_affinity, pref_quality, pref_freshness, engagement_depth 
+        FROM user_interest_profile WHERE user_id = ?
+      `).bind(user_id).first();
 
-      if (res.rows && res.rows.length > 0) {
-        const row = res.rows[0];
+      if (row) {
         profile = {
           tag_weights: typeof row.tag_weights === 'string' ? JSON.parse(row.tag_weights) : row.tag_weights || {},
           pub_affinity: typeof row.pub_affinity === 'string' ? JSON.parse(row.pub_affinity) : row.pub_affinity || {},
@@ -91,6 +89,7 @@ export async function searchScoredFeed(fetchResources, query) {
           engagement_depth: row.engagement_depth
         };
       }
+
     } catch (dbErr) {
       console.warn("Failed to retrieve or apply Turso interest profile, continuing with defaults.", dbErr);
     }
@@ -111,16 +110,14 @@ export async function fetchRawProfile(userId) {
   if (!userId) return null;
   
   try {
-    const res = await tursoClient.execute({
-      sql: `SELECT * FROM user_interest_profile WHERE user_id = ?`,
-      args: [userId]
-    });
+    const row = await db.prepare(`SELECT * FROM user_interest_profile WHERE user_id = ?`)
+      .bind(userId)
+      .first();
 
-    if (!res.rows || res.rows.length === 0) {
+    if (!row) {
       return null;
     }
 
-    const row = res.rows[0];
     return {
       user_id: row.user_id,
       tag_weights: typeof row.tag_weights === 'string' ? JSON.parse(row.tag_weights) : row.tag_weights || {},
