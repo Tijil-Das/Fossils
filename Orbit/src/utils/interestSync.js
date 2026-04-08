@@ -92,7 +92,7 @@ export async function syncInterestProfile() {
   const newDepth = deriveEngagementDepth(delta.views, delta.downloads, existingDepth)
   const newSessionType = deriveSessionType(delta.views, delta.downloads, existingSessionType)
 
-  // 4. Upsert into D1
+  // 4. Upsert into user_interest_profile
   await db.prepare(`
     INSERT INTO user_interest_profile
       (user_id, tag_weights, pub_affinity, pref_quality, pref_freshness,
@@ -116,6 +116,28 @@ export async function syncInterestProfile() {
     newDepth,
     newSessionType,
   ).run();
+
+  // 5. Automatically sync flattened tag weights to tag_user_index
+  const tagEntries = Object.entries(newTagWeights);
+  if (tagEntries.length > 0) {
+    try {
+      if (typeof db.batch === 'function') {
+        const statements = tagEntries.map(([tag, weight]) => {
+          return db.prepare(`INSERT OR REPLACE INTO tag_user_index (user_id, tag, weight) VALUES (?, ?, ?)`)
+                   .bind(userId, tag, weight);
+        });
+        await db.batch(statements);
+      } else {
+        // Fallback if dbClient wrapper doesn't support batch
+        for (const [tag, weight] of tagEntries) {
+          await db.prepare(`INSERT OR REPLACE INTO tag_user_index (user_id, tag, weight) VALUES (?, ?, ?)`)
+                  .bind(userId, tag, weight).run();
+        }
+      }
+    } catch (tagErr) {
+      console.error('[Interest Sync] Failed to sync tag_user_index:', tagErr);
+    }
+  }
 
   return { synced: true }
 }

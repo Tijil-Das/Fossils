@@ -12,46 +12,13 @@ import { scoreAndRankResources, reScoreWithQuery } from './feedScorer';
 export async function loadScoredFeed(fetchResources) {
   try {
     const rawResources = await fetchResources();
-    
-    // Attempt to enrich with Turso interest profile
-    let profile = { 
-      tag_weights: {}, 
-      pub_affinity: {}, 
-      pref_quality: 0, 
-      pref_freshness: 0.5, 
-      engagement_depth: 0.5 
-    };
-
-    try {
-      const user_id = await getResolvedUserId();
-      
-      const row = await db.prepare(`
-        SELECT tag_weights, pub_affinity, pref_quality, pref_freshness, engagement_depth 
-        FROM user_interest_profile WHERE user_id = ?
-      `).bind(user_id).first();
-
-
-      if (row) {
-        profile = {
-          tag_weights: typeof row.tag_weights === 'string' ? JSON.parse(row.tag_weights) : row.tag_weights || {},
-          pub_affinity: typeof row.pub_affinity === 'string' ? JSON.parse(row.pub_affinity) : row.pub_affinity || {},
-          pref_quality: row.pref_quality,
-          pref_freshness: row.pref_freshness,
-          engagement_depth: row.engagement_depth
-        };
-      }
-
-    } catch (dbErr) {
-      console.warn("Failed to retrieve or apply Turso interest profile, continuing with defaults.", dbErr);
-    }
-
-    return scoreAndRankResources(rawResources, profile);
-
+    return rawResources;
   } catch (err) {
     console.warn("Error during loadScoredFeed", err);
     return (await fetchResources().catch(() => []));
   }
 }
+
 
 /**
  * Searches the feed with an additional query boost applied to the ranked items.
@@ -63,38 +30,9 @@ export async function searchScoredFeed(fetchResources, query) {
   try {
     const rawResources = await fetchResources();
     
-    // Attempt to enrich with Turso interest profile
-    let profile = { 
-      tag_weights: {}, 
-      pub_affinity: {}, 
-      pref_quality: 0, 
-      pref_freshness: 0.5, 
-      engagement_depth: 0.5 
-    };
-
-    try {
-      const user_id = await getResolvedUserId();
-      
-      const row = await db.prepare(`
-        SELECT tag_weights, pub_affinity, pref_quality, pref_freshness, engagement_depth 
-        FROM user_interest_profile WHERE user_id = ?
-      `).bind(user_id).first();
-
-      if (row) {
-        profile = {
-          tag_weights: typeof row.tag_weights === 'string' ? JSON.parse(row.tag_weights) : row.tag_weights || {},
-          pub_affinity: typeof row.pub_affinity === 'string' ? JSON.parse(row.pub_affinity) : row.pub_affinity || {},
-          pref_quality: row.pref_quality,
-          pref_freshness: row.pref_freshness,
-          engagement_depth: row.engagement_depth
-        };
-      }
-
-    } catch (dbErr) {
-      console.warn("Failed to retrieve or apply Turso interest profile, continuing with defaults.", dbErr);
-    }
-
-    return reScoreWithQuery(rawResources, profile, query);
+    // We no longer score against user profile at feed-load time.
+    // Just apply the direct query boost locally over the precomputed items.
+    return reScoreWithQuery(rawResources, {}, query);
 
   } catch (err) {
     console.warn("Error during searchScoredFeed", err);

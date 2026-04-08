@@ -6,6 +6,7 @@ import { supabase } from '../supabaseClient';
 
 let _cachedUserId = null;
 let _cachedUserEmail = null;
+let _currentSessionId = crypto.randomUUID(); // Unique ID for this specific app session
 
 /**
  * Returns the verified user.id by calling supabase.auth.getUser(),
@@ -24,6 +25,7 @@ export async function getResolvedUserId() {
   // If the account changed, bust the cache
   if (_cachedUserEmail && _cachedUserEmail !== user.email) {
     _cachedUserId = null;
+    _currentSessionId = crypto.randomUUID(); // New session id for new account
   }
 
   _cachedUserId = user.id;
@@ -32,10 +34,15 @@ export async function getResolvedUserId() {
   return _cachedUserId;
 }
 
+export function getSessionId() {
+  return _currentSessionId;
+}
+
 // Global auth listener to clean up cache on sign out or account swap
 supabase.auth.onAuthStateChange((event) => {
   if (event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
     _cachedUserId = null;
     _cachedUserEmail = null;
+    _currentSessionId = crypto.randomUUID();
   }
 });

@@ -3700,6 +3700,20 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
 
             // ── Step: Done ───────────────────────────────────────────────────
             console.log(`[Publish] Resource published successfully. ID: ${uuid}`);
+            
+            // Trigger precomputed feed updates via Cloudflare Worker Producer
+            try {
+                console.log(`[Publish] Triggering feed-update-queue fan-out...`);
+                await fetch('https://orbit-feed-worker.mttd01081992.workers.dev/publish-feed-update', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ resource_id: uuid, tags: tags || [] }),
+                    // A failure here does not break the publish, it just delays feed hydration
+                }).catch(err => console.warn('[Publish] Feed Worker fetch failed:', err.message));
+            } catch (err) {
+                console.warn('[Publish] Failed to enqueue feed update:', err.message);
+            }
+
             progress(STEPS.done, 'Resource published successfully!', 'done');
             return { success: true };
 
@@ -3746,19 +3760,60 @@ ipcMain.handle('log-resource-event', async (event, { resourceId, eventType }) =>
 // ============================================
 // RESOURCE LIBRARY FEED
 // ============================================
-ipcMain.handle('get-home-feed', async (event, { offset, userId }) => {
+ipcMain.handle('get-home-feed', async (event, { feedCursor = 0, userId, sessionId }) => {
     try {
         if (!userId) return { success: false, error: 'Unauthorized: Missing User ID' };
+        if (!sessionId) return { success: false, error: 'Unauthorized: Missing Session ID' };
 
-        const { data: resources, error } = await supabaseAdmin.rpc('get_home_feed', {
-            p_user_id: userId,
-            p_limit: 20,
-            p_offset: offset
+        const env = typeof getEnv === 'function' ? getEnv() : process.env;
+        const CLOUDFLARE_ACCOUNT_ID = env.CLOUDFLARE_ACCOUNT_ID;
+        const D1_DATABASE_ID = env.D1_DATABASE_ID;
+        const CLOUDFLARE_API_TOKEN = env.CLOUDFLARE_API_TOKEN;
+
+        if (!CLOUDFLARE_ACCOUNT_ID || !D1_DATABASE_ID || !CLOUDFLARE_API_TOKEN) {
+            console.warn('[Get Home Feed] Missing Cloudflare D1 credentials for precomputed feed. Make sure to set CLOUDFLARE_ACCOUNT_ID, D1_DATABASE_ID, and CLOUDFLARE_API_TOKEN. Returning empty feed for now.');
+            return { success: true, resources: [], nextCursor: feedCursor };
+        }
+
+        // 1. Fetch hydrated resources directly from D1 using a JOIN
+        const d1Url = `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${D1_DATABASE_ID}/query`;
+        const d1Query = {
+            sql: `SELECT r.*, f.rank 
+                  FROM user_feed f 
+                  JOIN "orbit-resources" r ON f.resource_id = r.id 
+                  WHERE f.user_id = ? AND f.session_id = ? AND f.rank > ? 
+                  ORDER BY f.rank ASC 
+                  LIMIT 200`,
+            params: [userId, sessionId, feedCursor]
+        };
+
+        const response = await fetch(d1Url, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${CLOUDFLARE_API_TOKEN}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(d1Query)
         });
-        console.log('[Main] Home Feed Data:', resources);
+
+        if (!response.ok) {
+            throw new Error(`D1 API HTTP error: ${response.statusText}`);
+        }
+
+        const d1Data = await response.json();
+        if (!d1Data.success) {
+            throw new Error(`D1 Query error: ${JSON.stringify(d1Data.errors)}`);
+        }
+
+        const resources = d1Data.result?.[0]?.results || [];
+
+        if (resources.length === 0) {
+            return { success: true, resources: [], nextCursor: feedCursor };
+        }
+
+        const nextCursor = resources[resources.length - 1].rank;
         
-        if (error) throw new Error(error.message);
-        return { success: true, resources };
+        return { success: true, resources, nextCursor };
     } catch (err) {
         console.error('[Get Home Feed]', err);
         return { success: false, error: err.message };

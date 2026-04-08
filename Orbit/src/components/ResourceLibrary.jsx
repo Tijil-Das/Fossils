@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { LayoutTemplate, Loader2 } from 'lucide-react';
 import { getTheme } from '../utils/store';
 import PublishButton from './PublishButton';
-import { getResolvedUserId } from '../utils/resourceLibrarySession';
+import { getResolvedUserId, getSessionId } from '../utils/resourceLibrarySession';
 import { getDriveUrl } from '../utils/driveUtils';
 import { startTracking, stopTracking, recordView, recordDownload } from '../utils/interestDelta';
 import { startSyncScheduler, stopSyncScheduler, flushSync } from '../utils/interestSyncScheduler';
@@ -163,7 +163,8 @@ function ThumbnailImage({ thumbnailPath, alt, uuid }) {
 export default function ResourceLibrary() {
     const theme = getTheme();
     const [resources, setResources] = useState([]);
-    const [offset, setOffset] = useState(0);
+    const [feedCursor, setFeedCursor] = useState(0);
+    const [triggerFetch, setTriggerFetch] = useState(0); // Used to trigger fetch since feedCursor is updated by the fetch itself
     const [loading, setLoading] = useState(false);
     const [hasMore, setHasMore] = useState(true);
 
@@ -181,7 +182,7 @@ export default function ResourceLibrary() {
         if (observerRef.current) observerRef.current.disconnect();
         observerRef.current = new IntersectionObserver(entries => {
             if (entries[0].isIntersecting && hasMore) {
-                setOffset(prev => prev + 20);
+                setTriggerFetch(prev => prev + 1);
             }
         });
         if (node) observerRef.current.observe(node);
@@ -190,15 +191,20 @@ export default function ResourceLibrary() {
     const fetchResources = useCallback(async () => {
         const uid = await getResolvedUserId();
         if (!uid) return resourcesRef.current;
+        const sessionId = getSessionId();
 
         const res = await window.electron.invoke('get-home-feed', { 
-            offset, 
-            userId: uid 
+            feedCursor, 
+            userId: uid,
+            sessionId
         });
         console.log('[ResourceLibrary] get-home-feed result:', res);
         
         if (res.success && res.resources) {
-            setHasMore(res.resources.length === 20);
+            setHasMore(res.resources.length === 200);
+            if (res.nextCursor !== undefined) {
+                setFeedCursor(res.nextCursor);
+            }
             
             // Merge with existing
             const existingIds = new Set(resourcesRef.current.map(r => r.id));
@@ -207,7 +213,7 @@ export default function ResourceLibrary() {
         }
         
         return resourcesRef.current;
-    }, [offset]);
+    }, [triggerFetch, feedCursor]); // Re-run when triggerFetch is updated by observer
 
     useEffect(() => {
         const loadContent = async () => {
