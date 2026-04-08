@@ -1,0 +1,21 @@
+account_id = "dcd248cc6fdd43fb096f5367e7a0d845"
+name = "orbit-feed-worker"
+main = "worker.js"
+compatibility_date = "2024-04-09"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "orbit-resources"
+database_id = "487da26c-948c-43d1-85c9-7f46bef71c06"
+
+# Producer binding
+[[queues.producers]]
+binding = "FEED_QUEUE"
+queue = "feed-update-queue"
+
+# Consumer binding
+[[queues.consumers]]
+queue = "feed-update-queue"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 3
