@@ -160,95 +160,56 @@ function ThumbnailImage({ thumbnailPath, alt, uuid }) {
     return <img src={src} alt={alt} className="w-full h-full object-contain" />;
 }
 
-const THUMB_MAX  = 267;
-const THUMB_MIN  = 240;
-const ASPECT     = 160 / 267;
-const GAP_MIN    = 8;
-const GAP_MAX    = 32;
-// We set PADDING=0 here because the ResizeObserver will be placed directly
-// on an inner wrapper whose bounding rect perfectly reflects usable space.
-const PADDING    = 0; 
-const MAX_COLS   = 8;
-const MIN_COLS   = 1;
+const THUMB_MAX = 267, THUMB_MIN = 240, ASPECT = 160/267;
+const GAP_MIN = 16, GAP_MAX = 48, PADDING = 32;
+const MAX_COLS = 8, MIN_COLS = 1;
 
 function computeGrid(containerWidth) {
-    const avail = containerWidth - PADDING;
-    if (avail <= 0) return { cols: 1, thumbWidth: THUMB_MAX, thumbHeight: Math.floor(THUMB_MAX * ASPECT), gap: GAP_MAX, isCentered: false };
+  const avail = containerWidth - PADDING;
+  let cols = Math.max(MIN_COLS, Math.min(MAX_COLS,
+    Math.floor((avail + GAP_MIN) / (THUMB_MIN + GAP_MIN))
+  ));
 
-    // Find the highest column count where thumbs still fit at minimum size
-    let cols = Math.floor((avail + GAP_MIN) / (THUMB_MIN + GAP_MIN));
-    cols = Math.max(MIN_COLS, Math.min(MAX_COLS, cols));
+  // Both thumb and gap shrink together proportionally
+  const thumbW = (avail - (cols - 1) * GAP_MIN) / cols;
+  const t = (thumbW - THUMB_MIN) / (THUMB_MAX - THUMB_MIN); // 0 to 1
+  const gap = GAP_MIN + t * (GAP_MAX - GAP_MIN);
+  const finalThumbW = THUMB_MIN + t * (THUMB_MAX - THUMB_MIN);
 
-    // Phase 1: try to keep thumbs at MAX, let gap shrink
-    let thumbW = THUMB_MAX;
-    let gap    = (cols === 1)
-        ? avail - thumbW
-        : (avail - cols * thumbW) / (cols - 1);
+  return {
+    cols,
+    thumbW: Math.floor(finalThumbW),
+    thumbH: Math.floor(finalThumbW * ASPECT),
+    gap: Math.round(gap)
+  };
+}
 
-    // If gap went below minimum, lock gap and shrink thumbs slightly
-    if (gap < GAP_MIN) {
-        gap    = GAP_MIN;
-        thumbW = (avail - (cols - 1) * GAP_MIN) / cols;
-    }
-
-    // If gap ballooned above maximum, try adding a column
-    if (gap > GAP_MAX && cols < MAX_COLS) {
-        const tryCols  = cols + 1;
-        const tryThumb = (avail - (tryCols - 1) * GAP_MIN) / tryCols;
-        if (tryThumb >= THUMB_MIN) {
-            cols   = tryCols;
-            thumbW = tryThumb;
-            gap    = (avail - cols * thumbW) / (cols - 1);
-            if (gap < GAP_MIN) { gap = GAP_MIN; thumbW = (avail - (cols-1)*GAP_MIN)/cols; }
-        }
-    }
-
-    // Clamp thumb to allowed range (but recognize this introduces deadspace if we don't recalculate gap)
-    thumbW = Math.max(THUMB_MIN, Math.min(THUMB_MAX, thumbW));
-    
-    // We floor the thumb width to absolutely prevent browser subpixel wrapping on widths
-    const finalThumbW = Math.floor(thumbW);
-    
-    // EXACT GAP EQUATION RE-DERIVATION
-    // Force the gap to be exactly whatever remainder exists, allowing browser grid subpixel interpolation 
-    // to fill 100% without overflowing or leaving gap-deadspace.
-    let finalGap = (cols === 1) ? GAP_MIN : (avail - cols * finalThumbW) / (cols - 1);
-    
-    let isCentered = false;
-    // Edge case for ultra-wide screens where max cols and max thumbs are reached
-    // We must center the grip to prevent an infinitely stretched gap
-    if (cols === MAX_COLS && finalGap > GAP_MAX) {
-        finalGap = GAP_MAX;
-        isCentered = true;
-    }
-
-    return {
-        cols,
-        thumbWidth:  finalThumbW,
-        thumbHeight: Math.floor(finalThumbW * ASPECT),
-        gap:         finalGap, // Passed as float precisely to CSS Grid
-        isCentered:  isCentered
-    };
+function applyGrid({ cols, thumbW, thumbH, gap }) {
+  const el = document.querySelector('.grid-container');
+  if (!el) return;
+  el.style.gridTemplateColumns = `repeat(${cols}, ${thumbW}px)`;
+  el.style.gap = `${gap}px`;
+  
+  el.style.setProperty('--cols', cols);
+  el.style.setProperty('--thumb-width', thumbW + 'px');
+  el.style.setProperty('--thumb-height', thumbH + 'px');
+  el.style.setProperty('--gap', gap + 'px');
 }
 
 export default function ResourceLibrary() {
     const theme = getTheme();
     const [resources, setResources] = useState([]);
     
-    // Grid algorithm state
-    const gridContainerRef = useRef(null);
-    const [grid, setGrid] = useState({ cols: 4, thumbWidth: 267, thumbHeight: 160, gap: 20 });
-
     useEffect(() => {
-        if (!gridContainerRef.current) return;
+        const el = document.querySelector('.grid-container');
+        if (!el) return;
         const ro = new ResizeObserver(entries => {
-            if (entries[0]) {
-                setGrid(computeGrid(entries[0].contentRect.width));
-            }
+            applyGrid(computeGrid(entries[0].contentRect.width));
         });
-        ro.observe(gridContainerRef.current);
+        ro.observe(el);
+        applyGrid(computeGrid(el.offsetWidth));
         return () => ro.disconnect();
-    }, []);
+    }, [resources.length]);
 
     // Initialize behavioral tracking and sync scheduler for the library session
     useEffect(() => {
@@ -426,7 +387,7 @@ export default function ResourceLibrary() {
                 <span className="font-semibold text-lg">Resource Library</span>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 max-w-6xl mx-auto w-full">
+            <div className="flex-1 overflow-y-auto p-6 w-full">
                 {/* Action Bar / Publish Row */}
                 <div className="flex items-center justify-between mb-8 pb-6 border-b border-zinc-800/50">
                     <div className="relative">
@@ -452,48 +413,43 @@ export default function ResourceLibrary() {
                         <p className="text-sm max-w-xs text-center">Your library is currently empty. Click Publish to add your first resource.</p>
                     </div>
                 ) : (
-                    <div className="w-full" ref={gridContainerRef}>
-                        <div 
-                            style={{
-                                display: 'grid',
-                                gridTemplateColumns: `repeat(${grid.cols}, ${grid.thumbWidth}px)`,
-                                gap: `${grid.gap}px`,
-                                justifyContent: grid.isCentered ? 'center' : 'start'
-                            }}
-                        >
-                            {resources.map((res, index) => (
+                    <div 
+                        className="grid-container" 
+                        style={{ display: 'grid', padding: '0 16px', boxSizing: 'border-box', width: '100%', justifyContent: 'start' }}
+                    >
+                        {resources.map((res, index) => (
+                            <div 
+                                key={res.id} 
+                                data-resource-id={res.id} 
+                                ref={index === resources.length - 1 ? lastResourceElementRef : null}
+                                className="flex flex-col gap-3 thumbnail"
+                                style={{ width: 'var(--thumb-width)' }}
+                            >
                                 <div 
-                                    key={res.id} 
-                                    data-resource-id={res.id} 
-                                    ref={index === resources.length - 1 ? lastResourceElementRef : null}
-                                    className="flex flex-col gap-3"
+                                    style={{ width: 'var(--thumb-width)', height: 'var(--thumb-height)' }}
+                                    className="bg-black rounded-lg overflow-hidden flex-shrink-0 cursor-pointer relative group transition-none"
                                 >
+                                    {res.thumbnail_url ? (
+                                        <ThumbnailImage thumbnailPath={res.thumbnail_url} alt={res.title} uuid={res.id} />
+                                    ) : (
+                                        <div className="w-full h-full flex items-center justify-center text-zinc-700 bg-zinc-900">No Image</div>
+                                    )}
                                     <div 
-                                        style={{ width: grid.thumbWidth, height: grid.thumbHeight }}
-                                        className="bg-black rounded-lg overflow-hidden flex-shrink-0 cursor-pointer relative group transition-none"
+                                        onClick={() => {
+                                            window.open(getDriveUrl(res.drive_id), '_blank');
+                                            recordDownload(res);
+                                        }}
+                                        className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
                                     >
-                                        {res.thumbnail_url ? (
-                                            <ThumbnailImage thumbnailPath={res.thumbnail_url} alt={res.title} uuid={res.id} />
-                                        ) : (
-                                            <div className="w-full h-full flex items-center justify-center text-zinc-700 bg-zinc-900">No Image</div>
-                                        )}
-                                        <div 
-                                            onClick={() => {
-                                                window.open(getDriveUrl(res.drive_id), '_blank');
-                                                recordDownload(res);
-                                            }}
-                                            className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
-                                        >
-                                            <span className="text-white text-sm font-medium">View Resource</span>
-                                        </div>
-                                    </div>
-                                    <div style={{ width: grid.thumbWidth }}>
-                                        <h4 className="font-medium text-[13px] text-zinc-200 truncate">{res.title}</h4>
-                                        <p className="text-xs text-zinc-500 truncate">{res.category || 'Uncategorized'}</p>
+                                        <span className="text-white text-sm font-medium">View Resource</span>
                                     </div>
                                 </div>
-                            ))}
-                        </div>
+                                <div style={{ width: 'var(--thumb-width)' }}>
+                                    <h4 className="font-medium text-[13px] text-zinc-200 truncate">{res.title}</h4>
+                                    <p className="text-xs text-zinc-500 truncate">{res.category || 'Uncategorized'}</p>
+                                </div>
+                            </div>
+                        ))}
                     </div>
                 )}
                 
