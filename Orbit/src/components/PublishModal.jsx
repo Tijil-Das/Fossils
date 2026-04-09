@@ -4,8 +4,8 @@ import { supabase } from '../supabaseClient';
 import { connectGoogleDrive } from '../utils/driveAuth';
 import TaxonomyPicker from './TaxonomyPicker';
 
-const THUMBNAIL_MAX_WIDTH  = 230;
-const THUMBNAIL_MAX_HEIGHT = 138;
+const THUMBNAIL_MAX_WIDTH  = 267;
+const THUMBNAIL_MAX_HEIGHT = 160;
 
 // ── Inline spinner (no extra dep) ───────────────────────────────────────────
 function Spinner({ size = 18, className = '' }) {

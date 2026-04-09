@@ -3,8 +3,8 @@ const fs = require('fs');
 
 const { getEnv } = require('./env.cjs');
 const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
-const MAX_WIDTH = 230;
-const MAX_HEIGHT = 138;
+const MAX_WIDTH = 267;
+const MAX_HEIGHT = 160;
 
 /**
  * Upload a thumbnail image to Cloudflare D1.
