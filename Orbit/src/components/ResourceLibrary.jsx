@@ -160,56 +160,69 @@ function ThumbnailImage({ thumbnailPath, alt, uuid }) {
     return <img src={src} alt={alt} className="w-full h-full object-contain" />;
 }
 
-const THUMB_MAX = 267, THUMB_MIN = 240, ASPECT = 160/267;
-const GAP_MIN = 16, GAP_MAX = 48, PADDING = 32;
-const MAX_COLS = 8, MIN_COLS = 1;
+function useGridLayout(containerRef) {
+  const [layout, setLayout] = useState({ cols: 4, thumbW: 267, thumbH: 160, gap: 24 });
 
-function computeGrid(containerWidth) {
-  const avail = containerWidth - PADDING;
-  let cols = Math.max(MIN_COLS, Math.min(MAX_COLS,
-    Math.floor((avail + GAP_MIN) / (THUMB_MIN + GAP_MIN))
-  ));
+  useEffect(() => {
+    if (!containerRef.current) return;
 
-  // Both thumb and gap shrink together proportionally
-  const thumbW = (avail - (cols - 1) * GAP_MIN) / cols;
-  const t = (thumbW - THUMB_MIN) / (THUMB_MAX - THUMB_MIN); // 0 to 1
-  const gap = GAP_MIN + t * (GAP_MAX - GAP_MIN);
-  const finalThumbW = THUMB_MIN + t * (THUMB_MAX - THUMB_MIN);
+    const THUMB_MAX = 285, THUMB_MIN = 240;
+    const GAP_MIN = 16, GAP_MAX = 64;
+    const ASPECT = 160 / 267;
 
-  return {
-    cols,
-    thumbW: Math.floor(finalThumbW),
-    thumbH: Math.floor(finalThumbW * ASPECT),
-    gap: Math.round(gap)
-  };
-}
+    function compute(totalWidth) {
+      if (!totalWidth) return { cols: 4, thumbW: 267, thumbH: 160, gap: 24 };
+      const avail = totalWidth;
+      
+      let cols = 1;
+      for (let c = 8; c >= 1; c--) {
+        const minW = c * THUMB_MIN + (c + 1) * GAP_MIN;
+        const fullW = c * THUMB_MAX + (c + 1) * GAP_MAX;
+        
+        // 'Comfort threshold': force the algorithm to delay snapping 
+        // to a new column until the space is wide enough to let the new 
+        // thumbnails be at least 35% of their growth scale.
+        // This ensures thumbnails trend towards THUMB_MAX (285px) rather than THUMB_MIN.
+        const snapThreshold = c === 1 ? minW : minW + 0.35 * (fullW - minW);
 
-function applyGrid({ cols, thumbW, thumbH, gap }) {
-  const el = document.querySelector('.grid-container');
-  if (!el) return;
-  el.style.gridTemplateColumns = `repeat(${cols}, ${thumbW}px)`;
-  el.style.gap = `${gap}px`;
-  
-  el.style.setProperty('--cols', cols);
-  el.style.setProperty('--thumb-width', thumbW + 'px');
-  el.style.setProperty('--thumb-height', thumbH + 'px');
-  el.style.setProperty('--gap', gap + 'px');
+        if (avail >= snapThreshold) { 
+            cols = c; 
+            break; 
+        }
+      }
+
+      const fullW = cols * THUMB_MAX + (cols + 1) * GAP_MAX;
+      const minW  = cols * THUMB_MIN + (cols + 1) * GAP_MIN;
+      
+      const t = fullW === minW ? 1 : Math.max(0, (avail - minW) / (fullW - minW));
+      
+      const thumbW = THUMB_MIN + t * (THUMB_MAX - THUMB_MIN);
+      const gap    = GAP_MIN   + t * (GAP_MAX   - GAP_MIN);
+      
+      return { 
+          cols, 
+          thumbW: thumbW, 
+          thumbH: thumbW * ASPECT, 
+          gap: gap 
+      };
+    }
+
+    const ro = new ResizeObserver(entries => {
+      setLayout(compute(entries[0].contentRect.width));
+    });
+    ro.observe(containerRef.current);
+    setLayout(compute(containerRef.current.offsetWidth)); 
+    return () => ro.disconnect();
+  }, []);
+
+  return layout;
 }
 
 export default function ResourceLibrary() {
     const theme = getTheme();
     const [resources, setResources] = useState([]);
-    
-    useEffect(() => {
-        const el = document.querySelector('.grid-container');
-        if (!el) return;
-        const ro = new ResizeObserver(entries => {
-            applyGrid(computeGrid(entries[0].contentRect.width));
-        });
-        ro.observe(el);
-        applyGrid(computeGrid(el.offsetWidth));
-        return () => ro.disconnect();
-    }, [resources.length]);
+    const scrollContainerRef = useRef(null);
+    const { cols, thumbW, thumbH, gap } = useGridLayout(scrollContainerRef);
 
     // Initialize behavioral tracking and sync scheduler for the library session
     useEffect(() => {
@@ -387,47 +400,56 @@ export default function ResourceLibrary() {
                 <span className="font-semibold text-lg">Resource Library</span>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 w-full">
+            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto py-6 px-0 w-full">
                 {/* Action Bar / Publish Row */}
-                <div className="flex items-center justify-between mb-8 pb-6 border-b border-zinc-800/50">
-                    <div className="relative">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" size={18} />
-                        <input 
-                            type="text" 
-                            placeholder="Search library..." 
-                            value={searchQuery}
-                            onChange={handleSearchChange}
-                            className="w-80 pl-10 pr-4 py-2 bg-zinc-900 border border-zinc-800 rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-zinc-700 transition-colors"
-                        />
+                <div className="px-6">
+                    <div className="flex items-center justify-between mb-8 pb-6 border-b border-zinc-800/50">
+                        <div className="relative">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" size={18} />
+                            <input 
+                                type="text" 
+                                placeholder="Search library..." 
+                                value={searchQuery}
+                                onChange={handleSearchChange}
+                                className="w-80 pl-10 pr-4 py-2 bg-zinc-900 border border-zinc-800 rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-zinc-700 transition-colors"
+                            />
+                        </div>
+                        <PublishButton />
                     </div>
-                    <PublishButton />
                 </div>
 
                 {/* Content Section */}
                 {resources.length === 0 && !loading ? (
-                    <div className="flex flex-col items-center justify-center py-20 text-zinc-500 border-2 border-dashed border-zinc-800 rounded-3xl">
-                        <div className="p-4 bg-zinc-900/50 rounded-full mb-4">
-                            <LayoutTemplate size={48} className="text-zinc-600" />
+                    <div className="px-6">
+                        <div className="flex flex-col items-center justify-center py-20 text-zinc-500 border-2 border-dashed border-zinc-800 rounded-3xl">
+                            <div className="p-4 bg-zinc-900/50 rounded-full mb-4">
+                                <LayoutTemplate size={48} className="text-zinc-600" />
+                            </div>
+                            <h3 className="text-lg font-semibold text-zinc-300 mb-1">No Resources Found</h3>
+                            <p className="text-sm max-w-xs text-center">Your library is currently empty. Click Publish to add your first resource.</p>
                         </div>
-                        <h3 className="text-lg font-semibold text-zinc-300 mb-1">No Resources Found</h3>
-                        <p className="text-sm max-w-xs text-center">Your library is currently empty. Click Publish to add your first resource.</p>
                     </div>
                 ) : (
                     <div 
-                        className="grid-container" 
-                        style={{ display: 'grid', padding: '0 16px', boxSizing: 'border-box', width: '100%', justifyContent: 'start' }}
+                        style={{
+                            display: 'grid',
+                            gridTemplateColumns: `repeat(${cols}, 1fr)`,
+                            gap: `${gap}px`,
+                            padding: `0 ${gap}px`,
+                            width: '100%',
+                        }}
                     >
                         {resources.map((res, index) => (
                             <div 
                                 key={res.id} 
                                 data-resource-id={res.id} 
                                 ref={index === resources.length - 1 ? lastResourceElementRef : null}
-                                className="flex flex-col gap-3 thumbnail"
-                                style={{ width: 'var(--thumb-width)' }}
+                                className="flex flex-col gap-2"
+                                style={{ width: thumbW }}
                             >
                                 <div 
-                                    style={{ width: 'var(--thumb-width)', height: 'var(--thumb-height)' }}
-                                    className="bg-black rounded-lg overflow-hidden flex-shrink-0 cursor-pointer relative group transition-none"
+                                    style={{ width: thumbW, height: thumbH }}
+                                    className="bg-black rounded-lg overflow-hidden cursor-pointer relative group"
                                 >
                                     {res.thumbnail_url ? (
                                         <ThumbnailImage thumbnailPath={res.thumbnail_url} alt={res.title} uuid={res.id} />
@@ -444,7 +466,7 @@ export default function ResourceLibrary() {
                                         <span className="text-white text-sm font-medium">View Resource</span>
                                     </div>
                                 </div>
-                                <div style={{ width: 'var(--thumb-width)' }}>
+                                <div style={{ width: thumbW }}>
                                     <h4 className="font-medium text-[13px] text-zinc-200 truncate">{res.title}</h4>
                                     <p className="text-xs text-zinc-500 truncate">{res.category || 'Uncategorized'}</p>
                                 </div>
