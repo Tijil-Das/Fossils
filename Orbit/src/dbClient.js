@@ -5,16 +5,39 @@
  * This client provides a consistent interface for the app to interact with D1.
  */
 
-// If running in a context where 'db' or 'DB' is globally available (like Cloudflare Workers),
-// we use it. Otherwise, we fallback to a fetch-based proxy if you have one.
-const db = typeof DB !== 'undefined' ? DB : (typeof db_conn !== 'undefined' ? db_conn : {
-  prepare: (sql) => ({
-    bind: (...args) => ({
-      all: async () => { throw new Error("D1 not initialized. Ensure 'DB' binding is available."); },
-      first: async () => { throw new Error("D1 not initialized. Ensure 'DB' binding is available."); },
-      run: async () => { throw new Error("D1 not initialized. Ensure 'DB' binding is available."); },
-    }),
-  }),
-});
+// If running via IPC bridge, generate the appropriate query objects
+class PreparedStatement {
+  constructor(sql, params = []) {
+    this.sql = sql;
+    this.params = params;
+  }
+  bind(...params) {
+    return new PreparedStatement(this.sql, params);
+  }
+  async all() {
+    const res = await window.electron.invoke('d1-query', { sql: this.sql, params: this.params });
+    if (!res.success) throw new Error(res.error);
+    return { results: res.result[0].results };
+  }
+  async first() {
+    const { results } = await this.all();
+    return results && results.length > 0 ? results[0] : null;
+  }
+  async run() {
+    const res = await window.electron.invoke('d1-query', { sql: this.sql, params: this.params });
+    if (!res.success) throw new Error(res.error);
+    return res.result[0];
+  }
+}
+
+const db = {
+  prepare: (sql) => new PreparedStatement(sql),
+  batch: async (statements) => {
+    const payload = statements.map(s => ({ sql: s.sql, params: s.params }));
+    const res = await window.electron.invoke('d1-query', payload);
+    if (!res.success) throw new Error(res.error);
+    return res.result;
+  }
+};
 
 export default db;

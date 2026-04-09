@@ -163,6 +163,17 @@ function ThumbnailImage({ thumbnailPath, alt, uuid }) {
 export default function ResourceLibrary() {
     const theme = getTheme();
     const [resources, setResources] = useState([]);
+
+    // Initialize behavioral tracking and sync scheduler for the library session
+    useEffect(() => {
+        startTracking();
+        startSyncScheduler();
+        return () => {
+            flushSync();
+            stopTracking();
+            stopSyncScheduler();
+        };
+    }, []);
     const [feedCursor, setFeedCursor] = useState(0);
     const [triggerFetch, setTriggerFetch] = useState(0); // Used to trigger fetch since feedCursor is updated by the fetch itself
     const [loading, setLoading] = useState(false);

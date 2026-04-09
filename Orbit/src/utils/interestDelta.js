@@ -40,8 +40,13 @@ export function recordRating(resource, rating) {
 
 function _applyResourceSignals(resource, weight) {
   // Tag weights
-  if (Array.isArray(resource.tags)) {
-    for (const tag of resource.tags) {
+  let tags = resource.tags;
+  if (typeof tags === 'string') {
+    try { tags = JSON.parse(tags); } catch (e) { tags = []; }
+  }
+
+  if (Array.isArray(tags)) {
+    for (const tag of tags) {
       _delta.tag_weights[tag] = (_delta.tag_weights[tag] || 0) + weight
     }
   }

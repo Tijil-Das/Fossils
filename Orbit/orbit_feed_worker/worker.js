@@ -77,10 +77,10 @@ export default {
           
           statements.push(
             env.DB.prepare(`
-              INSERT INTO user_feed (user_id, session_id, resource_id, rank) 
-              VALUES (?, 'global', ?, ?) 
-              ON CONFLICT(user_id, resource_id) 
-              DO UPDATE SET rank = excluded.rank
+              INSERT INTO user_feed (user_id, session_id, resource_id, score, rank) 
+              VALUES (?, 'global', ?, ?, 1) 
+              ON CONFLICT(user_id, rank) 
+              DO UPDATE SET score = excluded.score
             `).bind(user_id, resource_id, score) 
           );
         }

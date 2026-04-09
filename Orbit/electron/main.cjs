@@ -3739,6 +3739,53 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
 });
 
 // ============================================
+// CLOUDFLARE D1 IPC BRIDGE
+// Allows the renderer to seamlessly perform D1 queries.
+// ============================================
+ipcMain.handle('d1-query', async (event, payload) => {
+    try {
+        const env = typeof getEnv === 'function' ? getEnv() : process.env;
+        const { CLOUDFLARE_ACCOUNT_ID, D1_DATABASE_ID, CLOUDFLARE_API_TOKEN } = env;
+
+        if (!CLOUDFLARE_ACCOUNT_ID || !D1_DATABASE_ID || !CLOUDFLARE_API_TOKEN) {
+            return { success: false, error: 'Missing Cloudflare credentials' };
+        }
+
+        const d1Url = `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${D1_DATABASE_ID}/query`;
+
+        const statements = Array.isArray(payload) ? payload : [payload];
+        let aggregatedResults = [];
+
+        for (const stmt of statements) {
+            const response = await fetch(d1Url, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${CLOUDFLARE_API_TOKEN}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(stmt)
+            });
+
+            if (!response.ok) {
+                throw new Error(`D1 API HTTP error: ${response.statusText}`);
+            }
+
+            const data = await response.json();
+            if (!data.success) {
+                throw new Error(`D1 Query error: ${JSON.stringify(data.errors)}`);
+            }
+            
+            aggregatedResults.push(data.result?.[0] || data.result);
+        }
+
+        return { success: true, result: aggregatedResults };
+    } catch (err) {
+        console.error('[D1 IPC Bridge Error]', err);
+        return { success: false, error: err.message };
+    }
+});
+
+// ============================================
 // RESOURCE LIBRARY EVENTS
 // ============================================
 ipcMain.handle('log-resource-event', async (event, { resourceId, eventType }) => {
@@ -3805,13 +3852,43 @@ ipcMain.handle('get-home-feed', async (event, { feedCursor = 0, userId, sessionI
             throw new Error(`D1 Query error: ${JSON.stringify(d1Data.errors)}`);
         }
 
-        const resources = d1Data.result?.[0]?.results || [];
+        let resources = d1Data.result?.[0]?.results || [];
+        let nextCursor;
 
+        // 2. FALLBACK: If user's precomputed feed is empty, give them a chronological default feed
         if (resources.length === 0) {
-            return { success: true, resources: [], nextCursor: feedCursor };
-        }
+            console.log(`[Get Home Feed] Precomputed feed empty, falling back to chronological discovery feed...`);
+            const fallbackQuery = {
+                sql: `SELECT * FROM "orbit-resources" ORDER BY created_at DESC LIMIT 200 OFFSET ?`,
+                params: [feedCursor] // using feedCursor as an offset for the fallback
+            };
+            
+            const fallbackResponse = await fetch(d1Url, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${CLOUDFLARE_API_TOKEN}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(fallbackQuery)
+            });
 
-        const nextCursor = resources[resources.length - 1].rank;
+            if (!fallbackResponse.ok) throw new Error(`D1 API HTTP error (fallback): ${fallbackResponse.statusText}`);
+            
+            const fallbackData = await fallbackResponse.json();
+            if (!fallbackData.success) throw new Error(`D1 Query error (fallback): ${JSON.stringify(fallbackData.errors)}`);
+            
+            resources = fallbackData.result?.[0]?.results || [];
+            
+            // For chronological fallback, the cursor just acts as an incremental offset
+            if (resources.length > 0) {
+                nextCursor = feedCursor + resources.length;
+            } else {
+                nextCursor = feedCursor; // No more items
+            }
+        } else {
+            // Default behavior: user has a precomputed feed
+            nextCursor = resources[resources.length - 1].rank;
+        }
         
         return { success: true, resources, nextCursor };
     } catch (err) {
