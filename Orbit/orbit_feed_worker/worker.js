@@ -9,7 +9,7 @@ export default {
         const { resource_id, tags } = body;
 
         if (!resource_id || !Array.isArray(tags)) {
-          return new Response(JSON.stringify({ error: "Missing resource_id or tags array" }), { 
+          return new Response(JSON.stringify({ error: "Missing resource_id or tags array" }), {
             status: 400,
             headers: { "Content-Type": "application/json" }
           });
@@ -23,9 +23,9 @@ export default {
           headers: { "Content-Type": "application/json" }
         });
       } catch (err) {
-        return new Response(JSON.stringify({ error: err.message }), { 
+        return new Response(JSON.stringify({ error: err.message }), {
           status: 500,
-          headers: { "Content-Type": "application/json" } 
+          headers: { "Content-Type": "application/json" }
         });
       }
     }
@@ -33,8 +33,13 @@ export default {
     return new Response("Not Found", { status: 404 });
   },
 
-  // 2. CONSUMER: Queue handler invoked by Cloudflare when messages arrive
+  // 2. CONSUMER: Queue handler — updates the single-blob user_feed row per user.
+  //    Each message carries a resource_id and its tags.
+  //    For each interested user, we read-modify-write their JSON blob:
+  //    prepend the new resource UUID and trim to MAX_FEED_SIZE.
   async queue(batch, env, ctx) {
+    const MAX_FEED_SIZE = 200;
+
     for (let message of batch.messages) {
       try {
         const { resource_id, tags } = message.body;
@@ -44,63 +49,61 @@ export default {
           continue;
         }
 
-        // A. Read all interested users from tag_user_index
-        // Using placeholders for the IN clause
+        // A. Find all users interested in any of the resource's tags
         const placeholders = tags.map(() => '?').join(',');
-        const query = `
-          SELECT user_id, SUM(weight) as total_weight 
-          FROM tag_user_index 
-          WHERE tag IN (${placeholders}) 
+        const { results: interestedUsers } = await env.DB.prepare(`
+          SELECT user_id, SUM(weight) as total_weight
+          FROM tag_user_index
+          WHERE tag IN (${placeholders})
           GROUP BY user_id
-        `;
-        
-        const { results } = await env.DB.prepare(query).bind(...tags).all();
+          ORDER BY total_weight DESC
+        `).bind(...tags).all();
 
-        if (!results || results.length === 0) {
+        if (!interestedUsers || interestedUsers.length === 0) {
           message.ack();
           continue;
         }
 
-        // B. Calculate score and prepare db.batch() statements
-        // We accumulate all upserts into an array to execute as a single D1 transaction
+        // B. For each interested user, read their current feed blob and update it.
+        //    We chunk DB.batch() calls to stay within D1's 100-statement limit.
+        const CHUNK_SIZE = 100;
         const statements = [];
-        
-        for (const row of results) {
-          const { user_id, total_weight } = row;
-          
-          // In a precomputed architectural model, 'rank' dictates feed order.
-          // In Orbit, score is sorted descending natively, but the prompt specified:
-          // "ORDER BY f.rank ASC" in the client, implying a lower number = higher placement, 
-          // or that rank is dynamically structured. For simplicity, we assume we insert
-          // an absolute score. We'll use the UPSERT pattern.
-          const score = total_weight; 
-          
+
+        for (const { user_id } of interestedUsers) {
+          // Read current blob (1 read per user — unavoidable for correctness)
+          const existing = await env.DB.prepare(
+            `SELECT resource_ids FROM user_feed WHERE user_id = ?`
+          ).bind(user_id).first();
+
+          let currentIds = [];
+          if (existing && existing.resource_ids) {
+            try { currentIds = JSON.parse(existing.resource_ids); } catch { currentIds = []; }
+          }
+
+          // Remove if already present (de-duplicate), prepend to front (freshest first)
+          const deduped = currentIds.filter(id => id !== resource_id);
+          const updatedIds = [resource_id, ...deduped].slice(0, MAX_FEED_SIZE);
+
           statements.push(
             env.DB.prepare(`
-              INSERT INTO user_feed (user_id, session_id, resource_id, score, rank) 
-              VALUES (?, 'global', ?, ?, 1) 
-              ON CONFLICT(user_id, rank) 
-              DO UPDATE SET score = excluded.score
-            `).bind(user_id, resource_id, score) 
+              INSERT INTO user_feed (user_id, resource_ids, updated_at)
+              VALUES (?, ?, unixepoch())
+              ON CONFLICT(user_id) DO UPDATE SET
+                resource_ids = excluded.resource_ids,
+                updated_at   = unixepoch()
+            `).bind(user_id, JSON.stringify(updatedIds))
           );
         }
 
-        // C. Execute Batch
-        if (statements.length > 0) {
-          // Cloudflare D1 batch limitation is typically 100 statements. 
-          // Chunking the batch execution.
-          const CHUNK_SIZE = 100;
-          for (let i = 0; i < statements.length; i += CHUNK_SIZE) {
-            const chunk = statements.slice(i, i + CHUNK_SIZE);
-            await env.DB.batch(chunk);
-          }
+        // C. Execute batch in chunks
+        for (let i = 0; i < statements.length; i += CHUNK_SIZE) {
+          await env.DB.batch(statements.slice(i, i + CHUNK_SIZE));
         }
 
-        // Acknowledge the message so it is removed from the queue
         message.ack();
       } catch (err) {
         console.error("Queue Processing Error for message", message.id, err);
-        // Do not ack() on failure; Cloudflare will retry according to max_retries
+        // Do not ack() on failure; Cloudflare will retry per max_retries
       }
     }
   }

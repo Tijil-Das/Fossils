@@ -32,7 +32,7 @@ export async function onRequest(context) {
     // 3. PARALLEL VAULT SEARCH
     const fetchPromises = Object.entries(groups).map(async ([binding, groupIds]) => {
       const db = env[binding];
-      if (!db) return []; 
+      if (!db) return [];
       const { results } = await db.prepare(
         `SELECT id, data, size FROM thumbnails WHERE id IN (${groupIds.map(() => "?").join(",")})`
       ).bind(...groupIds).all();
@@ -46,34 +46,56 @@ export async function onRequest(context) {
       return new Response(JSON.stringify({ error: "Not Found" }), { status: 404 });
     }
 
-    // 4. BINARY ASSEMBLY
-    const metadata = flatResults.map(r => ({ id: r.id, size: r.size }));
-    const header = new TextEncoder().encode(JSON.stringify(metadata) + "|");
-    
-    const bodySize = flatResults.reduce((acc, r) => {
-      const len = r.data instanceof ArrayBuffer ? r.data.byteLength : (new TextEncoder().encode(r.data)).length;
-      return acc + len;
-    }, 0);
-    
-    const train = new Uint8Array(header.length + bodySize);
-    train.set(header, 0);
-    
-    let offset = header.length;
-    for (const r of flatResults) {
-      const imageData = r.data instanceof ArrayBuffer ? new Uint8Array(r.data) : new TextEncoder().encode(r.data);
-      train.set(imageData, offset);
-      offset += imageData.length;
+    // 4. DECODE TO RAW BINARY
+    // D1 may return the `data` column as either:
+    //   a) ArrayBuffer — if the column is BLOB and data was stored via Uint8Array binding
+    //   b) string      — if the column is TEXT and data was stored as a base64 string
+    // We handle both cases so the binary train always contains raw WebP bytes.
+    const decoded = flatResults.map(r => {
+      let binaryData;
+      if (r.data instanceof ArrayBuffer) {
+        // BLOB column — already raw binary
+        binaryData = new Uint8Array(r.data);
+      } else if (typeof r.data === 'string' && r.data.length > 0) {
+        // TEXT column — decode base64 string to raw binary
+        const binaryString = atob(r.data);
+        binaryData = new Uint8Array(binaryString.length);
+        for (let i = 0; i < binaryString.length; i++) {
+          binaryData[i] = binaryString.charCodeAt(i);
+        }
+      } else {
+        binaryData = new Uint8Array(0);
+      }
+      return { id: r.id, binaryData };
+    // Filter out entries where we couldn't decode any data
+    }).filter(e => e.binaryData.length > 0);
+
+    if (decoded.length === 0) {
+      return new Response(JSON.stringify({ error: "Decoding failed" }), { status: 404 });
     }
 
-    // 5. IMMUTABLE CACHE HEADERS (The "Forever" Settings)
+    // 5. BINARY TRAIN ASSEMBLY
+    // metadata.size = decoded byte count = what the Electron client slices
+    const metadata = decoded.map(e => ({ id: e.id, size: e.binaryData.length }));
+    const header   = new TextEncoder().encode(JSON.stringify(metadata) + "|");
+    const bodySize = decoded.reduce((acc, e) => acc + e.binaryData.length, 0);
+
+    const train = new Uint8Array(header.length + bodySize);
+    train.set(header, 0);
+    let offset = header.length;
+    for (const e of decoded) {
+      train.set(e.binaryData, offset);
+      offset += e.binaryData.length;
+    }
+
+    // 6. IMMUTABLE CACHE HEADERS
     response = new Response(train, {
       headers: {
         "Content-Type": "application/octet-stream",
-        // s-maxage is for Cloudflare, max-age is for the user's browser/Electron app
         "Cache-Control": "public, s-maxage=31536000, max-age=31536000, immutable",
         "Access-Control-Allow-Origin": "*",
         "X-Orbit-Vaults": Object.keys(groups).join(","),
-        "X-Orbit-Count": flatResults.length.toString()
+        "X-Orbit-Count": decoded.length.toString()
       }
     });
 
