@@ -24,7 +24,7 @@ function startAuthServer(mainWindow) {
           <html>
             <body style="background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
               <div style="text-align:center;">
-                <h2>✓ Authentication complete</h2>
+                <h2>âœ“ Authentication complete</h2>
                 <p>You can close this tab and return to Orbit.</p>
               </div>
             </body>
@@ -32,7 +32,7 @@ function startAuthServer(mainWindow) {
         `);
                 stopAuthServer();
             } else {
-                // Hash fragment case — extract it client-side and POST it back
+                // Hash fragment case â€” extract it client-side and POST it back
                 res.writeHead(200, { 'Content-Type': 'text/html' });
                 res.end(`
           <html>
@@ -259,7 +259,7 @@ async function executeAccountAction(type, accountName, newName = null, options =
                     globalStore.set('currentAccount', newName);
                 }
 
-                // ── Remap the account ID to the new name (ID itself is unchanged) ─
+                // â”€â”€ Remap the account ID to the new name (ID itself is unchanged) â”€
                 const ids = globalStore.get('accountIds') || {};
                 if (ids[accountName]) {
                     ids[newName] = ids[accountName];
@@ -893,7 +893,7 @@ app.whenReady().then(async () => {
         cwd: 'Data'
     });
 
-    // ── Initialise per-account modules ────────────────────────────────────────
+    // â”€â”€ Initialise per-account modules â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const getAccount = () => globalStore.get('currentAccount') || 'Account 1';
     const getKnownAccounts = () => globalStore.get('knownAccounts') || [getAccount()];
     // Assign IDs to all existing accounts on startup (migration for accounts created before ID system)
@@ -932,7 +932,7 @@ app.whenReady().then(async () => {
         return accPwd.removePassword(id, password);
     });
 
-    // ── Emergency: clear a stuck/orphaned password without verification ────────
+    // â”€â”€ Emergency: clear a stuck/orphaned password without verification â”€â”€â”€â”€â”€â”€â”€â”€
     ipcMain.handle('account-clear-password', async (_, { accountName }) => {
         try {
             const keytar = require('keytar');
@@ -945,7 +945,7 @@ app.whenReady().then(async () => {
         }
     });
 
-    // ── Chat delete confirmation logic with "Don't show again" per account ──────
+    // â”€â”€ Chat delete confirmation logic with "Don't show again" per account â”€â”€â”€â”€â”€â”€
     ipcMain.handle('get-chat-account-name', () => {
         return globalStore.get('currentAccount') || 'Account 1';
     });
@@ -984,7 +984,7 @@ app.whenReady().then(async () => {
         return false;
     });
 
-    // ── Cross-account API key detection ────────────────────────────────────────────────
+    // â”€â”€ Cross-account API key detection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // Returns other accounts that have a key for the SAME provider, and whether the key matches `currentKey`.
     ipcMain.handle('detect-api-key-accounts', async (_, { currentKey, provider }) => {
         const known = getKnownAccounts().filter(n => n !== getAccount());
@@ -1043,7 +1043,7 @@ app.whenReady().then(async () => {
         return { success: true, key };
     });
 
-    // ── Cross-account Google account detection ──────────────────────────────────
+    // â”€â”€ Cross-account Google account detection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     ipcMain.handle('detect-google-accounts', async () => {
         const known = getKnownAccounts().filter(n => n !== getAccount());
         const accounts = await googleAuth.listLinkedAccounts(known);
@@ -1088,7 +1088,7 @@ app.whenReady().then(async () => {
     // This cleans up hashes left behind when the app data folder is deleted
     // or accounts are removed outside the normal flow.
     const knownAccounts = globalStore.get('knownAccounts') || [];
-    // Purge using IDs — the permanent keytar slot identifiers
+    // Purge using IDs â€” the permanent keytar slot identifiers
     const knownIds = knownAccounts.map(n => getOrCreateAccountId(n));
     await accPwd.purgeOrphanedPasswords(knownIds);
     await keyManager.purgeOrphanedApiKeys(knownIds);
@@ -1348,7 +1348,7 @@ ipcMain.handle('rename-account-folder', async (event, oldName, newName) => {
     return { success: true };
 });
 
-// Server-side password gate for rename — ensures the frontend can't be bypassed
+// Server-side password gate for rename â€” ensures the frontend can't be bypassed
 ipcMain.handle('check-rename-password', async (event, { accountName, password }) => {
     const id = getOrCreateAccountId(accountName);
     const hasPwd = await accPwd.hasPassword(id);
@@ -2974,9 +2974,9 @@ async function scanAbandonedDataLogic() {
                 try {
                     const raw = await fs.promises.readFile(sessionStatePath, 'utf-8');
                     sessionState = JSON.parse(raw);
-                } catch { /* no session.json — orphaned */ }
+                } catch { /* no session.json â€” orphaned */ }
 
-                // Skip ACTIVE sessions (paused or in-progress) — the user may resume these
+                // Skip ACTIVE sessions (paused or in-progress) â€” the user may resume these
                 const activeStatuses = new Set(['paused', 'active', 'downloading', 'uploading', 'compressing', 'extracting']);
                 if (sessionState && activeStatuses.has(sessionState.status)) {
                     console.log(`[Scan] Skipping active session: ${sessionId} (${sessionState.status})`);
@@ -3002,7 +3002,7 @@ async function scanAbandonedDataLogic() {
                     });
                     totalSize += sessionSize;
                 } else {
-                    // Empty folder — still worth cleaning up
+                    // Empty folder â€” still worth cleaning up
                     abandonedItems.push({
                         path: sessionFolder,
                         type: 'Backup Temp Files',
@@ -3125,7 +3125,7 @@ ipcMain.handle('google-login', async () => {
         return { success: true };
     } catch (error) {
         const msg = error?.message || '';
-        // CANCELLED / CANCELLED_PREVIOUS / timeout are expected control-flow — not real errors
+        // CANCELLED / CANCELLED_PREVIOUS / timeout are expected control-flow â€” not real errors
         const isExpected = msg === 'CANCELLED' || msg === 'CANCELLED_PREVIOUS'
             || msg.includes('Timeout waiting') || msg.includes('Google OAuth Error');
         if (!isExpected) console.error('Login Error:', error);
@@ -3198,7 +3198,7 @@ ipcMain.handle('create-backup', async (event, { name, description }) => {
             if (!event.sender.isDestroyed()) {
                 event.sender.send('backup-progress', { status, progress, canPause: canPause || false });
             }
-        }, null, account, getPasswordHashes, accountId); // ← pass source account, password helper, and account UUID
+        }, null, account, getPasswordHashes, accountId); // â† pass source account, password helper, and account UUID
 
         if (result.paused) {
             return { success: false, paused: true, sessionId: result.sessionId };
@@ -3630,13 +3630,13 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
         let uploadedDriveFileId = null;
 
         try {
-            // ── Step: Prepare ────────────────────────────────────────────────
-            progress(STEPS.prepare, 'Preparing your resource…', 'active');
+            // â”€â”€ Step: Prepare â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            progress(STEPS.prepare, 'Preparing your resourceâ€¦', 'active');
             // Preparation is synchronous; mark done before first async call
-            progress(STEPS.prepare, 'Preparing your resource…', 'done');
+            progress(STEPS.prepare, 'Preparing your resourceâ€¦', 'done');
 
-            // ── Step: Google Drive ───────────────────────────────────────────
-            progress(STEPS.driveUpload, 'Uploading file to Google Drive…', 'active');
+            // â”€â”€ Step: Google Drive â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            progress(STEPS.driveUpload, 'Uploading file to Google Driveâ€¦', 'active');
             const extension = path.extname(filePath);
             const driveFileName = extension ? `${uuid}${extension}` : uuid;
             console.log(`[Publish] Uploading to Drive: ${driveFileName}`);
@@ -3655,10 +3655,10 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             const driveFileId = uploadResponse.data.id;
             uploadedDriveFileId = driveFileId;
             console.log(`[Publish] Drive upload complete. File ID: ${driveFileId}`);
-            progress(STEPS.driveUpload, 'File uploaded to Google Drive ✓', 'done');
+            progress(STEPS.driveUpload, 'File uploaded to Google Drive âœ“', 'done');
 
-            // ── Step: Supabase INSERT ────────────────────────────────────────
-            progress(STEPS.dbInsert, 'Registering resource…', 'active');
+            // â”€â”€ Step: Supabase INSERT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            progress(STEPS.dbInsert, 'Registering resourceâ€¦', 'active');
 
             const { data: resourceData, error: insertError } = await supabaseAdmin
                 .from('resources')
@@ -3685,16 +3685,16 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             }
 
             const thumbnailIndex = resourceData.thumbnail_index;
-            progress(STEPS.dbInsert, 'Resource registered ✓', 'done');
+            progress(STEPS.dbInsert, 'Resource registered âœ“', 'done');
 
-            // ── Step: Thumbnail (conditional) ────────────────────────────────
+            // â”€â”€ Step: Thumbnail (conditional) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             if (thumbnailPath) {
-                progress(STEPS.thumbUpload, 'Uploading thumbnail…', 'active');
+                progress(STEPS.thumbUpload, 'Uploading thumbnailâ€¦', 'active');
                 console.log(`[Publish] Uploading thumbnail (attempt ${attempt + 1}) id=${thumbnailIndex}`);
                 
                 try {
                     await uploadThumbnail(thumbnailPath, thumbnailIndex);
-                    progress(STEPS.thumbUpload, 'Thumbnail uploaded ✓', 'done');
+                    progress(STEPS.thumbUpload, 'Thumbnail uploaded âœ“', 'done');
                 } catch (thumbError) {
                     console.error('[Publish] Thumbnail upload failed, rolling back...', thumbError);
                     await supabaseAdmin.from('resources').delete().eq('id', uuid);
@@ -3702,9 +3702,38 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                 }
             }
 
-            // ── Step: Done ───────────────────────────────────────────────────
+
+            // -- Step: Write to D1 orbit-resources (with thumbnail_index) --
+            // The external Supabase->D1 sync webhook doesn't carry thumbnail_index.
+            // Write directly here to guarantee the correct value reaches D1.
+            try {
+                const { CLOUDFLARE_ACCOUNT_ID, D1_DATABASE_ID, CLOUDFLARE_API_TOKEN } = getEnv();
+                const _d1Url = `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${D1_DATABASE_ID}/query`;
+                const _d1Res = await fetch(_d1Url, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sql: `INSERT OR REPLACE INTO "orbit-resources"
+                              (id, publisher_id, title, description, drive_id, category, tags, thumbnail_index, created_at)
+                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+                        params: [uuid, publisherId, title.trim(), description?.trim() || null,
+                                 driveFileId, category, JSON.stringify(tags || []), thumbnailIndex]
+                    }),
+                    signal: AbortSignal.timeout(10000)
+                });
+                const _d1Data = await _d1Res.json();
+                if (_d1Data.success) {
+                    console.log(`[Publish] D1 orbit-resources written (thumbnail_index=${thumbnailIndex}).`);
+                } else {
+                    console.warn('[Publish] D1 write failed (non-fatal):', JSON.stringify(_d1Data.errors));
+                }
+            } catch (_d1Err) {
+                console.warn('[Publish] D1 write error (non-fatal):', _d1Err.message);
+            }
+
+            // â”€â”€ Step: Done â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             console.log(`[Publish] Resource published successfully. ID: ${uuid}`);
-            
+
             // Trigger precomputed feed updates via Cloudflare Worker Producer
             try {
                 console.log(`[Publish] Triggering feed-update-queue fan-out...`);
@@ -3722,7 +3751,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             return { success: true };
 
         } catch (err) {
-            // Non-collision error (or retries exhausted) — clean up and signal the renderer
+            // Non-collision error (or retries exhausted) â€” clean up and signal the renderer
             console.error('[Publish] Error on attempt', attempt + 1, ':', err.message);
             if (uploadedDriveFileId) await drive.files.delete({ fileId: uploadedDriveFileId }).catch(() => { });
 
@@ -3809,17 +3838,26 @@ ipcMain.handle('log-resource-event', async (event, { resourceId, eventType }) =>
 });
 
 // ============================================================================
-// RESOURCE LIBRARY FEED — Sovereign Pipeline
+// RESOURCE LIBRARY FEED â€” Sovereign Pipeline
 //
-// The flow is a 3-step diff operation:
-//   Step 1 (1 D1 read)  : Fetch the single user_feed blob → JSON array of ≤200 UUIDs
-//   Step 2 (local)      : Diff vs resource-cache.db → find missingIds
+// Flow (D1-only, no Supabase):
+//   Step 1 (1 D1 read)  : Fetch the single user_feed blob â†’ JSON array of â‰¤200 UUIDs
+//   Step 2 (local)      : Diff vs resource-cache.db â†’ find missingIds
 //   Step 3 (1 D1 read)  : Batch-fetch missing metadata from orbit-resources
+//                         (thumbnail_index is stored in orbit-resources during publish)
 //
 // Thumbnails are NOT fetched here. The renderer calls 'get-resource-thumbnails'
-// separately (after metadata is rendered) to batch-fetch all missing thumbnails
-// in a single binary-train request.
+// separately to batch-fetch all missing thumbnails in a single binary-train request.
 // ============================================================================
+
+// D1 has a hard limit of 100 bound parameters per query.
+// Helper: chunk an array into groups of at most `size`.
+function chunkArray(arr, size) {
+    const chunks = [];
+    for (let i = 0; i < arr.length; i += size) chunks.push(arr.slice(i, i + size));
+    return chunks;
+}
+
 ipcMain.handle('get-home-feed', async (event, { userId }) => {
     try {
         if (!userId) return { success: false, error: 'Unauthorized: Missing User ID' };
@@ -3836,77 +3874,65 @@ ipcMain.handle('get-home-feed', async (event, { userId }) => {
 
         const d1Url = `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${D1_DATABASE_ID}/query`;
 
-        // ── Step 1: Fetch the single-blob feed row ────────────────────────────────
-        // ONE D1 read: returns a JSON array of up to 200 resource UUIDs, pre-ranked.
-        const feedResponse = await fetch(d1Url, {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                sql: `SELECT resource_ids FROM user_feed WHERE user_id = ?`,
-                params: [userId]
-            })
-        });
-        if (!feedResponse.ok) throw new Error(`D1 API HTTP error: ${feedResponse.statusText}`);
-        const feedData = await feedResponse.json();
-        if (!feedData.success) throw new Error(`D1 Query error: ${JSON.stringify(feedData.errors)}`);
-
-        let orderedUuids = [];
-        const feedRow = feedData.result?.[0]?.results?.[0];
-        if (feedRow && feedRow.resource_ids) {
-            try { orderedUuids = JSON.parse(feedRow.resource_ids); } catch { orderedUuids = []; }
-        }
-
-        // ── Fallback: if user has no precomputed feed, fetch chronological list ──
-        if (orderedUuids.length === 0) {
-            console.log('[Get Home Feed] No precomputed feed — falling back to chronological discovery feed.');
-            const fallbackResponse = await fetch(d1Url, {
+        // â”€â”€ Helper: single D1 POST â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        async function d1Query(sql, params = []) {
+            const res = await fetch(d1Url, {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    sql: `SELECT id FROM "orbit-resources" ORDER BY created_at DESC LIMIT 200`,
-                    params: []
-                })
+                body: JSON.stringify({ sql, params }),
+                signal: AbortSignal.timeout(12000)
             });
-            if (!fallbackResponse.ok) throw new Error(`D1 fallback HTTP error: ${fallbackResponse.statusText}`);
-            const fallbackData = await fallbackResponse.json();
-            if (!fallbackData.success) throw new Error(`D1 fallback error: ${JSON.stringify(fallbackData.errors)}`);
-            orderedUuids = (fallbackData.result?.[0]?.results || []).map(r => r.id);
+            if (!res.ok) throw new Error(`D1 HTTP error: ${res.statusText}`);
+            const data = await res.json();
+            if (!data.success) throw new Error(`D1 query error: ${JSON.stringify(data.errors)}`);
+            return data.result?.[0]?.results || [];
         }
 
-        // ── Step 1b: Validate feed UUIDs against D1 (ONE extra read, IDs only) ─────
-        // The feed blob is precomputed and may reference resources that were later
-        // deleted from orbit-resources. We do a single lightweight SELECT id query
-        // to get the live set, then filter orderedUuids to only include UUIDs that
-        // still exist in D1. Deleted resources are also evicted from local SQLite cache.
+        // â”€â”€ Step 1: Fetch the single-blob feed row â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        const feedRows = await d1Query(`SELECT resource_ids FROM user_feed WHERE user_id = ?`, [userId]);
+        let orderedUuids = [];
+        if (feedRows[0]?.resource_ids) {
+            try { orderedUuids = JSON.parse(feedRows[0].resource_ids); } catch { orderedUuids = []; }
+        }
+
+        // â”€â”€ Fallback: chronological discovery feed when user has no personalised feed
+        if (orderedUuids.length === 0) {
+            console.log('[Get Home Feed] No precomputed feed â€” falling back to chronological discovery feed.');
+            const fallback = await d1Query(`SELECT id FROM "orbit-resources" ORDER BY created_at DESC LIMIT 200`);
+            orderedUuids = fallback.map(r => r.id);
+        }
+
+        if (orderedUuids.length === 0) {
+            return { success: true, resources: [], missingThumbnailIds: [] };
+        }
+
+        // â”€â”€ Step 1b: Validate feed UUIDs against D1 â€” evict stale local rows â”€â”€â”€â”€â”€
+        // Chunked into â‰¤100-param batches to respect D1's parameter limit.
         {
-            const placeholders = orderedUuids.map(() => '?').join(',');
-            const validateResponse = await fetch(d1Url, {
-                method: 'POST',
-                headers: { 'Authorization': `Bearer ${CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    sql: `SELECT id FROM "orbit-resources" WHERE id IN (${placeholders})`,
-                    params: orderedUuids
-                }),
-                signal: AbortSignal.timeout(10000)
-            }).catch(e => { console.warn('[Get Home Feed] Validation query failed:', e.message); return null; });
-
-            if (validateResponse && validateResponse.ok) {
-                const validateData = await validateResponse.json().catch(() => null);
-                if (validateData && validateData.success) {
-                    const liveIds = new Set((validateData.result?.[0]?.results || []).map(r => r.id));
-                    const staleIds = orderedUuids.filter(id => !liveIds.has(id));
-
-                    if (staleIds.length > 0) {
-                        console.log(`[Get Home Feed] Evicting ${staleIds.length} stale resource(s) deleted from D1:`, staleIds);
-                        resourceCache.evictResources(staleIds);
-                    }
-
-                    // Preserve the original feed ranking, just without the stale IDs
-                    orderedUuids = orderedUuids.filter(id => liveIds.has(id));
-                    console.log(`[Get Home Feed] ${liveIds.size} live resources after D1 validation.`);
+            let liveIdSet = new Set();
+            let validationOk = true;
+            try {
+                const chunks = chunkArray(orderedUuids, 90);
+                for (const chunk of chunks) {
+                    const placeholders = chunk.map(() => '?').join(',');
+                    const rows = await d1Query(
+                        `SELECT id FROM "orbit-resources" WHERE id IN (${placeholders})`,
+                        chunk
+                    );
+                    rows.forEach(r => liveIdSet.add(r.id));
                 }
-            } else {
-                console.warn('[Get Home Feed] Skipping D1 validation (network error); showing cached feed as-is.');
+            } catch (e) {
+                console.warn('[Get Home Feed] Validation query failed; showing cached feed as-is.', e.message);
+                validationOk = false;
+            }
+            if (validationOk) {
+                const staleIds = orderedUuids.filter(id => !liveIdSet.has(id));
+                if (staleIds.length > 0) {
+                    console.log(`[Get Home Feed] Evicting ${staleIds.length} stale resource(s) from local cache.`);
+                    resourceCache.evictResources(staleIds);
+                }
+                orderedUuids = orderedUuids.filter(id => liveIdSet.has(id));
+                console.log(`[Get Home Feed] ${liveIdSet.size} live resource(s) after D1 validation.`);
             }
         }
 
@@ -3914,60 +3940,35 @@ ipcMain.handle('get-home-feed', async (event, { userId }) => {
             return { success: true, resources: [], missingThumbnailIds: [] };
         }
 
-        // ── Step 2: Diff UUIDs against local resource-cache.db ───────────────────
+        // ——— Step 2: Diff UUIDs against local resource-cache.db ————————————————————
         const cachedIds  = resourceCache.getCachedIds(orderedUuids);
         const missingIds = orderedUuids.filter(id => !cachedIds.has(id));
-        console.log(`[Get Home Feed] ${orderedUuids.length} in feed | ${cachedIds.size} cached | ${missingIds.length} to fetch`);
+        console.log(`[Get Home Feed] ${orderedUuids.length} in feed | ${cachedIds.size} cached | ${missingIds.length} to fetch from D1`);
 
-        // ── Step 3: Batch-fetch missing resource metadata (ONE D1 read) ───────────
+        // ——— Step 3: Batch-fetch missing resource metadata from D1 —————————————————
+        // thumbnail_index is stored in orbit-resources (written during publish).
+        // Chunked into â‰¤90-param batches to respect D1's parameter limit.
         if (missingIds.length > 0) {
-            const placeholders = missingIds.map(() => '?').join(',');
-            const metaResponse = await fetch(d1Url, {
-                method: 'POST',
-                headers: { 'Authorization': `Bearer ${CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    sql: `SELECT * FROM "orbit-resources" WHERE id IN (${placeholders})`,
-                    params: missingIds
-                })
-            });
-            if (!metaResponse.ok) throw new Error(`D1 metadata HTTP error: ${metaResponse.statusText}`);
-            const metaData = await metaResponse.json();
-            if (!metaData.success) throw new Error(`D1 metadata error: ${JSON.stringify(metaData.errors)}`);
-
-            let newResources = metaData.result?.[0]?.results || [];
-
-            // ── Enrich with thumbnail_index from Supabase ─────────────────────────
-            // thumbnail_index is an auto-increment column generated by Supabase on insert.
-            // It is the integer shard ID used by the Cloudflare D1 thumbnail batch system.
-            // It was never replicated to the D1 orbit-resources table, so we fetch it here.
-            if (newResources.length > 0) {
-                try {
-                    const ids = newResources.map(r => r.id);
-                    const { data: thumbIndexRows, error: thumbErr } = await supabaseAdmin
-                        .from('resources')
-                        .select('id, thumbnail_index')
-                        .in('id', ids);
-
-                    if (!thumbErr && thumbIndexRows && thumbIndexRows.length > 0) {
-                        const indexMap = new Map(thumbIndexRows.map(r => [r.id, r.thumbnail_index]));
-                        newResources = newResources.map(r => ({
-                            ...r,
-                            thumbnail_index: indexMap.get(r.id) ?? null
-                        }));
-                        console.log(`[Get Home Feed] Enriched ${thumbIndexRows.length} resource(s) with thumbnail_index from Supabase.`);
-                    }
-                } catch (thumbFetchErr) {
-                    console.warn('[Get Home Feed] Failed to fetch thumbnail_index from Supabase (thumbnails will be skipped):', thumbFetchErr.message);
-                }
-
-                resourceCache.saveResources(newResources);
+            const allNewResources = [];
+            const chunks = chunkArray(missingIds, 90);
+            for (const chunk of chunks) {
+                const placeholders = chunk.map(() => '?').join(',');
+                const rows = await d1Query(
+                    `SELECT * FROM "orbit-resources" WHERE id IN (${placeholders})`,
+                    chunk
+                );
+                allNewResources.push(...rows);
+            }
+            if (allNewResources.length > 0) {
+                resourceCache.saveResources(allNewResources);
+                console.log(`[Get Home Feed] Saved ${allNewResources.length} new resource(s) to local cache.`);
             }
         }
 
-        // ── Assemble ordered list from local cache ────────────────────────────────
+        // â”€â”€ Assemble ordered list from local cache â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         const resources = resourceCache.getResourcesByIds(orderedUuids);
 
-        // Determine which UUIDs are missing thumbnails so the renderer can batch-fetch them
+        // Which ids still need thumbnails (blob not cached yet, not sentinelled)
         const missingThumbnailIds = resourceCache.getMissingThumbnailIds(orderedUuids);
 
         return { success: true, resources, missingThumbnailIds };
@@ -3978,200 +3979,179 @@ ipcMain.handle('get-home-feed', async (event, { userId }) => {
 });
 
 // ============================================================================
-// RESOURCE THUMBNAIL BATCH FETCH — Binary-Train Pipeline
+// RESOURCE THUMBNAIL BATCH FETCH -- Binary-Train Pipeline
 //
-// The renderer sends all UUIDs that need thumbnails in one call.
-// This handler:
-//   1. Checks local cache for each UUID (SQLite BLOB lookup)
-//   2. For uncached UUIDs, fires ONE HTTPS request to the batch endpoint
-//      using the sorted thumbnail_index values
-//   3. Parses the binary-train response (JSON header | binary body)
-//   4. Saves each thumbnail BLOB to local SQLite
-//   5. Returns { thumbnails: { [uuid]: 'data:image/webp;base64,...' } }
+// orbit-resources D1:  id = UUID (TEXT),  thumbnail_index = INTEGER shard key
+// DB1-DB5:             thumbnails table,  id = INTEGER (= thumbnail_index)
+//
+// Flow:
+//   Phase 1: check local SQLite blob cache (keyed by UUID)
+//   Phase 2: UUID -> thumbnail_index lookup (stored in local SQLite)
+//   Phase 3: batch GET orbit-thumbnails.pages.dev/api/batches?ids=<indexes>
+//   Phase 4: parse binary-train response, save blobs keyed by UUID
 // ============================================================================
 ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
+    console.log(`\n[Thumbnails] ==== get-resource-thumbnails ====`);
+    console.log(`[Thumbnails] Received ${uuids?.length ?? 0} id(s):`, uuids);
+
     if (!uuids || uuids.length === 0) return { success: true, thumbnails: {} };
 
     try {
         const thumbnails = {};
+        const SENTINEL   = Buffer.from([0x00]);
+        const db         = resourceCache.getDb();
 
-        // ── Phase 1: Serve whatever is already in local SQLite ────────────────────
+        // -- Phase 1: classify each UUID from local SQLite --------------------
         const stillMissing = [];
-        for (const uuid of uuids) {
-            const blob = resourceCache.getThumbnailBlob(uuid);
-            if (blob) {
-                thumbnails[uuid] = `data:image/webp;base64,${blob.toString('base64')}`;
+        for (const id of uuids) {
+            const row = db.prepare(
+                'SELECT thumbnail_blob, thumbnail_index FROM resources WHERE id = ?'
+            ).get(id);
+
+            if (!row) {
+                console.log(`[Thumbnails]   ${id} -> not in SQLite`);
+                stillMissing.push(id);
+            } else if (row.thumbnail_blob == null) {
+                console.log(`[Thumbnails]   ${id} -> blob NULL, thumbnail_index=${row.thumbnail_index}`);
+                stillMissing.push(id);
+            } else if (row.thumbnail_blob.length === 1 && row.thumbnail_blob[0] === 0x00) {
+                console.log(`[Thumbnails]   ${id} -> SENTINEL`);
             } else {
-                stillMissing.push(uuid);
+                console.log(`[Thumbnails]   ${id} -> cached ${row.thumbnail_blob.length} bytes`);
+                thumbnails[id] = `data:image/webp;base64,${row.thumbnail_blob.toString('base64')}`;
             }
         }
 
-        if (stillMissing.length === 0) {
-            return { success: true, thumbnails };
-        }
+        console.log(`[Thumbnails] Phase 1: served=${Object.keys(thumbnails).length}, missing=${stillMissing.length}`);
+        if (stillMissing.length === 0) return { success: true, thumbnails };
 
-        // ── Phase 2: Resolve thumbnail_index for each missing UUID ────────────────
-        // We need thumbnail_index (integer shard ID) to call the batch endpoint.
-        // These are already in local SQLite (saved during metadata fetch in get-home-feed).
-        const indexRows = resourceCache.getResourcesByIds(stillMissing);
-        const uuidToIndex = new Map();
-        const indexToUuid = new Map();
-        for (const r of indexRows) {
+        // -- Phase 2: UUID -> thumbnail_index (= thumbnails.id in DB1-DB5) ---
+        const ph = stillMissing.map(() => '?').join(',');
+        const metaRows = db.prepare(
+            `SELECT id, thumbnail_index FROM resources WHERE id IN (${ph})`
+        ).all(...stillMissing);
+
+        console.log('[Thumbnails] thumbnail_index map:',
+            metaRows.map(r => `${r.id.slice(0,8)}...=${r.thumbnail_index}`).join(', '));
+
+        const uuidToIndex = new Map(); // UUID    -> integer
+        const indexToUuid = new Map(); // integer -> UUID
+        for (const r of metaRows) {
             if (r.thumbnail_index != null) {
                 uuidToIndex.set(r.id, r.thumbnail_index);
                 indexToUuid.set(r.thumbnail_index, r.id);
             }
         }
 
-        const validIndexes = [...uuidToIndex.values()].sort((a, b) => a - b);
-
-        // UUIDs with no thumbnail_index at all (no upload ever happened) — mark as sentinel now
-        // so they are NEVER retried on future opens.
-        const SENTINEL = Buffer.from([0x00]);
-        for (const r of indexRows) {
-            if (r.thumbnail_index == null) {
-                resourceCache.saveThumbnail(r.id, SENTINEL);
-            }
-        }
-        // Also mark UUIDs not even returned from local SQLite (shouldn't happen, but guard)
-        const foundIds = new Set(indexRows.map(r => r.id));
+        // Sentinel UUIDs with no thumbnail_index (resource has no thumbnail)
+        const foundIds = new Set(metaRows.map(r => r.id));
         for (const uuid of stillMissing) {
             if (!foundIds.has(uuid)) {
+                console.warn(`[Thumbnails]   ${uuid} -> not in SQLite at all -- sentinel`);
+                resourceCache.saveThumbnail(uuid, SENTINEL);
+            } else if (!uuidToIndex.has(uuid)) {
+                console.warn(`[Thumbnails]   ${uuid} -> thumbnail_index IS NULL -- sentinel`);
                 resourceCache.saveThumbnail(uuid, SENTINEL);
             }
         }
 
-        if (validIndexes.length === 0) {
-            console.log('[Thumbnails] No resources have a thumbnail_index; all marked as no-thumbnail.');
-            return { success: true, thumbnails };
-        }
+        const sortedIndexes = [...uuidToIndex.values()].sort((a, b) => a - b);
+        console.log('[Thumbnails] thumbnails.id list for DB1-DB5:', sortedIndexes);
+        if (sortedIndexes.length === 0) return { success: true, thumbnails };
 
-        // ── Phase 3: Single batch request to orbit-thumbnails ────────────────────
-        // Sort IDs for maximum Cloudflare Cache HIT rate (exact URL must match).
-        // A 12-second AbortSignal timeout prevents the IPC call from hanging forever
-        // if the thumbnails endpoint is slow or unreachable.
-        const batchUrl = `https://orbit-thumbnails.pages.dev/api/batches?ids=${validIndexes.join(',')}`;
-        console.log(`[Thumbnails] Batch fetching ${validIndexes.length} thumbnail(s)...`);
+        // -- Phase 3: batch fetch from orbit-thumbnails worker ----------------
+        const batchUrl = `https://orbit-thumbnails.pages.dev/api/batches?ids=${sortedIndexes.join(',')}`;
+        console.log(`[Thumbnails] URL: ${batchUrl}`);
 
         let batchResponse;
         try {
-            batchResponse = await fetch(batchUrl, { signal: AbortSignal.timeout(12000) });
-        } catch (fetchErr) {
-            // Network timeout — do NOT sentinel; may succeed next time network is available.
-            console.warn(`[Thumbnails] Batch fetch timed out/failed (network): ${fetchErr.message}`);
+            batchResponse = await fetch(batchUrl, { signal: AbortSignal.timeout(15000) });
+        } catch (err) {
+            console.warn(`[Thumbnails] Network error: ${err.message} -- NOT sentinelling`);
             return { success: true, thumbnails };
         }
+
+        console.log(`[Thumbnails] HTTP ${batchResponse.status} ${batchResponse.statusText}`);
 
         if (!batchResponse.ok) {
-            // 404 = thumbnail genuinely not in D1 vault (upload may have failed, or this
-            // resource pre-dates the D1 thumbnail system). Sentinel ALL queried UUIDs so
-            // we never hammer the endpoint again, then try thumbnail_url as a last resort.
-            console.warn(`[Thumbnails] Batch ${batchResponse.status} — sentinelling queried IDs and trying thumbnail_url fallback.`);
-            const SENTINEL_BUF = Buffer.from([0x00]);
-            const urlRows = resourceCache.getResourcesByIds([...indexToUuid.values()]);
-            for (const r of urlRows) {
-                if (r.thumbnail_url) {
-                    try {
-                        const urlRes = await fetch(r.thumbnail_url, { signal: AbortSignal.timeout(8000) });
-                        if (urlRes.ok) {
-                            const ab  = await urlRes.arrayBuffer();
-                            const buf = Buffer.from(ab);
-                            if (buf.length > 1) {
-                                resourceCache.saveThumbnail(r.id, buf);
-                                // Detect mime from magic bytes: FF D8=JPEG, 89 50=PNG, else WebP
-                                const mime = buf[0] === 0xFF ? 'image/jpeg'
-                                           : buf[0] === 0x89 ? 'image/png'
-                                           : 'image/webp';
-                                thumbnails[r.id] = `data:${mime};base64,${buf.toString('base64')}`;
-                                console.log(`[Thumbnails] Fallback thumbnail_url succeeded for ${r.id}.`);
-                                continue; // saved — don't sentinel
-                            }
-                        }
-                    } catch (urlErr) {
-                        console.warn(`[Thumbnails] Fallback thumbnail_url failed for ${r.id}: ${urlErr.message}`);
-                    }
-                }
-                // No thumbnail from any source — sentinel to prevent future retries
-                resourceCache.saveThumbnail(r.id, SENTINEL_BUF);
+            const body = await batchResponse.text().catch(() => '(unreadable)');
+            console.warn(`[Thumbnails] Non-200: ${body}`);
+
+            // Only sentinel on confirmed "Not Found" — thumbnail definitively doesn't exist.
+            // "Decoding failed" = vault data is corrupt (server-side issue) → retryable, don't sentinel.
+            // Anything else → retryable too.
+            let parsed = null;
+            try { parsed = JSON.parse(body); } catch (_) {}
+            if (parsed?.error === 'Not Found') {
+                console.warn(`[Thumbnails] Vault confirmed not found — sentinelling`);
+                for (const uuid of indexToUuid.values()) resourceCache.saveThumbnail(uuid, SENTINEL);
+            } else {
+                console.warn(`[Thumbnails] Vault error is retryable (${parsed?.error ?? body}) — NOT sentinelling`);
             }
             return { success: true, thumbnails };
         }
 
-        // ── Phase 4: Parse the binary-train response ──────────────────────────────
-        // Format: JSON_HEADER|<binary_image_data...>
-        const arrayBuffer = await batchResponse.arrayBuffer();
-        const bytes       = new Uint8Array(arrayBuffer);
 
-        // Find the separator '|' (ASCII 124) between the JSON header and binary body
-        let separatorIdx = -1;
+        // -- Phase 4: parse binary-train: [JSON_HEADER | binary_blobs] -------
+        // Header: [{ id: <thumbnails.id integer>, size: <byte count> }, ...]
+        const bytes = new Uint8Array(await batchResponse.arrayBuffer());
+        console.log(`[Thumbnails] Body: ${bytes.length} bytes`);
+
+        let sepIdx = -1;
         for (let i = 0; i < bytes.length; i++) {
-            if (bytes[i] === 124) { separatorIdx = i; break; }
+            if (bytes[i] === 124) { sepIdx = i; break; } // '|'
         }
+        console.log(`[Thumbnails] "|" separator at index ${sepIdx}`);
 
-        if (separatorIdx === -1) {
-            console.warn('[Thumbnails] Binary-train parse error: separator "|" not found in response.');
+        if (sepIdx === -1) {
+            console.warn(`[Thumbnails] No separator! Preview: "${new TextDecoder().decode(bytes.slice(0, 300))}"`);
+            for (const uuid of indexToUuid.values()) resourceCache.saveThumbnail(uuid, SENTINEL);
             return { success: true, thumbnails };
         }
 
-        const headerJson = new TextDecoder().decode(bytes.slice(0, separatorIdx));
         let metadata;
-        try { metadata = JSON.parse(headerJson); }
-        catch (e) {
-            console.warn('[Thumbnails] Binary-train header JSON parse error:', e.message, '| Raw header:', headerJson.slice(0, 200));
+        try {
+            metadata = JSON.parse(new TextDecoder().decode(bytes.slice(0, sepIdx)));
+            console.log('[Thumbnails] Header:', JSON.stringify(metadata));
+        } catch (e) {
+            console.warn(`[Thumbnails] Header parse error: ${e.message}`);
+            for (const uuid of indexToUuid.values()) resourceCache.saveThumbnail(uuid, SENTINEL);
             return { success: true, thumbnails };
         }
 
-        // DEBUG: log the map vs response to expose ID mismatches
-        console.log(`[Thumbnails] indexToUuid keys:`, [...indexToUuid.keys()]);
-        console.log(`[Thumbnails] metadata entries:`, metadata.map(e => ({ id: e.id, idType: typeof e.id, size: e.size })));
-
-        // metadata is an array: [{ id: thumbnailIndex, size: bytes }, ...]
-        // Track which stillMissing UUIDs we actually populated (to sentinel the rest)
-        const populatedUuids = new Set();
-        let bodyOffset = separatorIdx + 1;
+        // entry.id = thumbnails.id integer -> map back to UUID
+        const populated = new Set();
+        let offset = sepIdx + 1;
         for (const entry of metadata) {
-            // Coerce to Number to guard against any string/number type mismatch from JSON
-            const thumbnailIndex = Number(entry.id);
-            const size = Number(entry.size);
-            const uuid = indexToUuid.get(thumbnailIndex);
+            const index = Number(entry.id);
+            const size  = Number(entry.size);
+            const uuid  = indexToUuid.get(index);
+            console.log(`[Thumbnails]   thumbnails.id=${index}, size=${size}, uuid=${uuid}`);
+            if (!uuid || !size) { offset += size || 0; continue; }
 
-            if (!uuid) {
-                console.warn(`[Thumbnails] No UUID found for thumbnailIndex=${thumbnailIndex} (type: ${typeof entry.id}). Skipping.`);
-                bodyOffset += size || 0;
-                continue;
-            }
-            if (!size) {
-                console.warn(`[Thumbnails] Zero size for thumbnailIndex=${thumbnailIndex}. Skipping.`);
-                continue;
-            }
-
-            const imageBytes = bytes.slice(bodyOffset, bodyOffset + size);
-            bodyOffset += size;
-
-            const buffer = Buffer.from(imageBytes);
+            const buffer = Buffer.from(bytes.slice(offset, offset + size));
+            offset += size;
             resourceCache.saveThumbnail(uuid, buffer);
             thumbnails[uuid] = `data:image/webp;base64,${buffer.toString('base64')}`;
-            populatedUuids.add(uuid);
+            populated.add(uuid);
+            console.log(`[Thumbnails]   -> ${buffer.length} bytes for ${uuid}`);
         }
 
-        // Mark any UUIDs that the batch endpoint didn't return as sentinels — confirmed no thumbnail
-        for (const [idx, uuid] of indexToUuid.entries()) {
-            if (!populatedUuids.has(uuid)) {
-                console.log(`[Thumbnails] No thumbnail returned for index=${idx} uuid=${uuid}; storing sentinel.`);
-                resourceCache.saveThumbnail(uuid, Buffer.from([0x00]));
+        for (const [index, uuid] of indexToUuid.entries()) {
+            if (!populated.has(uuid)) {
+                console.warn(`[Thumbnails] thumbnails.id=${index} missing from vault -- sentinel for ${uuid}`);
+                resourceCache.saveThumbnail(uuid, SENTINEL);
             }
         }
 
-        const newCount = populatedUuids.size;
-        console.log(`[Thumbnails] Fetched and cached ${newCount} new thumbnail(s). Total in response: ${Object.keys(thumbnails).length}.`);
+        console.log(`[Thumbnails] ==== Done: ${populated.size} fetched, ${Object.keys(thumbnails).length} total ====`);
         return { success: true, thumbnails };
 
     } catch (err) {
-        console.error('[Thumbnails] Batch fetch error:', err);
+        console.error('[Thumbnails] UNHANDLED ERROR:', err);
         return { success: false, error: err.message, thumbnails: {} };
     }
 });
-
 // End of file cleanup
 app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -4183,4 +4163,5 @@ app.on('activate', () => {
 app.on('will-quit', () => {
     resourceCache.closeResourceCache();
 });
+
 
