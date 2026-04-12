@@ -1,1 +1,1010 @@
-﻿<html></html>
+﻿<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Orbit</title>
+  <script>
+    // Detect note window and animation index from URL
+    window.__IS_NOTE_WINDOW__ = window.location.search.indexOf('noteData=') !== -1;
+    window.__IS_GAME_WINDOW__ = window.location.search.indexOf('game=true') !== -1;
+
+    // Get animation index from query param
+    const params = new URLSearchParams(window.location.search);
+    window.__ANIM_INDEX__ = parseInt(params.get('anim') || '0', 10);
+
+    // Global function for React to call when note is ready
+    window.hideNoteLoader = function () {
+      var loader = document.getElementById('note-loader');
+      var root = document.getElementById('root');
+      if (loader) {
+        loader.style.opacity = '0';
+        loader.style.pointerEvents = 'none';
+        setTimeout(function () { loader.remove(); }, 300);
+      }
+      if (root) root.style.opacity = '1';
+    };
+  </script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    #note-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      background: #000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      transition: opacity 0.3s ease-out;
+    }
+
+    #note-loader.anim-8 {
+      padding-bottom: 120px;
+    }
+
+    #root {
+      opacity: 0;
+      transition: opacity 0.2s ease-in;
+    }
+
+    .animation-container {
+      display: none;
+    }
+
+    .animation-container.active {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #loader-text {
+      margin-top: 50px;
+      color: #a1a1aa;
+      font-family: Georgia, serif;
+      font-size: 22px;
+      letter-spacing: 0.15em;
+      font-weight: 300;
+      animation: pulse 2.5s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+
+      0%,
+      100% {
+        opacity: 1;
+      }
+
+      50% {
+        opacity: 0.4;
+      }
+    }
+
+    /* ===== Animation 0: Quantum Dots ===== */
+    .quantum-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+
+    .quantum-dot {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      opacity: 1;
+      transform: scale(1);
+      animation: quantum 1.8s ease-in-out infinite;
+    }
+
+    @keyframes quantum {
+
+      0%,
+      100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+
+      50% {
+        opacity: 0.2;
+        transform: scale(0.4);
+      }
+    }
+
+    /* ===== Animation 1: Circular Bars (Enlarged) ===== */
+    .circular-bars {
+      position: relative;
+      width: 180px;
+      height: 180px;
+    }
+
+    .circular-bars div {
+      position: absolute;
+      width: 16px;
+      height: 50px;
+      border-radius: 8px;
+      top: 50%;
+      left: 50%;
+      margin-left: -8px;
+      /* Center horizontally */
+      transform-origin: center 0;
+      animation: circularPulse 1.2s ease-in-out infinite;
+    }
+
+    .circular-bars div:nth-child(1) {
+      background: #e74c3c;
+      transform: rotate(0deg) translateY(-75px);
+      animation-delay: 0s;
+    }
+
+    .circular-bars div:nth-child(2) {
+      background: #f39c12;
+      transform: rotate(45deg) translateY(-75px);
+      animation-delay: 0.1s;
+    }
+
+    .circular-bars div:nth-child(3) {
+      background: #f1c40f;
+      transform: rotate(90deg) translateY(-75px);
+      animation-delay: 0.2s;
+    }
+
+    .circular-bars div:nth-child(4) {
+      background: #2ecc71;
+      transform: rotate(135deg) translateY(-75px);
+      animation-delay: 0.3s;
+    }
+
+    .circular-bars div:nth-child(5) {
+      background: #3498db;
+      transform: rotate(180deg) translateY(-75px);
+      animation-delay: 0.4s;
+    }
+
+    .circular-bars div:nth-child(6) {
+      background: #9b59b6;
+      transform: rotate(225deg) translateY(-75px);
+      animation-delay: 0.5s;
+    }
+
+    .circular-bars div:nth-child(7) {
+      background: #e91e63;
+      transform: rotate(270deg) translateY(-75px);
+      animation-delay: 0.6s;
+    }
+
+    .circular-bars div:nth-child(8) {
+      background: #ff5722;
+      transform: rotate(315deg) translateY(-75px);
+      animation-delay: 0.7s;
+    }
+
+    @keyframes circularPulse {
+
+      0%,
+      100% {
+        height: 30px;
+        opacity: 0.5;
+      }
+
+      50% {
+        height: 60px;
+        opacity: 1;
+      }
+    }
+
+    /* ===== Animation 2: Color Wave ===== */
+    .color-wave {
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      gap: 18px;
+      height: 90px;
+    }
+
+    .color-wave span {
+      display: inline-block;
+      width: 14px;
+      height: 80px;
+      border-radius: 7px;
+      animation: wave 1.2s ease-in-out infinite;
+    }
+
+    .color-wave span:nth-child(1) {
+      background: #FF5733;
+      animation-delay: 0s;
+    }
+
+    .color-wave span:nth-child(2) {
+      background: #FFC300;
+      animation-delay: 0.1s;
+    }
+
+    .color-wave span:nth-child(3) {
+      background: #28B463;
+      animation-delay: 0.2s;
+    }
+
+    .color-wave span:nth-child(4) {
+      background: #3498DB;
+      animation-delay: 0.3s;
+    }
+
+    .color-wave span:nth-child(5) {
+      background: #AF7AC5;
+      animation-delay: 0.4s;
+    }
+
+    .color-wave span:nth-child(6) {
+      background: #F39C12;
+      animation-delay: 0.5s;
+    }
+
+    .color-wave span:nth-child(7) {
+      background: #E74C3C;
+      animation-delay: 0.6s;
+    }
+
+    @keyframes wave {
+
+      0%,
+      100% {
+        transform: scaleY(0.4);
+        opacity: 0.5;
+      }
+
+      50% {
+        transform: scaleY(1);
+        opacity: 1;
+      }
+    }
+
+    /* ===== Animation 3: Cube Rotation (Extra Large) ===== */
+    .cube-rotation {
+      position: relative;
+      width: 280px;
+      height: 280px;
+      margin-bottom: -60px;
+      transform-style: preserve-3d;
+      perspective: 1200px;
+      animation: cubeRotate 3s linear infinite;
+    }
+
+    .cube-rotation div {
+      position: absolute;
+      width: 120px;
+      height: 120px;
+      top: 50%;
+      left: 50%;
+      margin: -60px 0 0 -60px;
+      opacity: 0.95;
+      border: 3px solid #000;
+      backface-visibility: hidden;
+    }
+
+    .cube-rotation div:nth-child(1) {
+      background: #2ECC71;
+      transform: rotateY(0deg) translateZ(60px);
+    }
+
+    .cube-rotation div:nth-child(2) {
+      background: #FFC300;
+      transform: rotateY(90deg) translateZ(60px);
+    }
+
+    .cube-rotation div:nth-child(3) {
+      background: #28B463;
+      transform: rotateY(180deg) translateZ(60px);
+    }
+
+    .cube-rotation div:nth-child(4) {
+      background: #3498DB;
+      transform: rotateY(-90deg) translateZ(60px);
+    }
+
+    .cube-rotation div:nth-child(5) {
+      background: #D2042D;
+      transform: rotateX(90deg) translateZ(60px);
+    }
+
+    .cube-rotation div:nth-child(6) {
+      background: #FFFFFF;
+      transform: rotateX(-90deg) translateZ(60px);
+    }
+
+    @keyframes cubeRotate {
+      from {
+        transform: rotateX(0deg) rotateY(0deg);
+      }
+
+      to {
+        transform: rotateX(360deg) rotateY(360deg);
+      }
+    }
+
+    /* ===== Animation 4: Ghost Trail (Enlarged) ===== */
+    .ghost-trail {
+      position: relative;
+      width: 220px;
+      height: 220px;
+    }
+
+    .ghost-trail div {
+      position: absolute;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      top: 50%;
+      left: 50%;
+      margin: -16px 0 0 -16px;
+      animation: ghostTrail 2s linear infinite;
+      animation-fill-mode: both;
+    }
+
+    .ghost-trail div:nth-child(1) {
+      background: #FF3B30;
+      animation-delay: 0s;
+    }
+
+    .ghost-trail div:nth-child(2) {
+      background: #FFCC00;
+      animation-delay: 0.25s;
+    }
+
+    .ghost-trail div:nth-child(3) {
+      background: #32FF4E;
+      animation-delay: 0.5s;
+    }
+
+    .ghost-trail div:nth-child(4) {
+      background: #00FF95;
+      animation-delay: 0.75s;
+    }
+
+    .ghost-trail div:nth-child(5) {
+      background: #00F9FF;
+      animation-delay: 1s;
+    }
+
+    .ghost-trail div:nth-child(6) {
+      background: #0098FF;
+      animation-delay: 1.25s;
+    }
+
+    .ghost-trail div:nth-child(7) {
+      background: #3A42FF;
+      animation-delay: 1.5s;
+    }
+
+    .ghost-trail div:nth-child(8) {
+      background: #C53BFF;
+      animation-delay: 1.75s;
+    }
+
+    @keyframes ghostTrail {
+      0% {
+        transform: rotate(0deg) translateX(80px) scale(0.6);
+        opacity: 0.4;
+      }
+
+      50% {
+        transform: rotate(180deg) translateX(80px) scale(1);
+        opacity: 1;
+      }
+
+      100% {
+        transform: rotate(360deg) translateX(80px) scale(0.6);
+        opacity: 0.4;
+      }
+    }
+
+    /* ===== Animation 5: Kaleidoscope (Updated) ===== */
+    .kaleido-area {
+      position: relative;
+      top: 40px;
+      width: 120px;
+      height: 120px;
+      margin-bottom: 60px;
+    }
+
+    .dot {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 18px;
+      height: 18px;
+      margin-left: -9px;
+      margin-top: -9px;
+      transform-origin: center center;
+      animation: kaleid-spin 2s ease-in-out infinite;
+    }
+
+    .dot span {
+      position: absolute;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+    }
+
+    /* Dot placement around the center */
+    .dot:nth-child(1) {
+      transform: rotate(0deg);
+      animation-delay: 0s;
+    }
+
+    .dot:nth-child(2) {
+      transform: rotate(60deg);
+      animation-delay: 0.15s;
+    }
+
+    .dot:nth-child(3) {
+      transform: rotate(120deg);
+      animation-delay: 0.30s;
+    }
+
+    .dot:nth-child(4) {
+      transform: rotate(180deg);
+      animation-delay: 0.45s;
+    }
+
+    .dot:nth-child(5) {
+      transform: rotate(240deg);
+      animation-delay: 0.60s;
+    }
+
+    .dot:nth-child(6) {
+      transform: rotate(300deg);
+      animation-delay: 0.75s;
+    }
+
+    /* Solid vivid colours (no glow) */
+    .dot:nth-child(1) span {
+      background: #FF2EC4;
+    }
+
+    .dot:nth-child(2) span {
+      background: #FF7A00;
+    }
+
+    .dot:nth-child(3) span {
+      background: #00E1FF;
+    }
+
+    .dot:nth-child(4) span {
+      background: #8B00FF;
+    }
+
+    .dot:nth-child(5) span {
+      background: #00FF57;
+    }
+
+    .dot:nth-child(6) span {
+      background: #FF0033;
+    }
+
+    @keyframes kaleid-spin {
+      0% {
+        transform: rotate(0deg) translateX(65px) scale(1);
+      }
+
+      50% {
+        transform: rotate(180deg) translateX(65px) scale(1.5);
+      }
+
+      100% {
+        transform: rotate(360deg) translateX(65px) scale(1);
+      }
+    }
+
+
+
+    /* ===== Animation 6: Pendulum (5 Rods) ===== */
+    .pendulum-area {
+      position: relative;
+      width: 450px;
+      height: 260px;
+      margin-bottom: -50px;
+    }
+
+    .pendulum-area .rod {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      width: 0;
+      height: 200px;
+      transform-origin: top;
+      animation: swing 2.5s ease-in-out infinite;
+    }
+
+    .pendulum-area .rod:nth-child(1) {
+      transform: translateX(-80px);
+      animation-delay: 0s;
+    }
+
+    .pendulum-area .rod:nth-child(2) {
+      transform: translateX(-40px);
+      animation-delay: 0.15s;
+    }
+
+    .pendulum-area .rod:nth-child(3) {
+      transform: translateX(0px);
+      animation-delay: 0.30s;
+    }
+
+    .pendulum-area .rod:nth-child(4) {
+      transform: translateX(40px);
+      animation-delay: 0.45s;
+    }
+
+    .pendulum-area .rod:nth-child(5) {
+      transform: translateX(80px);
+      animation-delay: 0.60s;
+    }
+
+    .pendulum-area .rod span {
+      position: absolute;
+      bottom: 0;
+      left: 50%;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      transform: translateX(-50%);
+    }
+
+    .pendulum-area .rod:nth-child(1) span {
+      background: #FF33A8;
+      /* Hot Pink */
+      color: #FF33A8;
+    }
+
+    .pendulum-area .rod:nth-child(2) span {
+      background: #00E1FF;
+      /* Cyan */
+      color: #00E1FF;
+    }
+
+    .pendulum-area .rod:nth-child(3) span {
+      background: #FFC300;
+      /* Yellow */
+      color: #FFC300;
+    }
+
+    .pendulum-area .rod:nth-child(4) span {
+      background: #2ECC71;
+      /* Green */
+      color: #2ECC71;
+    }
+
+    .pendulum-area .rod:nth-child(5) span {
+      background: #FF5733;
+      /* Vibrant Orange */
+      color: #FF5733;
+    }
+
+    @keyframes swing {
+
+      0%,
+      100% {
+        transform: rotate(-65deg);
+      }
+
+      50% {
+        transform: rotate(65deg);
+      }
+    }
+
+    /* ===== Animation 7: Star Burst (Enlarged) ===== */
+    .star-burst {
+      position: relative;
+      width: 180px;
+      height: 180px;
+    }
+
+    .star-burst div {
+      position: absolute;
+      width: 14px;
+      height: 60px;
+      top: 50%;
+      left: 50%;
+      margin-left: -7px;
+      /* Center horizontally */
+      transform-origin: center -30px;
+      animation: starPulse 1.5s ease-in-out infinite;
+      border-radius: 7px;
+    }
+
+    .star-burst div:nth-child(1) {
+      background: #FF3B30;
+      transform: rotate(0deg);
+      animation-delay: 0s;
+    }
+
+    .star-burst div:nth-child(2) {
+      background: #FFCC00;
+      transform: rotate(45deg);
+      animation-delay: 0.1s;
+    }
+
+    .star-burst div:nth-child(3) {
+      background: #32FF4E;
+      transform: rotate(90deg);
+      animation-delay: 0.2s;
+    }
+
+    .star-burst div:nth-child(4) {
+      background: #00F9FF;
+      transform: rotate(135deg);
+      animation-delay: 0.3s;
+    }
+
+    .star-burst div:nth-child(5) {
+      background: #0098FF;
+      transform: rotate(180deg);
+      animation-delay: 0.4s;
+    }
+
+    .star-burst div:nth-child(6) {
+      background: #3A42FF;
+      transform: rotate(225deg);
+      animation-delay: 0.5s;
+    }
+
+    .star-burst div:nth-child(7) {
+      background: #C53BFF;
+      transform: rotate(270deg);
+      animation-delay: 0.6s;
+    }
+
+    .star-burst div:nth-child(8) {
+      background: #FF0095;
+      transform: rotate(315deg);
+      animation-delay: 0.7s;
+    }
+
+    @keyframes starPulse {
+
+      0%,
+      100% {
+        opacity: 0.3;
+        height: 35px;
+      }
+
+      50% {
+        opacity: 1;
+        height: 75px;
+      }
+    }
+
+    /* ===== Animation 8: Swirl (Wide Orbit) ===== */
+    .swirl-loader {
+      position: relative;
+      width: 400px;
+      height: 400px;
+      margin-bottom: -100px;
+    }
+
+    .swirl-loader .swirl-dot {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 0;
+      height: 0;
+    }
+
+    .swirl-loader .swirl-dot::before {
+      content: "";
+      position: absolute;
+      width: 70px;
+      /* Increased splat size */
+      height: 70px;
+      margin-left: -35px;
+      margin-top: -115px;
+      /* Reduced unified circle radius */
+      border-radius: 50%;
+      transform: scale(0);
+      animation: swirlLoad 1s linear infinite;
+    }
+
+    .swirl-loader .swirl-dot:nth-child(1) {
+      transform: rotate(45deg);
+    }
+
+    .swirl-loader .swirl-dot:nth-child(1)::before {
+      background: #FFC300;
+      animation-delay: 0.1s;
+    }
+
+    .swirl-loader .swirl-dot:nth-child(2) {
+      transform: rotate(90deg);
+    }
+
+    .swirl-loader .swirl-dot:nth-child(2)::before {
+      background: #28B463;
+      animation-delay: 0.2s;
+    }
+
+    .swirl-loader .swirl-dot:nth-child(3) {
+      transform: rotate(135deg);
+    }
+
+    .swirl-loader .swirl-dot:nth-child(3)::before {
+      background: #3498DB;
+      animation-delay: 0.3s;
+    }
+
+    .swirl-loader .swirl-dot:nth-child(4) {
+      transform: rotate(180deg);
+    }
+
+    .swirl-loader .swirl-dot:nth-child(4)::before {
+      background: #AF7AC5;
+      animation-delay: 0.4s;
+    }
+
+    .swirl-loader .swirl-dot:nth-child(5) {
+      transform: rotate(225deg);
+    }
+
+    .swirl-loader .swirl-dot:nth-child(5)::before {
+      background: #F39C12;
+      animation-delay: 0.5s;
+    }
+
+    .swirl-loader .swirl-dot:nth-child(6) {
+      transform: rotate(270deg);
+    }
+
+    .swirl-loader .swirl-dot:nth-child(6)::before {
+      background: #E74C3C;
+      animation-delay: 0.6s;
+    }
+
+    .swirl-loader .swirl-dot:nth-child(7) {
+      transform: rotate(315deg);
+    }
+
+    .swirl-loader .swirl-dot:nth-child(7)::before {
+      background: #1ABC9C;
+      animation-delay: 0.7s;
+    }
+
+    .swirl-loader .swirl-dot:nth-child(8) {
+      transform: rotate(360deg);
+    }
+
+    .swirl-loader .swirl-dot:nth-child(8)::before {
+      background: #FF33A8;
+      animation-delay: 0.8s;
+    }
+
+    @keyframes swirlLoad {
+      100% {
+        opacity: 0;
+        transform: scale(1.5);
+      }
+    }
+
+    /* ===== Animation 9: Wave Balls ===== */
+    .wave-balls {
+      display: flex;
+      gap: 16px;
+      height: 90px;
+      align-items: flex-end;
+    }
+
+    .wave-balls .bob {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      animation: waveBob 1.5s ease-in-out infinite;
+    }
+
+    .wave-balls .bob:nth-child(1) {
+      background: #FF5733;
+      animation-delay: 0s;
+    }
+
+    .wave-balls .bob:nth-child(2) {
+      background: #FFC300;
+      animation-delay: 0.15s;
+    }
+
+    .wave-balls .bob:nth-child(3) {
+      background: #28B463;
+      animation-delay: 0.30s;
+    }
+
+    .wave-balls .bob:nth-child(4) {
+      background: #3498DB;
+      animation-delay: 0.45s;
+    }
+
+    .wave-balls .bob:nth-child(5) {
+      background: #AF7AC5;
+      animation-delay: 0.60s;
+    }
+
+    .wave-balls .bob:nth-child(6) {
+      background: #F39C12;
+      animation-delay: 0.75s;
+    }
+
+    .wave-balls .bob:nth-child(7) {
+      background: #E74C3C;
+      animation-delay: 0.90s;
+    }
+
+    @keyframes waveBob {
+
+      0%,
+      100% {
+        transform: translateY(0);
+      }
+
+      50% {
+        transform: translateY(-55px);
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="note-loader">
+    <div class="animation-container" data-anim="0">
+      <div class="quantum-grid">
+        <div class="quantum-dot" style="background: #FF3B30; animation-delay: 0s;"></div>
+        <div class="quantum-dot" style="background: #FFCC00; animation-delay: 0.15s;"></div>
+        <div class="quantum-dot" style="background: #32FF4E; animation-delay: 0.3s;"></div>
+        <div class="quantum-dot" style="background: #00FF95; animation-delay: 0.45s;"></div>
+        <div class="quantum-dot" style="background: #00F9FF; animation-delay: 0.6s;"></div>
+        <div class="quantum-dot" style="background: #0098FF; animation-delay: 0.75s;"></div>
+        <div class="quantum-dot" style="background: #3A42FF; animation-delay: 0.9s;"></div>
+        <div class="quantum-dot" style="background: #C53BFF; animation-delay: 1.05s;"></div>
+        <div class="quantum-dot" style="background: #FF2EE6; animation-delay: 1.2s;"></div>
+      </div>
+    </div>
+    <div class="animation-container" data-anim="1">
+      <div class="circular-bars">
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+      </div>
+    </div>
+    <div class="animation-container" data-anim="2">
+      <div class="color-wave">
+        <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+    </div>
+    <div class="animation-container" data-anim="3">
+      <div class="cube-rotation">
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+      </div>
+    </div>
+    <div class="animation-container" data-anim="4">
+      <div class="ghost-trail">
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+      </div>
+    </div>
+    <div class="animation-container" data-anim="5">
+      <div class="kaleido-area">
+        <div class="dot"><span></span></div>
+        <div class="dot"><span></span></div>
+        <div class="dot"><span></span></div>
+        <div class="dot"><span></span></div>
+        <div class="dot"><span></span></div>
+        <div class="dot"><span></span></div>
+      </div>
+    </div>
+    <div class="animation-container" data-anim="6">
+      <div class="pendulum-area">
+        <div class="rod"><span></span></div>
+        <div class="rod"><span></span></div>
+        <div class="rod"><span></span></div>
+        <div class="rod"><span></span></div>
+        <div class="rod"><span></span></div>
+      </div>
+    </div>
+    <div class="animation-container" data-anim="7">
+      <div class="star-burst">
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+      </div>
+    </div>
+    <div class="animation-container" data-anim="8">
+      <div class="swirl-loader">
+        <div class="swirl-dot"></div>
+        <div class="swirl-dot"></div>
+        <div class="swirl-dot"></div>
+        <div class="swirl-dot"></div>
+        <div class="swirl-dot"></div>
+        <div class="swirl-dot"></div>
+        <div class="swirl-dot"></div>
+        <div class="swirl-dot"></div>
+      </div>
+    </div>
+    <div class="animation-container" data-anim="9">
+      <div class="wave-balls">
+        <div class="bob"></div>
+        <div class="bob"></div>
+        <div class="bob"></div>
+        <div class="bob"></div>
+        <div class="bob"></div>
+        <div class="bob"></div>
+        <div class="bob"></div>
+      </div>
+    </div>
+    <div id="loader-text">Rendering Note...</div>
+    <script>
+      // INSTANT SHOW: This script runs synchronously during HTML parsing
+      // to show the animation and text immediately, eliminating the black screen
+      (function () {
+        var isNoteOrGameWindow = window.__IS_NOTE_WINDOW__ || window.__IS_GAME_WINDOW__;
+        if (!isNoteOrGameWindow) {
+          // Not a note/game window - hide loader immediately
+          var loader = document.getElementById('note-loader');
+          if (loader) loader.style.display = 'none';
+          var root = document.getElementById('root');
+          if (root) root.style.opacity = '1';
+        } else {
+          // Note or Game window - show the correct animation immediately
+          var container = document.querySelector('[data-anim="' + window.__ANIM_INDEX__ + '"]');
+          if (container) {
+            container.classList.add('active');
+            var loader = document.getElementById('note-loader');
+            if (loader) loader.classList.add('anim-' + window.__ANIM_INDEX__);
+          }
+
+          // Check for hideText param OR game window (game window should hide note text)
+          var params = new URLSearchParams(window.location.search);
+          if (params.get('hideText') === 'true' || window.__IS_GAME_WINDOW__) {
+            var text = document.getElementById('loader-text');
+            if (text) {
+              if (window.__IS_GAME_WINDOW__) {
+                text.textContent = 'Loading Game...';
+              } else {
+                text.style.display = 'none';
+              }
+            }
+          }
+        }
+      })();
+    </script>
+  </div>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
+
+</html>
