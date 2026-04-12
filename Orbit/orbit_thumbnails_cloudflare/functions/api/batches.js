@@ -53,9 +53,15 @@ export async function onRequest(context) {
     // We handle both cases so the binary train always contains raw WebP bytes.
     const decoded = flatResults.map(r => {
       let binaryData;
-      if (r.data instanceof ArrayBuffer) {
-        // BLOB column — already raw binary
+      if (Array.isArray(r.data)) {
+        // D1 returns BLOB as plain Array of byte integers in Pages Functions runtime
         binaryData = new Uint8Array(r.data);
+      } else if (r.data instanceof ArrayBuffer) {
+        // BLOB returned as raw ArrayBuffer
+        binaryData = new Uint8Array(r.data);
+      } else if (ArrayBuffer.isView(r.data)) {
+        // BLOB returned as Uint8Array or other TypedArray view
+        binaryData = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
       } else if (typeof r.data === 'string' && r.data.length > 0) {
         // TEXT column — decode base64 string to raw binary
         const binaryString = atob(r.data);
@@ -69,6 +75,8 @@ export async function onRequest(context) {
       return { id: r.id, binaryData };
     // Filter out entries where we couldn't decode any data
     }).filter(e => e.binaryData.length > 0);
+
+
 
     if (decoded.length === 0) {
       return new Response(JSON.stringify({ error: "Decoding failed" }), { status: 404 });
