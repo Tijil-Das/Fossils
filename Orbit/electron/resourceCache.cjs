@@ -88,6 +88,18 @@ function getDb() {
             photo_blob      BLOB,                 -- 32×32 WebP; NULL=pending
             fetched_at      INTEGER
         );
+
+        CREATE TABLE IF NOT EXISTS downloads (
+            id              TEXT    PRIMARY KEY,   -- resource UUID
+            title           TEXT,
+            drive_id        TEXT,
+            publisher_id    TEXT,
+            mime_type       TEXT,
+            file_path       TEXT NOT NULL,         -- absolute path on disk
+            file_size       INTEGER,               -- bytes; NULL until complete
+            downloaded_at   INTEGER NOT NULL DEFAULT (unixepoch())
+        );
+        CREATE INDEX IF NOT EXISTS idx_dl_downloaded_at ON downloads(downloaded_at DESC);
     `);
 
     // Migration guards
@@ -351,6 +363,54 @@ function closeResourceCache() {
     }
 }
 
+// ── Downloads ─────────────────────────────────────────────────────────────────
+
+/**
+ * Upserts a completed download record.
+ * @param {{ id, title, drive_id, publisher_id, mime_type, file_path, file_size }} info
+ */
+function saveDownload(info) {
+    getDb().prepare(`
+        INSERT INTO downloads (id, title, drive_id, publisher_id, mime_type, file_path, file_size, downloaded_at)
+        VALUES (@id, @title, @drive_id, @publisher_id, @mime_type, @file_path, @file_size, unixepoch())
+        ON CONFLICT(id) DO UPDATE SET
+            title         = excluded.title,
+            drive_id      = excluded.drive_id,
+            publisher_id  = excluded.publisher_id,
+            mime_type     = excluded.mime_type,
+            file_path     = excluded.file_path,
+            file_size     = excluded.file_size,
+            downloaded_at = unixepoch()
+    `).run(info);
+    console.log(`[Downloads] Saved: ${info.id} → ${info.file_path}`);
+}
+
+/**
+ * Returns all downloads ordered most-recent first.
+ * @returns {Array}
+ */
+function getAllDownloads() {
+    return getDb().prepare(
+        `SELECT * FROM downloads ORDER BY downloaded_at DESC`
+    ).all();
+}
+
+/**
+ * Returns the download record for a resource id, or undefined.
+ * @param {string} id
+ */
+function getDownload(id) {
+    return getDb().prepare(`SELECT * FROM downloads WHERE id = ?`).get(id);
+}
+
+/**
+ * Removes a download record (does NOT delete the file from disk).
+ * @param {string} id
+ */
+function removeDownload(id) {
+    getDb().prepare(`DELETE FROM downloads WHERE id = ?`).run(id);
+}
+
 module.exports = {
     initResourceCache,
     getDb,
@@ -369,4 +429,9 @@ module.exports = {
     getPublisherPhoto,
     getPublisherInfo,
     getPublisherPhotoAsDataUrl,
+    // Downloads
+    saveDownload,
+    getAllDownloads,
+    getDownload,
+    removeDownload,
 };

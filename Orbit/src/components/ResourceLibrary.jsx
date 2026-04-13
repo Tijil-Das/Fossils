@@ -1,14 +1,17 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { LayoutTemplate, Loader2 } from 'lucide-react';
+import { LayoutTemplate, Loader2, Download, FolderOpen, Trash2, Film, FileText, Image, File } from 'lucide-react';
 import { getTheme } from '../utils/store';
 import PublishButton from './PublishButton';
 import { getResolvedUserId } from '../utils/resourceLibrarySession';
-import { getDriveUrl } from '../utils/driveUtils';
+import { getOrbitStreamUrl } from '../utils/driveUtils';
 import { startTracking, stopTracking, recordView, recordDownload } from '../utils/interestDelta';
 import { startSyncScheduler, stopSyncScheduler, flushSync } from '../utils/interestSyncScheduler';
 import { reScoreWithQuery } from '../utils/feedScorer';
 import { Search } from 'lucide-react';
 import ProfileDebugPanel from './ProfileDebugPanel';
+import ResourceViewer from './ResourceViewer';
+
+const { ipcRenderer } = window.require('electron');
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Loading States
@@ -122,7 +125,7 @@ function PublisherAvatar({ dataUrl, name, size = 32 }) {
 // ─────────────────────────────────────────────────────────────────────────────
 // ResourceCard — YouTube-style layout
 // ─────────────────────────────────────────────────────────────────────────────
-function ResourceCard({ resource, thumbW, thumbH, thumbnailDataUrl, isThumbnailReady, publisherInfo, viewObserverRef }) {
+function ResourceCard({ resource, thumbW, thumbH, thumbnailDataUrl, isThumbnailReady, publisherInfo, viewObserverRef, onOpen }) {
     const cardRef = useRef(null);
 
     useEffect(() => {
@@ -169,7 +172,7 @@ function ResourceCard({ resource, thumbW, thumbH, thumbnailDataUrl, isThumbnailR
                 {isThumbnailReady && (
                     <div
                         onClick={() => {
-                            window.open(getDriveUrl(resource.drive_id), '_blank');
+                            if (onOpen) onOpen(resource);
                             recordDownload(resource);
                         }}
                         className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
@@ -223,6 +226,81 @@ function ResourceCard({ resource, thumbW, thumbH, thumbnailDataUrl, isThumbnailR
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Downloads Panel
+// ─────────────────────────────────────────────────────────────────────────────
+function MimeIcon({ mimeType, size = 18 }) {
+    if (!mimeType) return <File size={size} className="text-zinc-500" />;
+    if (mimeType === 'application/pdf') return <FileText size={size} className="text-red-400" />;
+    if (mimeType.startsWith('video/'))  return <Film     size={size} className="text-blue-400" />;
+    if (mimeType.startsWith('image/'))  return <Image    size={size} className="text-emerald-400" />;
+    return <File size={size} className="text-zinc-500" />;
+}
+
+function formatBytes(b) {
+    if (!b) return '';
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function DownloadsPanel({ records, onOpen, onRemove }) {
+    if (records.length === 0) {
+        return (
+            <div className="flex flex-col items-center justify-center py-20 text-zinc-500 border-2 border-dashed border-zinc-800 rounded-3xl mx-6">
+                <div className="p-4 bg-zinc-900/50 rounded-full mb-4">
+                    <Download size={48} className="text-zinc-600" />
+                </div>
+                <h3 className="text-lg font-semibold text-zinc-300 mb-1">No Downloads Yet</h3>
+                <p className="text-sm text-center text-zinc-500 max-w-xs">
+                    When you download a resource, it will appear here for quick offline access.
+                </p>
+            </div>
+        );
+    }
+
+    return (
+        <div className="flex flex-col gap-2 px-6">
+            {records.map(rec => (
+                <div
+                    key={rec.id}
+                    className="flex items-center gap-3 px-4 py-3 rounded-xl bg-zinc-900/60 border border-zinc-800/50 hover:bg-zinc-800/60 transition-all group"
+                >
+                    <MimeIcon mimeType={rec.mime_type} size={20} />
+
+                    <div className="flex-1 min-w-0">
+                        <p className="text-[13px] font-medium text-zinc-100 truncate">{rec.title || 'Untitled'}</p>
+                        <p className="text-[11px] text-zinc-500 truncate">
+                            {formatBytes(rec.file_size)}{rec.file_size ? ' · ' : ''}{rec.file_path?.split(/[\\/]/).pop()}
+                        </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
+                        <button
+                            onClick={() => onOpen(rec)}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
+                                       bg-indigo-500/20 text-indigo-300 border border-indigo-500/30
+                                       hover:bg-indigo-500/30 transition-all"
+                        >
+                            <FolderOpen size={13} />
+                            Open
+                        </button>
+                        <button
+                            onClick={() => onRemove(rec.id)}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
+                                       bg-red-500/20 text-red-400 border border-red-500/30
+                                       hover:bg-red-500/30 transition-all"
+                        >
+                            <Trash2 size={13} />
+                            Remove
+                        </button>
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Main Component
 // ─────────────────────────────────────────────────────────────────────────────
 export default function ResourceLibrary() {
@@ -237,14 +315,32 @@ export default function ResourceLibrary() {
     const [displayResources, setDisplayResources] = useState([]);
     const [thumbnails, setThumbnails]             = useState({});
     const [thumbnailsReady, setThumbnailsReady]   = useState(false);
-    const [publisherPhotos, setPublisherPhotos]   = useState({}); // { [publisher_id]: { name, dataUrl } }
+    const [publisherPhotos, setPublisherPhotos]   = useState({});
 
     const [searchQuery, setSearchQuery] = useState('');
     const searchTimeoutRef              = useRef(null);
 
+    // ── Viewer + Downloads state ───────────────────────────────────────────────
+    const [activeResource, setActiveResource]   = useState(null);   // resource being viewed
+    const [downloadRecords, setDownloadRecords] = useState([]);     // rows from downloads table
+    const [activeTab, setActiveTab]             = useState('feed'); // 'feed' | 'downloads'
+
     const resolvedUidRef    = useRef(null);
     const viewObserverRef   = useRef(null);
     const viewedThisSession = useRef(new Set());
+
+    // Load downloads on mount and when tab changes to downloads
+    const refreshDownloads = useCallback(async () => {
+        try {
+            const res = await ipcRenderer.invoke('get-downloads');
+            if (res.success) setDownloadRecords(res.downloads || []);
+        } catch (err) {
+            console.warn('[ResourceLibrary] Failed to load downloads:', err.message);
+        }
+    }, []);
+
+    useEffect(() => { refreshDownloads(); }, [refreshDownloads]);
+    useEffect(() => { if (activeTab === 'downloads') refreshDownloads(); }, [activeTab, refreshDownloads]);
 
     // ── Behavioral tracking ────────────────────────────────────────────────────
     useEffect(() => {
@@ -355,15 +451,71 @@ export default function ResourceLibrary() {
                 }
             `}</style>
 
+            {/* ── Resource Viewer Overlay ── */}
+            {activeResource && (
+                <ResourceViewer
+                    resource={activeResource}
+                    downloadRecord={downloadRecords.find(d => d.id === activeResource.id) || null}
+                    onClose={() => { setActiveResource(null); refreshDownloads(); }}
+                />
+            )}
+
             <div className="resource-library-container flex flex-col h-full text-white" style={{ backgroundColor: libBg }}>
                 {/* Header */}
                 <div className="h-14 px-6 border-b border-zinc-800 flex items-center justify-between">
                     <div className="w-20" />
                     <span className="font-semibold text-lg">Resource Library</span>
+                    {/* Tab switcher */}
+                    <div className="flex items-center gap-1 bg-zinc-900 rounded-lg p-0.5 border border-zinc-800">
+                        <button
+                            onClick={() => setActiveTab('feed')}
+                            className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
+                                activeTab === 'feed'
+                                    ? 'bg-zinc-700 text-white'
+                                    : 'text-zinc-500 hover:text-zinc-300'
+                            }`}
+                        >
+                            Feed
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('downloads')}
+                            className={`px-3 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
+                                activeTab === 'downloads'
+                                    ? 'bg-zinc-700 text-white'
+                                    : 'text-zinc-500 hover:text-zinc-300'
+                            }`}
+                        >
+                            <Download size={11} />
+                            Downloads
+                            {downloadRecords.length > 0 && (
+                                <span className="bg-indigo-500/30 text-indigo-300 text-[9px] font-bold px-1.5 py-0.5 rounded-full">
+                                    {downloadRecords.length}
+                                </span>
+                            )}
+                        </button>
+                    </div>
                 </div>
 
                 <div ref={scrollContainerRef} className="flex-1 overflow-y-auto py-6 px-0 w-full">
 
+                    {/* ── Downloads Tab ── */}
+                    {activeTab === 'downloads' && (
+                        <DownloadsPanel
+                            records={downloadRecords}
+                            onOpen={async (rec) => {
+                                const res = await ipcRenderer.invoke('open-downloaded-file', { filePath: rec.file_path });
+                                if (!res.success) console.warn('[Downloads] Open failed:', res.error);
+                            }}
+                            onRemove={async (id) => {
+                                await ipcRenderer.invoke('remove-download', { resourceId: id });
+                                refreshDownloads();
+                            }}
+                        />
+                    )}
+
+                    {/* ── Feed Tab ── */}
+                    {activeTab === 'feed' && (
+                        <>
                     {/* Action Bar */}
                     <div className="px-6">
                         <div className="flex items-center justify-between mb-8 pb-6 border-b border-zinc-800/50">
@@ -424,7 +576,7 @@ export default function ResourceLibrary() {
                             style={{
                                 display: 'grid',
                                 gridTemplateColumns: `repeat(${cols}, 1fr)`,
-                                gap: `${gap + 12}px ${gap}px`,  // extra vertical gap for the info row
+                                gap: `${gap + 12}px ${gap}px`,
                                 padding: `0 ${gap}px`,
                                 width: '100%',
                             }}
@@ -439,6 +591,7 @@ export default function ResourceLibrary() {
                                     isThumbnailReady={thumbnailsReady}
                                     publisherInfo={publisherPhotos[res.publisher_id] || null}
                                     viewObserverRef={viewObserverRef}
+                                    onOpen={setActiveResource}
                                 />
                             ))}
                         </div>
@@ -452,6 +605,8 @@ export default function ResourceLibrary() {
                                 <span>Loading thumbnails…</span>
                             </div>
                         </div>
+                    )}
+                        </>
                     )}
                 </div>
 

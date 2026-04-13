@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, globalShortcut, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, globalShortcut, shell, protocol, net } = require('electron');
 const path = require('path');
 
 
@@ -783,6 +783,362 @@ app.whenReady().then(async () => {
     // Initialize global resource cache (shared across all accounts)
     resourceCache.initResourceCache(app);
 
+    // =========================================================================
+    // ORBIT-STREAM CUSTOM PROTOCOL
+    // Streams raw bytes from Google Drive via alt=media, bypassing CORS and
+    // browser security prompts. URI format: orbit-stream://<driveFileId>
+    // =========================================================================
+    protocol.handle('orbit-stream', async (request) => {
+        const CORS_HEADERS = {
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Methods': 'GET, OPTIONS',
+            'Access-Control-Allow-Headers': 'Range, Content-Type',
+        };
+
+        try {
+            const url = new URL(request.url);
+            const fileId = url.hostname || url.pathname.replace(/^\//, '');
+            if (!fileId) {
+                return new Response('Missing file ID', { status: 400, headers: CORS_HEADERS });
+            }
+
+            console.log(`[orbit-stream] Request for fileId: ${fileId}`);
+
+            const { google } = require('googleapis');
+            const { Readable } = require('stream');
+            const axios = require('axios');
+            let mimeType = 'application/pdf'; // sensible default for study resources
+            let fileSize = null;
+            let webStream;
+
+            // -- Try Drive API with consumer's OAuth (if they've linked Drive) --
+            let hasDriveAuth = false;
+            try {
+                const { getOAuthClient } = require('./googleAuth.cjs');
+                const auth = getOAuthClient();
+                const creds = auth && auth.credentials;
+                if (creds && (creds.access_token || creds.refresh_token)) {
+                    hasDriveAuth = true;
+                    const drive = google.drive({ version: 'v3', auth });
+                    try {
+                        const meta = await drive.files.get({ fileId, fields: 'mimeType,size' });
+                        mimeType = meta.data.mimeType || mimeType;
+                        fileSize = meta.data.size ? parseInt(meta.data.size, 10) : null;
+                    } catch (e) {
+                        console.warn('[orbit-stream] Metadata fetch failed:', e.message);
+                    }
+                    const driveRes = await drive.files.get({ fileId, alt: 'media' }, { responseType: 'stream' });
+                    webStream = Readable.toWeb(driveRes.data);
+                }
+            } catch (e) {
+                console.warn('[orbit-stream] Drive auth unavailable, using public URL:', e.message);
+            }
+
+            // -- Fallback: public download URL (handles virus scan interstitial) --
+            if (!hasDriveAuth || !webStream) {
+                console.log(`[orbit-stream] Using public usercontent URL for ${fileId}`);
+                let publicUrl = `https://drive.google.com/uc?id=${fileId}&export=download`;
+                let pubRes = await axios.get(publicUrl, {
+                    responseType: 'stream',
+                    maxRedirects: 10,
+                    timeout: 60000,
+                    headers: { 'User-Agent': 'Mozilla/5.0' },
+                });
+
+                // If Google shows virus scan warning HTML, or redirects to Docs editor
+                let ct = pubRes.headers['content-type'] || '';
+                if (ct.includes('text/html')) {
+                    const chunks = [];
+                    for await (const chunk of pubRes.data) chunks.push(Buffer.from(chunk));
+                    const text = Buffer.concat(chunks).toString('utf-8');
+                    const match = text.match(/confirm=([0-9A-Za-z_-]+)/);
+                    if (match) {
+                        const confirmToken = match[1];
+                        console.log(`[orbit-stream] Bypassing virus scan with token: ${confirmToken}`);
+                        const cookies = pubRes.headers['set-cookie'] || [];
+                        pubRes = await axios.get(`${publicUrl}&confirm=${confirmToken}`, {
+                            responseType: 'stream',
+                            timeout: 60000,
+                            headers: { 'User-Agent': 'Mozilla/5.0', 'Cookie': cookies.join('; ') }
+                        });
+                        ct = pubRes.headers['content-type'] || '';
+                    } else {
+                        // Check if it's a Google Workspace native file redirect
+                        const finalUrl = pubRes.request?.res?.responseUrl || '';
+                        let exportUrl = null;
+                        if (finalUrl.includes('/document/d/')) {
+                            exportUrl = `https://docs.google.com/document/d/${fileId}/export?format=pdf`;
+                        } else if (finalUrl.includes('/presentation/d/')) {
+                            exportUrl = `https://docs.google.com/presentation/d/${fileId}/export/pdf`;
+                        } else if (finalUrl.includes('/spreadsheets/d/')) {
+                            exportUrl = `https://docs.google.com/spreadsheets/d/${fileId}/export?format=pdf`;
+                        }
+                        
+                        if (exportUrl) {
+                            console.log(`[orbit-stream] Detected Google Workspace file. Trying PDF export...`);
+                            pubRes = await axios.get(exportUrl, {
+                                responseType: 'stream',
+                                timeout: 60000,
+                                headers: { 'User-Agent': 'Mozilla/5.0' },
+                            });
+                            ct = pubRes.headers['content-type'] || '';
+                        } else if (text.includes('Too many users')) {
+                            throw new Error('Google Drive view/download rate limit exceeded for this file.');
+                        } else if (finalUrl.includes('accounts.google.com/')) {
+                            throw new Error('File is private. The publisher needs to change permissions to "Anyone with the link can view".');
+                        } else {
+                            const snippet = text.substring(0, 100).replace(/\n/g, ' ');
+                            throw new Error(`Failed to download public file. Redirected to: ${finalUrl} | Content start: ${snippet}`);
+                        }
+                    }
+                }
+
+                mimeType = ct.split(';')[0] || mimeType;
+                if (pubRes.headers['content-length']) fileSize = parseInt(pubRes.headers['content-length'], 10);
+                webStream = Readable.toWeb(pubRes.data);
+            }
+
+            const responseHeaders = { 'Content-Type': mimeType, 'Accept-Ranges': 'bytes', ...CORS_HEADERS };
+            if (fileSize) responseHeaders['Content-Length'] = String(fileSize);
+            return new Response(webStream, { status: 200, headers: responseHeaders });
+
+        } catch (err) {
+            console.error('[orbit-stream] Error:', err.message);
+            return new Response(`Stream error: ${err.message}`, {
+                status: 500,
+                headers: { 'Content-Type': 'text/plain', ...CORS_HEADERS },
+            });
+        }
+    });
+
+    // =========================================================================
+    // DOWNLOAD-RESOURCE IPC HANDLER
+    // Downloads a Drive file to the Orbit app data Downloads folder with
+    // real-time progress events sent back to the renderer.
+    // =========================================================================
+    ipcMain.handle('download-resource', async (event, { resourceId, driveFileId, title, mimeType, publisherId, publisherTokens }) => {
+        const { google } = require('googleapis');
+        const axios = require('axios');
+        const fs = require('fs');
+        const path = require('path');
+
+        const send = (payload) => {
+            try {
+                if (event.sender && !event.sender.isDestroyed()) {
+                    event.sender.send('download-progress', { resourceId, ...payload });
+                }
+            } catch (_) {}
+        };
+
+        const env = getEnv();
+        const OAUTH_CLIENT_ID = env.GOOGLE_DRIVE_CLIENT_ID || '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com';
+        const OAUTH_CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET || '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';
+
+        // -- Resolve file extension (may be updated once we know mimeType from response) --
+        const MIME_EXT = {
+            'application/pdf': '.pdf',
+            'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov',
+            'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp',
+            'application/zip': '.zip',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+        };
+
+        try {
+            const downloadsDir = path.join(app.getPath('userData'), 'OrbitDownloads');
+            if (!fs.existsSync(downloadsDir)) fs.mkdirSync(downloadsDir, { recursive: true });
+
+            // -----------------------------------------------------------------
+            // Auth strategy:
+            //   1. Publisher tokens (if passed)
+            //   2. Consumer's stored Drive OAuth (if they've linked their Drive)
+            //   3. Public usercontent URL (always works for anyone/reader files)
+            // -----------------------------------------------------------------
+            let drive = null;
+
+            if (publisherTokens?.access_token) {
+                let { access_token, refresh_token, token_expiry } = publisherTokens;
+                const isExpired = !token_expiry || new Date(token_expiry) < new Date(Date.now() + 60000);
+                if (isExpired && refresh_token) {
+                    try {
+                        const r = await axios.post(
+                            'https://oauth2.googleapis.com/token',
+                            new URLSearchParams({ client_id: OAUTH_CLIENT_ID, client_secret: OAUTH_CLIENT_SECRET, grant_type: 'refresh_token', refresh_token }).toString(),
+                            { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+                        );
+                        access_token = r.data.access_token;
+                    } catch (e) {
+                        console.warn('[Download] Publisher token refresh failed:', e.message);
+                    }
+                }
+                const oAuth = new google.auth.OAuth2(OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET);
+                oAuth.setCredentials({ access_token, refresh_token });
+                drive = google.drive({ version: 'v3', auth: oAuth });
+            } else {
+                // Try consumer's stored Drive credentials
+                try {
+                    const { getOAuthClient } = require('./googleAuth.cjs');
+                    const auth = getOAuthClient();
+                    const creds = auth && auth.credentials;
+                    if (creds && (creds.access_token || creds.refresh_token)) {
+                        drive = google.drive({ version: 'v3', auth });
+                    }
+                } catch (e) {
+                    console.warn('[Download] Consumer Drive auth unavailable, will use public URL:', e.message);
+                }
+            }
+
+            send({ status: 'started', progress: 0 });
+
+            let totalBytes = null;
+            let downloadStream;
+            let resolvedMime = mimeType || null;
+
+            if (drive) {
+                // -- Drive API path --
+                try {
+                    const meta = await drive.files.get({ fileId: driveFileId, fields: 'size,mimeType' });
+                    totalBytes = meta.data.size ? parseInt(meta.data.size, 10) : null;
+                    if (!resolvedMime && meta.data.mimeType) resolvedMime = meta.data.mimeType;
+                } catch (e) {
+                    console.warn('[Download] Drive metadata fetch failed:', e.message);
+                }
+                const driveRes = await drive.files.get({ fileId: driveFileId, alt: 'media' }, { responseType: 'stream' });
+                downloadStream = driveRes.data;
+            } else {
+                // -- Public URL path (handles virus scan interstitial) --
+                console.log('[Download] Using public usercontent URL (no Drive auth)');
+                let publicUrl = `https://drive.google.com/uc?id=${driveFileId}&export=download`;
+                let pubRes = await axios.get(publicUrl, {
+                    responseType: 'stream',
+                    maxRedirects: 10,
+                    timeout: 120000,
+                    headers: { 'User-Agent': 'Mozilla/5.0' },
+                });
+
+                let ctHeader = pubRes.headers['content-type'] || '';
+                if (ctHeader.includes('text/html')) {
+                    const chunks = [];
+                    for await (const chunk of pubRes.data) chunks.push(Buffer.from(chunk));
+                    const text = Buffer.concat(chunks).toString('utf-8');
+                    const match = text.match(/confirm=([0-9A-Za-z_-]+)/);
+                    if (match) {
+                        const confirmToken = match[1];
+                        console.log(`[Download] Bypassing virus scan with token: ${confirmToken}`);
+                        const cookies = pubRes.headers['set-cookie'] || [];
+                        pubRes = await axios.get(`${publicUrl}&confirm=${confirmToken}`, {
+                            responseType: 'stream',
+                            timeout: 120000,
+                            headers: { 'User-Agent': 'Mozilla/5.0', 'Cookie': cookies.join('; ') }
+                        });
+                        ctHeader = pubRes.headers['content-type'] || '';
+                    } else {
+                        const finalUrl = pubRes.request?.res?.responseUrl || '';
+                        let exportUrl = null;
+                        if (finalUrl.includes('/document/d/')) {
+                            exportUrl = `https://docs.google.com/document/d/${driveFileId}/export?format=pdf`;
+                        } else if (finalUrl.includes('/presentation/d/')) {
+                            exportUrl = `https://docs.google.com/presentation/d/${driveFileId}/export/pdf`;
+                        } else if (finalUrl.includes('/spreadsheets/d/')) {
+                            exportUrl = `https://docs.google.com/spreadsheets/d/${driveFileId}/export?format=pdf`;
+                        }
+                        
+                        if (exportUrl) {
+                            console.log(`[Download] Detected Google Workspace file. Trying PDF export...`);
+                            pubRes = await axios.get(exportUrl, {
+                                responseType: 'stream',
+                                timeout: 120000,
+                                headers: { 'User-Agent': 'Mozilla/5.0' },
+                            });
+                            ctHeader = pubRes.headers['content-type'] || '';
+                        } else if (text.includes('Too many users')) {
+                            throw new Error('Google Drive view/download rate limit exceeded for this file.');
+                        } else if (finalUrl.includes('accounts.google.com/')) {
+                            throw new Error('File is private. The publisher needs to change permissions to "Anyone with the link can view".');
+                        } else {
+                            const snippet = text.substring(0, 100).replace(/\n/g, ' ');
+                            throw new Error(`Failed to bypass Google limit: Redirected to ${finalUrl} | HTML: ${snippet}`);
+                        }
+                    }
+                }
+
+                if (pubRes.headers['content-length']) totalBytes = parseInt(pubRes.headers['content-length'], 10);
+                const finalCt = ctHeader.split(';')[0];
+                if (!resolvedMime && finalCt && finalCt !== 'text/html') resolvedMime = finalCt;
+                downloadStream = pubRes.data;
+            }
+
+            // Determine file extension (use resolved mime from response if needed)
+            const ext = MIME_EXT[resolvedMime] || '';
+            const safeTitle = (title || resourceId).replace(/[^a-zA-Z0-9 _\-]/g, '_').trim();
+            const fileName = `${safeTitle}${ext}`;
+            const filePath = path.join(downloadsDir, fileName);
+
+            if (totalBytes) send({ status: 'progress', progress: 0, receivedBytes: 0, totalBytes });
+
+            await new Promise((resolve, reject) => {
+                let receivedBytes = 0;
+                const writeStream = fs.createWriteStream(filePath);
+                downloadStream.on('data', (chunk) => {
+                    receivedBytes += chunk.length;
+                    const progress = totalBytes ? Math.round((receivedBytes / totalBytes) * 100) : null;
+                    send({ status: 'progress', progress, receivedBytes, totalBytes });
+                });
+                downloadStream.on('error', (err) => { writeStream.destroy(); reject(err); });
+                downloadStream.pipe(writeStream);
+                writeStream.on('finish', resolve);
+                writeStream.on('error', reject);
+            });
+
+            const stats = fs.statSync(filePath);
+            resourceCache.saveDownload({
+                id: resourceId,
+                title: title || null,
+                drive_id: driveFileId,
+                publisher_id: publisherId || null,
+                mime_type: resolvedMime || null,
+                file_path: filePath,
+                file_size: stats.size,
+            });
+
+            send({ status: 'complete', progress: 100, filePath, fileSize: stats.size });
+            return { success: true, filePath };
+
+        } catch (err) {
+            console.error('[Download] Error:', err.message);
+            send({ status: 'error', error: err.message });
+            return { success: false, error: err.message };
+        }
+    });
+
+    ipcMain.handle('get-downloads', () => {
+        try {
+            return { success: true, downloads: resourceCache.getAllDownloads() };
+        } catch (err) {
+            return { success: false, error: err.message, downloads: [] };
+        }
+    });
+
+    ipcMain.handle('open-downloaded-file', async (_event, { filePath }) => {
+        try {
+            const err = await shell.openPath(filePath);
+            if (err) return { success: false, error: err };
+            return { success: true };
+        } catch (err) {
+            return { success: false, error: err.message };
+        }
+    });
+
+    ipcMain.handle('remove-download', (_event, { resourceId }) => {
+        try {
+            resourceCache.removeDownload(resourceId);
+            return { success: true };
+        } catch (err) {
+            return { success: false, error: err.message };
+        }
+    });
+
     ipcMain.handle('auth:start-server', async () => {
         await startAuthServer(mainWindow);
     });
@@ -893,7 +1249,7 @@ app.whenReady().then(async () => {
         cwd: 'Data'
     });
 
-    // â”€â”€ Initialise per-account modules â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ————————————————————————————————————————————————————————————————————————————————————————————————————
     const getAccount = () => globalStore.get('currentAccount') || 'Account 1';
     const getKnownAccounts = () => globalStore.get('knownAccounts') || [getAccount()];
     // Assign IDs to all existing accounts on startup (migration for accounts created before ID system)
@@ -911,7 +1267,7 @@ app.whenReady().then(async () => {
     Store.initRenderer();
     setupGeminiChat();
 
-    // \u2500\u2500 Account password IPC \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+    // ─ Account password IPC ─────────────────────────────────────────────────────────────────────────────
     ipcMain.handle('account-has-password', async (_, { accountName }) => {
         const id = getOrCreateAccountId(accountName ?? getAccount());
         return accPwd.hasPassword(id);
@@ -932,7 +1288,7 @@ app.whenReady().then(async () => {
         return accPwd.removePassword(id, password);
     });
 
-    // â”€â”€ Emergency: clear a stuck/orphaned password without verification â”€â”€â”€â”€â”€â”€â”€â”€
+    // ─ Emergency: clear a stuck/orphaned password without verification ──────────────────────
     ipcMain.handle('account-clear-password', async (_, { accountName }) => {
         try {
             const keytar = require('keytar');
@@ -945,7 +1301,7 @@ app.whenReady().then(async () => {
         }
     });
 
-    // â”€â”€ Chat delete confirmation logic with "Don't show again" per account â”€â”€â”€â”€â”€â”€
+    // ─ Chat delete confirmation logic with "Don't show again" per account ──────────────────────
     ipcMain.handle('get-chat-account-name', () => {
         return globalStore.get('currentAccount') || 'Account 1';
     });
@@ -984,7 +1340,7 @@ app.whenReady().then(async () => {
         return false;
     });
 
-    // â”€â”€ Cross-account API key detection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ─ Cross-account API key detection ────────────────────────────────────────────────────────────────
     // Returns other accounts that have a key for the SAME provider, and whether the key matches `currentKey`.
     ipcMain.handle('detect-api-key-accounts', async (_, { currentKey, provider }) => {
         const known = getKnownAccounts().filter(n => n !== getAccount());
@@ -1043,7 +1399,7 @@ app.whenReady().then(async () => {
         return { success: true, key };
     });
 
-    // â”€â”€ Cross-account Google account detection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ─ Cross-account Google account detection ────────────────────────────────────────────────────────
     ipcMain.handle('detect-google-accounts', async () => {
         const known = getKnownAccounts().filter(n => n !== getAccount());
         const accounts = await googleAuth.listLinkedAccounts(known);
@@ -1071,7 +1427,7 @@ app.whenReady().then(async () => {
         return { success: copied };
     });
 
-    // \u2500\u2500 Clear in-memory chat context (called before account switch) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+    // ─ Clear in-memory chat context (called before account switch) ──────────────────────────
     // Prevents old account's conversation from leaking into new session.
     const { clearChatContext } = require('./geminiChat.cjs');
     ipcMain.handle('clear-chat-context', async () => {
@@ -1088,7 +1444,7 @@ app.whenReady().then(async () => {
     // This cleans up hashes left behind when the app data folder is deleted
     // or accounts are removed outside the normal flow.
     const knownAccounts = globalStore.get('knownAccounts') || [];
-    // Purge using IDs â€” the permanent keytar slot identifiers
+    // Purge using IDs — the permanent keytar slot identifiers
     const knownIds = knownAccounts.map(n => getOrCreateAccountId(n));
     await accPwd.purgeOrphanedPasswords(knownIds);
     await keyManager.purgeOrphanedApiKeys(knownIds);
@@ -1348,7 +1704,7 @@ ipcMain.handle('rename-account-folder', async (event, oldName, newName) => {
     return { success: true };
 });
 
-// Server-side password gate for rename â€” ensures the frontend can't be bypassed
+// Server-side password gate for rename — ensures the frontend can't be bypassed
 ipcMain.handle('check-rename-password', async (event, { accountName, password }) => {
     const id = getOrCreateAccountId(accountName);
     const hasPwd = await accPwd.hasPassword(id);
@@ -2974,9 +3330,9 @@ async function scanAbandonedDataLogic() {
                 try {
                     const raw = await fs.promises.readFile(sessionStatePath, 'utf-8');
                     sessionState = JSON.parse(raw);
-                } catch { /* no session.json â€” orphaned */ }
+                } catch { /* no session.json — orphaned */ }
 
-                // Skip ACTIVE sessions (paused or in-progress) â€” the user may resume these
+                // Skip ACTIVE sessions (paused or in-progress) — the user may resume these
                 const activeStatuses = new Set(['paused', 'active', 'downloading', 'uploading', 'compressing', 'extracting']);
                 if (sessionState && activeStatuses.has(sessionState.status)) {
                     console.log(`[Scan] Skipping active session: ${sessionId} (${sessionState.status})`);
@@ -3002,7 +3358,7 @@ async function scanAbandonedDataLogic() {
                     });
                     totalSize += sessionSize;
                 } else {
-                    // Empty folder â€” still worth cleaning up
+                    // Empty folder — still worth cleaning up
                     abandonedItems.push({
                         path: sessionFolder,
                         type: 'Backup Temp Files',
@@ -3125,7 +3481,7 @@ ipcMain.handle('google-login', async () => {
         return { success: true };
     } catch (error) {
         const msg = error?.message || '';
-        // CANCELLED / CANCELLED_PREVIOUS / timeout are expected control-flow â€” not real errors
+        // CANCELLED / CANCELLED_PREVIOUS / timeout are expected control-flow — not real errors
         const isExpected = msg === 'CANCELLED' || msg === 'CANCELLED_PREVIOUS'
             || msg.includes('Timeout waiting') || msg.includes('Google OAuth Error');
         if (!isExpected) console.error('Login Error:', error);
@@ -3198,7 +3554,7 @@ ipcMain.handle('create-backup', async (event, { name, description }) => {
             if (!event.sender.isDestroyed()) {
                 event.sender.send('backup-progress', { status, progress, canPause: canPause || false });
             }
-        }, null, account, getPasswordHashes, accountId); // â† pass source account, password helper, and account UUID
+        }, null, account, getPasswordHashes, accountId); // ← pass source account, password helper, and account UUID
 
         if (result.paused) {
             return { success: false, paused: true, sessionId: result.sessionId };
@@ -3630,13 +3986,13 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
         let uploadedDriveFileId = null;
 
         try {
-            // â”€â”€ Step: Prepare â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-            progress(STEPS.prepare, 'Preparing your resourceâ€¦', 'active');
+            // ── Step: Prepare ──────────────────────────────────────────────────────────
+            progress(STEPS.prepare, 'Preparing your resource…', 'active');
             // Preparation is synchronous; mark done before first async call
-            progress(STEPS.prepare, 'Preparing your resourceâ€¦', 'done');
+            progress(STEPS.prepare, 'Preparing your resource…', 'done');
 
-            // â”€â”€ Step: Google Drive â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-            progress(STEPS.driveUpload, 'Uploading file to Google Driveâ€¦', 'active');
+            // ── Step: Google Drive ─────────────────────────────────────────────────────
+            progress(STEPS.driveUpload, 'Uploading file to Google Drive…', 'active');
             const extension = path.extname(filePath);
             const driveFileName = extension ? `${uuid}${extension}` : uuid;
             console.log(`[Publish] Uploading to Drive: ${driveFileName}`);
@@ -3656,6 +4012,32 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             uploadedDriveFileId = driveFileId;
             console.log(`[Publish] Drive upload complete. File ID: ${driveFileId}`);
             progress(STEPS.driveUpload, 'File uploaded to Google Drive âœ“', 'done');
+
+            // -- Step: Grant public reader permission (idempotent) ----------------------------
+            // Allows any Orbit consumer to stream raw bytes via alt=media.
+            // Checks first to avoid redundant permission API calls.
+            try {
+                const permListRes = await drive.permissions.list({
+                    fileId: driveFileId,
+                    fields: "permissions(id,type,role)",
+                });
+                const alreadyPublic = (permListRes.data.permissions || []).some(
+                    p => p.type === "anyone" && p.role === "reader"
+                );
+                if (!alreadyPublic) {
+                    await drive.permissions.create({
+                        fileId: driveFileId,
+                        requestBody: { role: "reader", type: "anyone" },
+                        fields: "id",
+                    });
+                    console.log("[Publish] Set public reader permission on " + driveFileId + ".");
+                } else {
+                    console.log("[Publish] Public reader permission already exists on " + driveFileId + ".");
+                }
+            } catch (permErr) {
+                // Non-fatal: file is uploaded; streaming still works if file is public.
+                console.warn("[Publish] Failed to set public reader permission:", permErr.message);
+            }
 
             // â”€â”€ Step: Supabase INSERT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             progress(STEPS.dbInsert, 'Registering resourceâ€¦', 'active');

@@ -387,9 +387,10 @@ const PDFReader = ({ book, onClose, isPDFWindow = false }) => {
     }, [invertColors, book.id]);
 
     useEffect(() => {
-        // Use file:// URL directly instead of loading entire file into memory
-        // This is critical for large PDFs (1000+ pages) to avoid memory issues
-        const fileUrl = `file://${book.path.replace(/\\/g, '/')}`;
+        // Accept pre-formed URLs (file://, orbit-stream://) or bare file paths.
+        // This is critical for large PDFs (1000+ pages) to avoid memory issues.
+        const isFullUrl = book.path.startsWith('file://') || book.path.startsWith('orbit-stream://');
+        const fileUrl = isFullUrl ? book.path : `file://${book.path.replace(/\\/g, '/')}`;
         setFileData(fileUrl);
     }, [book.path]);
 
