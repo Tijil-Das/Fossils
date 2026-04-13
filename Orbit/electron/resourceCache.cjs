@@ -36,13 +36,19 @@ function initResourceCache(appInstance) {
     clearSentinels();
 
     // Evict rows where thumbnail_index is still NULL.
-    // These are stale entries cached before D1 had thumbnail_index populated.
-    // By evicting them, the home feed will re-fetch from D1 and get the correct value.
-    const { changes } = getDb().prepare(
+    const { changes: thumbChanges } = getDb().prepare(
         `DELETE FROM resources WHERE thumbnail_index IS NULL`
     ).run();
-    if (changes) console.log(`[ResourceCache] Evicted ${changes} stale row(s) with null thumbnail_index.`);
+    if (thumbChanges) console.log(`[ResourceCache] Evicted ${thumbChanges} stale row(s) with null thumbnail_index.`);
+
+    // Evict publisher rows where photo_blob is NULL — these are from failed fetches
+    // and should be retried on next app start rather than permanently skipped.
+    const { changes: photoChanges } = getDb().prepare(
+        `DELETE FROM publisher_account_photo WHERE photo_blob IS NULL`
+    ).run();
+    if (photoChanges) console.log(`[ResourceCache] Cleared ${photoChanges} pending publisher photo row(s) for retry.`);
 }
+
 
 
 function getDbPath() {
@@ -62,23 +68,32 @@ function getDb() {
 
     _db.exec(`
         CREATE TABLE IF NOT EXISTS resources (
-            id              TEXT    PRIMARY KEY,  -- UUID from orbit-resources D1
+            id              TEXT    PRIMARY KEY,
             title           TEXT,
             description     TEXT,
             category        TEXT,
-            tags            TEXT,                 -- JSON array
+            tags            TEXT,
             drive_id        TEXT,
             publisher_id    TEXT,
-            thumbnail_index INTEGER,              -- → thumbnails.id in DB1-DB5
-            thumbnail_blob  BLOB,                 -- raw WebP; NULL=unfetched; 0x00=sentinel
+            thumbnail_index INTEGER,
+            thumbnail_blob  BLOB,
+            created_at      TEXT,                 -- ISO publish date from D1/Supabase
             cached_at       INTEGER NOT NULL DEFAULT (unixepoch())
         );
         CREATE INDEX IF NOT EXISTS idx_rc_cached_at ON resources(cached_at);
+
+        CREATE TABLE IF NOT EXISTS publisher_account_photo (
+            publisher_id    TEXT    PRIMARY KEY,
+            publisher_name  TEXT,                 -- display name from Supabase profiles
+            photo_blob      BLOB,                 -- 32×32 WebP; NULL=pending
+            fetched_at      INTEGER
+        );
     `);
 
-    // Migration guard: add thumbnail_index to DBs that predate this column.
-    try { _db.exec(`ALTER TABLE resources ADD COLUMN thumbnail_index INTEGER`); }
-    catch (_) { /* already exists */ }
+    // Migration guards
+    try { _db.exec(`ALTER TABLE resources ADD COLUMN thumbnail_index INTEGER`); } catch (_) {}
+    try { _db.exec(`ALTER TABLE resources ADD COLUMN created_at TEXT`); } catch (_) {}
+    try { _db.exec(`ALTER TABLE publisher_account_photo ADD COLUMN publisher_name TEXT`); } catch (_) {}
 
     console.log('[ResourceCache] Opened:', dbPath);
     return _db;
@@ -123,8 +138,8 @@ function saveResources(resources) {
 
     const stmt = db.prepare(`
         INSERT INTO resources
-            (id, title, description, category, tags, drive_id, publisher_id, thumbnail_index, cached_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
+            (id, title, description, category, tags, drive_id, publisher_id, thumbnail_index, created_at, cached_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
         ON CONFLICT(id) DO UPDATE SET
             title           = excluded.title,
             description     = excluded.description,
@@ -133,6 +148,7 @@ function saveResources(resources) {
             drive_id        = excluded.drive_id,
             publisher_id    = excluded.publisher_id,
             thumbnail_index = excluded.thumbnail_index,
+            created_at      = COALESCE(excluded.created_at, created_at),
             cached_at       = unixepoch()
             -- thumbnail_blob intentionally excluded: preserve cached blob
     `);
@@ -148,6 +164,7 @@ function saveResources(resources) {
                 r.drive_id     || null,
                 r.publisher_id || null,
                 r.thumbnail_index != null ? r.thumbnail_index : null,
+                r.created_at   || null,
             );
         }
     });
@@ -204,6 +221,123 @@ function evictResources(ids) {
     console.log(`[ResourceCache] Evicted ${changes} stale resource(s).`);
 }
 
+// ── Publisher Account Photo ───────────────────────────────────────────────────
+
+/**
+ * Returns the subset of publisher_ids not yet present in publisher_account_photo.
+ * Call this after saveResources() to learn which publishers need a photo fetch.
+ * @param {string[]} publisherIds
+ * @returns {string[]}
+ */
+function getNewPublisherIds(publisherIds) {
+    if (!publisherIds || publisherIds.length === 0) return [];
+    const db = getDb();
+    const ph = publisherIds.map(() => '?').join(',');
+    const known = new Set(
+        db.prepare(`SELECT publisher_id FROM publisher_account_photo WHERE publisher_id IN (${ph})`)
+          .all(...publisherIds)
+          .map(r => r.publisher_id)
+    );
+    return publisherIds.filter(id => !known.has(id));
+}
+
+/**
+ * Fetches a Google profile photo from `photoUrl`, resizes it to 32×32 WebP,
+ * and stores it in publisher_account_photo for the given publisherId.
+ *
+ * @param {string} publisherId
+ * @param {string|null} photoUrl   - Direct URL to the Google profile photo (null = no photo)
+ * @param {string|null} name       - Publisher display name
+ * @returns {Promise<boolean>}
+ */
+async function savePublisherPhoto(publisherId, photoUrl, name) {
+    if (!publisherId) return false;
+
+    // No photo URL — record the publisher with null blob so we don't retry
+    if (!photoUrl) {
+        getDb().prepare(`
+            INSERT OR REPLACE INTO publisher_account_photo (publisher_id, publisher_name, photo_blob, fetched_at)
+            VALUES (?, ?, NULL, unixepoch())
+        `).run(publisherId, name || null);
+        return false;
+    }
+
+    try {
+        const sharp = require('sharp');
+        const response = await fetch(photoUrl, { signal: AbortSignal.timeout(10000) });
+        if (!response.ok) throw new Error(`HTTP ${response.status} fetching ${photoUrl}`);
+        const arrayBuffer = await response.arrayBuffer();
+        const inputBuffer = Buffer.from(arrayBuffer);
+
+        const webpBuffer = await sharp(inputBuffer)
+            .resize(32, 32, { fit: 'cover', position: 'centre' })
+            .webp({ quality: 90 })
+            .toBuffer();
+
+        getDb().prepare(`
+            INSERT INTO publisher_account_photo (publisher_id, publisher_name, photo_blob, fetched_at)
+            VALUES (?, ?, ?, unixepoch())
+            ON CONFLICT(publisher_id) DO UPDATE SET
+                publisher_name = excluded.publisher_name,
+                photo_blob     = excluded.photo_blob,
+                fetched_at     = unixepoch()
+        `).run(publisherId, name || null, webpBuffer);
+
+        console.log(`[PublisherPhoto] Saved ${name || publisherId} (${webpBuffer.length}B).`);
+        return true;
+    } catch (err) {
+        console.warn(`[PublisherPhoto] Failed for ${publisherId}: ${err.message}`);
+        getDb().prepare(`
+            INSERT OR IGNORE INTO publisher_account_photo (publisher_id, publisher_name, photo_blob, fetched_at)
+            VALUES (?, ?, NULL, unixepoch())
+        `).run(publisherId, name || null);
+        return false;
+    }
+}
+
+/**
+ * Returns the raw 32x32 WebP blob for a publisher, or null if not yet fetched.
+ * @param {string} publisherId
+ * @returns {Buffer|null}
+ */
+function getPublisherPhoto(publisherId) {
+    if (!publisherId) return null;
+    const row = getDb().prepare(
+        `SELECT photo_blob FROM publisher_account_photo WHERE publisher_id = ?`
+    ).get(publisherId);
+    return row?.photo_blob ?? null;
+}
+
+/**
+ * Returns { name, dataUrl } for a publisher from local cache, or null if unknown.
+ * @param {string} publisherId
+ * @returns {{ name: string|null, dataUrl: string|null }|null}
+ */
+function getPublisherInfo(publisherId) {
+    if (!publisherId) return null;
+    const row = getDb().prepare(
+        `SELECT publisher_name, photo_blob FROM publisher_account_photo WHERE publisher_id = ?`
+    ).get(publisherId);
+    if (!row) return null;
+    return {
+        name:    row.publisher_name ?? null,
+        dataUrl: row.photo_blob
+            ? `data:image/webp;base64,${row.photo_blob.toString('base64')}`
+            : null,
+    };
+}
+
+/**
+ * Returns the publisher photo as a data URL suitable for IPC transfer, or null.
+ * @param {string} publisherId
+ * @returns {string|null}
+ */
+function getPublisherPhotoAsDataUrl(publisherId) {
+    const blob = getPublisherPhoto(publisherId);
+    if (!blob) return null;
+    return `data:image/webp;base64,${blob.toString('base64')}`;
+}
+
 function closeResourceCache() {
     if (_db) {
         try {
@@ -229,4 +363,10 @@ module.exports = {
     clearSentinels,
     evictResources,
     closeResourceCache,
+    // Publisher account photos
+    getNewPublisherIds,
+    savePublisherPhoto,
+    getPublisherPhoto,
+    getPublisherInfo,
+    getPublisherPhotoAsDataUrl,
 };

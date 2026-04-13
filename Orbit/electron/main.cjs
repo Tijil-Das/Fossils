@@ -3838,6 +3838,100 @@ ipcMain.handle('log-resource-event', async (event, { resourceId, eventType }) =>
 });
 
 // ============================================================================
+// ============================================================================
+// PUBLISHER ACCOUNT PHOTOS
+// ============================================================================
+ipcMain.handle('get-publisher-photos', async (event, { publisherIds }) => {
+    if (!publisherIds || publisherIds.length === 0) return { success: true, photos: {} };
+
+    const result = {};
+    const toFetch = [];
+
+    // Phase 1: serve from local SQLite cache (publisher_account_photo table)
+    for (const pid of publisherIds) {
+        const info = resourceCache.getPublisherInfo(pid);
+        if (info !== null) {
+            result[pid] = info;
+        } else {
+            toFetch.push(pid);
+        }
+    }
+
+    if (toFetch.length === 0) return { success: true, photos: result };
+
+    console.log('[PublisherPhotos] Fetching ' + toFetch.length + ' unknown publisher(s) from Supabase...');
+    try {
+        const env = getEnv();
+        const SUPABASE_URL = env.SUPABASE_URL;
+        // Service role key is required to access auth.users admin API
+        const SERVICE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
+        const ANON_KEY    = env.SUPABASE_ANON_KEY;
+        if (!SUPABASE_URL) throw new Error('Missing SUPABASE_URL');
+
+        // Phase 2a: fetch display names from public profiles table (RLS public read)
+        // UUIDs must NOT be quoted in PostgREST in.() filter
+        const idList = toFetch.join(',');
+        const profilesUrl = SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/profiles?select=id,full_name&id=in.(' + idList + ')';
+        console.log('[PublisherPhotos] Profiles URL:', profilesUrl);
+        const profileRes = await fetch(profilesUrl, {
+                headers: {
+                    'apikey': ANON_KEY || SERVICE_KEY,
+                    'Authorization': 'Bearer ' + (ANON_KEY || SERVICE_KEY),
+                },
+                signal: AbortSignal.timeout(10000)
+            }
+        );
+        const profilesRaw = await profileRes.text();
+        console.log('[PublisherPhotos] Profiles response', profileRes.status, ':', profilesRaw.slice(0, 300));
+        let profiles = [];
+        try { profiles = JSON.parse(profilesRaw); } catch(_) {}
+        const profileMap = new Map((Array.isArray(profiles) ? profiles : []).map(p => [p.id, p]));
+
+        // Phase 2b: for each publisher resolve name + Google photo URL.
+        // Name priority:  profiles.full_name → auth user_metadata.full_name / name
+        // Photo priority: profiles.avatar_url → auth user_metadata.avatar_url → picture
+        for (const pid of toFetch) {
+            const profile = profileMap.get(pid);
+            let name     = profile?.full_name || null;
+            let photoUrl = profile?.avatar_url || null;
+
+            // If name or photo is missing, call the Supabase auth admin API.
+            // This is where Google OAuth stores user_metadata (name, picture).
+            if ((!name || !photoUrl) && SERVICE_KEY) {
+                try {
+                    const adminRes = await fetch(
+                        SUPABASE_URL.replace(/\/$/, '') + '/auth/v1/admin/users/' + pid,
+                        {
+                            headers: {
+                                'apikey': SERVICE_KEY,
+                                'Authorization': 'Bearer ' + SERVICE_KEY,
+                            },
+                            signal: AbortSignal.timeout(8000)
+                        }
+                    );
+                    if (adminRes.ok) {
+                        const user = await adminRes.json();
+                        const meta = user.user_metadata || {};
+                        // Google OAuth puts the display name in full_name or name
+                        if (!name) name = meta.full_name || meta.name || null;
+                        // Google OAuth puts the photo in avatar_url or picture
+                        if (!photoUrl) photoUrl = meta.avatar_url || meta.picture || null;
+                    }
+                } catch (adminErr) {
+                    // non-fatal
+                }
+            }
+
+            await resourceCache.savePublisherPhoto(pid, photoUrl, name);
+            result[pid] = { name, dataUrl: resourceCache.getPublisherPhotoAsDataUrl(pid) };
+        }
+    } catch (err) {
+        console.warn('[PublisherPhotos] Fetch failed (non-fatal):', err.message);
+    }
+
+    return { success: true, photos: result };
+});
+
 // RESOURCE LIBRARY FEED â€” Sovereign Pipeline
 //
 // Flow (D1-only, no Supabase):

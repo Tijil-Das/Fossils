@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { LayoutTemplate, Loader2 } from 'lucide-react';
 import { getTheme } from '../utils/store';
 import PublishButton from './PublishButton';
@@ -15,14 +15,14 @@ import ProfileDebugPanel from './ProfileDebugPanel';
 // ─────────────────────────────────────────────────────────────────────────────
 const STATES = {
     IDLE:               'idle',
-    FETCHING_FEED:      'fetching_feed',       // Step 1+2+3: blob → diff → metadata batch
-    FETCHING_THUMBNAILS:'fetching_thumbnails', // Step 4: binary-train thumbnail batch
-    READY:              'ready',               // All data available, full render
+    FETCHING_FEED:      'fetching_feed',
+    FETCHING_THUMBNAILS:'fetching_thumbnails',
+    READY:              'ready',
     ERROR:              'error',
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Grid Layout Hook (unchanged from previous implementation)
+// Grid Layout Hook
 // ─────────────────────────────────────────────────────────────────────────────
 function useGridLayout(containerRef) {
     const [layout, setLayout] = useState({ cols: 4, thumbW: 267, thumbH: 160, gap: 24 });
@@ -30,25 +30,24 @@ function useGridLayout(containerRef) {
     useEffect(() => {
         if (!containerRef.current) return;
 
-        const THUMB_MAX = 285, THUMB_MIN = 240;
-        const GAP_MIN = 16, GAP_MAX = 64;
+        const THUMB_MAX = 285, THUMB_MIN = 220;
+        const GAP_MIN = 16, GAP_MAX = 48;
         const ASPECT = 160 / 267;
 
         function compute(totalWidth) {
             if (!totalWidth) return { cols: 4, thumbW: 267, thumbH: 160, gap: 24 };
-            const avail = totalWidth;
 
             let cols = 1;
             for (let c = 8; c >= 1; c--) {
                 const minW = c * THUMB_MIN + (c + 1) * GAP_MIN;
                 const fullW = c * THUMB_MAX + (c + 1) * GAP_MAX;
                 const snapThreshold = c === 1 ? minW : minW + 0.35 * (fullW - minW);
-                if (avail >= snapThreshold) { cols = c; break; }
+                if (totalWidth >= snapThreshold) { cols = c; break; }
             }
 
             const fullW = cols * THUMB_MAX + (cols + 1) * GAP_MAX;
             const minW  = cols * THUMB_MIN + (cols + 1) * GAP_MIN;
-            const t     = fullW === minW ? 1 : Math.max(0, (avail - minW) / (fullW - minW));
+            const t     = fullW === minW ? 1 : Math.max(0, (totalWidth - minW) / (fullW - minW));
             const thumbW = THUMB_MIN + t * (THUMB_MAX - THUMB_MIN);
             const gap    = GAP_MIN   + t * (GAP_MAX   - GAP_MIN);
 
@@ -67,13 +66,65 @@ function useGridLayout(containerRef) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ResourceCard — renders a single resource card.
-// thumbnailDataUrl is a pre-loaded base64 data URL or null (shows shimmer).
+// Date Formatter: "26th Apr, '25"
 // ─────────────────────────────────────────────────────────────────────────────
-function ResourceCard({ resource, thumbW, thumbH, thumbnailDataUrl, isThumbnailReady, viewObserverRef }) {
+function formatPublishDate(dateStr) {
+    if (!dateStr) return null;
+    try {
+        const d = new Date(dateStr);
+        if (isNaN(d)) return null;
+        const day = d.getDate();
+        const suffix = ['th','st','nd','rd'][
+            (day % 100 > 10 && day % 100 < 20) ? 0 : Math.min(day % 10, 3)
+        ] || 'th';
+        const month = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()];
+        const year  = String(d.getFullYear()).slice(-2);
+        return `${day}${suffix} ${month}, '${year}`;
+    } catch {
+        return null;
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Publisher Avatar
+// ─────────────────────────────────────────────────────────────────────────────
+function PublisherAvatar({ dataUrl, name, size = 32 }) {
+    if (dataUrl) {
+        return (
+            <img
+                src={dataUrl}
+                alt={name || 'Publisher'}
+                style={{ width: size, height: size }}
+                className="rounded-full object-cover flex-shrink-0 ring-1 ring-white/10"
+            />
+        );
+    }
+    // Fallback: initials circle
+    const initial = (name || '?')[0].toUpperCase();
+    const hue = name
+        ? [...name].reduce((acc, c) => acc + c.charCodeAt(0), 0) % 360
+        : 200;
+    return (
+        <div
+            style={{
+                width: size, height: size,
+                background: `hsl(${hue} 55% 45%)`,
+                fontSize: size * 0.42,
+                lineHeight: `${size}px`,
+            }}
+            className="rounded-full flex-shrink-0 flex items-center justify-center font-semibold text-white select-none"
+        >
+            {initial}
+        </div>
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ResourceCard — YouTube-style layout
+// ─────────────────────────────────────────────────────────────────────────────
+function ResourceCard({ resource, thumbW, thumbH, thumbnailDataUrl, isThumbnailReady, publisherInfo, viewObserverRef }) {
     const cardRef = useRef(null);
 
-    // Register with the view tracking observer
     useEffect(() => {
         const el = cardRef.current;
         if (!el || !viewObserverRef?.current) return;
@@ -81,38 +132,40 @@ function ResourceCard({ resource, thumbW, thumbH, thumbnailDataUrl, isThumbnailR
         return () => viewObserverRef.current?.unobserve(el);
     }, [viewObserverRef]);
 
+    const publisherName = publisherInfo?.name || null;
+    const publisherDataUrl = publisherInfo?.dataUrl || null;
+    const dateStr = formatPublishDate(resource.created_at);
+
     return (
         <div
             ref={cardRef}
             data-resource-id={resource.id}
-            className="flex flex-col gap-2"
+            className="flex flex-col gap-0"
             style={{ width: thumbW }}
         >
+            {/* ── Thumbnail ── */}
             <div
                 style={{ width: thumbW, height: thumbH }}
-                className="bg-black rounded-lg overflow-hidden cursor-pointer relative group"
+                className="bg-zinc-900 rounded-xl overflow-hidden cursor-pointer relative group mb-[10px]"
             >
-                {/* Thumbnail area */}
                 {isThumbnailReady && thumbnailDataUrl ? (
                     <img
                         src={thumbnailDataUrl}
                         alt={resource.title}
-                        className="w-full h-full object-contain"
+                        className="w-full h-full object-cover"
                     />
                 ) : (
-                    /* Shimmer skeleton while thumbnails are loading */
                     <div className="w-full h-full bg-zinc-900 relative overflow-hidden">
                         <div
                             className="absolute inset-0"
                             style={{
-                                background: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.05) 50%, transparent 100%)',
-                                animation: 'shimmer 1.5s infinite',
+                                background: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.04) 50%, transparent 100%)',
+                                animation: 'shimmer 1.6s infinite',
                             }}
                         />
                     </div>
                 )}
 
-                {/* Hover overlay — only show when thumbnail is ready */}
                 {isThumbnailReady && (
                     <div
                         onClick={() => {
@@ -121,14 +174,49 @@ function ResourceCard({ resource, thumbW, thumbH, thumbnailDataUrl, isThumbnailR
                         }}
                         className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
                     >
-                        <span className="text-white text-sm font-medium">View Resource</span>
+                        <span className="text-white text-sm font-medium tracking-wide">View Resource</span>
                     </div>
                 )}
             </div>
 
-            <div style={{ width: thumbW }}>
-                <h4 className="font-medium text-[13px] text-zinc-200 truncate">{resource.title}</h4>
-                <p className="text-xs text-zinc-500 truncate">{resource.category || 'Uncategorized'}</p>
+            {/* ── Info row (avatar + text) ── */}
+            <div className="flex gap-[10px] items-start">
+                {/* Publisher avatar */}
+                <div className="pt-[2px]">
+                    <PublisherAvatar dataUrl={publisherDataUrl} name={publisherName} size={36} />
+                </div>
+
+                {/* Text block */}
+                <div className="flex flex-col gap-0 min-w-0 flex-1">
+                    {/* Line 1+2: Title — max 2 lines */}
+                    <p
+                        className="text-[13px] font-semibold text-zinc-100 leading-[1.35] mb-[3px]"
+                        style={{
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                        }}
+                    >
+                        {resource.title || 'Untitled'}
+                    </p>
+
+                    {/* Line 3: Publisher name */}
+                    <p className="text-[12px] text-zinc-400 truncate leading-snug">
+                        {publisherName || (
+                            <span className="inline-block w-20 h-2 bg-zinc-700/60 rounded animate-pulse" />
+                        )}
+                    </p>
+
+                    {/* Line 4: date · views · rating */}
+                    <p className="text-[11px] text-zinc-600 leading-snug mt-[1px] flex items-center gap-[5px]">
+                        {dateStr && <span>{dateStr}</span>}
+                        {dateStr && <span className="opacity-40">·</span>}
+                        <span className="text-zinc-700">— views</span>
+                        <span className="opacity-40">·</span>
+                        <span className="text-zinc-700">— rating</span>
+                    </p>
+                </div>
             </div>
         </div>
     );
@@ -142,41 +230,32 @@ export default function ResourceLibrary() {
     const scrollContainerRef = useRef(null);
     const { cols, thumbW, thumbH, gap } = useGridLayout(scrollContainerRef);
 
-    // Core state
     const [loadState, setLoadState] = useState(STATES.IDLE);
     const [errorMsg, setErrorMsg]   = useState(null);
 
-    // Feed data
-    const [resources, setResources]         = useState([]); // Full list (from local cache)
-    const [displayResources, setDisplayResources] = useState([]); // May be filtered by search
-    const [thumbnails, setThumbnails]       = useState({}); // { [uuid]: base64DataUrl }
-    const [thumbnailsReady, setThumbnailsReady] = useState(false);
+    const [resources, setResources]               = useState([]);
+    const [displayResources, setDisplayResources] = useState([]);
+    const [thumbnails, setThumbnails]             = useState({});
+    const [thumbnailsReady, setThumbnailsReady]   = useState(false);
+    const [publisherPhotos, setPublisherPhotos]   = useState({}); // { [publisher_id]: { name, dataUrl } }
 
-    // Search
-    const [searchQuery, setSearchQuery]   = useState('');
-    const searchTimeoutRef                = useRef(null);
+    const [searchQuery, setSearchQuery] = useState('');
+    const searchTimeoutRef              = useRef(null);
 
-    // View tracking
-    const resolvedUidRef  = useRef(null);
-    const viewObserverRef = useRef(null);
+    const resolvedUidRef    = useRef(null);
+    const viewObserverRef   = useRef(null);
     const viewedThisSession = useRef(new Set());
 
-    // ── Behavioral tracking lifecycle ──────────────────────────────────────────
+    // ── Behavioral tracking ────────────────────────────────────────────────────
     useEffect(() => {
         startTracking();
         startSyncScheduler();
-        return () => {
-            flushSync();
-            stopTracking();
-            stopSyncScheduler();
-        };
+        return () => { flushSync(); stopTracking(); stopSyncScheduler(); };
     }, []);
 
     // ── View tracking observer ─────────────────────────────────────────────────
     useEffect(() => {
-        getResolvedUserId()
-            .then(id => { resolvedUidRef.current = id; })
-            .catch(console.error);
+        getResolvedUserId().then(id => { resolvedUidRef.current = id; }).catch(console.error);
 
         const observer = new IntersectionObserver((entries) => {
             entries.forEach(entry => {
@@ -189,8 +268,7 @@ export default function ResourceLibrary() {
                 const resource = resources.find(r => r.id === resourceId);
                 if (resource) recordView(resource);
 
-                window.electron.invoke('log-resource-event', { userId, resourceId, eventType: 'view' })
-                    .catch(console.error);
+                window.electron.invoke('log-resource-event', { userId, resourceId, eventType: 'view' }).catch(console.error);
                 observer.unobserve(entry.target);
             });
         }, { threshold: 0.5 });
@@ -199,44 +277,46 @@ export default function ResourceLibrary() {
         return () => observer.disconnect();
     }, [resources]);
 
-    // ── Core load function ─────────────────────────────────────────────────────
+    // ── Core load ──────────────────────────────────────────────────────────────
     const loadFeed = useCallback(async () => {
         try {
             setLoadState(STATES.FETCHING_FEED);
             setErrorMsg(null);
             setThumbnailsReady(false);
+            setPublisherPhotos({});
 
             const uid = await getResolvedUserId();
             if (!uid) throw new Error('Not authenticated');
 
-            // ── Phase 1-3: Sovereign metadata pipeline (single IPC call) ───────
+            // Phase 1–3: Sovereign metadata pipeline
             const feedResult = await window.electron.invoke('get-home-feed', { userId: uid });
-
             if (!feedResult.success) throw new Error(feedResult.error || 'Feed fetch failed');
 
             const loadedResources = feedResult.resources || [];
             setResources(loadedResources);
             setDisplayResources(loadedResources);
-
-            // Metadata is ready — move to thumbnail fetching phase
             setLoadState(STATES.FETCHING_THUMBNAILS);
 
-            // ── Phase 4: Batch thumbnail fetch ──────────────────────────────────
-            // One IPC call with ALL UUIDs. The handler:
-            //   - Serves locally-cached thumbnails instantly from SQLite (no network)
-            //   - For any uncached UUIDs, fires ONE batch HTTPS request to the
-            //     thumbnails worker and persists results to SQLite before returning.
+            // Phase 4: Batch thumbnail fetch
             const allUuids = loadedResources.map(r => r.id);
-
             if (allUuids.length > 0) {
-                const thumbResult = await window.electron.invoke('get-resource-thumbnails', {
-                    uuids: allUuids
-                });
+                const thumbResult = await window.electron.invoke('get-resource-thumbnails', { uuids: allUuids });
                 setThumbnails(thumbResult.thumbnails || {});
             }
-
             setThumbnailsReady(true);
             setLoadState(STATES.READY);
+
+            // Phase 5: Publisher photos (non-blocking — grid is already full visible)
+            const uniquePublisherIds = [...new Set(
+                loadedResources.map(r => r.publisher_id).filter(Boolean)
+            )];
+            if (uniquePublisherIds.length > 0) {
+                window.electron.invoke('get-publisher-photos', { publisherIds: uniquePublisherIds })
+                    .then(res => {
+                        if (res?.success) setPublisherPhotos(res.photos || {});
+                    })
+                    .catch(err => console.warn('[ResourceLibrary] Publisher photos failed:', err.message));
+            }
 
         } catch (err) {
             console.error('[ResourceLibrary] Load error:', err);
@@ -245,39 +325,29 @@ export default function ResourceLibrary() {
         }
     }, []);
 
-    // Load on mount
-    useEffect(() => {
-        loadFeed();
-    }, [loadFeed]);
+    useEffect(() => { loadFeed(); }, [loadFeed]);
 
     // ── Search ─────────────────────────────────────────────────────────────────
     const handleSearchChange = (e) => {
         const query = e.target.value;
         setSearchQuery(query);
-
         if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
-
         searchTimeoutRef.current = setTimeout(() => {
             if (!query.trim()) {
                 setDisplayResources(resources);
             } else {
-                // Client-side rescore against search query (no cloud call needed)
-                const scored = reScoreWithQuery(resources, {}, query);
-                setDisplayResources(scored);
+                setDisplayResources(reScoreWithQuery(resources, {}, query));
             }
         }, 200);
     };
 
-    // ── Derived state ──────────────────────────────────────────────────────────
     const isFetchingFeed       = loadState === STATES.FETCHING_FEED;
     const isFetchingThumbnails = loadState === STATES.FETCHING_THUMBNAILS;
     const isLoading            = isFetchingFeed || isFetchingThumbnails;
     const libBg                = theme.libBg || '#1e1e1e';
 
-    // ── Render ─────────────────────────────────────────────────────────────────
     return (
         <>
-            {/* Shimmer animation keyframes */}
             <style>{`
                 @keyframes shimmer {
                     0%   { transform: translateX(-100%); }
@@ -312,7 +382,7 @@ export default function ResourceLibrary() {
                         </div>
                     </div>
 
-                    {/* Loading state — feed metadata not yet available */}
+                    {/* Loading — feed not yet available */}
                     {isFetchingFeed && (
                         <div className="flex flex-col items-center justify-center py-20 text-zinc-500 gap-3">
                             <Loader2 className="animate-spin text-zinc-500" size={32} />
@@ -320,7 +390,7 @@ export default function ResourceLibrary() {
                         </div>
                     )}
 
-                    {/* Error state */}
+                    {/* Error */}
                     {loadState === STATES.ERROR && (
                         <div className="px-6">
                             <div className="flex flex-col items-center justify-center py-16 text-zinc-500 border-2 border-dashed border-zinc-800 rounded-3xl gap-3">
@@ -335,7 +405,7 @@ export default function ResourceLibrary() {
                         </div>
                     )}
 
-                    {/* Empty state */}
+                    {/* Empty */}
                     {!isLoading && loadState !== STATES.ERROR && displayResources.length === 0 && (
                         <div className="px-6">
                             <div className="flex flex-col items-center justify-center py-20 text-zinc-500 border-2 border-dashed border-zinc-800 rounded-3xl">
@@ -348,16 +418,13 @@ export default function ResourceLibrary() {
                         </div>
                     )}
 
-                    {/* Resource Grid
-                        Rendered as soon as metadata is available (FETCHING_THUMBNAILS or READY).
-                        Cards show shimmer skeletons until thumbnailsReady = true.
-                    */}
+                    {/* Resource Grid */}
                     {(isFetchingThumbnails || loadState === STATES.READY) && displayResources.length > 0 && (
                         <div
                             style={{
                                 display: 'grid',
                                 gridTemplateColumns: `repeat(${cols}, 1fr)`,
-                                gap: `${gap}px`,
+                                gap: `${gap + 12}px ${gap}px`,  // extra vertical gap for the info row
                                 padding: `0 ${gap}px`,
                                 width: '100%',
                             }}
@@ -370,13 +437,14 @@ export default function ResourceLibrary() {
                                     thumbH={thumbH}
                                     thumbnailDataUrl={thumbnails[res.id] || null}
                                     isThumbnailReady={thumbnailsReady}
+                                    publisherInfo={publisherPhotos[res.publisher_id] || null}
                                     viewObserverRef={viewObserverRef}
                                 />
                             ))}
                         </div>
                     )}
 
-                    {/* Subtle spinner while thumbnails are being fetched (grid already visible) */}
+                    {/* Thumbnail loading spinner */}
                     {isFetchingThumbnails && displayResources.length > 0 && (
                         <div className="flex justify-center py-6">
                             <div className="flex items-center gap-2 text-zinc-600 text-xs">
