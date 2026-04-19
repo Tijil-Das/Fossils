@@ -863,7 +863,14 @@ ipcMain.handle('ollama:installOllama', async (event) => {
                                 event.sender.send('ollama:installProgress', { stage: 'installing', label: 'Installing AI engine...', percent: null });
                                 fs.mkdirSync(targetBinDir, { recursive: true });
                                 const extractedExe = path.join(extractDir, 'ollama.exe');
-                                fs.copyFileSync(extractedExe, targetExe);
+                                
+                                if (!fs.existsSync(targetExe)) {
+                                    try {
+                                        fs.copyFileSync(extractedExe, targetExe);
+                                    } catch (copyErr) {
+                                        if (copyErr.code !== 'EBUSY') throw copyErr;
+                                    }
+                                }
                                 
                                 // Add to PATH for this process
                                 if (!process.env.PATH.includes(targetBinDir)) {
@@ -881,7 +888,11 @@ ipcMain.handle('ollama:installOllama', async (event) => {
                             
                             setTimeout(async () => {
                                 const isRunning = await checkOllamaRunning();
-                                resolve(isRunning);
+                                if (isRunning) {
+                                    resolve(true);
+                                } else {
+                                    reject(new Error('Ollama installed but failed to start'));
+                                }
                             }, 2000);
                         });
                     });
