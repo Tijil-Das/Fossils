@@ -29,10 +29,10 @@ export default function ModelPicker({ capability, installedModels, onModelReady 
     });
 
     window.ollama.onInstallProgress((data) => {
-      globalDownloadingId = 'installing_engine'; // acts as visual lock
+      // Do NOT overwrite globalDownloadingId here!
+      // This preserves the progress bar exactly on the model card the user originally clicked!
       globalProgress = { status: data.label, percent: data.percent };
       if (isMounted) {
-        setDownloadingId('installing_engine');
         setProgress(globalProgress);
       }
     });

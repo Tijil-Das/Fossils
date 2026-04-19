@@ -792,7 +792,7 @@ ipcMain.handle('ollama:getModels', () => getInstalledModels());
 
 ipcMain.handle('ollama:pullModel', async (event, modelName) => {
     return await pullModel(modelName, ({ status, percent }) => {
-        event.sender.send('ollama:pullProgress', { modelName, status, percent });
+        if (!event.sender.isDestroyed()) event.sender.send('ollama:pullProgress', { modelName, status, percent });
     });
 });
 
@@ -800,9 +800,9 @@ ipcMain.handle('ollama:chatStream', async (event, { modelName, messages }) => {
     return await chatStream(
         modelName,
         messages,
-        (token) => event.sender.send('ollama:token', token),
-        () => event.sender.send('ollama:done'),
-        (error) => event.sender.send('ollama:error', error)
+        (token) => { if (!event.sender.isDestroyed()) event.sender.send('ollama:token', token); },
+        () => { if (!event.sender.isDestroyed()) event.sender.send('ollama:done'); },
+        (error) => { if (!event.sender.isDestroyed()) event.sender.send('ollama:error', error); }
     );
 });
 
@@ -819,7 +819,9 @@ ipcMain.handle('ollama:installOllama', async (event) => {
         const targetBinDir = path.join(os.homedir(), '.ollama', 'bin');
         const targetExe = path.join(targetBinDir, 'ollama.exe');
 
-        event.sender.send('ollama:installProgress', { stage: 'downloading', label: 'Downloading AI engine...', percent: 0 });
+        if (!event.sender.isDestroyed()) {
+            event.sender.send('ollama:installProgress', { stage: 'downloading', label: 'Downloading AI engine...', percent: 0 });
+        }
         
         const file = fs.createWriteStream(targetZip);
 
@@ -842,7 +844,9 @@ ipcMain.handle('ollama:installOllama', async (event) => {
                         const now = Date.now();
                         if (now - lastSentTime > 100) {
                             const percent = (downloadedBytes / totalBytes) * 100;
-                            event.sender.send('ollama:installProgress', { stage: 'downloading', label: 'Downloading AI engine...', percent });
+                            if (!event.sender.isDestroyed()) {
+                                event.sender.send('ollama:installProgress', { stage: 'downloading', label: 'Downloading AI engine...', percent });
+                            }
                             lastSentTime = now;
                         }
                     }
@@ -851,7 +855,9 @@ ipcMain.handle('ollama:installOllama', async (event) => {
                 response.pipe(file);
                 file.on('finish', () => {
                     file.close(() => {
-                        event.sender.send('ollama:installProgress', { stage: 'extracting', label: 'Unpacking...', percent: null });
+                        if (!event.sender.isDestroyed()) {
+                            event.sender.send('ollama:installProgress', { stage: 'extracting', label: 'Unpacking...', percent: null });
+                        }
                         
                         const { exec } = require('child_process');
                         exec(`powershell -NoProfile -NonInteractive -Command "Expand-Archive -Path '${targetZip}' -DestinationPath '${extractDir}' -Force"`, (error) => {
@@ -860,7 +866,9 @@ ipcMain.handle('ollama:installOllama', async (event) => {
                             }
                             
                             try {
-                                event.sender.send('ollama:installProgress', { stage: 'installing', label: 'Installing AI engine...', percent: null });
+                                if (!event.sender.isDestroyed()) {
+                                    event.sender.send('ollama:installProgress', { stage: 'installing', label: 'Installing AI engine...', percent: null });
+                                }
                                 fs.mkdirSync(targetBinDir, { recursive: true });
                                 const extractedExe = path.join(extractDir, 'ollama.exe');
                                 
@@ -883,7 +891,9 @@ ipcMain.handle('ollama:installOllama', async (event) => {
                                 return reject(fsErr);
                             }
 
-                            event.sender.send('ollama:installProgress', { stage: 'starting', label: 'Starting AI engine...', percent: null });
+                            if (!event.sender.isDestroyed()) {
+                                event.sender.send('ollama:installProgress', { stage: 'starting', label: 'Starting AI engine...', percent: null });
+                            }
                             startOllamaServe();
                             
                             setTimeout(async () => {
