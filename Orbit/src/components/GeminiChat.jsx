@@ -10,6 +10,8 @@ import { Send, Bot, X, Loader2, Sparkles, Trash2, ChevronDown, Cpu, Paperclip, F
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { getCustomModels, getModelChangeAction, getAiTheme } from '../utils/store';
+import { MODELS } from '../config/models.js';
+import { useOllamaSetup } from '../hooks/useOllamaSetup.js';
 import { useUIStore } from '../utils/uiStore';
 function cn(...inputs) { return twMerge(clsx(inputs)); }
 // Normalize LaTeX delimiters from AI model output so remark-math can render them.
@@ -169,6 +171,7 @@ function getRandomPrompts(count = 2) {
 
 const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const [messages, setMessages] = useState([]);
+    const { installedModels } = useOllamaSetup();
     const [aiTheme, setAiTheme] = useState(getAiTheme());
     const [input, setInput] = useState('');
     const [zoomedImage, setZoomedImage] = useState(null);
@@ -659,7 +662,17 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         const u7 = window.electron.on('gemini-session-title-update', handleSessionTitleUpdate);
         const u8 = window.electron.on('agent:stream-reply', handleAgentChunk);
         const u9 = window.electron.on('agent:log', (log) => setAgentLogs(prev => [...prev, log]));
-        return () => { u1(); u2(); u3(); u4(); u5(); u6(); u7(); u8(); u9(); };
+
+
+
+        return () => { 
+            u1(); u2(); u3(); u4(); u5(); u6(); u7(); u8(); u9(); 
+            if (window.ollama?.removeAllListeners) {
+                window.ollama.removeAllListeners('ollama:token');
+                window.ollama.removeAllListeners('ollama:done');
+                window.ollama.removeAllListeners('ollama:error');
+            }
+        };
     }, []);
     // Selection tooltip logic
     useEffect(() => {
@@ -821,6 +834,44 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             window.electron.send('agent:start-task', userText);
             return;
         }
+
+        const isLocalModel = installedModels?.some(m => m.name === activeModel || `${m.name}:latest` === activeModel || m.name === `${activeModel}:latest`);
+        if (isLocalModel && window.ollama) {
+            if (window.ollama.removeAllListeners) {
+                window.ollama.removeAllListeners('ollama:token');
+                window.ollama.removeAllListeners('ollama:done');
+                window.ollama.removeAllListeners('ollama:error');
+            }
+
+            window.ollama.onToken(text => {
+                setMessages(prev => {
+                    const arr = [...prev];
+                    const last = arr[arr.length - 1];
+                    if (last?.role === 'model') {
+                        const newContent = last.content + text;
+                        arr[arr.length - 1] = { ...last, content: newContent, parts: [{ text: newContent }], priming: false };
+                    }
+                    return arr;
+                });
+            });
+            window.ollama.onDone(() => {
+                setIsStreaming(false);
+                setStreamStartTime(null);
+                setPrimingProgress(null);
+            });
+            window.ollama.onError(err => {
+                setError({ friendly: 'Local model error.', raw: String(err) });
+                setIsStreaming(false);
+                setStreamStartTime(null);
+                setPrimingProgress(null);
+            });
+
+            const ollamaMessages = messages.map(m => ({ role: m.role, content: m.content })).concat({ role: 'user', content: userText });
+            window.ollama.chatStream(activeModel, ollamaMessages);
+            setActiveQuote(null);
+            return;
+        }
+
         const setupResult = await window.electron.invoke('start-gemini-chat');
         if (!setupResult.success) {
             setError(setupResult.error || 'Failed to connect to Gemini API.');
@@ -2361,6 +2412,41 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                             </div>
                                         ) : (
                                             // — Default column layout —
+                                            <>
+                                                <div className="flex flex-col text-left w-full">
+                                                    <div className="px-3 py-1.5 bg-[#1f1f22] border-b border-[#27272a] text-[10px] font-bold text-[#71717a] uppercase tracking-widest">
+                                                        Local
+                                                    </div>
+                                                    <div className="p-2 gap-1 grid grid-cols-2 border-b border-[#27272a] bg-[#18181b]">
+                                                        {(!installedModels || installedModels.length === 0) ? (
+                                                            <div className="col-span-2 text-[11px] text-[#71717a] px-1 py-1 italic">No local models installed</div>
+                                                        ) : (
+                                                            installedModels.map(m => {
+                                                                const isCurMatch = m.name === activeModel || m.name === `${activeModel}:latest` || `${m.name}:latest` === activeModel;
+                                                                const modelEntry = MODELS.find(mod => mod.id === m.name || `${mod.id}:latest` === m.name || mod.id === `${m.name}:latest`) || { name: m.name, id: m.name };
+                                                                return (
+                                                                    <button
+                                                                        key={m.name}
+                                                                        id={`model-btn-${m.name.replace(/[^a-zA-Z0-9-]/g, '-')}`}
+                                                                        onClick={() => handleSelectModel(m.name, modelEntry, 'local')}
+                                                                        className={cn(
+                                                                            'w-full px-2 py-1.5 flex flex-col items-start gap-0.5 rounded hover:bg-[#27272a] transition-colors',
+                                                                            isCurMatch && 'bg-[#2563eb]/20'
+                                                                        )}
+                                                                    >
+                                                                        <span className={cn('text-[12px] font-medium leading-tight text-left', isCurMatch ? 'text-[#60a5fa]' : 'text-[#d4d4d8]')}>
+                                                                            {modelEntry.name}
+                                                                        </span>
+                                                                        <span className="text-[10px] text-[#71717a]">{modelEntry.sizeGB ? `${modelEntry.sizeGB}GB` : m.size}</span>
+                                                                    </button>
+                                                                );
+                                                            })
+                                                        )}
+                                                    </div>
+                                                    <div className="px-3 py-1.5 bg-[#1f1f22] border-b border-[#27272a] text-[10px] font-bold text-[#71717a] uppercase tracking-widest flex items-center justify-between">
+                                                        <span>API</span>
+                                                    </div>
+                                                </div>
                                             <div className="overflow-x-auto overflow-y-hidden" style={{ scrollbarWidth: 'thin', scrollbarColor: '#3f3f46 transparent' }}>
                                                 {categoryFilteredModels.length === 0 ? (
                                                     isCheckingModels ? (
@@ -2429,6 +2515,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                                     </div>
                                                 )}
                                             </div>
+                                            </>
                                         )}
                                     </div>
                                 );

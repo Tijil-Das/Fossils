@@ -2,6 +2,15 @@ export const MODELS = [
   { id: 'gemma3:1b',      name: 'Gemma 3 1B',       maker: 'Google',    sizeGB: 0.8,  minRAMGB: 4,  tier: 'ultra-light' },
   { id: 'llama3.2:1b',    name: 'Llama 3.2 1B',     maker: 'Meta',      sizeGB: 1.3,  minRAMGB: 4,  tier: 'ultra-light' },
   { id: 'qwen2.5:1.5b',   name: 'Qwen 2.5 1.5B',    maker: 'Alibaba',   sizeGB: 1.0,  minRAMGB: 6,  tier: 'light'       },
+  {
+    id: 'gemma3:4b',
+    name: 'Gemma 3 4B',
+    maker: 'Google',
+    sizeGB: 3.3,
+    minRAMGB: 8,
+    tier: 'light',
+    description: 'Google\'s latest Gemma 4 generation, 4B parameter model. Strong reasoning and instruction following.'
+  },
   { id: 'phi3:mini',      name: 'Phi-3 Mini',       maker: 'Microsoft', sizeGB: 2.3,  minRAMGB: 8,  tier: 'light'       },
   { id: 'llama3.2:3b',    name: 'Llama 3.2 3B',     maker: 'Meta',      sizeGB: 2.0,  minRAMGB: 12, tier: 'mid'         },
   { id: 'mistral:7b',     name: 'Mistral 7B',       maker: 'Mistral',   sizeGB: 4.1,  minRAMGB: 16, tier: 'mid'         },

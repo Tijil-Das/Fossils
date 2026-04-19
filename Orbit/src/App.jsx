@@ -39,6 +39,9 @@ const GameSection = lazy(() => import('./components/GameSection'));
 const TicTacToe = lazy(() => import('./components/TicTacToe'));
 import GeminiChat from './components/GeminiChat';
 
+import ModelPicker from './components/ai/ModelPicker';
+import { useOllamaSetup } from './hooks/useOllamaSetup';
+
 // --- URL Parameter Parsing ---
 const urlParams = new URLSearchParams(window.location.search);
 const pdfBookParam = urlParams.get('pdfBook');
@@ -189,6 +192,7 @@ function MainAppContent() {
   const [navbarMode] = useState(getNavbarMode);
   const [isGeminiOpen, setIsGeminiOpen] = useState(false);
   const { showFullPlayer, setShowFullPlayer, showMiniPlayer, isMiniPlayerCollapsed, playTrack, togglePlayPause, stop } = useMusic();
+  const { status, ramGB, installedModels, refresh } = useOllamaSetup();
 
   // --- Global Auth State ---
   const [authSession, setAuthSession] = useState(null);
@@ -464,11 +468,29 @@ function MainAppContent() {
         </div>
 
         <Suspense fallback={null}>
-          <GeminiChat 
-            isOpen={isGeminiOpen} 
-            onClose={() => setIsGeminiOpen(false)} 
-            setCurrentView={setCurrentView}
-          />
+          {isGeminiOpen && (
+            status === 'checking' ? (
+              <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 backdrop-blur-sm text-white">
+                <div className="flex flex-col items-center">
+                  <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4" />
+                  <p>Checking AI engine...</p>
+                </div>
+              </div>
+            ) : (status === 'not_installed' || status === 'no_models') ? (
+              <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 backdrop-blur-sm">
+                 <div className="relative w-full max-w-7xl max-h-[90vh] overflow-y-auto bg-zinc-950/90 rounded-3xl border border-white/10 shadow-2xl p-4">
+                    <button onClick={() => setIsGeminiOpen(false)} className="absolute top-6 right-6 text-white/50 hover:text-white z-50">X</button>
+                    <ModelPicker ramGB={ramGB} installedModels={installedModels} onModelReady={refresh} />
+                 </div>
+              </div>
+            ) : (
+              <GeminiChat 
+                isOpen={isGeminiOpen} 
+                onClose={() => setIsGeminiOpen(false)} 
+                setCurrentView={setCurrentView}
+              />
+            )
+          )}
         </Suspense>
 
         <Suspense fallback={null}>

@@ -26,6 +26,9 @@ import { MODEL_PRIORITY } from '../../public/Chatbot_Model_Priority';
 import PriorityOrderEditor from './PriorityOrderEditor';
 import { connectGoogleDrive } from '../utils/driveAuth';
 import TaxonomyPicker from './TaxonomyPicker';
+import { useOllamaSetup } from '../hooks/useOllamaSetup.js';
+
+import ModelPicker from './ai/ModelPicker';
 
 const Settings = ({ 
     authSession, setAuthSession, 
@@ -33,6 +36,8 @@ const Settings = ({
     authStatus, setAuthStatus 
 }) => {
     const [activeTab, setActiveTab] = useState('account');
+    const [aiMode, setAiMode] = useState('api'); // 'api' | 'local'
+    const { status: ollamaStatus, ramGB, installedModels, refresh: refreshOllama } = useOllamaSetup();
     const [userProfile, setUserProfile] = useState(() => getUserProfile() || {
         name: 'Student',
         targetExam: 'JEE Advanced 2026',
@@ -1276,6 +1281,24 @@ const Settings = ({
 
                     {activeTab === 'ai' && (
                         <div className="space-y-6">
+                            {/* Mode Toggle */}
+                            <div className="flex bg-zinc-800/50 p-1 rounded-xl w-fit">
+                                <button 
+                                    onClick={() => setAiMode('api')}
+                                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${aiMode === 'api' ? 'bg-blue-600 text-white shadow' : 'text-zinc-500 hover:text-zinc-300'}`}
+                                >
+                                    Cloud API Models
+                                </button>
+                                <button 
+                                    onClick={() => setAiMode('local')}
+                                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${aiMode === 'local' ? 'bg-blue-600 text-white shadow' : 'text-zinc-500 hover:text-zinc-300'}`}
+                                >
+                                    Local Models
+                                </button>
+                            </div>
+
+                            {aiMode === 'api' ? (
+                            <>
                             {/* Orbit AI — Multi-Provider API Keys */}
                             <div className="bg-surface border border-zinc-800 rounded-xl p-6">
                                 <div className="flex items-center justify-between mb-1">
@@ -1767,6 +1790,20 @@ const Settings = ({
                                     )}
                                 </div>
                             </div>
+                            </>
+                            ) : (
+                                <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                    <h2 className="text-xl font-semibold mb-4">Local AI Engine (Ollama)</h2>
+                                    {ollamaStatus === 'checking' ? (
+                                        <div className="flex flex-col items-center justify-center p-8">
+                                            <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4" />
+                                            <p className="text-zinc-400">Checking AI engine...</p>
+                                        </div>
+                                    ) : (
+                                        <ModelPicker ramGB={ramGB} installedModels={installedModels} onModelReady={refreshOllama} />
+                                    )}
+                                </div>
+                            )}
                         </div>
                     )}
 

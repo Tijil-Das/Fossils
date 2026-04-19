@@ -806,6 +806,56 @@ ipcMain.handle('ollama:chatStream', async (event, { modelName, messages }) => {
     );
 });
 
+ipcMain.handle('ollama:installOllama', async (event) => {
+    return new Promise((resolve, reject) => {
+        const https = require('https');
+        const fs = require('fs');
+        const os = require('os');
+        const path = require('path');
+        const { execFile } = require('child_process');
+
+        const tempPath = path.join(os.tmpdir(), 'OllamaSetup.exe');
+        event.sender.send('ollama:installProgress', 'Downloading AI engine...', 0);
+        
+        const file = fs.createWriteStream(tempPath);
+        https.get('https://ollama.com/download/OllamaSetup.exe', (response) => {
+            if (response.statusCode !== 200) {
+                return reject(new Error(`Failed to download: ${response.statusCode}`));
+            }
+            
+            const totalBytes = parseInt(response.headers['content-length'] || 0, 10);
+            let downloadedBytes = 0;
+            
+            response.on('data', (chunk) => {
+                downloadedBytes += chunk.length;
+                if (totalBytes > 0) {
+                    const percent = (downloadedBytes / totalBytes) * 100;
+                    event.sender.send('ollama:installProgress', `Downloading AI engine...`, percent);
+                }
+            });
+
+            response.pipe(file);
+            file.on('finish', () => {
+                file.close();
+                event.sender.send('ollama:installProgress', 'Installing AI engine silently...', null);
+                
+                execFile(tempPath, ['/SILENT'], (error) => {
+                    if (error) {
+                        return reject(error);
+                    }
+                    fs.unlink(tempPath, () => {});
+                    event.sender.send('ollama:installProgress', 'Starting AI engine...', null);
+                    startOllamaServe(); 
+                    setTimeout(() => resolve(true), 3000);
+                });
+            });
+        }).on('error', (err) => {
+            fs.unlink(tempPath, () => {});
+            reject(err);
+        });
+    });
+});
+
 // ============================================
 // SYSTEM IPC HANDLERS
 // ============================================

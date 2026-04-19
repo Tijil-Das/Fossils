@@ -79,11 +79,13 @@ window.ollama = {
     getModels: () => ipcRenderer.invoke('ollama:getModels'),
     pullModel: (modelName) => ipcRenderer.invoke('ollama:pullModel', modelName),
     chatStream: (modelName, messages) => ipcRenderer.invoke('ollama:chatStream', { modelName, messages }),
+    onInstallProgress: (callback) => ipcRenderer.on('ollama:installProgress', (event, msg, percent) => callback(msg, percent)),
     onPullProgress: (callback) => ipcRenderer.on('ollama:pullProgress', (event, data) => callback(data)),
     onToken: (callback) => ipcRenderer.on('ollama:token', (event, token) => callback(token)),
     onDone: (callback) => ipcRenderer.on('ollama:done', () => callback()),
     onError: (callback) => ipcRenderer.on('ollama:error', (event, msg) => callback(msg)),
-    removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel)
+    removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel),
+    install: () => ipcRenderer.invoke('ollama:installOllama')
 };
 
 window.system = {
