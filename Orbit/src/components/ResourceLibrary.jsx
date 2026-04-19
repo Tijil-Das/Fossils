@@ -10,6 +10,7 @@ import { reScoreWithQuery } from '../utils/feedScorer';
 import { Search } from 'lucide-react';
 import ProfileDebugPanel from './ProfileDebugPanel';
 import ResourceViewer from './ResourceViewer';
+import PublisherFinder from './PublisherFinder';
 
 const { ipcRenderer } = window.require('electron');
 
@@ -493,10 +494,27 @@ export default function ResourceLibrary() {
                                 </span>
                             )}
                         </button>
+                        <button
+                            onClick={() => setActiveTab('search')}
+                            className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
+                                activeTab === 'search'
+                                    ? 'bg-zinc-700 text-white'
+                                    : 'text-zinc-500 hover:text-zinc-300'
+                            }`}
+                        >
+                            Publisher Finder
+                        </button>
                     </div>
                 </div>
 
                 <div ref={scrollContainerRef} className="flex-1 overflow-y-auto py-6 px-0 w-full">
+
+                    {/* ── Publisher Search Tab ── */}
+                    {activeTab === 'search' && (
+                        <div className="h-full w-full">
+                            <PublisherFinder />
+                        </div>
+                    )}
 
                     {/* ── Downloads Tab ── */}
                     {activeTab === 'downloads' && (

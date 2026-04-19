@@ -4634,9 +4634,34 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
 // ============================================
 const { createClient: createTursoClient } = require('@libsql/client');
 function getTursoClient() {
+    // Dynamically re-parse to bypass Electron 'env.cjs' cached module states
+    let liveEnv = env || {};
+    try {
+        const fs = require('fs');
+        const path = require('path');
+        const envPath = path.join(__dirname, '../public/Credentials.env');
+        if (fs.existsSync(envPath)) {
+            const content = fs.readFileSync(envPath, 'utf-8');
+            content.split(/\r?\n/).forEach(line => {
+                const trimmed = line.trim();
+                if (trimmed && !trimmed.startsWith('#')) {
+                    const eqIdx = trimmed.indexOf('=');
+                    if (eqIdx !== -1) liveEnv[trimmed.slice(0, eqIdx).trim()] = trimmed.slice(eqIdx + 1).trim();
+                }
+            });
+        }
+    } catch (e) {
+        console.warn("[Turso] Live Env Parse warning:", e);
+    }
+
+    const tUrl = liveEnv.TURSO_DATABASE_URL || process.env.TURSO_DATABASE_URL;
+    const tToken = liveEnv.TURSO_AUTH_TOKEN || process.env.TURSO_AUTH_TOKEN;
+
+    if (!tUrl) console.error("[Turso] CRITICAL: TURSO_DATABASE_URL is missing or undefined in Credentials.env.");
+
     return createTursoClient({
-        url: env.TURSO_DATABASE_URL || process.env.TURSO_DATABASE_URL || "",
-        authToken: env.TURSO_AUTH_TOKEN || process.env.TURSO_AUTH_TOKEN || "",
+        url: tUrl || "",
+        authToken: tToken || "",
     });
 }
 
