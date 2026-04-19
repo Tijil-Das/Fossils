@@ -814,54 +814,126 @@ ipcMain.handle('ollama:installOllama', async (event) => {
         const path = require('path');
         const { execFile } = require('child_process');
 
-        const tempPath = path.join(os.tmpdir(), 'OllamaSetup.exe');
-        event.sender.send('ollama:installProgress', 'Downloading AI engine...', 0);
-        
-        const file = fs.createWriteStream(tempPath);
-        https.get('https://ollama.com/download/OllamaSetup.exe', (response) => {
-            if (response.statusCode !== 200) {
-                return reject(new Error(`Failed to download: ${response.statusCode}`));
-            }
-            
-            const totalBytes = parseInt(response.headers['content-length'] || 0, 10);
-            let downloadedBytes = 0;
-            
-            response.on('data', (chunk) => {
-                downloadedBytes += chunk.length;
-                if (totalBytes > 0) {
-                    const percent = (downloadedBytes / totalBytes) * 100;
-                    event.sender.send('ollama:installProgress', `Downloading AI engine...`, percent);
-                }
-            });
+        const targetZip = path.join(os.tmpdir(), 'ollama-windows-amd64.zip');
+        const extractDir = path.join(os.tmpdir(), 'ollama-extract');
+        const targetBinDir = path.join(os.homedir(), '.ollama', 'bin');
+        const targetExe = path.join(targetBinDir, 'ollama.exe');
 
-            response.pipe(file);
-            file.on('finish', () => {
-                file.close();
-                event.sender.send('ollama:installProgress', 'Installing AI engine silently...', null);
+        event.sender.send('ollama:installProgress', { stage: 'downloading', label: 'Downloading AI engine...', percent: 0 });
+        
+        const file = fs.createWriteStream(targetZip);
+
+        const downloadFile = (url) => {
+            https.get(url, (response) => {
+                if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
+                    return downloadFile(response.headers.location);
+                }
+                if (response.statusCode !== 200) {
+                    return reject(new Error(`Failed to download: ${response.statusCode}`));
+                }
                 
-                execFile(tempPath, ['/SILENT'], (error) => {
-                    if (error) {
-                        return reject(error);
+                const totalBytes = parseInt(response.headers['content-length'] || 0, 10);
+                let downloadedBytes = 0;
+                let lastSentTime = 0;
+                
+                response.on('data', (chunk) => {
+                    downloadedBytes += chunk.length;
+                    if (totalBytes > 0) {
+                        const now = Date.now();
+                        if (now - lastSentTime > 100) {
+                            const percent = (downloadedBytes / totalBytes) * 100;
+                            event.sender.send('ollama:installProgress', { stage: 'downloading', label: 'Downloading AI engine...', percent });
+                            lastSentTime = now;
+                        }
                     }
-                    fs.unlink(tempPath, () => {});
-                    event.sender.send('ollama:installProgress', 'Starting AI engine...', null);
-                    startOllamaServe(); 
-                    setTimeout(() => resolve(true), 3000);
                 });
+
+                response.pipe(file);
+                file.on('finish', () => {
+                    file.close(() => {
+                        event.sender.send('ollama:installProgress', { stage: 'extracting', label: 'Unpacking...', percent: null });
+                        
+                        const { exec } = require('child_process');
+                        exec(`powershell -NoProfile -NonInteractive -Command "Expand-Archive -Path '${targetZip}' -DestinationPath '${extractDir}' -Force"`, (error) => {
+                            if (error) {
+                                return reject(error);
+                            }
+                            
+                            try {
+                                event.sender.send('ollama:installProgress', { stage: 'installing', label: 'Installing AI engine...', percent: null });
+                                fs.mkdirSync(targetBinDir, { recursive: true });
+                                const extractedExe = path.join(extractDir, 'ollama.exe');
+                                fs.copyFileSync(extractedExe, targetExe);
+                                
+                                // Add to PATH for this process
+                                if (!process.env.PATH.includes(targetBinDir)) {
+                                    process.env.PATH = `${targetBinDir};${process.env.PATH}`;
+                                }
+                                
+                                fs.unlinkSync(targetZip);
+                                fs.rmSync(extractDir, { recursive: true, force: true });
+                            } catch (fsErr) {
+                                return reject(fsErr);
+                            }
+
+                            event.sender.send('ollama:installProgress', { stage: 'starting', label: 'Starting AI engine...', percent: null });
+                            startOllamaServe();
+                            
+                            setTimeout(async () => {
+                                const isRunning = await checkOllamaRunning();
+                                resolve(isRunning);
+                            }, 2000);
+                        });
+                    });
+                });
+            }).on('error', (err) => {
+                fs.unlink(targetZip, () => {});
+                reject(err);
             });
-        }).on('error', (err) => {
-            fs.unlink(tempPath, () => {});
-            reject(err);
-        });
+        };
+
+        downloadFile('https://ollama.com/download/ollama-windows-amd64.zip');
     });
 });
 
 // ============================================
 // SYSTEM IPC HANDLERS
 // ============================================
-ipcMain.handle('system:getRAM', () => {
+ipcMain.handle('system:getCapability', async () => {
     const os = require('os');
-    return Math.round(os.totalmem() / (1024 ** 3));
+    const { exec } = require('child_process');
+    
+    const cpus = os.cpus();
+    const cpuCores = cpus.length;
+    let cpuModel = cpuCores > 0 ? cpus[0].model : 'Unknown CPU';
+
+    const totalRAM = Math.round(os.totalmem() / (1024 ** 3));
+    const freeRAM = Math.round(os.freemem() / (1024 ** 3));
+
+    const vram = await new Promise((resolve) => {
+        if (os.platform() !== 'win32') return resolve(0);
+        exec('wmic path win32_VideoController get AdapterRAM', (err, stdout) => {
+             if (err) return resolve(0);
+             const lines = stdout.split('\n').map(l => l.trim()).filter(l => l.length > 0 && /\d/.test(l));
+             if (lines.length > 0) {
+                 const ramBytes = parseInt(lines[0], 10);
+                 if (!isNaN(ramBytes)) {
+                     return resolve(Math.round(ramBytes / (1024 ** 3)));
+                 }
+             }
+             resolve(0);
+        });
+    });
+
+    return {
+        totalRAM,
+        freeRAM,
+        cpuCores,
+        cpuModel,
+        platform: os.platform(),
+        arch: os.arch(),
+        vram
+    };
 });
 
 app.whenReady().then(async () => {

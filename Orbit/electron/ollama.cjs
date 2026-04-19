@@ -2,12 +2,18 @@ const { exec, spawn } = require('child_process');
 
 function checkOllamaInstalled() {
   return new Promise((resolve) => {
+    // 1. Check if simple PATH command works
     exec('ollama --version', (error) => {
-      if (error) {
-        resolve(false);
-      } else {
-        resolve(true);
+      if (!error) {
+        return resolve(true);
       }
+      
+      // 2. Check explicitly locally
+      const fs = require('fs');
+      const path = require('path');
+      const os = require('os');
+      const localExe = path.join(os.homedir(), '.ollama', 'bin', 'ollama.exe');
+      resolve(fs.existsSync(localExe));
     });
   });
 }

@@ -37,7 +37,7 @@ const Settings = ({
 }) => {
     const [activeTab, setActiveTab] = useState('account');
     const [aiMode, setAiMode] = useState('api'); // 'api' | 'local'
-    const { status: ollamaStatus, ramGB, installedModels, refresh: refreshOllama } = useOllamaSetup();
+    const { status: ollamaStatus, capability, installedModels, refresh: refreshOllama } = useOllamaSetup();
     const [userProfile, setUserProfile] = useState(() => getUserProfile() || {
         name: 'Student',
         targetExam: 'JEE Advanced 2026',
@@ -1800,7 +1800,7 @@ const Settings = ({
                                             <p className="text-zinc-400">Checking AI engine...</p>
                                         </div>
                                     ) : (
-                                        <ModelPicker ramGB={ramGB} installedModels={installedModels} onModelReady={refreshOllama} />
+                                        <ModelPicker capability={capability} installedModels={installedModels} onModelReady={refreshOllama} />
                                     )}
                                 </div>
                             )}

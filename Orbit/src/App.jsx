@@ -192,7 +192,7 @@ function MainAppContent() {
   const [navbarMode] = useState(getNavbarMode);
   const [isGeminiOpen, setIsGeminiOpen] = useState(false);
   const { showFullPlayer, setShowFullPlayer, showMiniPlayer, isMiniPlayerCollapsed, playTrack, togglePlayPause, stop } = useMusic();
-  const { status, ramGB, installedModels, refresh } = useOllamaSetup();
+  const { status, capability, installedModels, refresh } = useOllamaSetup();
 
   // --- Global Auth State ---
   const [authSession, setAuthSession] = useState(null);
@@ -480,7 +480,7 @@ function MainAppContent() {
               <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 backdrop-blur-sm">
                  <div className="relative w-full max-w-7xl max-h-[90vh] overflow-y-auto bg-zinc-950/90 rounded-3xl border border-white/10 shadow-2xl p-4">
                     <button onClick={() => setIsGeminiOpen(false)} className="absolute top-6 right-6 text-white/50 hover:text-white z-50">X</button>
-                    <ModelPicker ramGB={ramGB} installedModels={installedModels} onModelReady={refresh} />
+                    <ModelPicker capability={capability} installedModels={installedModels} onModelReady={refresh} />
                  </div>
               </div>
             ) : (

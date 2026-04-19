@@ -2,16 +2,16 @@ import { useState, useEffect, useCallback } from 'react';
 
 export function useOllamaSetup() {
   const [status, setStatus] = useState('checking'); // 'checking', 'not_installed', 'not_running', 'no_models', 'ready'
-  const [ramGB, setRamGB] = useState(null);
+  const [capability, setCapability] = useState(null);
   const [installedModels, setInstalledModels] = useState([]);
 
   const checkSetup = useCallback(async () => {
     setStatus('checking');
 
     try {
-      // 1. Get user total RAM
-      const ram = await window.system.getRAM();
-      setRamGB(ram);
+      // 1. Get user capability (RAM, GPU, CPU)
+      const cap = await window.system.getCapability();
+      setCapability(cap);
 
       // 2. Check if Ollama is installed
       const isInstalled = await window.ollama.isInstalled();
@@ -69,5 +69,5 @@ export function useOllamaSetup() {
     checkSetup();
   }, [checkSetup]);
 
-  return { status, ramGB, installedModels, refresh };
+  return { status, capability, installedModels, refresh };
 }

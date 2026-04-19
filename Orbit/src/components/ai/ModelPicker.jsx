@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { MODELS, getModelPerformanceLabel } from '../../config/models.js';
 
-export default function ModelPicker({ ramGB, installedModels, onModelReady }) {
+export default function ModelPicker({ capability, installedModels, onModelReady }) {
   const [downloadingId, setDownloadingId] = useState(null);
   const [progress, setProgress] = useState({ status: '', percent: null });
   const [errorId, setErrorId] = useState(null);
@@ -14,8 +14,8 @@ export default function ModelPicker({ ramGB, installedModels, onModelReady }) {
       setProgress({ status: data.status, percent: data.percent });
     });
 
-    window.ollama.onInstallProgress((msg, percent) => {
-      setProgress({ status: msg, percent: percent !== null ? percent : null });
+    window.ollama.onInstallProgress((data) => {
+      setProgress({ status: data.label, percent: data.percent });
     });
 
     return () => {
@@ -47,10 +47,6 @@ export default function ModelPicker({ ramGB, installedModels, onModelReady }) {
       setDownloadingId(null);
       setProgress({ status: '', percent: null });
       
-      if (window.ollama?.removeAllListeners) {
-        window.ollama.removeAllListeners('ollama:pullProgress');
-      }
-      
       if (onModelReady) {
         onModelReady();
       }
@@ -70,14 +66,14 @@ export default function ModelPicker({ ramGB, installedModels, onModelReady }) {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
           </svg>
           <span className="text-zinc-300 text-sm">
-            Your system has <span className="font-bold text-white">{ramGB} GB RAM</span> — compatible models are highlighted
+            System Check: <span className="font-bold text-white">{capability?.totalRAM} GB RAM</span> {capability?.vram > 0 && <span className="font-bold text-emerald-400"> • {capability?.vram}GB VRAM</span>} — compatible models highlighted
           </span>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
         {MODELS.map((model) => {
-          const perf = getModelPerformanceLabel(model, ramGB);
+          const perf = getModelPerformanceLabel(model, capability);
           // Match by exactly its id, or id+":latest" which Ollama appends naturally
           const isInstalled = installedModels.some(
             m => m.name === model.id || m.name === `${model.id}:latest`
@@ -111,10 +107,22 @@ export default function ModelPicker({ ramGB, installedModels, onModelReady }) {
 
               <div className="flex-grow">
                 {model.description && (
-                  <p className="text-sm text-zinc-400 mb-6 leading-relaxed">
+                  <p className="text-sm text-zinc-400 mb-4 leading-relaxed">
                     {model.description}
                   </p>
                 )}
+                <div className="flex flex-wrap gap-2 mb-4">
+                  {model.tags?.map(tag => (
+                    <span key={tag} className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-zinc-800 text-zinc-300 rounded-lg border border-zinc-700/50">
+                      {tag}
+                    </span>
+                  ))}
+                  {model.contextLength && (
+                    <span className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-blue-900/20 text-blue-300 rounded-lg border border-blue-500/20">
+                      {Math.round(model.contextLength/1000)}k Context
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="mt-auto pt-6 border-t border-white/5">
@@ -129,12 +137,12 @@ export default function ModelPicker({ ramGB, installedModels, onModelReady }) {
                   <div className="w-full bg-zinc-950/80 p-4 rounded-2xl border border-zinc-800 shadow-inner">
                     <div className="flex justify-between text-xs text-blue-300 mb-3 font-semibold tracking-wide">
                       <span className="truncate mr-3">{progress.status || 'Downloading...'}</span>
-                      <span className="shrink-0">{progress.percent !== null ? `${progress.percent.toFixed(1)}%` : ''}</span>
+                      <span className="shrink-0">{progress.percent !== null ? `${progress.percent.toFixed(1)}%` : '...'}</span>
                     </div>
                     <div className="w-full h-2 bg-zinc-900 rounded-full overflow-hidden shadow-inner">
                       <div 
-                        className="h-full bg-gradient-to-r from-blue-600 to-cyan-400 transition-all duration-300"
-                        style={{ width: `${progress.percent || 0}%` }}
+                        className={`h-full bg-gradient-to-r from-blue-600 to-cyan-400 transition-all duration-300 ${progress.percent === null ? 'animate-pulse' : ''}`}
+                        style={{ width: progress.percent !== null ? `${progress.percent}%` : '100%' }}
                       ></div>
                     </div>
                   </div>
