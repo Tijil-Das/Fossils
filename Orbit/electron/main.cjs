@@ -77,6 +77,7 @@ const googleAuth = require('./googleAuth.cjs');
 const dbModule = require('./db.cjs');
 const accPwd = require('./accountPassword.cjs');
 const resourceCache = require('./resourceCache.cjs');
+const { checkOllamaInstalled, checkOllamaRunning, startOllamaServe, getInstalledModels, pullModel, chatStream } = require('./ollama.cjs');
 
 // ============================================
 // SUPABASE CLIENT (Main Process)
@@ -777,6 +778,40 @@ ipcMain.on('broadcast-note-updated', (event, data) => {
             win.webContents.send('broadcast-note-updated', data);
         }
     });
+});
+
+// ============================================
+// OLLAMA IPC HANDLERS
+// ============================================
+ipcMain.handle('ollama:isInstalled', () => checkOllamaInstalled());
+ipcMain.handle('ollama:isRunning', () => checkOllamaRunning());
+ipcMain.handle('ollama:startServe', () => {
+    startOllamaServe();
+});
+ipcMain.handle('ollama:getModels', () => getInstalledModels());
+
+ipcMain.handle('ollama:pullModel', async (event, modelName) => {
+    return await pullModel(modelName, ({ status, percent }) => {
+        event.sender.send('ollama:pullProgress', { modelName, status, percent });
+    });
+});
+
+ipcMain.handle('ollama:chatStream', async (event, { modelName, messages }) => {
+    return await chatStream(
+        modelName,
+        messages,
+        (token) => event.sender.send('ollama:token', token),
+        () => event.sender.send('ollama:done'),
+        (error) => event.sender.send('ollama:error', error)
+    );
+});
+
+// ============================================
+// SYSTEM IPC HANDLERS
+// ============================================
+ipcMain.handle('system:getRAM', () => {
+    const os = require('os');
+    return Math.round(os.totalmem() / (1024 ** 3));
 });
 
 app.whenReady().then(async () => {

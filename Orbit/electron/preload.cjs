@@ -72,6 +72,24 @@ window.electron = {
     }
 };
 
+window.ollama = {
+    isInstalled: () => ipcRenderer.invoke('ollama:isInstalled'),
+    isRunning: () => ipcRenderer.invoke('ollama:isRunning'),
+    startServe: () => ipcRenderer.invoke('ollama:startServe'),
+    getModels: () => ipcRenderer.invoke('ollama:getModels'),
+    pullModel: (modelName) => ipcRenderer.invoke('ollama:pullModel', modelName),
+    chatStream: (modelName, messages) => ipcRenderer.invoke('ollama:chatStream', { modelName, messages }),
+    onPullProgress: (callback) => ipcRenderer.on('ollama:pullProgress', (event, data) => callback(data)),
+    onToken: (callback) => ipcRenderer.on('ollama:token', (event, token) => callback(token)),
+    onDone: (callback) => ipcRenderer.on('ollama:done', () => callback()),
+    onError: (callback) => ipcRenderer.on('ollama:error', (event, msg) => callback(msg)),
+    removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel)
+};
+
+window.system = {
+    getRAM: () => ipcRenderer.invoke('system:getRAM')
+};
+
 window.addEventListener('DOMContentLoaded', () => {
     const replaceText = (selector, text) => {
         const element = document.getElementById(selector);
