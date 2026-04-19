@@ -61,6 +61,15 @@ window.electron = {
         /** Check if ANY provider has a key saved (used for chat panel state). */
         hasAnyKey: () => ipcRenderer.invoke('has-any-provider-key'),
     },
+
+    /**
+     * Publisher Search System (Turso/D1 Bridge)
+     * Keeps database secrets shielded strictly within the main process scope.
+     */
+    publisherFinder: {
+        browse: () => ipcRenderer.invoke('publisher:browse'),
+        search: (query) => ipcRenderer.invoke('publisher:search', query)
+    }
 };
 
 window.addEventListener('DOMContentLoaded', () => {

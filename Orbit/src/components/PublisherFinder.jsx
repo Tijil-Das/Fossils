@@ -1,21 +1,20 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Search, Hash, Mail, User, ShieldAlert, Loader2 } from 'lucide-react';
+import { Search, Hash, Mail, ShieldAlert, Loader2 } from 'lucide-react';
 import { PublisherFinderService } from '../services/PublisherFinderService';
 
 export default function PublisherFinder() {
   const [query, setQuery] = useState('');
-  const [mode, setMode] = useState('name'); // 'name', 'email', 'uid'
   const [results, setResults] = useState([]);
   const [isBrowsing, setIsBrowsing] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Initial Load - Browse mode
+  // Initial Load - Browse mode (fetch exactly 50)
   useEffect(() => {
     async function loadInitial() {
       try {
         setLoading(true);
-        const data = await PublisherFinderService.getInitialBrowse(0);
+        const data = await PublisherFinderService.browse();
         setResults(data);
         setIsBrowsing(true);
       } catch (err) {
@@ -27,74 +26,58 @@ export default function PublisherFinder() {
     loadInitial();
   }, []);
 
-  // Search trigger
-  const handleSearch = useCallback(async (searchQuery, searchMode) => {
-    if (!searchQuery || searchQuery.trim() === '') {
-      // Revert to browse mode if erased
-      try {
-        setLoading(true);
-        const data = await PublisherFinderService.getInitialBrowse(0);
-        setResults(data);
-        setIsBrowsing(true);
-      } catch(err) {} finally { setLoading(false); }
-      return;
-    }
-
+  // Smart Search Trigger
+  const executeSmartSearch = useCallback(async (searchQuery) => {
     try {
       setLoading(true);
       setError(null);
-      const data = await PublisherFinderService.searchPublishers(searchQuery, searchMode);
+      const data = await PublisherFinderService.search(searchQuery);
       setResults(data);
       setIsBrowsing(false);
     } catch (err) {
-      setError('Search strictly interrupted: Datastore offline or invalid format.');
+      setError('Search securely interrupted: Datastore offline or invalid format.');
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // Debounced input detection
+  // 300ms Debounce + Min Length Evaluator
   useEffect(() => {
-    const handler = setTimeout(() => {
-      if (query.trim() !== '') {
-        handleSearch(query, mode);
-      } else if (!isBrowsing && query.trim() === '') {
-        handleSearch('', mode);
+    const trimmedQuery = query.trim();
+    
+    // Automatic fallback to default Browse state when erased
+    if (trimmedQuery === '') {
+      if (!isBrowsing) {
+        setLoading(true);
+        PublisherFinderService.browse()
+          .then(data => { setResults(data); setIsBrowsing(true); })
+          .catch()
+          .finally(() => setLoading(false));
       }
-    }, 400);
+      return;
+    }
 
-    return () => clearTimeout(handler);
-  }, [query, mode, handleSearch]);
+    // Validation: Require > 2 chars unless it's a numeric mapping (like 8, 4829 for UID prefix search)
+    const isNumberStr = /^\d+$/.test(trimmedQuery);
+    if (!isNumberStr && trimmedQuery.length <= 2) {
+      return; // Do nothing, wait for more chars
+    }
 
-  const ModeToggleButton = ({ activeMode, icon: Icon, label }) => (
-    <button
-      onClick={() => setMode(activeMode)}
-      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all duration-300 backdrop-blur-sm ${
-        mode === activeMode 
-          ? 'bg-white/10 text-white shadow-[0_0_15px_rgba(255,255,255,0.1)] border border-white/20' 
-          : 'bg-transparent text-gray-400 hover:bg-white/5 hover:text-gray-200 border border-transparent'
-      }`}
-    >
-      <Icon size={16} />
-      {label}
-    </button>
-  );
+    // Arm the 300ms Debounce
+    const debounceTrigger = setTimeout(() => {
+      executeSmartSearch(trimmedQuery);
+    }, 300);
+
+    return () => clearTimeout(debounceTrigger);
+  }, [query, isBrowsing, executeSmartSearch]);
 
   return (
     <div className="w-full h-full min-h-[600px] flex flex-col p-8 bg-[#0a0a0c] text-white">
-      {/* Header section with Glassmorphism */}
+      {/* Search Header Container (Glassmorphism) */}
       <div className="flex flex-col gap-6 mb-8 sticky top-0 z-10 p-6 rounded-2xl bg-white/[0.02] border border-white/[0.05] shadow-2xl backdrop-blur-xl">
-        <div className="flex justify-between items-end">
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight text-white mb-2">Publisher Directory</h1>
-            <p className="text-sm text-gray-400">Zero-latency global identity resolution.</p>
-          </div>
-          
-          <div className="flex gap-2">
-            <ModeToggleButton activeMode="name" icon={User} label="Name" />
-            <ModeToggleButton activeMode="email" icon={Mail} label="Email" />
-            <ModeToggleButton activeMode="uid" icon={Hash} label="UID Code" />
-          </div>
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight text-white mb-2">Platform Identity Resolver</h1>
+          <p className="text-sm text-gray-400">Secure Smart Search: Enter a Name, Email, or 8-Digit UID.</p>
         </div>
 
         <div className="relative group">
@@ -104,7 +87,7 @@ export default function PublisherFinder() {
           <input
             type="text"
             className="w-full bg-[#131316] border border-white/10 rounded-xl py-4 pl-12 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-white/20 focus:border-white/30 transition-all font-medium text-lg leading-none"
-            placeholder={`Search identity payload by ${mode.toUpperCase()}...`}
+            placeholder="Search publishers securely via IPC bridge..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -118,11 +101,11 @@ export default function PublisherFinder() {
         </div>
       )}
 
-      {/* Main Content Area */}
+      {/* Main Content Render */}
       <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">
-        <div className="flex items-center justify-between mb-4 px-2">
+        <div className="flex items-center justify-between mb-4 px-2 tracking-widest text-gray-500">
           <h2 className="text-xs font-bold uppercase tracking-widest text-gray-500">
-            {isBrowsing ? 'Global Browse (Top 50)' : 'Search Results (Strict Top 6)'}
+            {isBrowsing ? 'Global Registry Cache (50)' : 'Smart Search Resolution (Strict 6)'}
           </h2>
           {loading && <Loader2 size={16} className="text-gray-400 animate-spin" />}
         </div>
@@ -130,28 +113,27 @@ export default function PublisherFinder() {
         {results.length === 0 && !loading && !error && (
           <div className="w-full py-20 flex flex-col items-center justify-center text-gray-500">
             <Search size={48} className="mb-4 opacity-20" />
-            <p className="text-lg font-medium">No identities resolved for parameters.</p>
+            <p className="text-lg font-medium">No valid publisher payloads resolved.</p>
           </div>
         )}
 
-        {/* Results Grid - Strict 6 cards OR list flow, dynamically gridded */}
+        {/* 6-Card Strict Render */}
         <div className={`grid gap-4 ${isBrowsing ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3' : 'grid-cols-1 md:grid-cols-2'}`}>
           {results.map((publisher) => (
             <div 
               key={publisher.publisher_id} 
               className="flex flex-col p-6 rounded-2xl bg-[#131118]/50 border border-white/[0.04] hover:bg-[#1a1721] hover:border-white/10 transition-all cursor-default group relative overflow-hidden"
             >
-              {/* Subtle glass lighting effect on hover */}
               <div className="absolute inset-0 bg-gradient-to-br from-white/[0.03] to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
 
               <div className="flex items-center justify-between mb-4">
                 <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/50 font-bold group-hover:text-white group-hover:border-white/20 transition-all">
                   {publisher.full_name?.charAt(0).toUpperCase() || '?'}
                 </div>
-                {/* 8 Digit Uniform ID strictly preserved mapping */}
-                <div className="px-3 py-1 bg-black/40 rounded-lg border border-white/5 font-mono text-sm tracking-wider text-gray-300 group-hover:text-white transition-colors flex items-center gap-1.5">
-                  <Hash size={12} className="opacity-50" />
-                  {publisher.short_code}
+                {/* Visual UID Focus as requested */}
+                <div className="px-3 py-1 bg-white/[0.05] rounded-lg border border-white/10 font-mono text-sm tracking-widest text-white group-hover:bg-white/10 transition-colors flex items-center gap-1.5 shadow-[0_0_10px_rgba(255,255,255,0.05)]">
+                  <Hash size={12} className="opacity-70" />
+                  <span className="font-semibold">{publisher.short_code}</span>
                 </div>
               </div>
 

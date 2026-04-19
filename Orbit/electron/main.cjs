@@ -4628,6 +4628,114 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
         return { success: false, error: err.message, thumbnails: {} };
     }
 });
+
+// ============================================
+// PUBLISHER FINDER : Turso DB IPC Handlers
+// ============================================
+const { createClient: createTursoClient } = require('@libsql/client');
+function getTursoClient() {
+    return createTursoClient({
+        url: env.TURSO_DATABASE_URL || process.env.TURSO_DATABASE_URL || "",
+        authToken: env.TURSO_AUTH_TOKEN || process.env.TURSO_AUTH_TOKEN || "",
+    });
+}
+
+ipcMain.handle('publisher:browse', async () => {
+    try {
+        const client = getTursoClient();
+        const res = await client.execute({
+            sql: "SELECT publisher_id, full_name, email, short_code FROM publishers ORDER BY publisher_id ASC LIMIT 50",
+            args: []
+        });
+        return res.rows;
+    } catch (err) {
+        console.error('[Turso] Browse Error:', err);
+        throw err;
+    }
+});
+
+ipcMain.handle('publisher:search', async (event, query) => {
+    if (!query || query.trim() === '') return [];
+    
+    const client = getTursoClient();
+    const formattedQuery = query.trim();
+    const safeQuery = formattedQuery.replace(/"/g, '""');
+    let results = [];
+    const limit = 6;
+
+    try {
+        if (/^\d{8}$/.test(formattedQuery)) {
+            // UID Mode
+            const phase1 = await client.execute({
+                sql: "SELECT publisher_id, full_name, email, short_code FROM publishers WHERE short_code = ? LIMIT ?",
+                args: [formattedQuery, limit]
+            });
+            results = [...phase1.rows];
+
+            if (results.length < limit) {
+                const remaining = limit - results.length;
+                const existingIds = results.map(r => r.publisher_id);
+                const exclusions = existingIds.length > 0 ? existingIds.map(() => '?').join(',') : null;
+                
+                let fallbackSql = "SELECT publisher_id, full_name, email, short_code FROM publishers WHERE short_code LIKE ? ";
+                let fallbackArgs = [`${safeQuery}%`];
+                
+                if (exclusions) {
+                    fallbackSql += ` AND publisher_id NOT IN (${exclusions}) `;
+                    fallbackArgs = fallbackArgs.concat(existingIds);
+                }
+                
+                fallbackSql += ` ORDER BY short_code ASC LIMIT ?`;
+                fallbackArgs.push(remaining);
+
+                const phase2 = await client.execute({ sql: fallbackSql, args: fallbackArgs });
+                results = [...results, ...phase2.rows];
+            }
+        } 
+        else if (formattedQuery.includes('@')) {
+            // Email Mode
+            const phase1 = await client.execute({
+                sql: "SELECT publisher_id, full_name, email, short_code FROM publishers WHERE email = ? LIMIT ?",
+                args: [formattedQuery, limit]
+            });
+            results = [...phase1.rows];
+
+            if (results.length < limit) {
+                const remaining = limit - results.length;
+                const existingIds = results.map(r => r.publisher_id);
+                const exclusions = existingIds.length > 0 ? existingIds.map(() => '?').join(',') : null;
+                
+                let fallbackSql = "SELECT publisher_id, full_name, email, short_code FROM publishers_fts WHERE publishers_fts MATCH ?";
+                let fallbackArgs = [`email:"${safeQuery}"*`];
+                
+                if (exclusions) {
+                    fallbackSql += ` AND publisher_id NOT IN (${exclusions}) `;
+                    fallbackArgs = fallbackArgs.concat(existingIds);
+                }
+                
+                fallbackSql += ` ORDER BY rank LIMIT ?`;
+                fallbackArgs.push(remaining);
+
+                const phase2 = await client.execute({ sql: fallbackSql, args: fallbackArgs });
+                results = [...results, ...phase2.rows];
+            }
+        } 
+        else {
+            // Name Mode
+            const res = await client.execute({
+                sql: "SELECT publisher_id, full_name, email, short_code FROM publishers_fts WHERE publishers_fts MATCH ? ORDER BY rank LIMIT ?",
+                args: [`"${safeQuery}"*`, limit]
+            });
+            results = res.rows;
+        }
+
+        return results;
+    } catch (e) {
+        console.error('[Turso] Search Error:', e);
+        throw e;
+    }
+});
+
 // End of file cleanup
 app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
