@@ -1,33 +1,51 @@
 import React, { useState, useEffect } from 'react';
 import { MODELS, getModelPerformanceLabel } from '../../config/models.js';
 
+let globalDownloadingId = null;
+let globalProgress = { status: '', percent: null };
+
 export default function ModelPicker({ capability, installedModels, onModelReady }) {
-  const [downloadingId, setDownloadingId] = useState(null);
-  const [progress, setProgress] = useState({ status: '', percent: null });
+  const [downloadingId, setDownloadingId] = useState(globalDownloadingId);
+  const [progress, setProgress] = useState(globalProgress);
   const [errorId, setErrorId] = useState(null);
 
   useEffect(() => {
     if (!window.ollama) return;
+    
+    let isMounted = true;
+
+    if (window.ollama.removeAllListeners) {
+      window.ollama.removeAllListeners('ollama:pullProgress');
+      window.ollama.removeAllListeners('ollama:installProgress');
+    }
 
     window.ollama.onPullProgress((data) => {
-      // Progress from IPC
-      setProgress({ status: data.status, percent: data.percent });
+      globalDownloadingId = data.modelName;
+      globalProgress = { status: data.status, percent: data.percent };
+      if (isMounted) {
+        setDownloadingId(data.modelName);
+        setProgress(globalProgress);
+      }
     });
 
     window.ollama.onInstallProgress((data) => {
-      setProgress({ status: data.label, percent: data.percent });
+      globalDownloadingId = 'installing_engine'; // acts as visual lock
+      globalProgress = { status: data.label, percent: data.percent };
+      if (isMounted) {
+        setDownloadingId('installing_engine');
+        setProgress(globalProgress);
+      }
     });
 
     return () => {
-      if (window.ollama.removeAllListeners) {
-        window.ollama.removeAllListeners('ollama:pullProgress');
-        window.ollama.removeAllListeners('ollama:installProgress');
-      }
+      isMounted = false;
     };
   }, []);
 
   const handleDownload = async (modelId) => {
-    if (downloadingId) return;
+    if (globalDownloadingId) return; // Completely guard against multiple clicks
+    
+    globalDownloadingId = modelId;
     setDownloadingId(modelId);
     setErrorId(null);
 
@@ -44,8 +62,10 @@ export default function ModelPicker({ capability, installedModels, onModelReady 
       // The pullModel IPC handler returns when completion/error finishes
       await window.ollama.pullModel(modelId);
       
+      globalDownloadingId = null;
+      globalProgress = { status: '', percent: null };
       setDownloadingId(null);
-      setProgress({ status: '', percent: null });
+      setProgress(globalProgress);
       
       if (onModelReady) {
         onModelReady();
@@ -53,6 +73,7 @@ export default function ModelPicker({ capability, installedModels, onModelReady 
     } catch (error) {
       console.error("Download failed", error);
       setErrorId(modelId);
+      globalDownloadingId = null;
       setDownloadingId(null);
     }
   };
