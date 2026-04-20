@@ -1,19 +1,29 @@
 const { exec, spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const LOCAL_OLLAMA_EXE = path.join(os.homedir(), '.ollama', 'bin', 'ollama.exe');
+
+/**
+ * Returns the absolute path to the ollama executable.
+ * Checks local install first (our custom install location), then falls back to PATH.
+ * Returns null if not found anywhere.
+ */
+function getOllamaExePath() {
+  if (fs.existsSync(LOCAL_OLLAMA_EXE)) return LOCAL_OLLAMA_EXE;
+  // Try to find via PATH using 'where' on Windows
+  return 'ollama'; // Fallback — spawn will throw ENOENT if not in PATH, which we catch
+}
 
 function checkOllamaInstalled() {
   return new Promise((resolve) => {
-    // 1. Check if simple PATH command works
+    // Fast path: check local install location first
+    if (fs.existsSync(LOCAL_OLLAMA_EXE)) return resolve(true);
+
+    // Fallback: check PATH
     exec('ollama --version', (error) => {
-      if (!error) {
-        return resolve(true);
-      }
-      
-      // 2. Check explicitly locally
-      const fs = require('fs');
-      const path = require('path');
-      const os = require('os');
-      const localExe = path.join(os.homedir(), '.ollama', 'bin', 'ollama.exe');
-      resolve(fs.existsSync(localExe));
+      resolve(!error);
     });
   });
 }
@@ -31,12 +41,22 @@ async function checkOllamaRunning() {
 }
 
 function startOllamaServe() {
-  const child = spawn('ollama', ['serve'], {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: true
-  });
-  child.unref();
+  try {
+    const exePath = getOllamaExePath();
+    const child = spawn(exePath, ['serve'], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    });
+    // Swallow ENOENT and other spawn errors silently — 
+    // we don't want an unhandled exception crashing the app
+    child.on('error', (err) => {
+      console.warn('[Ollama] Failed to start ollama serve:', err.message);
+    });
+    child.unref();
+  } catch (err) {
+    console.warn('[Ollama] startOllamaServe threw:', err.message);
+  }
 }
 
 async function getInstalledModels() {
