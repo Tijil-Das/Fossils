@@ -74,6 +74,16 @@ function startAuthServer(mainWindow) {
             const code = url.searchParams.get('code');
             const accessToken = url.searchParams.get('access_token');
 
+            if (url.pathname === '/token') {
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('auth-callback', url.searchParams.toString());
+                }
+                res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                res.end(JSON.stringify({ success: true }));
+                stopAuthServer();
+                return;
+            }
+
             if (code || accessToken) {
                 // Send the full query string to the renderer
                 if (mainWindow && !mainWindow.isDestroyed()) {
@@ -86,16 +96,28 @@ function startAuthServer(mainWindow) {
                 // Hash fragment case â€” extract it client-side and POST it back
                 res.writeHead(200, { 'Content-Type': 'text/html' });
                 res.end(`
+          <!DOCTYPE html>
           <html>
             <body>
               <script>
-                const params = new URLSearchParams(window.location.hash.substring(1));
-                const code = params.get('code');
-                const accessToken = params.get('access_token');
-                if (code || accessToken) {
-                  fetch('http://127.0.0.1:54321/callback?' + params.toString())
-                    .catch(() => {});
-                }
+                // extract tokens from hash and send to electron via fetch first
+                const hash = new URLSearchParams(window.location.hash.slice(1));
+                const access_token = hash.get('access_token');
+                const refresh_token = hash.get('refresh_token');
+                const provider_token = hash.get('provider_token');
+                
+                let params = new URLSearchParams();
+                if (access_token) params.append('access_token', access_token);
+                if (refresh_token) params.append('refresh_token', refresh_token);
+                if (provider_token) params.append('provider_token', provider_token);
+
+                // send tokens to local server via GET so server can pick them up
+                fetch('http://127.0.0.1:54321/token?' + params.toString())
+                  .then(() => {
+                    window.location.replace('https://orbit-software-site.pages.dev/auth-success');
+                  }).catch(() => {
+                    window.location.replace('https://orbit-software-site.pages.dev/auth-success');
+                  });
               </script>
             </body>
           </html>
