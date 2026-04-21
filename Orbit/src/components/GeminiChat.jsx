@@ -14,6 +14,19 @@ import { MODELS } from '../config/models.js';
 import { useOllamaSetup } from '../hooks/useOllamaSetup.js';
 import { useUIStore } from '../utils/uiStore';
 function cn(...inputs) { return twMerge(clsx(inputs)); }
+
+// ── Puter "Bring Your Own Credits" provider ──────────────────────────────
+// Model IDs are verified against the Puter API docs examples (April 2026).
+// The prefix `puter:` is stripped before calling the REST endpoint.
+const PUTER_MODELS = [
+    { id: 'puter:gpt-4o',               displayName: 'GPT-4o',               provider: 'puter', providerName: 'Puter (Free)', inputTokenLimit: 128000 },
+    { id: 'puter:claude-sonnet-4-5',    displayName: 'Claude Sonnet 4.5',    provider: 'puter', providerName: 'Puter (Free)', inputTokenLimit: 200000 },
+    { id: 'puter:claude-sonnet-4',      displayName: 'Claude Sonnet 4',      provider: 'puter', providerName: 'Puter (Free)', inputTokenLimit: 200000 },
+    { id: 'puter:gemini-2.5-flash',     displayName: 'Gemini 2.5 Flash',     provider: 'puter', providerName: 'Puter (Free)', inputTokenLimit: 1048576 },
+    { id: 'puter:gemini-2.5-flash-lite',displayName: 'Gemini 2.5 Flash Lite',provider: 'puter', providerName: 'Puter (Free)', inputTokenLimit: 1048576 },
+    { id: 'puter:gpt-5.4-nano',         displayName: 'GPT-5.4 Nano',         provider: 'puter', providerName: 'Puter (Free)', inputTokenLimit: 128000 },
+];
+// ─────────────────────────────────────────────────────────────────────────
 // Normalize LaTeX delimiters from AI model output so remark-math can render them.
 // AI models commonly output \[...\] (block) and \(...\) (inline) but remark-math
 // only understands $$...$$ and $...$ by default.
@@ -426,6 +439,9 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const [isGeneratingMindMap, setIsGeneratingMindMap] = useState(false);
     // Active AI provider (loaded from backend)
     const [activeProvider, setActiveProvider] = useState('gemini');
+    // Puter BYOC auth state
+    const [puterStatus, setPuterStatus] = useState({ isSignedIn: false, username: null });
+    const [puterSignInLoading, setPuterSignInLoading] = useState(false);
     // Attachments state
     const [attachments, setAttachments] = useState([]);
     const [isDragging, setIsDragging] = useState(false);
@@ -558,6 +574,12 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             // Fallback: read from invoke if aiProvider bridge not available yet
             window.electron.invoke('get-ai-provider').then(p => { if (p) setActiveProvider(p); }).catch(() => {});
         }
+        // Load Puter auth status
+        if (window.orbitPuter?.getStatus) {
+            window.orbitPuter.getStatus().then(status => {
+                setPuterStatus(status || { isSignedIn: false, username: null });
+            }).catch(() => {});
+        }
         setTimeout(() => inputRef.current?.focus(), 100);
     }, [isOpen]);
     useEffect(() => {
@@ -671,6 +693,11 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                 window.ollama.removeAllListeners('ollama:token');
                 window.ollama.removeAllListeners('ollama:done');
                 window.ollama.removeAllListeners('ollama:error');
+            }
+            if (window.orbitPuter?.removeAllListeners) {
+                window.orbitPuter.removeAllListeners('puter:token');
+                window.orbitPuter.removeAllListeners('puter:done');
+                window.orbitPuter.removeAllListeners('puter:error');
             }
         };
     }, []);
@@ -871,6 +898,58 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             setActiveQuote(null);
             return;
         }
+
+        const isPuterModel = activeModel.startsWith('puter:');
+        if (isPuterModel) {
+            if (!puterStatus.isSignedIn) {
+                setError({ friendly: 'Sign in with Puter in Settings -> AI Centre to use these free models.', raw: '' });
+                setIsStreaming(false);
+                setMessages(prev => prev.slice(0, prev.length - 1));
+                setPrimingProgress(null);
+                return;
+            }
+            if (window.orbitPuter?.removeAllListeners) {
+                window.orbitPuter.removeAllListeners('puter:token');
+                window.orbitPuter.removeAllListeners('puter:done');
+                window.orbitPuter.removeAllListeners('puter:error');
+            }
+            window.orbitPuter.onToken(text => {
+                setMessages(prev => {
+                    const arr = [...prev];
+                    const last = arr[arr.length - 1];
+                    if (last?.role === 'model') {
+                        const newContent = last.content + text;
+                        arr[arr.length - 1] = { ...last, content: newContent, parts: [{ text: newContent }], priming: false };
+                    }
+                    return arr;
+                });
+            });
+            window.orbitPuter.onDone(() => {
+                setIsStreaming(false);
+                setStreamStartTime(null);
+                setPrimingProgress(null);
+            });
+            window.orbitPuter.onError(errMsg => {
+                if (errMsg === 'PUTER_AUTH_EXPIRED') {
+                    // Token expired — reset auth state so user sees Sign In again
+                    setPuterStatus({ isSignedIn: false, username: null });
+                    setError({ friendly: 'Your Puter session expired. Please sign in again using the model selector.', raw: errMsg });
+                } else {
+                    setError({ friendly: `Puter error: ${errMsg}`, raw: errMsg });
+                }
+                setIsStreaming(false);
+                setStreamStartTime(null);
+                setPrimingProgress(null);
+            });
+            const puterModelName = activeModel.replace(/^puter:/, '');
+            const puterMessages = messages
+                .map(m => ({ role: m.role === 'model' ? 'assistant' : m.role, content: m.content }))
+                .concat({ role: 'user', content: userText });
+            window.orbitPuter.chat(puterModelName, puterMessages);
+            setActiveQuote(null);
+            return;
+        }
+        // ─────────────────────────────────────────────────────────────────────
 
         const setupResult = await window.electron.invoke('start-gemini-chat');
         if (!setupResult.success) {
@@ -2189,13 +2268,15 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                             >
                                 <span className="truncate flex-1 text-left mr-2">
                                     {(() => {
-                                        const m = availableModels.find(m => m.id === activeModel);
+                                        const m = availableModels.find(m => m.id === activeModel)
+                                            || PUTER_MODELS.find(m => m.id === activeModel);
                                         if (!m) return activeModel;
                                         let shortName = '';
                                         if (m.provider === 'gemini') shortName = 'Google AI Studio';
                                         else if (m.provider === 'groq') shortName = 'Groq';
                                         else if (m.provider === 'mistral') shortName = 'Mistral';
                                         else if (m.provider === 'openrouter') shortName = 'OpenRouter';
+                                        else if (m.provider === 'puter') shortName = 'Puter (Free)';
                                         else shortName = m.providerName;
                                         return shortName ? `${m.displayName || m.id} (${shortName})` : (m.displayName || m.id);
                                     })()}
@@ -2204,12 +2285,13 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                             </button>
                             {showModelDropdown && (() => {
                                 // Group models by provider, preserving provider order
-                                const PROVIDER_ORDER = ['gemini', 'groq', 'mistral', 'openrouter'];
+                                const PROVIDER_ORDER = ['gemini', 'groq', 'mistral', 'openrouter', 'puter'];
                                 const PROVIDER_META = {
                                     gemini:    { name: 'Google AI Studio', logo: '/googleaistudio.png' },
                                     groq:      { name: 'Groq',             logo: '/groq.png' },
                                     mistral:   { name: 'Mistral AI',       logo: '/mistralai.png' },
                                     openrouter:{ name: 'OpenRouter',       logo: '/openrouter.png' },
+                                    puter:     { name: 'Puter (Free)',      logo: '/puter.png' },
                                 };
                                 // Filter available models based on selected category before processing fuzzy search and grouping
                                 let categoryFilteredModels = availableModels;
@@ -2229,9 +2311,14 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                         }
                                     });
                                 }
+                                // Always include Puter models (sign-in happens inline per-model)
+                                const modelsWithPuter = [
+                                    ...categoryFilteredModels.filter(m => m.provider !== 'puter'),
+                                    ...PUTER_MODELS,
+                                ];
                                 // Build ordered list of providers that have models
                                 const grouped = {};
-                                for (const m of categoryFilteredModels) {
+                                for (const m of modelsWithPuter) {
                                     const p = m.provider || 'gemini';
                                     if (!grouped[p]) grouped[p] = [];
                                     grouped[p].push(m);
@@ -2448,7 +2535,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                                     </div>
                                                 </div>
                                             <div className="overflow-x-auto overflow-y-hidden" style={{ scrollbarWidth: 'thin', scrollbarColor: '#3f3f46 transparent' }}>
-                                                {categoryFilteredModels.length === 0 ? (
+                                                {modelsWithPuter.length === 0 ? (
                                                     isCheckingModels ? (
                                                         <div className="px-4 py-8 flex flex-col items-center justify-center gap-3 w-full opacity-80">
                                                             <Loader2 size={22} className="text-[#3b82f6] animate-[spin_1.5s_linear_infinite]" />
@@ -2468,18 +2555,20 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                                             return (
                                                                 <div key={providerId} className="flex flex-col bg-[#18181b] flex-none" style={{ width: isFixed ? 185 : `${100 / orderedProviders.length}%` }}>
                                                                     {/* Provider header */}
-                                                                    <div className="px-3 py-2.5 flex items-center justify-center border-b border-[#27272a] flex-none relative bg-[#1f1f22]">
-                                                                        <div className="flex items-center justify-center gap-1.5 min-w-0">
-                                                                            {meta.logo ? (
-                                                                                <img src={meta.logo} alt={meta.name} className="w-[18px] h-[18px] rounded-[4px] object-cover flex-none" />
-                                                                            ) : (
-                                                                                <div className="w-[10px] h-[10px] rounded-[3px] bg-[#888] flex-none" />
-                                                                            )}
-                                                                            <span className="text-[11px] font-bold tracking-wider text-[#ececec] truncate">
-                                                                                {meta.name}
-                                                                            </span>
+                                                                    <div className="border-b border-[#27272a] flex-none bg-[#1f1f22]">
+                                                                        <div className="px-3 py-2.5 flex items-center justify-center relative">
+                                                                            <div className="flex items-center justify-center gap-1.5 min-w-0">
+                                                                                {meta.logo ? (
+                                                                                    <img src={meta.logo} alt={meta.name} className="w-[18px] h-[18px] rounded-[4px] object-cover flex-none" />
+                                                                                ) : (
+                                                                                    <div className="w-[10px] h-[10px] rounded-[3px] bg-[#888] flex-none" />
+                                                                                )}
+                                                                                <span className="text-[11px] font-bold tracking-wider text-[#ececec] truncate">
+                                                                                    {meta.name}
+                                                                                </span>
+                                                                            </div>
+                                                                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[#71717a]">{models.length}</span>
                                                                         </div>
-                                                                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[#71717a]">{models.length}</span>
                                                                     </div>
                                                                     {/* Model list */}
                                                                     <div className="overflow-y-auto py-1" style={{ maxHeight: 224, scrollbarWidth: 'thin', scrollbarColor: '#3f3f46 transparent' }}>

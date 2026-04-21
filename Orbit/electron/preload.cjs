@@ -79,6 +79,8 @@ window.ollama = {
     getModels: () => ipcRenderer.invoke('ollama:getModels'),
     pullModel: (modelName) => ipcRenderer.invoke('ollama:pullModel', modelName),
     chatStream: (modelName, messages) => ipcRenderer.invoke('ollama:chatStream', { modelName, messages }),
+    getGpuInfo: () => ipcRenderer.invoke('ollama:getGpuInfo'),
+    restartWithGpu: () => ipcRenderer.invoke('ollama:restartWithGpu'),
     onInstallProgress: (callback) => ipcRenderer.on('ollama:installProgress', (event, data) => callback(data)),
     onPullProgress: (callback) => ipcRenderer.on('ollama:pullProgress', (event, data) => callback(data)),
     onToken: (callback) => ipcRenderer.on('ollama:token', (event, token) => callback(token)),
@@ -90,6 +92,30 @@ window.ollama = {
 
 window.system = {
     getCapability: () => ipcRenderer.invoke('system:getCapability')
+};
+
+/**
+ * Puter AI — "Bring Your Own Credits" provider.
+ * Auth token is stored securely in the main process (electron-store) and never
+ * crosses the IPC boundary. The renderer only ever sees { isSignedIn, username }.
+ */
+window.orbitPuter = {
+    /** Open Puter login window; resolves { success, username } on completion. */
+    signIn:    ()                  => ipcRenderer.invoke('puter:sign-in'),
+    /** Clear stored Puter token. */
+    signOut:   ()                  => ipcRenderer.invoke('puter:sign-out'),
+    /** Returns { isSignedIn: bool, username: string|null } — never the token. */
+    getStatus: ()                  => ipcRenderer.invoke('puter:get-status'),
+    /** Start a streaming chat request via the main process. */
+    chat:      (model, messages)   => ipcRenderer.invoke('puter:chat', { model, messages }),
+    /** Listen for streamed token chunks. */
+    onToken:   (cb)                => ipcRenderer.on('puter:token', (_event, tok) => cb(tok)),
+    /** Listen for stream completion. */
+    onDone:    (cb)                => ipcRenderer.on('puter:done', () => cb()),
+    /** Listen for stream errors. */
+    onError:   (cb)                => ipcRenderer.on('puter:error', (_event, msg) => cb(msg)),
+    /** Remove all listeners for a given puter: channel. */
+    removeAllListeners: (channel)  => ipcRenderer.removeAllListeners(channel),
 };
 
 window.addEventListener('DOMContentLoaded', () => {

@@ -4,6 +4,63 @@ const path = require('path');
 
 // Ensure Taskbar Grouping
 app.setAppUserModelId('com.tijil.orbit');
+
+// ============================================
+// DEEP LINKING (orbit://)
+// ============================================
+let puterAuthResolver = null;
+
+if (process.defaultApp) {
+    if (process.argv.length >= 2) {
+        app.setAsDefaultProtocolClient('orbit', process.execPath, [path.resolve(process.argv[1])]);
+    }
+} else {
+    app.setAsDefaultProtocolClient('orbit');
+}
+
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+    app.quit();
+    process.exit(0);
+} else {
+    app.on('second-instance', (event, commandLine, workingDirectory) => {
+        // Focus the primary instance
+        const windows = BrowserWindow.getAllWindows();
+        if (windows.length > 0) {
+            const mainWindow = windows[0];
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.focus();
+        }
+        
+        // Handle deep link on Windows / Linux
+        const url = commandLine.find(arg => arg.startsWith('orbit://'));
+        if (url) handleDeepLink(url);
+    });
+}
+
+app.on('open-url', (event, url) => {
+    // Handle deep link on macOS
+    event.preventDefault();
+    handleDeepLink(url);
+});
+
+function handleDeepLink(rawUrl) {
+    try {
+        const parsed = new URL(rawUrl);
+        // Only log the protocol architecture, sanitize out the payload to prevent Bearer leaks
+        console.log(`[Main] Secure Deep Link Intercepted: <${parsed.protocol}//${parsed.hostname}>`);
+        
+        if (parsed.protocol === 'orbit:' && parsed.hostname === 'auth-success') {
+            const token = parsed.searchParams.get('token');
+            if (puterAuthResolver) {
+                puterAuthResolver(token);
+                puterAuthResolver = null;
+            }
+        }
+    } catch (e) {
+        console.error('[Main] Failed to parse incoming deep link payload properly.');
+    }
+}
 const http = require('http');
 const { URL } = require('url');
 
@@ -77,7 +134,7 @@ const googleAuth = require('./googleAuth.cjs');
 const dbModule = require('./db.cjs');
 const accPwd = require('./accountPassword.cjs');
 const resourceCache = require('./resourceCache.cjs');
-const { checkOllamaInstalled, checkOllamaRunning, startOllamaServe, getInstalledModels, pullModel, chatStream } = require('./ollama.cjs');
+const { checkOllamaInstalled, checkOllamaRunning, startOllamaServe, killAndRestartOllamaServe, getInstalledModels, getOllamaGpuInfo, pullModel, chatStream } = require('./ollama.cjs');
 
 // ============================================
 // SUPABASE CLIENT (Main Process)
@@ -789,6 +846,8 @@ ipcMain.handle('ollama:startServe', () => {
     startOllamaServe();
 });
 ipcMain.handle('ollama:getModels', () => getInstalledModels());
+ipcMain.handle('ollama:getGpuInfo', () => getOllamaGpuInfo());
+ipcMain.handle('ollama:restartWithGpu', () => killAndRestartOllamaServe());
 
 ipcMain.handle('ollama:pullModel', async (event, modelName) => {
     return await pullModel(modelName, ({ status, percent }) => {
@@ -923,26 +982,65 @@ ipcMain.handle('ollama:installOllama', async (event) => {
 ipcMain.handle('system:getCapability', async () => {
     const os = require('os');
     const { exec } = require('child_process');
-    
+    // Invalidate the GPU profile cache so the next startOllamaServe() call
+    // re-runs wmic and reflects any hardware changes (e.g. eGPU plug-in).
+    require('./ollama.cjs').invalidateGpuCache?.();
+
     const cpus = os.cpus();
     const cpuCores = cpus.length;
-    let cpuModel = cpuCores > 0 ? cpus[0].model : 'Unknown CPU';
-
+    const cpuModel = cpuCores > 0 ? cpus[0].model : 'Unknown CPU';
     const totalRAM = Math.round(os.totalmem() / (1024 ** 3));
-    const freeRAM = Math.round(os.freemem() / (1024 ** 3));
+    const freeRAM  = Math.round(os.freemem()  / (1024 ** 3));
 
-    const vram = await new Promise((resolve) => {
-        if (os.platform() !== 'win32') return resolve(0);
-        exec('wmic path win32_VideoController get AdapterRAM', (err, stdout) => {
-             if (err) return resolve(0);
-             const lines = stdout.split('\n').map(l => l.trim()).filter(l => l.length > 0 && /\d/.test(l));
-             if (lines.length > 0) {
-                 const ramBytes = parseInt(lines[0], 10);
-                 if (!isNaN(ramBytes)) {
-                     return resolve(Math.round(ramBytes / (1024 ** 3)));
-                 }
-             }
-             resolve(0);
+    // ── GPU Detection (Windows only, cross-platform fallback to 0) ───────────
+    const gpuInfo = await new Promise((resolve) => {
+        if (os.platform() !== 'win32') return resolve({ vram: 0, gpus: [], hsaVersion: '' });
+
+        // Query 1: Name + AdapterRAM
+        exec('wmic path win32_VideoController get Name,AdapterRAM /format:csv', (err1, stdout1) => {
+            // Query 2: PNPDeviceID for vendor identification
+            exec('wmic path win32_VideoController get Name,PNPDeviceID /format:csv', (err2, stdout2) => {
+                const gpus = [];
+                let hsaVersion = '';
+                let maxVram = 0;
+
+                const parseRows = (stdout) => stdout
+                    .split('\n')
+                    .map(l => l.trim())
+                    .filter(l => l && !l.startsWith('Node') && l.includes(','));
+
+                // Parse AdapterRAM rows
+                for (const row of parseRows(stdout1 || '')) {
+                    const parts = row.split(',');
+                    if (parts.length < 3) continue;
+                    const ram  = parseInt(parts[1], 10); // AdapterRAM
+                    const name = parts[2] || '';
+                    if (!name || name === 'Name') continue;
+                    const vramGB = isNaN(ram) ? 0 : Math.round(ram / (1024 ** 3));
+                    if (ram > maxVram) maxVram = ram;
+
+                    const nameLower = name.toLowerCase();
+                    let vendor = 'unknown';
+                    if (/nvidia/.test(nameLower))       vendor = 'nvidia';
+                    else if (/amd|radeon/.test(nameLower)) vendor = 'amd';
+                    else if (/intel/.test(nameLower))   vendor = 'intel';
+
+                    // Determine HSA_OVERRIDE_GFX_VERSION for AMD GPUs
+                    if (vendor === 'amd' && !hsaVersion) {
+                        if (/780m|760m|rdna.?3|rx.?7[0-9]{3}|gfx11/.test(nameLower))        hsaVersion = '11.0.0';
+                        else if (/680m|660m|rdna.?2|rx.?6[0-9]{3}|gfx10\.3/.test(nameLower)) hsaVersion = '10.3.0';
+                        else if (/rdna.?1|rx.?5[0-9]{3}|vega|gfx10\.1/.test(nameLower))      hsaVersion = '10.1.0';
+                    }
+
+                    gpus.push({ name, vendor, vramGB });
+                }
+
+                resolve({
+                    vram: Math.round(maxVram / (1024 ** 3)),
+                    gpus,
+                    hsaVersion,
+                });
+            });
         });
     });
 
@@ -953,9 +1051,12 @@ ipcMain.handle('system:getCapability', async () => {
         cpuModel,
         platform: os.platform(),
         arch: os.arch(),
-        vram
+        vram: gpuInfo.vram,
+        gpus: gpuInfo.gpus,
+        hsaVersion: gpuInfo.hsaVersion,
     };
 });
+
 
 app.whenReady().then(async () => {
     // Initialize global resource cache (shared across all accounts)
@@ -1415,7 +1516,139 @@ app.whenReady().then(async () => {
         });
     });
 
-    // Enforce 'Orbit' capitalization for AppData folder
+    // ============================================
+    // PUTER AI IPC HANDLERS (BYOC)
+    // ============================================
+    const PUTER_TOKEN_KEY = 'puter_auth_token';
+    const PUTER_USERNAME_KEY = 'puter_username';
+
+    ipcMain.handle('puter:get-status', () => {
+        const token = globalStore.get(PUTER_TOKEN_KEY);
+        const username = globalStore.get(PUTER_USERNAME_KEY, null);
+        return { isSignedIn: !!token, username };
+    });
+
+    ipcMain.handle('puter:sign-out', () => {
+        globalStore.delete(PUTER_TOKEN_KEY);
+        globalStore.delete(PUTER_USERNAME_KEY);
+        return { success: true };
+    });
+
+    ipcMain.handle('puter:sign-in', async () => {
+        return new Promise((resolve) => {
+            // Build the Puter OAuth URL. The redirect_uri points to our live
+            // static bridge on orbitapp.com which forwards the token back via orbit://
+            const REDIRECT_URI = 'https://orbitapp.com/auth-callback';
+            const authUrl = `https://puter.com/action/sign-in?redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
+
+            // Bind the resolver to the global deep-link handler.
+            // This Promise will remain pending until the OS fires orbit://auth-success?token=...
+            puterAuthResolver = async (token) => {
+                let username = null;
+                if (token) {
+                    try {
+                        const userResp = await fetch('https://api.puter.com/whoami', {
+                            headers: { 'Authorization': `Bearer ${token}` }
+                        });
+                        if (userResp.ok) {
+                            const userData = await userResp.json();
+                            username = userData.username || userData.email || null;
+                        }
+                    } catch(e) {
+                        console.error('[Puter] Failed to fetch profile metadata');
+                    }
+
+                    globalStore.set(PUTER_TOKEN_KEY, token);
+                    if (username) globalStore.set(PUTER_USERNAME_KEY, username);
+                    resolve({ success: true, username });
+                } else {
+                    resolve({ success: false, error: 'No token received from deep link' });
+                }
+            };
+
+            // Launch via shell.openExternal — this uses the user's REAL default
+            // browser with existing cookies and sessions.
+            console.log('[Main] Launching Puter OAuth via system browser & deep link...');
+            shell.openExternal(authUrl);
+
+            // Safety valve: if the user closes the browser without completing auth,
+            // unbind the resolver after 5 minutes to prevent a memory leak.
+            setTimeout(() => {
+                if (puterAuthResolver) {
+                    puterAuthResolver = null;
+                    resolve({ success: false, error: 'Sign-in timed out' });
+                }
+            }, 300000);
+        });
+    });
+
+    ipcMain.handle('puter:chat', async (event, { model, messages }) => {
+        const token = globalStore.get(PUTER_TOKEN_KEY);
+        if (!token) {
+            if (!event.sender.isDestroyed()) event.sender.send('puter:error', 'PUTER_NOT_SIGNED_IN');
+            return;
+        }
+
+        try {
+            const response = await fetch('https://api.puter.com/puterai/openai/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ model, messages, stream: true })
+            });
+
+            if (!response.ok) {
+                if (response.status === 401 || response.status === 403) {
+                    // Token expired — evict it so the UI shows Sign In again
+                    globalStore.delete(PUTER_TOKEN_KEY);
+                    globalStore.delete(PUTER_USERNAME_KEY);
+                    if (!event.sender.isDestroyed()) event.sender.send('puter:error', 'PUTER_AUTH_EXPIRED');
+                } else {
+                    const errText = await response.text().catch(() => '');
+                    if (!event.sender.isDestroyed()) event.sender.send('puter:error', `Puter API error ${response.status}: ${errText.slice(0, 200)}`);
+                }
+                return;
+            }
+
+            // Parse SSE stream
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop();
+
+                for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (!trimmed || !trimmed.startsWith('data: ')) continue;
+                    const dataStr = trimmed.slice(6);
+                    if (dataStr === '[DONE]') {
+                        if (!event.sender.isDestroyed()) event.sender.send('puter:done');
+                        return;
+                    }
+                    try {
+                        const data = JSON.parse(dataStr);
+                        const content = data.choices?.[0]?.delta?.content;
+                        if (content) {
+                            if (!event.sender.isDestroyed()) event.sender.send('puter:token', content);
+                        }
+                    } catch(e) {}
+                }
+            }
+            if (!event.sender.isDestroyed()) event.sender.send('puter:done');
+        } catch(err) {
+            if (!event.sender.isDestroyed()) event.sender.send('puter:error', err.message);
+        }
+    });
+
+
     const appData = app.getPath('appData');
     if (appData.includes('\\roaming') || appData.includes('\\Roaming')) {
         app.setPath('userData', path.join(appData, 'Orbit'));
@@ -4948,6 +5181,9 @@ app.on('activate', () => {
 
 // Close resource cache cleanly on quit
 app.on('will-quit', () => {
+    // Kill only the Ollama instance Orbit spawned — leave any user-started instances alone.
+    const { killSpawnedOllama } = require('./ollama.cjs');
+    killSpawnedOllama();
     resourceCache.closeResourceCache();
 });
 

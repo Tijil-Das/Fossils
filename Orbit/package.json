@@ -27,6 +27,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@google/genai": "^1.43.0",
+    "@heyputer/puter.js": "^2.2.15",
     "@libsql/client": "^0.17.2",
     "@supabase/supabase-js": "^2.101.1",
     "@tanstack/react-virtual": "^3.13.23",
