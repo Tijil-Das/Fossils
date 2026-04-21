@@ -47,16 +47,8 @@ app.on('open-url', (event, url) => {
 function handleDeepLink(rawUrl) {
     try {
         const parsed = new URL(rawUrl);
-        // Only log the protocol architecture, sanitize out the payload to prevent Bearer leaks
-        console.log(`[Main] Secure Deep Link Intercepted: <${parsed.protocol}//${parsed.hostname}>`);
-        
-        if (parsed.protocol === 'orbit:' && parsed.hostname === 'auth-success') {
-            const token = parsed.searchParams.get('token');
-            if (puterAuthResolver) {
-                puterAuthResolver(token);
-                puterAuthResolver = null;
-            }
-        }
+        // Deep link routing used to be here, but Puter auth is now handled locally.
+        console.log('[Main] Received deep link, but no interceptors are registered.');
     } catch (e) {
         console.error('[Main] Failed to parse incoming deep link payload properly.');
     }
@@ -1536,49 +1528,90 @@ app.whenReady().then(async () => {
 
     ipcMain.handle('puter:sign-in', async () => {
         return new Promise((resolve) => {
-            // Build the Puter OAuth URL. The redirect_uri points to our live
-            // static bridge on orbitapp.com which forwards the token back via orbit://
-            const REDIRECT_URI = 'https://orbitapp.com/auth-callback';
-            const authUrl = `https://puter.com/action/sign-in?redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
+            const http = require('http');
+            const { shell } = require('electron');
+            
+            // Random ephemeral port to avoid collisions
+            const port = 18451 + Math.floor(Math.random() * 1000);
+            const REDIRECT_URI = `http://localhost:${port}/`;
+            
+            // This is the EXACT url pattern used by Puter's node SDK to trigger headless system browser auth
+            const authUrl = `https://puter.com/?action=authme&redirectURL=${encodeURIComponent(REDIRECT_URI)}`;
 
-            // Bind the resolver to the global deep-link handler.
-            // This Promise will remain pending until the OS fires orbit://auth-success?token=...
-            puterAuthResolver = async (token) => {
-                let username = null;
-                if (token) {
-                    try {
-                        const userResp = await fetch('https://api.puter.com/whoami', {
-                            headers: { 'Authorization': `Bearer ${token}` }
-                        });
-                        if (userResp.ok) {
-                            const userData = await userResp.json();
-                            username = userData.username || userData.email || null;
-                        }
-                    } catch(e) {
-                        console.error('[Puter] Failed to fetch profile metadata');
-                    }
+            let server;
+            let timeoutId;
+            let hasResolved = false;
 
-                    globalStore.set(PUTER_TOKEN_KEY, token);
-                    if (username) globalStore.set(PUTER_USERNAME_KEY, username);
-                    resolve({ success: true, username });
-                } else {
-                    resolve({ success: false, error: 'No token received from deep link' });
-                }
+            const safeResolve = (data) => {
+                if (hasResolved) return;
+                hasResolved = true;
+                clearTimeout(timeoutId);
+                try { if (server) server.close(); } catch(e) {}
+                resolve(data);
             };
 
-            // Launch via shell.openExternal — this uses the user's REAL default
-            // browser with existing cookies and sessions.
-            console.log('[Main] Launching Puter OAuth via system browser & deep link...');
-            shell.openExternal(authUrl);
+            server = http.createServer(async (req, res) => {
+                const urlObj = new URL(req.url, REDIRECT_URI);
+                const token = urlObj.searchParams.get('token') || urlObj.searchParams.get('access_token');
 
-            // Safety valve: if the user closes the browser without completing auth,
-            // unbind the resolver after 5 minutes to prevent a memory leak.
-            setTimeout(() => {
-                if (puterAuthResolver) {
-                    puterAuthResolver = null;
-                    resolve({ success: false, error: 'Sign-in timed out' });
+                res.writeHead(200, { 'Content-Type': 'text/html' });
+                res.end(`
+                    <html>
+                        <head>
+                            <title>Authentication Successful</title>
+                            <style>
+                                body { font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background-color: #09090b; color: #fff; }
+                                .box { text-align: center; border: 1px solid #27272a; padding: 40px; border-radius: 12px; background: #18181b; }
+                                h2 { color: #34d399; margin-top: 0; }
+                            </style>
+                        </head>
+                        <body>
+                            <div class="box">
+                                <h2>✅ Signed in to Orbit via Puter</h2>
+                                <p>You can close this tab and return to the Orbit app.</p>
+                            </div>
+                            <script>setTimeout(() => window.close(), 3000);</script>
+                        </body>
+                    </html>
+                `);
+
+                if (!token) {
+                    return safeResolve({ success: false, error: 'No token in callback URL' });
                 }
-            }, 300000);
+
+                // Exchange/verify token
+                let username = null;
+                try {
+                    const userResp = await fetch('https://api.puter.com/whoami', {
+                        headers: { 'Authorization': `Bearer ${token}` }
+                    });
+                    if (userResp.ok) {
+                        const userData = await userResp.json();
+                        username = userData.username || userData.email || null;
+                    }
+                } catch(e) {
+                    console.error('[Puter] Failed to fetch profile metadata');
+                }
+
+                globalStore.set(PUTER_TOKEN_KEY, token);
+                if (username) globalStore.set(PUTER_USERNAME_KEY, username);
+                
+                safeResolve({ success: true, username });
+            });
+
+            server.listen(port, '127.0.0.1', () => {
+                console.log(`[Main] Ephemeral auth server listening on port ${port}. Launching official Puter auth URL...`);
+                shell.openExternal(authUrl);
+
+                // 5-minute timeout incase user closes browser or aborts
+                timeoutId = setTimeout(() => {
+                    safeResolve({ success: false, error: 'Sign-in timed out' });
+                }, 300000);
+            });
+
+            server.on('error', (err) => {
+                safeResolve({ success: false, error: `Failed to start local auth server: ${err.message}` });
+            });
         });
     });
 
