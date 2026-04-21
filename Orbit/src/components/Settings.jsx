@@ -204,7 +204,7 @@ const Settings = ({
         const { data, error } = await supabase.auth.signInWithOAuth({
             provider: 'google',
             options: {
-                redirectTo: 'http://localhost:54321/callback',
+                redirectTo: 'http://127.0.0.1:54321/callback',
                 skipBrowserRedirect: true,
             }
         });

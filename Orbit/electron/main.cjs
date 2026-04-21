@@ -47,10 +47,19 @@ app.on('open-url', (event, url) => {
 function handleDeepLink(rawUrl) {
     try {
         const parsed = new URL(rawUrl);
-        // Deep link routing used to be here, but Puter auth is now handled locally.
-        console.log('[Main] Received deep link, but no interceptors are registered.');
+        // OAuth deep link handler
+        if (parsed.protocol === 'orbit:' && (parsed.hostname === 'auth' || parsed.pathname.includes('/auth/callback'))) {
+            const hash = new URLSearchParams(parsed.hash.slice(1));
+            const query = parsed.searchParams;
+            const paramsStr = hash.toString() || query.toString();
+            
+            if (paramsStr && mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('auth-callback', paramsStr);
+            }
+        }
+        console.log('[Main] Received deep link:', rawUrl);
     } catch (e) {
-        console.error('[Main] Failed to parse incoming deep link payload properly.');
+        console.error('[Main] Failed to parse incoming deep link payload properly.', e);
     }
 }
 const http = require('http');
@@ -61,24 +70,17 @@ let authServer = null;
 function startAuthServer(mainWindow) {
     return new Promise((resolve) => {
         authServer = http.createServer((req, res) => {
-            const url = new URL(req.url, 'http://localhost:54321');
+            const url = new URL(req.url, 'http://127.0.0.1:54321');
             const code = url.searchParams.get('code');
             const accessToken = url.searchParams.get('access_token');
 
             if (code || accessToken) {
                 // Send the full query string to the renderer
-                mainWindow.webContents.send('auth-callback', url.searchParams.toString());
-                res.writeHead(200, { 'Content-Type': 'text/html' });
-                res.end(`
-          <html>
-            <body style="background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
-              <div style="text-align:center;">
-                <h2>âœ“ Authentication complete</h2>
-                <p>You can close this tab and return to Orbit.</p>
-              </div>
-            </body>
-          </html>
-        `);
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('auth-callback', url.searchParams.toString());
+                }
+                res.writeHead(302, { 'Location': 'https://orbit-software-site.pages.dev/auth-success' });
+                res.end();
                 stopAuthServer();
             } else {
                 // Hash fragment case â€” extract it client-side and POST it back
@@ -91,7 +93,7 @@ function startAuthServer(mainWindow) {
                 const code = params.get('code');
                 const accessToken = params.get('access_token');
                 if (code || accessToken) {
-                  fetch('http://localhost:54321/callback?' + params.toString())
+                  fetch('http://127.0.0.1:54321/callback?' + params.toString())
                     .catch(() => {});
                 }
               </script>
@@ -101,7 +103,7 @@ function startAuthServer(mainWindow) {
             }
         });
 
-        authServer.listen(54321, 'localhost', () => {
+        authServer.listen(54321, '127.0.0.1', () => {
             resolve(null);
         });
     });

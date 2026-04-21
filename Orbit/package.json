@@ -11,7 +11,15 @@
     "win": {
       "icon": "public/Orbit_Logo.ico",
       "target": "nsis"
-    }
+    },
+    "protocols": [
+      {
+        "name": "Orbit",
+        "schemes": [
+          "orbit"
+        ]
+      }
+    ]
   },
   "type": "module",
   "scripts": {
