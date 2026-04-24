@@ -49,6 +49,7 @@
     "dns2": "^2.1.0",
     "ebur128-wasm": "^3.0.0",
     "electron-store": "^8.1.0",
+    "firebase": "^12.12.1",
     "fix-webm-duration": "^1.0.6",
     "googleapis": "^170.0.0",
     "jsdom": "^28.1.0",
