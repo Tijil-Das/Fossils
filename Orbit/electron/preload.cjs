@@ -69,6 +69,14 @@ window.electron = {
     publisherFinder: {
         browse: () => ipcRenderer.invoke('publisher:browse'),
         search: (query) => ipcRenderer.invoke('publisher:search', query)
+    },
+
+    /**
+     * User Directory Search System
+     */
+    userFinder: {
+        browse: () => ipcRenderer.invoke('user:browse'),
+        search: (query) => ipcRenderer.invoke('user:search', query)
     }
 };
 

@@ -5147,84 +5147,256 @@ ipcMain.handle('publisher:browse', async () => {
     }
 });
 
-ipcMain.handle('publisher:search', async (event, query) => {
-    if (!query || query.trim() === '') return [];
-    
+// ============================================================================
+// SMART SEARCH SHARED HELPERS
+// ============================================================================
+
+/**
+ * Extracts overlapping 3-letter trigrams from a string.
+ * e.g. "tijil" => ["tij", "iji", "jil"]
+ */
+function buildTrigrams(str) {
+    const s = str.toLowerCase().trim();
+    if (s.length < 3) return [s]; // fallback: return the raw token for short inputs
+    const grams = [];
+    for (let i = 0; i <= s.length - 3; i++) {
+        grams.push(s.slice(i, i + 3));
+    }
+    return [...new Set(grams)]; // deduplicate
+}
+
+/**
+ * Constructs an FTS5-compatible OR MATCH string from trigrams.
+ * Short inputs (<3 chars) use a caret-prefix exact match instead.
+ * e.g. "tijil" => '"tij" OR "iji" OR "jil"'
+ * e.g. "ti"   => '^ti'
+ */
+function buildFuzzyMatchArg(input, columnFilter = null) {
+    const s = input.trim();
+    let matchExpr;
+    if (s.length < 3) {
+        // Exact prefix search for very short inputs — avoids noise
+        matchExpr = `^${s}`;
+    } else {
+        const grams = buildTrigrams(s);
+        matchExpr = grams.map(g => `"${g}"`).join(' OR ');
+    }
+    // Wrap in column filter if targeting a specific column (e.g., email)
+    return columnFilter ? `{${columnFilter}} : ${matchExpr}` : matchExpr;
+}
+
+/**
+ * Dice Coefficient similarity between two strings.
+ * Returns a value in [0, 1]. 1.0 = identical.
+ * Operates on character bigrams for speed and simplicity.
+ */
+function diceCoefficient(a, b) {
+    const s1 = a.toLowerCase();
+    const s2 = b.toLowerCase();
+    if (s1 === s2) return 1.0;
+    if (s1.length < 2 || s2.length < 2) return 0.0;
+
+    const getBigrams = (str) => {
+        const bigrams = new Map();
+        for (let i = 0; i < str.length - 1; i++) {
+            const bg = str.slice(i, i + 2);
+            bigrams.set(bg, (bigrams.get(bg) || 0) + 1);
+        }
+        return bigrams;
+    };
+
+    const bigrams1 = getBigrams(s1);
+    const bigrams2 = getBigrams(s2);
+    let intersection = 0;
+    for (const [bg, count] of bigrams1) {
+        const found = bigrams2.get(bg) || 0;
+        intersection += Math.min(count, found);
+    }
+    return (2.0 * intersection) / (s1.length - 1 + s2.length - 1);
+}
+
+/**
+ * Filters rows against the original query using Dice Coefficient.
+ * Drops anything below the similarity threshold.
+ * @param {Array}  rows      - Turso rows
+ * @param {string} query     - Original user input
+ * @param {string} field     - Which row field to compare against (full_name, email, etc.)
+ * @param {number} threshold - Minimum similarity (0.0–1.0). Default 0.4 (40%).
+ */
+function filterBySimilarity(rows, query, field, threshold = 0.4) {
+    const q = query.toLowerCase();
+    return rows
+        .map(row => {
+            const target = (row[field] || '').toLowerCase();
+            const score = diceCoefficient(q, target);
+            return { row, score };
+        })
+        .filter(({ score }) => score >= threshold)
+        .sort((a, b) => b.score - a.score)  // Best match first
+        .map(({ row }) => row);
+}
+
+// ============================================================================
+
+ipcMain.handle('publisher:search', async (event, payload) => {
+    const isObject   = typeof payload === 'object' && payload !== null;
+    const rawQuery   = isObject ? payload.query : payload;
+    const manualMode = isObject ? payload.mode  : null;
+
+    if (!rawQuery || rawQuery.trim() === '') return [];
+
     const client = getTursoClient();
-    const formattedQuery = query.trim();
-    const safeQuery = formattedQuery.replace(/"/g, '""');
-    let results = [];
-    const limit = 6;
+    const q = rawQuery.trim();
+
+    // Mode resolution: manual pill → regex sniff → default Name
+    let mode = 'Name';
+    if (manualMode) {
+        mode = manualMode;
+    } else {
+        if (/^\d+$/.test(q)) mode = 'UID';
+        else if (q.includes('@')) mode = 'Email';
+    }
 
     try {
-        if (/^\d{8}$/.test(formattedQuery)) {
-            // UID Mode
-            const phase1 = await client.execute({
-                sql: "SELECT publisher_id, full_name, email, short_code FROM publishers WHERE short_code = ? LIMIT ?",
-                args: [formattedQuery, limit]
-            });
-            results = [...phase1.rows];
-
-            if (results.length < limit) {
-                const remaining = limit - results.length;
-                const existingIds = results.map(r => r.publisher_id);
-                const exclusions = existingIds.length > 0 ? existingIds.map(() => '?').join(',') : null;
-                
-                let fallbackSql = "SELECT publisher_id, full_name, email, short_code FROM publishers WHERE short_code LIKE ? ";
-                let fallbackArgs = [`${safeQuery}%`];
-                
-                if (exclusions) {
-                    fallbackSql += ` AND publisher_id NOT IN (${exclusions}) `;
-                    fallbackArgs = fallbackArgs.concat(existingIds);
-                }
-                
-                fallbackSql += ` ORDER BY short_code ASC LIMIT ?`;
-                fallbackArgs.push(remaining);
-
-                const phase2 = await client.execute({ sql: fallbackSql, args: fallbackArgs });
-                results = [...results, ...phase2.rows];
-            }
-        } 
-        else if (formattedQuery.includes('@')) {
-            // Email Mode
-            const phase1 = await client.execute({
-                sql: "SELECT publisher_id, full_name, email, short_code FROM publishers WHERE email = ? LIMIT ?",
-                args: [formattedQuery, limit]
-            });
-            results = [...phase1.rows];
-
-            if (results.length < limit) {
-                const remaining = limit - results.length;
-                const existingIds = results.map(r => r.publisher_id);
-                const exclusions = existingIds.length > 0 ? existingIds.map(() => '?').join(',') : null;
-                
-                let fallbackSql = "SELECT publisher_id, full_name, email, short_code FROM publishers_fts WHERE publishers_fts MATCH ?";
-                let fallbackArgs = [`email:"${safeQuery}"*`];
-                
-                if (exclusions) {
-                    fallbackSql += ` AND publisher_id NOT IN (${exclusions}) `;
-                    fallbackArgs = fallbackArgs.concat(existingIds);
-                }
-                
-                fallbackSql += ` ORDER BY rank LIMIT ?`;
-                fallbackArgs.push(remaining);
-
-                const phase2 = await client.execute({ sql: fallbackSql, args: fallbackArgs });
-                results = [...results, ...phase2.rows];
-            }
-        } 
-        else {
-            // Name Mode
+        if (mode === 'UID') {
+            // Bidirectional B-Tree UNION ALL: 6 rows above + 6 below the anchor,
+            // then sort by absolute numeric distance → exactly 12 index reads.
             const res = await client.execute({
-                sql: "SELECT publisher_id, full_name, email, short_code FROM publishers_fts WHERE publishers_fts MATCH ? ORDER BY rank LIMIT ?",
-                args: [`"${safeQuery}"*`, limit]
+                sql: `SELECT publisher_id, full_name, email, short_code FROM (
+                          SELECT * FROM (
+                              SELECT publisher_id, full_name, email, short_code
+                              FROM publishers WHERE short_code >= ?
+                              ORDER BY short_code ASC LIMIT 6
+                          )
+                          UNION ALL
+                          SELECT * FROM (
+                              SELECT publisher_id, full_name, email, short_code
+                              FROM publishers WHERE short_code < ?
+                              ORDER BY short_code DESC LIMIT 6
+                          )
+                      )
+                      ORDER BY ABS(CAST(short_code AS INTEGER) - CAST(? AS INTEGER)) ASC
+                      LIMIT 6`,
+                args: [q, q, q]
             });
-            results = res.rows;
+            
+            const rows = res.rows;
+            if (rows.length > 0 && rows[0].short_code === q) {
+                return [rows[0]];
+            }
+            return rows.filter(row => Math.abs(Number(row.short_code) - Number(q)) <= 100);
         }
 
-        return results;
+        // Name or Email — fuzzy OR-trigram FTS + JS Dice post-filter
+        const field      = mode === 'Email' ? 'email' : 'full_name';
+        const colFilter  = mode === 'Email' ? 'email' : null;
+        const matchArg   = buildFuzzyMatchArg(q, colFilter);
+
+        const res = await client.execute({
+            sql: `SELECT publisher_id, full_name, email, short_code
+                  FROM publishers_fts
+                  WHERE publishers_fts MATCH ?
+                  ORDER BY rank
+                  LIMIT 6`,
+            args: [matchArg]
+        });
+
+        // Post-process: drop rows below 40% Dice similarity
+        return filterBySimilarity(res.rows, q, field, 0.4);
+
     } catch (e) {
-        console.error('[Turso] Search Error:', e);
+        console.error('[Turso] Publisher Search Error:', e);
+        throw e;
+    }
+});
+
+
+// ============================================
+// USER FINDER : Turso DB IPC Handlers
+// ============================================
+
+ipcMain.handle('user:browse', async () => {
+    try {
+        const client = getTursoClient();
+        const res = await client.execute({
+            sql: "SELECT id, full_name, email, short_code FROM profiles ORDER BY id ASC LIMIT 50",
+            args: []
+        });
+        return res.rows;
+    } catch (err) {
+        console.error('[Turso] User Browse Error:', err);
+        throw err;
+    }
+});
+
+ipcMain.handle('user:search', async (event, payload) => {
+    const isObject   = typeof payload === 'object' && payload !== null;
+    const rawQuery   = isObject ? payload.query : payload;
+    const manualMode = isObject ? payload.mode  : null;
+
+    if (!rawQuery || rawQuery.trim() === '') return [];
+
+    const client = getTursoClient();
+    const q = rawQuery.trim();
+
+    // Mode resolution: manual pill → regex sniff → default Name
+    let mode = 'Name';
+    if (manualMode) {
+        mode = manualMode;
+    } else {
+        if (/^\d+$/.test(q)) mode = 'UID';
+        else if (q.includes('@')) mode = 'Email';
+    }
+
+    try {
+        if (mode === 'UID') {
+            // Bidirectional B-Tree UNION ALL: 6 rows above + 6 below the anchor,
+            // then sort by absolute numeric distance → exactly 12 index reads.
+            const res = await client.execute({
+                sql: `SELECT id, full_name, email, short_code FROM (
+                          SELECT * FROM (
+                              SELECT id, full_name, email, short_code
+                              FROM profiles WHERE short_code >= ?
+                              ORDER BY short_code ASC LIMIT 6
+                          )
+                          UNION ALL
+                          SELECT * FROM (
+                              SELECT id, full_name, email, short_code
+                              FROM profiles WHERE short_code < ?
+                              ORDER BY short_code DESC LIMIT 6
+                          )
+                      )
+                      ORDER BY ABS(CAST(short_code AS INTEGER) - CAST(? AS INTEGER)) ASC
+                      LIMIT 6`,
+                args: [q, q, q]
+            });
+            
+            const rows = res.rows;
+            if (rows.length > 0 && rows[0].short_code === q) {
+                return [rows[0]];
+            }
+            return rows.filter(row => Math.abs(Number(row.short_code) - Number(q)) <= 100);
+        }
+
+        // Name or Email — fuzzy OR-trigram FTS + JS Dice post-filter
+        const field     = mode === 'Email' ? 'email' : 'full_name';
+        const colFilter = mode === 'Email' ? 'email' : null;
+        const matchArg  = buildFuzzyMatchArg(q, colFilter);
+
+        const res = await client.execute({
+            sql: `SELECT id, full_name, email, short_code
+                  FROM profiles_fts
+                  WHERE profiles_fts MATCH ?
+                  ORDER BY rank
+                  LIMIT 6`,
+            args: [matchArg]
+        });
+
+        // Post-process: drop rows below 40% Dice similarity
+        return filterBySimilarity(res.rows, q, field, 0.4);
+
+    } catch (e) {
+        console.error('[Turso] User Search Error:', e);
         throw e;
     }
 });

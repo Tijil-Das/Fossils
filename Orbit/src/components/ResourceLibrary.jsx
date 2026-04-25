@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { LayoutTemplate, Loader2, Download, FolderOpen, Trash2, Film, FileText, Image, File } from 'lucide-react';
+import { LayoutTemplate, Loader2, Download, FolderOpen, Trash2, Film, FileText, Image, File, X, Users } from 'lucide-react';
 import { getTheme } from '../utils/store';
 import PublishButton from './PublishButton';
 import { getResolvedUserId } from '../utils/resourceLibrarySession';
@@ -325,6 +325,7 @@ export default function ResourceLibrary() {
     const [activeResource, setActiveResource]   = useState(null);   // resource being viewed
     const [downloadRecords, setDownloadRecords] = useState([]);     // rows from downloads table
     const [activeTab, setActiveTab]             = useState('feed'); // 'feed' | 'downloads'
+    const [showPublisherFinder, setShowPublisherFinder] = useState(false);
 
     const resolvedUidRef    = useRef(null);
     const viewObserverRef   = useRef(null);
@@ -495,13 +496,10 @@ export default function ResourceLibrary() {
                             )}
                         </button>
                         <button
-                            onClick={() => setActiveTab('search')}
-                            className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
-                                activeTab === 'search'
-                                    ? 'bg-zinc-700 text-white'
-                                    : 'text-zinc-500 hover:text-zinc-300'
-                            }`}
+                            onClick={() => setShowPublisherFinder(true)}
+                            className={`px-3 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 text-zinc-500 hover:text-zinc-300`}
                         >
+                            <Users size={11} />
                             Publisher Finder
                         </button>
                     </div>
@@ -509,10 +507,18 @@ export default function ResourceLibrary() {
 
                 <div ref={scrollContainerRef} className="flex-1 overflow-y-auto py-6 px-0 w-full">
 
-                    {/* ── Publisher Search Tab ── */}
-                    {activeTab === 'search' && (
-                        <div className="h-full w-full">
-                            <PublisherFinder />
+                    {/* Publisher Finder Modal */}
+                    {showPublisherFinder && (
+                        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+                            <div className="relative w-full max-w-sm">
+                                <button
+                                    onClick={() => setShowPublisherFinder(false)}
+                                    className="absolute -top-12 right-0 p-2 text-white/70 hover:text-white bg-white/10 hover:bg-white/20 rounded-full transition-all"
+                                >
+                                    <X size={20} />
+                                </button>
+                                <PublisherFinder />
+                            </div>
                         </div>
                     )}
 

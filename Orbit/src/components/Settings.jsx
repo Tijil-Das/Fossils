@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2, Brain, Settings2, LayoutTemplate } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
 import PublishButton from './PublishButton';
+import UserFinder from './UserFinder';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
 import { supabase } from '../supabaseClient';import {
     getUserProfile, setUserProfile as saveUserProfile,
@@ -141,6 +142,7 @@ const Settings = ({
     const needsReload = hasThemeChange || hasAiThemeChange;
 
     const [authWindow, setAuthWindow] = useState(null);
+    const [showUserFinder, setShowUserFinder] = useState(false);
 
     // Orbit Profile Edit State
     const [isEditingOrbitName, setIsEditingOrbitName] = useState(false);
@@ -2353,11 +2355,33 @@ const Settings = ({
                                     <div className="w-16 h-16 rounded-3xl bg-primary/10 flex items-center justify-center mb-6 ring-1 ring-primary/20">
                                         <Share2 size={32} className="text-primary mb-0.5 opacity-80" />
                                     </div>
-                                    <h3 className="text-lg font-medium text-zinc-200 mb-1">Coming Soon</h3>
-                                    <p className="max-w-[280px] text-center text-sm text-zinc-500 leading-relaxed">
-                                        Connect your account to share progress, track study streaks, and compete on the global leaderboard.
+                                    <h3 className="text-lg font-medium text-zinc-200 mb-2">Connect and Share</h3>
+                                    <p className="max-w-[280px] text-center text-sm text-zinc-500 leading-relaxed mb-6">
+                                        Find other users to share progress, track study streaks, and compete on the global leaderboard.
                                     </p>
+                                    <button 
+                                        onClick={() => setShowUserFinder(true)}
+                                        className="px-6 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-xl font-medium transition-colors shadow-lg shadow-primary/20 flex items-center gap-2"
+                                    >
+                                        <Share2 size={18} />
+                                        Share
+                                    </button>
                                 </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* User Finder Modal */}
+                    {showUserFinder && (
+                        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+                            <div className="relative w-full max-w-sm">
+                                <button 
+                                    onClick={() => setShowUserFinder(false)}
+                                    className="absolute -top-12 right-0 p-2 text-white/70 hover:text-white bg-white/10 hover:bg-white/20 rounded-full transition-all"
+                                >
+                                    <X size={20} />
+                                </button>
+                                <UserFinder authProfile={authProfile} />
                             </div>
                         </div>
                     )}
