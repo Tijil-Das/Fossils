@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Search, Hash, Mail, ShieldAlert, Loader2, User, Check, Share2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { UserFinderService } from '../services/UserFinderService';
 import { getUserProfile } from '../utils/store';
@@ -26,7 +26,6 @@ export default function UserFinder({ authProfile }) {
   const [shareState, setShareState] = useState('idle');
   const [shareError, setShareError] = useState(null);
 
-  const fileInputRef = useRef(null);
 
   // ── Initial browse ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -121,17 +120,15 @@ export default function UserFinder({ authProfile }) {
   };
 
   // ── Share flow ────────────────────────────────────────────────────────────
-  const onShareClick = () => {
+  const onShareClick = async () => {
     setShareState('idle');
     setShareError(null);
-    fileInputRef.current?.click();
-  };
 
-  const onFileSelected = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    e.target.value = '';
+    // Use native Electron dialog — avoids sandboxed renderer's missing file.path
+    const picked = await window.electron.pickFile();
+    if (!picked || picked.canceled) return;
 
+    const { filePath, fileName, fileSize } = picked;
     const receiverIds = [...selectedIds];
     const senderId    = authProfile?.id ?? null;
 
@@ -158,20 +155,11 @@ export default function UserFinder({ authProfile }) {
         }
       }
 
-      // 2. Build an absolute file path the main process can read
-      //    window.URL.createObjectURL works for preview, but for IPC we need the real FS path.
-      //    Electron exposes file.path on the File object in the renderer.
-      const filePath = file.path;
-
-      if (!filePath) {
-        throw new Error('Cannot read file path. Please try again.');
-      }
-
       // 3. Call the main-process share handler
       const result = await window.electron.shareFile({
         filePath,
-        fileName:    file.name,
-        fileSize:    file.size,
+        fileName,
+        fileSize,
         senderId,
         receiverIds
       });

@@ -5148,6 +5148,30 @@ ipcMain.handle('publisher:browse', async () => {
 });
 
 // ============================================================================
+// NATIVE FILE PICKER (renderer file.path is unavailable in sandboxed mode)
+// ============================================================================
+
+ipcMain.handle('dialog:pick-file', async () => {
+    const { dialog } = require('electron');
+    const fs = require('fs');
+
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+        properties: ['openFile'],
+        title: 'Select a file to share'
+    });
+
+    if (canceled || !filePaths || filePaths.length === 0) {
+        return { canceled: true };
+    }
+
+    const filePath = filePaths[0];
+    const fileName = require('path').basename(filePath);
+    const { size: fileSize } = await fs.promises.stat(filePath);
+
+    return { canceled: false, filePath, fileName, fileSize };
+});
+
+// ============================================================================
 // FILE SHARING : Drive Upload → Firestore → Notify
 // ============================================================================
 

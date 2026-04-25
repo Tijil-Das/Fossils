@@ -82,7 +82,13 @@ window.electron = {
     /**
      * File Sharing Bridge — uploads to Drive Shared folder, writes Firestore doc, notifies.
      */
-    shareFile: (payload) => ipcRenderer.invoke('share-file', payload)
+    shareFile: (payload) => ipcRenderer.invoke('share-file', payload),
+
+    /**
+     * Opens the native OS file picker and returns { canceled, filePath, fileName, fileSize }.
+     * Avoids the sandboxed renderer's missing file.path issue.
+     */
+    pickFile: () => ipcRenderer.invoke('dialog:pick-file')
 };
 
 window.ollama = {
