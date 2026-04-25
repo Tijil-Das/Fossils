@@ -5175,7 +5175,7 @@ ipcMain.handle('dialog:pick-file', async () => {
 // FILE SHARING : Drive Upload → Firestore → Notify
 // ============================================================================
 
-ipcMain.handle('share-file', async (event, { filePath, fileName, fileSize, senderId, receiverIds }) => {
+ipcMain.handle('share-file', async (event, { filePath, fileName, fileSize, senderId, senderName, receiverIds }) => {
     try {
         const { getDriveClient, getSharedFolderId } = require('./drive.cjs');
         const { initializeApp, getApps }             = require('firebase/app');
@@ -5250,6 +5250,7 @@ ipcMain.handle('share-file', async (event, { filePath, fileName, fileSize, sende
 
         const docRef = await addDoc(collection(db, 'fileshares'), {
             senderId,
+            senderName,
             receivers:  receiverIds,
             driveLink,
             fileName,
@@ -5262,6 +5263,7 @@ ipcMain.handle('share-file', async (event, { filePath, fileName, fileSize, sende
         await axios.post('https://orbit-file-sharing-function.vercel.app/api/notify', {
             docId:     docRef.id,
             senderId,
+            senderName,
             receivers: receiverIds,
             driveLink,
             fileName,

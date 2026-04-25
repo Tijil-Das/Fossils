@@ -76,7 +76,7 @@ export default function FileShareToast({ shares, userId, onDismiss }) {
 
                     {/* Body */}
                     <p className="text-xs text-gray-400 leading-relaxed">
-                        Someone shared a file with you.
+                        {share.senderName ? `${share.senderName} shared a file with you.` : 'Someone shared a file with you.'}
                     </p>
 
                     {/* Download button */}

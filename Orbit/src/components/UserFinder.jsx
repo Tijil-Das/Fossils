@@ -131,6 +131,7 @@ export default function UserFinder({ authProfile }) {
     const { filePath, fileName, fileSize } = picked;
     const receiverIds = [...selectedIds];
     const senderId    = authProfile?.id ?? null;
+    const senderName  = authProfile?.full_name ?? 'Someone';
 
     setShareState('sharing');
     setShareError(null);
@@ -161,6 +162,7 @@ export default function UserFinder({ authProfile }) {
         fileName,
         fileSize,
         senderId,
+        senderName,
         receiverIds
       });
 
@@ -181,10 +183,9 @@ export default function UserFinder({ authProfile }) {
   };
 
   // ── Self-filter ───────────────────────────────────────────────────────────
-  const myProfile = getUserProfile();
   const visibleUsers = results.filter(user => {
-    if (!myProfile) return true;
-    return user.short_code !== myProfile.short_code && user.email !== myProfile.email;
+    if (!authProfile?.id) return true;
+    return user.id !== authProfile.id;
   });
 
   const hasSelection = selectedIds.size > 0;

@@ -35,7 +35,8 @@ async function getOrCreateFolder(drive, name, parentId = 'root') {
             
             const targetColor = name === 'Orbit' ? '#ff7537' : 
                                 name === 'Published Resources' ? '#7bd148' : 
-                                name === 'Backup' ? '#f83a22' : null;
+                                name === 'Backup' ? '#ffad46' : 
+                                name === 'Shared' ? '#4986e7' : null;
 
             const res = await drive.files.list({
                 q: query,
@@ -454,10 +455,10 @@ async function getManifest() {
     }
 
     const drive = await getDriveClient();
-    const folderId = await getOrbitFolderId(drive);
 
     const res = await drive.files.list({
-        q: `name='${MANIFEST_FILENAME}' and '${folderId}' in parents and trashed=false`,
+        q: `name='${MANIFEST_FILENAME}' and trashed=false`,
+        spaces: 'appDataFolder',
         fields: 'files(id, name)',
     });
 
@@ -480,11 +481,11 @@ async function getManifest() {
 
 async function saveManifest(manifestData) {
     const drive = await getDriveClient();
-    const folderId = await getOrbitFolderId(drive);
 
     const res = await drive.files.list({
-        q: `name='${MANIFEST_FILENAME}' and '${folderId}' in parents and trashed=false`,
-        fields: 'files(id, name)',
+        q: `name='${MANIFEST_FILENAME}' and trashed=false`,
+        spaces: 'appDataFolder',
+        fields: 'files(id)',
     });
 
     const media = {
@@ -501,7 +502,7 @@ async function saveManifest(manifestData) {
         await drive.files.create({
             resource: {
                 name: MANIFEST_FILENAME,
-                parents: [folderId]
+                parents: ['appDataFolder']
             },
             media: media,
             fields: 'id',

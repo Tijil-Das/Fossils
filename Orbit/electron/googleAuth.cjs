@@ -470,6 +470,7 @@ function authenticateUser() {
                 prompt: 'consent', // Force consent screen to fix permission loops
                 scope: [
                     'https://www.googleapis.com/auth/drive.file',
+                    'https://www.googleapis.com/auth/drive.appdata',
                     'https://www.googleapis.com/auth/userinfo.email',
                 ],
                 redirect_uri: dynamicRedirectUri
