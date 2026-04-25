@@ -7,7 +7,7 @@ import {
 import { getToken } from 'firebase/messaging';
 
 // Your Firebase project's VAPID key — find it in Firebase Console → Project Settings → Cloud Messaging
-const VAPID_KEY = 'YOUR_VAPID_KEY_HERE';
+const VAPID_KEY = 'BP63iRQLIiYLWWG1eRq15k_ITk1excX8hwgCSJDHjr8SG2kCPdGh0Uvr4OydHHOB6NFnv7iVec0M2WcOh5u_3wE';
 
 /**
  * useFileShareNotifications
