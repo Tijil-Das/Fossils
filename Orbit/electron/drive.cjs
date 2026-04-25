@@ -530,7 +530,7 @@ async function listOrbitBackups(accountId = null) {
 
     try {
         const drive = await getDriveClient();
-        const folderId = await getOrbitFolderId(drive);
+        const folderId = await getBackupFolderId(drive);
 
         const res = await drive.files.list({
             q: `'${folderId}' in parents and trashed=false and name != '${MANIFEST_FILENAME}'`,
