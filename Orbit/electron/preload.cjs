@@ -77,7 +77,12 @@ window.electron = {
     userFinder: {
         browse: () => ipcRenderer.invoke('user:browse'),
         search: (query) => ipcRenderer.invoke('user:search', query)
-    }
+    },
+
+    /**
+     * File Sharing Bridge — uploads to Drive Shared folder, writes Firestore doc, notifies.
+     */
+    shareFile: (payload) => ipcRenderer.invoke('share-file', payload)
 };
 
 window.ollama = {

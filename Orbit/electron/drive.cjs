@@ -9,9 +9,10 @@ const store = new Store({ name: 'google-auth' });
 const MANIFEST_FILENAME = 'Backup_Details.json';
 const CHUNK_SIZE = 8 * 1024 * 1024; // 8MB chunks
 const FOLDER_NAMES = {
-    ROOT: 'Orbit',
-    BACKUP: 'Backup',
-    PUBLISHED: 'Published Resources'
+    ROOT:      'Orbit',
+    BACKUP:    'Backup',
+    PUBLISHED: 'Published Resources',
+    SHARED:    'Shared'
 };
 
 const folderCache = new Map();
@@ -106,6 +107,11 @@ async function getBackupFolderId(drive) {
 async function getPublishFolderId(drive) {
     const orbitId = await getOrCreateFolder(drive, FOLDER_NAMES.ROOT, 'root');
     return getOrCreateFolder(drive, FOLDER_NAMES.PUBLISHED, orbitId);
+}
+
+async function getSharedFolderId(drive) {
+    const orbitId = await getOrCreateFolder(drive, FOLDER_NAMES.ROOT, 'root');
+    return getOrCreateFolder(drive, FOLDER_NAMES.SHARED, orbitId);
 }
 
 // ============================================
@@ -575,6 +581,7 @@ module.exports = {
     getOrbitFolderId, // Retained for backwards compatibility if any
     getBackupFolderId,
     getPublishFolderId,
+    getSharedFolderId,
     getDriveClient,
     getOrCreateFolder
 };

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, Suspense, lazy } from 'react';
+import { useState, useRef, useEffect, useCallback, Suspense, lazy } from 'react';
 import Navbar from './components/Navbar';
 import FloatingProfileIcon from './components/FloatingProfileIcon';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -14,6 +14,8 @@ import { useMusic } from './contexts/MusicContext';
 import { useTransferStore } from './store/transferStore';
 import { supabase } from './supabaseClient';
 import NotificationManager from './components/NotificationManager';
+import FileShareToast from './components/FileShareToast';
+import { useFileShareNotifications } from './hooks/useFileShareNotifications';
 import { AgentContext } from './lib/agent/AgentContext';
 import { initOrbitAPI } from './lib/agent/OrbitAPI';
 
@@ -197,8 +199,18 @@ function MainAppContent() {
   // --- Global Auth State ---
   const [authSession, setAuthSession] = useState(null);
   const [authProfile, setAuthProfile] = useState(null);
-  const [authStatus, setAuthStatus] = useState('idle'); // 'idle' | 'connecting' | 'fetching' | 'done'
+  const [authStatus, setAuthStatus] = useState('idle');
   const realtimeChannelRef = useRef(null);
+
+  // --- Incoming file-share banners ---
+  const [incomingShares, setIncomingShares] = useState([]);
+  const handleIncomingShares = useCallback((shares) => setIncomingShares(shares), []);
+  const dismissShare = useCallback((docId) => {
+    setIncomingShares(prev => prev.filter(s => s.id !== docId));
+  }, []);
+
+  // Register FCM token + listen for incoming shares whenever profile is ready
+  useFileShareNotifications(authProfile, handleIncomingShares);
 
   const [isConnectingDrive, setIsConnectingDrive] = useState(false);
 
@@ -428,6 +440,11 @@ function MainAppContent() {
     <div className="h-screen w-screen bg-background overflow-hidden flex flex-col" style={{ backgroundColor: theme.background, color: theme.fontColor || '#ffffff' }}>
       <div className="flex-1 flex overflow-hidden relative">
         <NotificationManager />
+        <FileShareToast
+          shares={incomingShares}
+          userId={authProfile?.id}
+          onDismiss={dismissShare}
+        />
         {/* Floating Profile Icon - positioned from window edge */}
         <FloatingProfileIcon setCurrentView={setCurrentView} />
 

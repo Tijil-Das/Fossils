@@ -1,17 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, Hash, Mail, ShieldAlert, Loader2, User, Check, Share2, AlertCircle } from 'lucide-react';
+import { Search, Hash, Mail, ShieldAlert, Loader2, User, Check, Share2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { UserFinderService } from '../services/UserFinderService';
 import { getUserProfile } from '../utils/store';
+import { connectGoogleDriveCore } from '../utils/driveAuth';
+import { supabase } from '../supabaseClient';
 
 const MAX_SELECTION = 8;
 
-// Placeholder — will be replaced in a future task
-function handleShare({ file, receiverIds, senderId }) {
-  console.log('[handleShare] Triggered');
-  console.log('  File:       ', file);
-  console.log('  Receiver IDs:', receiverIds);
-  console.log('  Sender ID:  ', senderId);
-}
 
 export default function UserFinder({ authProfile }) {
   const [query, setQuery] = useState('');
@@ -26,6 +21,10 @@ export default function UserFinder({ authProfile }) {
   // Selection state
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [maxWarning, setMaxWarning] = useState(false);
+
+  // Share flow state: 'idle' | 'sharing' | 'done' | 'error'
+  const [shareState, setShareState] = useState('idle');
+  const [shareError, setShareError] = useState(null);
 
   const fileInputRef = useRef(null);
 
@@ -123,20 +122,74 @@ export default function UserFinder({ authProfile }) {
 
   // ── Share flow ────────────────────────────────────────────────────────────
   const onShareClick = () => {
+    setShareState('idle');
+    setShareError(null);
     fileInputRef.current?.click();
   };
 
-  const onFileSelected = (e) => {
+  const onFileSelected = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    // Reset so the same file can be re-picked if needed
     e.target.value = '';
 
     const receiverIds = [...selectedIds];
-    const senderId = authProfile?.id ?? null;
+    const senderId    = authProfile?.id ?? null;
 
-    handleShare({ file, receiverIds, senderId });
+    setShareState('sharing');
+    setShareError(null);
+
+    try {
+      // 1. Guard: ensure Drive is authorised (same token pool as Publish/Backup)
+      const { data: { session } } = await supabase.auth.getSession();
+      const uid = session?.user?.id;
+      if (uid) {
+        const { data: tokenRow } = await supabase
+          .from('publisher_tokens')
+          .select('user_id')
+          .eq('user_id', uid)
+          .maybeSingle();
+
+        if (!tokenRow) {
+          // Trigger OAuth — same flow as Publish button
+          await connectGoogleDriveCore();
+          setShareState('idle');
+          setShareError('Drive not connected. Please click Share again after authorising.');
+          return;
+        }
+      }
+
+      // 2. Build an absolute file path the main process can read
+      //    window.URL.createObjectURL works for preview, but for IPC we need the real FS path.
+      //    Electron exposes file.path on the File object in the renderer.
+      const filePath = file.path;
+
+      if (!filePath) {
+        throw new Error('Cannot read file path. Please try again.');
+      }
+
+      // 3. Call the main-process share handler
+      const result = await window.electron.shareFile({
+        filePath,
+        fileName:    file.name,
+        fileSize:    file.size,
+        senderId,
+        receiverIds
+      });
+
+      if (!result.success) throw new Error(result.error || 'Upload failed');
+
+      setShareState('done');
+      // Auto-reset after 3s
+      setTimeout(() => {
+        setShareState('idle');
+        setSelectedIds(new Set());
+      }, 3000);
+
+    } catch (err) {
+      console.error('[UserFinder] handleShare error:', err);
+      setShareState('error');
+      setShareError(err.message || 'Something went wrong.');
+    }
   };
 
   // ── Self-filter ───────────────────────────────────────────────────────────
@@ -306,12 +359,32 @@ export default function UserFinder({ authProfile }) {
         {/* Sticky Share Footer — only when selection is active */}
         {hasSelection && (
           <div className="px-6 pb-6 pt-3 bg-gradient-to-t from-[#0a0a0c] to-transparent border-t border-white/[0.04]">
+
+            {shareError && (
+              <div className="flex items-center gap-2 mb-2 text-xs text-amber-300">
+                <AlertCircle size={12} className="flex-shrink-0" />
+                <span>{shareError}</span>
+              </div>
+            )}
+
             <button
               onClick={onShareClick}
-              className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white font-semibold text-sm transition-all shadow-lg shadow-indigo-500/20"
+              disabled={shareState === 'sharing'}
+              className={`w-full flex items-center justify-center gap-2 py-3 rounded-2xl font-semibold text-sm transition-all shadow-lg ${
+                shareState === 'done'
+                  ? 'bg-emerald-600 shadow-emerald-500/20 text-white'
+                  : shareState === 'sharing'
+                  ? 'bg-indigo-600/60 shadow-indigo-500/10 text-white/70 cursor-not-allowed'
+                  : 'bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white shadow-indigo-500/20'
+              }`}
             >
-              <Share2 size={16} />
-              Share with {selectedIds.size} {selectedIds.size === 1 ? 'person' : 'people'}
+              {shareState === 'sharing' ? (
+                <><Loader2 size={16} className="animate-spin" /> Uploading...</>
+              ) : shareState === 'done' ? (
+                <><CheckCircle2 size={16} /> Shared successfully!</>
+              ) : (
+                <><Share2 size={16} /> Share with {selectedIds.size} {selectedIds.size === 1 ? 'person' : 'people'}</>
+              )}
             </button>
           </div>
         )}

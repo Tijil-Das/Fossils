@@ -5148,6 +5148,114 @@ ipcMain.handle('publisher:browse', async () => {
 });
 
 // ============================================================================
+// FILE SHARING : Drive Upload → Firestore → Notify
+// ============================================================================
+
+ipcMain.handle('share-file', async (event, { filePath, fileName, fileSize, senderId, receiverIds }) => {
+    try {
+        const { getDriveClient, getSharedFolderId } = require('./drive.cjs');
+        const { initializeApp, getApps }             = require('firebase/app');
+        const { getFirestore, collection, addDoc, serverTimestamp } = require('firebase/firestore');
+        const axios = require('axios');
+        const fs    = require('fs');
+
+        // ── 1. Drive Client ───────────────────────────────────────────────────
+        const drive    = await getDriveClient();
+        const folderId = await getSharedFolderId(drive);
+
+        // ── 2. Upload file as a single multipart POST ─────────────────────────
+        const fileBuffer  = await fs.promises.readFile(filePath);
+        const mimeType    = 'application/octet-stream';
+
+        const boundary = '-------orbit_boundary_' + Date.now();
+        const delimiter = `\r\n--${boundary}\r\n`;
+        const closeDelimiter = `\r\n--${boundary}--`;
+
+        const metadataBody = JSON.stringify({ name: fileName, parents: [folderId] });
+
+        const multipartBody = Buffer.concat([
+            Buffer.from(delimiter +
+                'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+                metadataBody + delimiter +
+                `Content-Type: ${mimeType}\r\n\r\n`),
+            fileBuffer,
+            Buffer.from(closeDelimiter)
+        ]);
+
+        const { getOAuthClient } = require('./googleAuth.cjs');
+        const auth        = getOAuthClient();
+        const accessToken = (await auth.getAccessToken()).token;
+
+        const uploadRes = await axios.post(
+            'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink',
+            multipartBody,
+            {
+                headers: {
+                    'Authorization': `Bearer ${accessToken}`,
+                    'Content-Type': `multipart/related; boundary="${boundary}"`
+                },
+                maxContentLength: Infinity,
+                maxBodyLength: Infinity,
+            }
+        );
+
+        const driveFileId  = uploadRes.data.id;
+        const driveLink    = uploadRes.data.webViewLink;
+
+        // ── 3. Set sharing to "anyone with link can view" ─────────────────────
+        await drive.permissions.create({
+            fileId: driveFileId,
+            requestBody: { role: 'reader', type: 'anyone' }
+        });
+
+        // ── 4. Write Firestore document ───────────────────────────────────────
+        const firebaseConfig = {
+            apiKey:            "AIzaSyC582kOYM34Co4L9O7arPGDy5UlHqGFIEs",
+            authDomain:        "orbit-01081992.firebaseapp.com",
+            projectId:         "orbit-01081992",
+            storageBucket:     "orbit-01081992.firebasestorage.app",
+            messagingSenderId: "558658740990",
+            appId:             "1:558658740990:web:e4a46af328d83ac133fbaf"
+        };
+
+        const fbApp = getApps().length === 0
+            ? initializeApp(firebaseConfig, 'orbit-share')
+            : getApps().find(a => a.name === 'orbit-share') || initializeApp(firebaseConfig, 'orbit-share-' + Date.now());
+
+        const db = getFirestore(fbApp);
+
+        const docRef = await addDoc(collection(db, 'fileshares'), {
+            senderId,
+            receivers:  receiverIds,
+            driveLink,
+            fileName,
+            fileSize,
+            timestamp:  serverTimestamp(),
+            seenBy:     []
+        });
+
+        // ── 5. Call notify endpoint ───────────────────────────────────────────
+        await axios.post('https://orbit-file-sharing-function.vercel.app/api/notify', {
+            docId:     docRef.id,
+            senderId,
+            receivers: receiverIds,
+            driveLink,
+            fileName,
+            fileSize
+        }).catch(err => {
+            // Non-fatal — notify failures shouldn't block the share success
+            console.warn('[share-file] Notify endpoint error:', err.message);
+        });
+
+        return { success: true, docId: docRef.id, driveLink };
+
+    } catch (err) {
+        console.error('[share-file] Error:', err);
+        return { success: false, error: err.message };
+    }
+});
+
+// ============================================================================
 // SMART SEARCH SHARED HELPERS
 // ============================================================================
 
