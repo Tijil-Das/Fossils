@@ -191,13 +191,6 @@ export default function UserFinder({ authProfile }) {
 
   return (
     <div className="flex items-center justify-center w-full h-full min-h-[600px]">
-      {/* Hidden file input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        className="hidden"
-        onChange={onFileSelected}
-      />
 
       {/* Portrait Container */}
       <div className="w-full max-w-sm h-[70vh] min-h-[550px] max-h-[800px] flex flex-col bg-[#0a0a0c]/80 border border-white/10 rounded-[2.5rem] shadow-2xl backdrop-blur-2xl overflow-hidden relative">
