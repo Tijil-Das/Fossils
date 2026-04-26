@@ -566,6 +566,54 @@ async function listOrbitBackups(accountId = null) {
     }
 }
 
+// ============================================
+// SHARED FILES MANIFEST (appDataFolder)
+// ============================================
+
+const SHARED_MANIFEST_FILENAME = 'Shared_Files.json';
+
+async function getSharedManifest() {
+    const auth = getOAuthClient();
+    if (!auth.credentials || (!auth.credentials.access_token && !auth.credentials.refresh_token)) {
+        return { shares: [] };
+    }
+    const drive = await getDriveClient();
+    const res = await drive.files.list({
+        q: `name='${SHARED_MANIFEST_FILENAME}' and trashed=false`,
+        spaces: 'appDataFolder',
+        fields: 'files(id)',
+    });
+    if (res.data.files.length > 0) {
+        try {
+            const file = await drive.files.get({ fileId: res.data.files[0].id, alt: 'media' });
+            return typeof file.data === 'string' ? JSON.parse(file.data) : file.data;
+        } catch (e) {
+            console.error('[Drive] Error reading Shared_Files.json:', e.message);
+            return { shares: [] };
+        }
+    }
+    return { shares: [] };
+}
+
+async function saveSharedManifest(data) {
+    const drive = await getDriveClient();
+    const res = await drive.files.list({
+        q: `name='${SHARED_MANIFEST_FILENAME}' and trashed=false`,
+        spaces: 'appDataFolder',
+        fields: 'files(id)',
+    });
+    const media = { mimeType: 'application/json', body: JSON.stringify(data, null, 2) };
+    if (res.data.files.length > 0) {
+        await drive.files.update({ fileId: res.data.files[0].id, media });
+    } else {
+        await drive.files.create({
+            resource: { name: SHARED_MANIFEST_FILENAME, parents: ['appDataFolder'] },
+            media,
+            fields: 'id',
+        });
+    }
+}
+
 module.exports = {
     // New Resumable Functions
     resumableUploadToDrive,
@@ -578,6 +626,8 @@ module.exports = {
     listOrbitBackups,
     getManifest,
     saveManifest,
+    getSharedManifest,
+    saveSharedManifest,
     deleteFromDrive,
     getOrbitFolderId, // Retained for backwards compatibility if any
     getBackupFolderId,

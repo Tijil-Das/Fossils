@@ -81,15 +81,77 @@ window.electron = {
 
     /**
      * File Sharing Bridge — uploads to Drive Shared folder, writes Firestore doc, notifies.
+     * payload: { files: [{filePath, fileName, fileSize}], keepDays, senderId, senderName, receiverIds }
      */
     shareFile: (payload) => ipcRenderer.invoke('share-file', payload),
 
     /**
-     * Opens the native OS file picker and returns { canceled, filePath, fileName, fileSize }.
-     * Avoids the sandboxed renderer's missing file.path issue.
+     * Opens the native OS file picker (multi-select) and returns
+     * { canceled, files: [{filePath, fileName, fileSize}] }.
      */
-    pickFile: () => ipcRenderer.invoke('dialog:pick-file')
+    pickFiles: () => ipcRenderer.invoke('dialog:pick-files'),
+
+    /**
+     * Opens the picker again and appends to an existing list.
+     * Returns { canceled, files: [{filePath, fileName, fileSize}] }.
+     */
+    pickMoreFiles: () => ipcRenderer.invoke('dialog:pick-files'),
 };
+
+/**
+ * Notifications DB Bridge
+ * Full CRUD access to orbit-notifications.db (SQLite, global).
+ *
+ * Every method returns a Promise<{ success, ... }>.
+ *
+ * insert(payload)       — Insert a new notification; no-op if id already exists.
+ *                         payload: { id, senderId?, senderName?, fileCount?,
+ *                                    fileNames?, driveLinks?, expiresAt? }
+ *                         Returns { success, inserted: bool }
+ *
+ * get(id)               — Get a single notification by Firestore docId.
+ *                         Returns { success, notification: object|null }
+ *
+ * list(opts?)           — List notifications.
+ *                         opts: { dismissedOnly?, undismissedOnly?,
+ *                                 includeDeleted?, limit? }
+ *                         Returns { success, notifications: object[] }
+ *
+ * dismiss(id)           — Mark as dismissed (user ✕'d the toast).
+ *                         Returns { success, changed: bool }
+ *
+ * undismiss(id)         — Restore a dismissed notification.
+ *                         Returns { success, changed: bool }
+ *
+ * softDelete(id)        — Soft-delete (Drive file gone/expired). Row kept for history.
+ *                         Returns { success, changed: bool }
+ *
+ * delete(id)            — Hard-delete a notification row.
+ *                         Returns { success, changed: bool }
+ *
+ * deleteAllDismissed()  — Purge all dismissed rows.
+ *                         Returns { success, deleted: number }
+ *
+ * deleteAllSoftDeleted()— Purge all soft-deleted rows.
+ *                         Returns { success, deleted: number }
+ *
+ * count(opts?)          — Count notifications.
+ *                         opts: { undismissedOnly?, includeDeleted? }
+ *                         Returns { success, count: number }
+ */
+window.notifications = {
+    insert:              (payload) => ipcRenderer.invoke('notifications:insert',             payload),
+    get:                 (id)      => ipcRenderer.invoke('notifications:get',                id),
+    list:                (opts)    => ipcRenderer.invoke('notifications:list',               opts),
+    dismiss:             (id)      => ipcRenderer.invoke('notifications:dismiss',            id),
+    undismiss:           (id)      => ipcRenderer.invoke('notifications:undismiss',          id),
+    softDelete:          (id)      => ipcRenderer.invoke('notifications:soft-delete',        id),
+    delete:              (id)      => ipcRenderer.invoke('notifications:delete',             id),
+    deleteAllDismissed:  ()        => ipcRenderer.invoke('notifications:delete-dismissed'),
+    deleteAllSoftDeleted:()        => ipcRenderer.invoke('notifications:delete-soft-deleted'),
+    count:               (opts)    => ipcRenderer.invoke('notifications:count',              opts),
+};
+
 
 window.ollama = {
     isInstalled: () => ipcRenderer.invoke('ollama:isInstalled'),

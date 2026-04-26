@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Search, Hash, Mail, ShieldAlert, Loader2, BookOpen } from 'lucide-react';
+import { Search, Hash, ShieldAlert, Loader2, BookOpen } from 'lucide-react';
 import { PublisherFinderService } from '../services/PublisherFinderService';
 
 export default function PublisherFinder() {
@@ -100,7 +100,7 @@ export default function PublisherFinder() {
 
           <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">Search publishers by:</p>
           <div className="flex gap-2 mb-4">
-            {['Name', 'Email', 'UID'].map(filter => (
+            {['Name', 'UID'].map(filter => (
               <button
                 key={filter}
                 onClick={() => handleFilterClick(filter)}
@@ -123,8 +123,7 @@ export default function PublisherFinder() {
               type="text"
               className="w-full bg-white/[0.03] border border-white/10 rounded-2xl py-3 pl-10 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-white/20 focus:border-white/30 transition-all font-medium text-sm"
               placeholder={
-                activeFilter === 'Email' ? 'Search by email (e.g. pub@)...' :
-                activeFilter === 'UID' ? 'Search 8-digit short code...' :
+                activeFilter === 'UID' ? 'Search by UID number...' :
                 'Search by publisher name...'
               }
               value={query}
@@ -164,17 +163,10 @@ export default function PublisherFinder() {
                   <h3 className="text-[15px] font-bold text-gray-100 truncate mb-0.5" title={publisher.full_name}>
                     {publisher.full_name || 'Unknown Publisher'}
                   </h3>
-                  <div className="flex items-center gap-2 text-[11px] text-gray-500 truncate">
-                    <span className="flex items-center gap-1 min-w-0 truncate" title={publisher.email}>
-                      <Mail size={10} className="flex-shrink-0" />
-                      <span className="truncate">{publisher.email || 'No email'}</span>
-                    </span>
-                    <span className="opacity-40 flex-shrink-0">•</span>
-                    <span className="flex items-center gap-0.5 font-mono text-gray-400 flex-shrink-0">
-                      <Hash size={10} />
-                      {publisher.short_code}
-                    </span>
-                  </div>
+                  <span className="flex items-center gap-1 font-mono text-[11px] text-gray-500">
+                    <Hash size={10} className="flex-shrink-0" />
+                    UID: {publisher.short_code}
+                  </span>
                 </div>
               </div>
             ))}

@@ -1078,6 +1078,10 @@ app.whenReady().then(async () => {
     // Initialize global resource cache (shared across all accounts)
     resourceCache.initResourceCache(app);
 
+    // Start 10-hour Drive health-check routine (expire/reconcile shared + backup files)
+    const { startOrbitRoutine } = require('./orbitRoutine.cjs');
+    startOrbitRoutine();
+
     // =========================================================================
     // ORBIT-STREAM CUSTOM PROTOCOL
     // Streams raw bytes from Google Drive via alt=media, bypassing CORS and
@@ -5148,9 +5152,33 @@ ipcMain.handle('publisher:browse', async () => {
 });
 
 // ============================================================================
-// NATIVE FILE PICKER (renderer file.path is unavailable in sandboxed mode)
+// ============================================================================
+// NATIVE FILE PICKER (multi-select; renderer sandbox lacks file.path)
 // ============================================================================
 
+ipcMain.handle('dialog:pick-files', async () => {
+    const { dialog } = require('electron');
+    const fs      = require('fs');
+    const pathMod = require('path');
+
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+        properties: ['openFile', 'multiSelections'],
+        title: 'Select files to share'
+    });
+
+    if (canceled || !filePaths || filePaths.length === 0) {
+        return { canceled: true, files: [] };
+    }
+
+    const files = await Promise.all(filePaths.map(async (fp) => {
+        const { size: fileSize } = await fs.promises.stat(fp);
+        return { filePath: fp, fileName: pathMod.basename(fp), fileSize };
+    }));
+
+    return { canceled: false, files };
+});
+
+// Keep old single-file handler for backward compat
 ipcMain.handle('dialog:pick-file', async () => {
     const { dialog } = require('electron');
     const fs = require('fs');
@@ -5172,67 +5200,73 @@ ipcMain.handle('dialog:pick-file', async () => {
 });
 
 // ============================================================================
-// FILE SHARING : Drive Upload → Firestore → Notify
+// FILE SHARING : Drive Upload -> Firestore -> Notify
 // ============================================================================
 
-ipcMain.handle('share-file', async (event, { filePath, fileName, fileSize, senderId, senderName, receiverIds }) => {
+ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderName, receiverIds }) => {
     try {
-        const { getDriveClient, getSharedFolderId } = require('./drive.cjs');
+        const { getDriveClient, getSharedFolderId, getSharedManifest, saveSharedManifest } = require('./drive.cjs');
         const { initializeApp, getApps }             = require('firebase/app');
         const { getFirestore, collection, addDoc, serverTimestamp } = require('firebase/firestore');
-        const axios = require('axios');
-        const fs    = require('fs');
+        const axios   = require('axios');
+        const fs      = require('fs');
+        const pathMod = require('path');
 
-        // ── 1. Drive Client ───────────────────────────────────────────────────
+        // -- 1. Drive client + auth
         const drive    = await getDriveClient();
         const folderId = await getSharedFolderId(drive);
-
-        // ── 2. Upload file as a single multipart POST ─────────────────────────
-        const fileBuffer  = await fs.promises.readFile(filePath);
-        const mimeType    = 'application/octet-stream';
-
-        const boundary = '-------orbit_boundary_' + Date.now();
-        const delimiter = `\r\n--${boundary}\r\n`;
-        const closeDelimiter = `\r\n--${boundary}--`;
-
-        const metadataBody = JSON.stringify({ name: fileName, parents: [folderId] });
-
-        const multipartBody = Buffer.concat([
-            Buffer.from(delimiter +
-                'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
-                metadataBody + delimiter +
-                `Content-Type: ${mimeType}\r\n\r\n`),
-            fileBuffer,
-            Buffer.from(closeDelimiter)
-        ]);
-
         const { getOAuthClient } = require('./googleAuth.cjs');
         const auth        = getOAuthClient();
         const accessToken = (await auth.getAccessToken()).token;
 
-        const uploadRes = await axios.post(
-            'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink',
-            multipartBody,
-            {
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`,
-                    'Content-Type': `multipart/related; boundary="${boundary}"`
-                },
-                maxContentLength: Infinity,
-                maxBodyLength: Infinity,
-            }
-        );
+        // -- 2. Upload all files
+        const uploadedFiles = [];
+        for (const { filePath, fileName, fileSize } of files) {
+            const fileBuffer = await fs.promises.readFile(filePath);
+            const mimeType   = 'application/octet-stream';
+            const boundary   = '-------orbit_boundary_' + Date.now();
+            const delimiter      = `\r\n--${boundary}\r\n`;
+            const closeDelimiter = `\r\n--${boundary}--`;
 
-        const driveFileId  = uploadRes.data.id;
-        const driveLink    = uploadRes.data.webViewLink;
+            const metadataBody = JSON.stringify({ name: fileName, parents: [folderId] });
+            const multipartBody = Buffer.concat([
+                Buffer.from(delimiter +
+                    'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+                    metadataBody + delimiter +
+                    `Content-Type: ${mimeType}\r\n\r\n`),
+                fileBuffer,
+                Buffer.from(closeDelimiter)
+            ]);
 
-        // ── 3. Set sharing to "anyone with link can view" ─────────────────────
-        await drive.permissions.create({
-            fileId: driveFileId,
-            requestBody: { role: 'reader', type: 'anyone' }
-        });
+            const uploadRes = await axios.post(
+                'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink',
+                multipartBody,
+                {
+                    headers: {
+                        'Authorization': `Bearer ${accessToken}`,
+                        'Content-Type': `multipart/related; boundary="${boundary}"`
+                    },
+                    maxContentLength: Infinity,
+                    maxBodyLength: Infinity,
+                }
+            );
 
-        // ── 4. Write Firestore document ───────────────────────────────────────
+            const driveFileId = uploadRes.data.id;
+            const driveLink   = uploadRes.data.webViewLink;
+
+            await drive.permissions.create({
+                fileId: driveFileId,
+                requestBody: { role: 'reader', type: 'anyone' }
+            });
+
+            uploadedFiles.push({ driveFileId, driveLink, fileName, fileSize });
+        }
+
+        // -- 3. Compute expiry
+        const days      = Math.max(14, Math.min(90, keepDays || 30));
+        const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
+
+        // -- 4. Write Firestore document
         const firebaseConfig = {
             apiKey:            "AIzaSyC582kOYM34Co4L9O7arPGDy5UlHqGFIEs",
             authDomain:        "orbit-01081992.firebaseapp.com",
@@ -5248,32 +5282,52 @@ ipcMain.handle('share-file', async (event, { filePath, fileName, fileSize, sende
 
         const db = getFirestore(fbApp);
 
+        const fileNames  = uploadedFiles.map(f => f.fileName);
+        const driveLinks = uploadedFiles.map(f => f.driveLink);
+
         const docRef = await addDoc(collection(db, 'fileshares'), {
             senderId,
             senderName,
             receivers:  receiverIds,
-            driveLink,
-            fileName,
-            fileSize,
+            files:      uploadedFiles,
+            fileCount:  uploadedFiles.length,
+            fileNames,
+            driveLinks,
+            expiresAt,
             timestamp:  serverTimestamp(),
             seenBy:     []
         });
 
-        // ── 5. Call notify endpoint ───────────────────────────────────────────
+        // -- 5. Update Shared_Files.json in Drive appDataFolder
+        try {
+            const sharedManifest = await getSharedManifest();
+            const entries = sharedManifest.shares || [];
+            entries.push({
+                shareId:     docRef.id,
+                files:       uploadedFiles,
+                expiresAt,
+                receiverIds,
+                sharedAt:    new Date().toISOString()
+            });
+            await saveSharedManifest({ shares: entries });
+        } catch (manifestErr) {
+            console.warn('[share-file] Could not update Shared_Files.json:', manifestErr.message);
+        }
+
+        // -- 6. Call notify endpoint
         await axios.post('https://orbit-file-sharing-function.vercel.app/api/notify', {
-            docId:     docRef.id,
+            docId:      docRef.id,
             senderId,
             senderName,
-            receivers: receiverIds,
-            driveLink,
-            fileName,
-            fileSize
+            receivers:  receiverIds,
+            fileNames,
+            fileCount:  uploadedFiles.length,
+            expiresAt
         }).catch(err => {
-            // Non-fatal — notify failures shouldn't block the share success
             console.warn('[share-file] Notify endpoint error:', err.message);
         });
 
-        return { success: true, docId: docRef.id, driveLink };
+        return { success: true, docId: docRef.id, uploadedFiles };
 
     } catch (err) {
         console.error('[share-file] Error:', err);
@@ -5542,12 +5596,102 @@ app.on('activate', () => {
     }
 });
 
+// ============================================================================
+// NOTIFICATIONS DB — IPC Handlers
+// ============================================================================
+
+{
+    const ndb = require('./notificationsDb.cjs');
+
+    ipcMain.handle('notifications:insert', async (_, payload) => {
+        try {
+            const inserted = ndb.insertNotification(payload);
+            return { success: true, inserted };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('notifications:get', async (_, id) => {
+        try {
+            return { success: true, notification: ndb.getNotification(id) };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('notifications:list', async (_, opts) => {
+        try {
+            return { success: true, notifications: ndb.listNotifications(opts || {}) };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('notifications:dismiss', async (_, id) => {
+        try {
+            return { success: true, changed: ndb.dismissNotification(id) };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('notifications:undismiss', async (_, id) => {
+        try {
+            return { success: true, changed: ndb.undismissNotification(id) };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('notifications:soft-delete', async (_, id) => {
+        try {
+            return { success: true, changed: ndb.softDeleteNotification(id) };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('notifications:delete', async (_, id) => {
+        try {
+            return { success: true, changed: ndb.deleteNotification(id) };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('notifications:delete-dismissed', async () => {
+        try {
+            return { success: true, deleted: ndb.deleteAllDismissed() };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('notifications:delete-soft-deleted', async () => {
+        try {
+            return { success: true, deleted: ndb.deleteAllSoftDeleted() };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('notifications:count', async (_, opts) => {
+        try {
+            return { success: true, count: ndb.countNotifications(opts || {}) };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+}
+
 // Close resource cache cleanly on quit
 app.on('will-quit', () => {
     // Kill only the Ollama instance Orbit spawned — leave any user-started instances alone.
     const { killSpawnedOllama } = require('./ollama.cjs');
     killSpawnedOllama();
     resourceCache.closeResourceCache();
+    require('./notificationsDb.cjs').closeNotificationsDb();
 });
 
 

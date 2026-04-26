@@ -3,6 +3,7 @@ import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload
 import ProfilePictureCropper from './ProfilePictureCropper';
 import PublishButton from './PublishButton';
 import UserFinder from './UserFinder';
+import FileSharePanel from './FileSharePanel';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
 import { supabase } from '../supabaseClient';import {
     getUserProfile, setUserProfile as saveUserProfile,
@@ -143,6 +144,7 @@ const Settings = ({
 
     const [authWindow, setAuthWindow] = useState(null);
     const [showUserFinder, setShowUserFinder] = useState(false);
+    const [shareRecipients, setShareRecipients] = useState(null); // null = picker step, array = panel step
 
     // Orbit Profile Edit State
     const [isEditingOrbitName, setIsEditingOrbitName] = useState(false);
@@ -2371,18 +2373,36 @@ const Settings = ({
                         </div>
                     )}
 
-                    {/* User Finder Modal */}
+                    {/* User Finder / File Share two-step modal */}
                     {showUserFinder && (
                         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-                            <div className="relative w-full max-w-sm">
-                                <button 
-                                    onClick={() => setShowUserFinder(false)}
-                                    className="absolute -top-12 right-0 p-2 text-white/70 hover:text-white bg-white/10 hover:bg-white/20 rounded-full transition-all"
-                                >
-                                    <X size={20} />
-                                </button>
-                                <UserFinder authProfile={authProfile} />
-                            </div>
+                            {shareRecipients === null ? (
+                                /* Step 1: pick recipients */
+                                <div className="relative w-full max-w-sm">
+                                    <button 
+                                        onClick={() => setShowUserFinder(false)}
+                                        className="absolute -top-12 right-0 p-2 text-white/70 hover:text-white bg-white/10 hover:bg-white/20 rounded-full transition-all"
+                                    >
+                                        <X size={20} />
+                                    </button>
+                                    <UserFinder
+                                        authProfile={authProfile}
+                                        onRecipientsSelected={(ids) => setShareRecipients(ids)}
+                                    />
+                                </div>
+                            ) : (
+                                /* Step 2: pick files + send */
+                                <div className="relative w-full max-w-sm">
+                                    <FileSharePanel
+                                        authProfile={authProfile}
+                                        recipientIds={shareRecipients}
+                                        onClose={() => {
+                                            setShareRecipients(null);
+                                            setShowUserFinder(false);
+                                        }}
+                                    />
+                                </div>
+                            )}
                         </div>
                     )}
 

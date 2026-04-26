@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import { db } from '../../firebase.js';
 import {
     collection, query, where, getDocs,
-    doc, updateDoc, arrayUnion
+    doc, updateDoc, deleteDoc, arrayUnion
 } from 'firebase/firestore';
 
 /**
@@ -14,6 +14,9 @@ import {
  *     · seenBy does NOT contain userId  (filtered client-side)
  *   then calls onIncoming(shares[]).
  *
+ * - Immediately marks each fetched share as seen (without waiting for user action).
+ * - After marking, if all receivers are in seenBy → deletes the Firestore document.
+ *
  * No FCM / service worker required — window focus is the delivery trigger.
  *
  * @param {object|null} authProfile  - The logged-in user's profiles row
@@ -22,7 +25,7 @@ import {
 export function useFileShareNotifications(authProfile, onIncoming) {
     const userId = authProfile?.id ?? null;
     const onIncomingRef = useRef(onIncoming);
-    onIncomingRef.current = onIncoming; // always up-to-date without re-registering listeners
+    onIncomingRef.current = onIncoming;
 
     const fetchUnseen = useCallback(async () => {
         if (!userId) return;
@@ -39,7 +42,33 @@ export function useFileShareNotifications(authProfile, onIncoming) {
                     unseen.push({ id: docSnap.id, ...data });
                 }
             });
+
+            if (unseen.length === 0) return;
+
+            // Show toasts immediately
             onIncomingRef.current(unseen);
+
+            // Mark as seen for each, then clean up fully-seen docs
+            for (const share of unseen) {
+                try {
+                    const docRef = doc(db, 'fileshares', share.id);
+
+                    // Update Firestore
+                    await updateDoc(docRef, { seenBy: arrayUnion(userId) });
+
+                    // Determine coverage using in-memory data (saves one read)
+                    const updatedSeenBy = [...(share.seenBy || []), userId];
+                    const receivers     = share.receivers || [];
+                    const allSeen       = receivers.every(r => updatedSeenBy.includes(r));
+                    if (allSeen) {
+                        await deleteDoc(docRef);
+                        console.log('[FileShare] All receivers seen — deleted Firestore doc:', share.id);
+                    }
+                } catch (err) {
+                    console.warn('[FileShare] markShareSeen error for', share.id, err.message);
+                }
+            }
+
         } catch (err) {
             console.warn('[FileShare] Fetch error:', err.message);
         }
@@ -59,7 +88,7 @@ export function useFileShareNotifications(authProfile, onIncoming) {
 
 /**
  * Marks a fileshare document as seen by this user.
- * Called when the user clicks Download or dismisses the toast.
+ * Exported for external callers (e.g., Download button).
  */
 export async function markShareSeen(docId, userId) {
     try {

@@ -1,14 +1,19 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Search, Hash, Mail, ShieldAlert, Loader2, User, Check, Share2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Search, Hash, ShieldAlert, Loader2, User, Check, AlertCircle } from 'lucide-react';
 import { UserFinderService } from '../services/UserFinderService';
 import { getUserProfile } from '../utils/store';
-import { connectGoogleDriveCore } from '../utils/driveAuth';
-import { supabase } from '../supabaseClient';
 
 const MAX_SELECTION = 8;
 
-
-export default function UserFinder({ authProfile }) {
+/**
+ * UserFinder — pure user picker.
+ *
+ * Props:
+ *   authProfile           – logged-in user's profile (used to self-filter)
+ *   onRecipientsSelected  – called with Array<userId> when "Share with N people"
+ *                           is clicked; the parent handles the actual share flow.
+ */
+export default function UserFinder({ authProfile, onRecipientsSelected }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [isBrowsing, setIsBrowsing] = useState(true);
@@ -22,12 +27,7 @@ export default function UserFinder({ authProfile }) {
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [maxWarning, setMaxWarning] = useState(false);
 
-  // Share flow state: 'idle' | 'sharing' | 'done' | 'error'
-  const [shareState, setShareState] = useState('idle');
-  const [shareError, setShareError] = useState(null);
-
-
-  // ── Initial browse ────────────────────────────────────────────────────────
+  // ── Initial browse ──────────────────────────────────────────────────────────
   useEffect(() => {
     async function loadInitial() {
       try {
@@ -44,7 +44,7 @@ export default function UserFinder({ authProfile }) {
     loadInitial();
   }, []);
 
-  // ── Smart search ─────────────────────────────────────────────────────────
+  // ── Smart search ────────────────────────────────────────────────────────────
   const executeSmartSearch = useCallback(async (searchQuery, overrideMode = null) => {
     try {
       setLoading(true);
@@ -89,7 +89,6 @@ export default function UserFinder({ authProfile }) {
     if (manualMode) return;
     const t = query.trim();
     if (/^\d+$/.test(t)) setActiveFilter('UID');
-    else if (t.includes('@')) setActiveFilter('Email');
     else setActiveFilter('Name');
   }, [query, manualMode]);
 
@@ -99,7 +98,7 @@ export default function UserFinder({ authProfile }) {
     setQuery('');
   };
 
-  // ── Card selection ────────────────────────────────────────────────────────
+  // ── Card selection ──────────────────────────────────────────────────────────
   const toggleSelect = (userId) => {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -110,79 +109,15 @@ export default function UserFinder({ authProfile }) {
       }
       if (next.size >= MAX_SELECTION) {
         setMaxWarning(true);
-        // Auto-hide warning after 2.5s
         setTimeout(() => setMaxWarning(false), 2500);
-        return prev; // no change
+        return prev;
       }
       next.add(userId);
       return next;
     });
   };
 
-  // ── Share flow ────────────────────────────────────────────────────────────
-  const onShareClick = async () => {
-    setShareState('idle');
-    setShareError(null);
-
-    // Use native Electron dialog — avoids sandboxed renderer's missing file.path
-    const picked = await window.electron.pickFile();
-    if (!picked || picked.canceled) return;
-
-    const { filePath, fileName, fileSize } = picked;
-    const receiverIds = [...selectedIds];
-    const senderId    = authProfile?.id ?? null;
-    const senderName  = authProfile?.full_name ?? 'Someone';
-
-    setShareState('sharing');
-    setShareError(null);
-
-    try {
-      // 1. Guard: ensure Drive is authorised (same token pool as Publish/Backup)
-      const { data: { session } } = await supabase.auth.getSession();
-      const uid = session?.user?.id;
-      if (uid) {
-        const { data: tokenRow } = await supabase
-          .from('publisher_tokens')
-          .select('user_id')
-          .eq('user_id', uid)
-          .maybeSingle();
-
-        if (!tokenRow) {
-          // Trigger OAuth — same flow as Publish button
-          await connectGoogleDriveCore();
-          setShareState('idle');
-          setShareError('Drive not connected. Please click Share again after authorising.');
-          return;
-        }
-      }
-
-      // 3. Call the main-process share handler
-      const result = await window.electron.shareFile({
-        filePath,
-        fileName,
-        fileSize,
-        senderId,
-        senderName,
-        receiverIds
-      });
-
-      if (!result.success) throw new Error(result.error || 'Upload failed');
-
-      setShareState('done');
-      // Auto-reset after 3s
-      setTimeout(() => {
-        setShareState('idle');
-        setSelectedIds(new Set());
-      }, 3000);
-
-    } catch (err) {
-      console.error('[UserFinder] handleShare error:', err);
-      setShareState('error');
-      setShareError(err.message || 'Something went wrong.');
-    }
-  };
-
-  // ── Self-filter ───────────────────────────────────────────────────────────
+  // ── Self-filter ─────────────────────────────────────────────────────────────
   const visibleUsers = results.filter(user => {
     if (!authProfile?.id) return true;
     return user.id !== authProfile.id;
@@ -231,7 +166,7 @@ export default function UserFinder({ authProfile }) {
 
           <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">Search users by:</p>
           <div className="flex gap-2 mb-4">
-            {['Name', 'Email', 'UID'].map(filter => (
+            {['Name', 'UID'].map(filter => (
               <button
                 key={filter}
                 onClick={() => handleFilterClick(filter)}
@@ -254,8 +189,7 @@ export default function UserFinder({ authProfile }) {
               type="text"
               className="w-full bg-white/[0.03] border border-white/10 rounded-2xl py-3 pl-10 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-white/20 focus:border-white/30 transition-all font-medium text-sm"
               placeholder={
-                activeFilter === 'Email' ? 'Search by email (e.g. user@)...' :
-                activeFilter === 'UID' ? 'Search 8-digit short code...' :
+                activeFilter === 'UID' ? 'Search by UID number...' :
                 'Search by full name...'
               }
               value={query}
@@ -314,17 +248,10 @@ export default function UserFinder({ authProfile }) {
                     }`} title={user.full_name}>
                       {user.full_name || 'Unknown User'}
                     </h3>
-                    <div className="flex items-center gap-2 text-[11px] text-gray-500 truncate">
-                      <span className="flex items-center gap-1 min-w-0 truncate" title={user.email}>
-                        <Mail size={10} className="flex-shrink-0" />
-                        <span className="truncate">{user.email || 'No email provided'}</span>
-                      </span>
-                      <span className="opacity-40 flex-shrink-0">•</span>
-                      <span className="flex items-center gap-0.5 font-mono text-gray-400 flex-shrink-0">
-                        <Hash size={10} />
-                        {user.short_code}
-                      </span>
-                    </div>
+                    <span className="flex items-center gap-1 font-mono text-[11px] text-gray-500">
+                      <Hash size={10} className="flex-shrink-0" />
+                      UID: {user.short_code}
+                    </span>
                   </div>
 
                   {isSelected && (
@@ -338,35 +265,14 @@ export default function UserFinder({ authProfile }) {
           </div>
         </div>
 
-        {/* Sticky Share Footer — only when selection is active */}
+        {/* Sticky Footer — confirm selection */}
         {hasSelection && (
           <div className="px-6 pb-6 pt-3 bg-gradient-to-t from-[#0a0a0c] to-transparent border-t border-white/[0.04]">
-
-            {shareError && (
-              <div className="flex items-center gap-2 mb-2 text-xs text-amber-300">
-                <AlertCircle size={12} className="flex-shrink-0" />
-                <span>{shareError}</span>
-              </div>
-            )}
-
             <button
-              onClick={onShareClick}
-              disabled={shareState === 'sharing'}
-              className={`w-full flex items-center justify-center gap-2 py-3 rounded-2xl font-semibold text-sm transition-all shadow-lg ${
-                shareState === 'done'
-                  ? 'bg-emerald-600 shadow-emerald-500/20 text-white'
-                  : shareState === 'sharing'
-                  ? 'bg-indigo-600/60 shadow-indigo-500/10 text-white/70 cursor-not-allowed'
-                  : 'bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white shadow-indigo-500/20'
-              }`}
+              onClick={() => onRecipientsSelected && onRecipientsSelected([...selectedIds])}
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl font-semibold text-sm transition-all shadow-lg bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white shadow-indigo-500/20"
             >
-              {shareState === 'sharing' ? (
-                <><Loader2 size={16} className="animate-spin" /> Uploading...</>
-              ) : shareState === 'done' ? (
-                <><CheckCircle2 size={16} /> Shared successfully!</>
-              ) : (
-                <><Share2 size={16} /> Share with {selectedIds.size} {selectedIds.size === 1 ? 'person' : 'people'}</>
-              )}
+              Continue with {selectedIds.size} {selectedIds.size === 1 ? 'person' : 'people'} →
             </button>
           </div>
         )}
