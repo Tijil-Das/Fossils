@@ -53,6 +53,8 @@ function _initSchema() {
             expires_at  TEXT,
             received_at TEXT    NOT NULL,
             dismissed   INTEGER NOT NULL DEFAULT 0,
+            pinned      INTEGER NOT NULL DEFAULT 0,
+            read        INTEGER NOT NULL DEFAULT 0,
             deleted     INTEGER NOT NULL DEFAULT 0
         );
 
@@ -71,6 +73,14 @@ function _migrate() {
         if (!cols.includes('deleted')) {
             _db.exec("ALTER TABLE notifications ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0");
             console.log('[NotificationsDB] Migrated: added `deleted` column.');
+        }
+        if (!cols.includes('pinned')) {
+            _db.exec("ALTER TABLE notifications ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
+            console.log('[NotificationsDB] Migrated: added `pinned` column.');
+        }
+        if (!cols.includes('read')) {
+            _db.exec("ALTER TABLE notifications ADD COLUMN read INTEGER NOT NULL DEFAULT 0");
+            console.log('[NotificationsDB] Migrated: added `read` column.');
         }
     } catch (e) {
         console.warn('[NotificationsDB] Migration warning:', e.message);
@@ -101,6 +111,8 @@ function _row(raw) {
         expiresAt:  raw.expires_at || null,
         receivedAt: raw.received_at,
         dismissed:  raw.dismissed === 1,
+        pinned:     raw.pinned    === 1,
+        read:       raw.read      === 1,
         deleted:    raw.deleted   === 1,
     };
 }
@@ -165,7 +177,7 @@ function listNotifications({ dismissedOnly = false, undismissedOnly = false, inc
     if (undismissedOnly) where += (where ? ' AND' : 'WHERE') + ' dismissed = 0';
 
     const rows = getDb()
-        .prepare(`SELECT * FROM notifications ${where} ORDER BY received_at DESC LIMIT ?`)
+        .prepare(`SELECT * FROM notifications ${where} ORDER BY pinned DESC, received_at DESC LIMIT ?`)
         .all(limit);
     return rows.map(_row);
 }
@@ -208,11 +220,11 @@ function deleteNotification(id) {
 }
 
 /**
- * Delete all dismissed notifications (housekeeping).
+ * Delete all dismissed notifications (housekeeping), except pinned ones.
  * @returns {number} rows deleted
  */
 function deleteAllDismissed() {
-    return getDb().prepare("DELETE FROM notifications WHERE dismissed = 1").run().changes;
+    return getDb().prepare("DELETE FROM notifications WHERE dismissed = 1 AND pinned = 0").run().changes;
 }
 
 /**
@@ -227,13 +239,36 @@ function deleteAllSoftDeleted() {
  * Count of notifications.
  * @param {object} [opts]
  * @param {boolean} [opts.undismissedOnly]
+ * @param {boolean} [opts.unreadOnly]
  * @param {boolean} [opts.includeDeleted]
  * @returns {number}
  */
-function countNotifications({ undismissedOnly = false, includeDeleted = false } = {}) {
+function countNotifications({ undismissedOnly = false, unreadOnly = false, includeDeleted = false } = {}) {
     let where = includeDeleted ? '' : 'WHERE deleted = 0';
     if (undismissedOnly) where += (where ? ' AND' : 'WHERE') + ' dismissed = 0';
+    if (unreadOnly)      where += (where ? ' AND' : 'WHERE') + ' read = 0';
     return getDb().prepare(`SELECT COUNT(*) as c FROM notifications ${where}`).get().c;
+}
+
+/**
+ * Pin notification
+ */
+function pinNotification(id) {
+    return getDb().prepare("UPDATE notifications SET pinned = 1 WHERE id = ?").run(id).changes > 0;
+}
+
+/**
+ * Unpin notification
+ */
+function unpinNotification(id) {
+    return getDb().prepare("UPDATE notifications SET pinned = 0 WHERE id = ?").run(id).changes > 0;
+}
+
+/**
+ * Mark all as read
+ */
+function markAllRead() {
+    return getDb().prepare("UPDATE notifications SET read = 1 WHERE read = 0").run().changes;
 }
 
 /**
@@ -264,5 +299,8 @@ module.exports = {
     deleteAllDismissed,
     deleteAllSoftDeleted,
     countNotifications,
+    pinNotification,
+    unpinNotification,
+    markAllRead,
     closeNotificationsDb,
 };

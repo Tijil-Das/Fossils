@@ -1,12 +1,31 @@
 import { useState, useEffect, memo } from 'react';
-import { User } from 'lucide-react';
+import { User, Bell } from 'lucide-react';
 import { getCurrentAccount } from '../utils/store';
 import { useUIStore } from '../utils/uiStore';
+import NotificationPanel from './NotificationPanel';
 
 const FloatingProfileIcon = memo(({ setCurrentView }) => {
     const [profilePic, setProfilePic] = useState(null);
     const [imgVersion] = useState(() => Date.now());
     const { setSettingsNavigation } = useUIStore();
+    
+    // Notification states
+    const [isHovered, setIsHovered] = useState(false);
+    const [unreadCount, setUnreadCount] = useState(0);
+    const [isPanelOpen, setIsPanelOpen] = useState(false);
+
+    // Fetch unread count
+    const fetchUnreadCount = async () => {
+        if (!window.notifications) return;
+        try {
+            const res = await window.notifications.count({ unreadOnly: true });
+            if (res.success) {
+                setUnreadCount(res.count);
+            }
+        } catch (err) {
+            console.error('[FloatingProfile] Error counting unread:', err);
+        }
+    };
 
     useEffect(() => {
         // Load Profile Pic
@@ -30,12 +49,20 @@ const FloatingProfileIcon = memo(({ setCurrentView }) => {
         };
         ipcRenderer.on('profile-picture-updated', handleProfileUpdate);
 
+        // Fetch initial unread count
+        fetchUnreadCount();
+        
+        // Listen for new notifications
+        const handleNotifUpdate = () => fetchUnreadCount();
+        window.addEventListener('notifications-updated', handleNotifUpdate);
+
         return () => {
             ipcRenderer.removeListener('profile-picture-updated', handleProfileUpdate);
+            window.removeEventListener('notifications-updated', handleNotifUpdate);
         };
     }, []);
 
-    const handleClick = () => {
+    const handleProfileClick = () => {
         const currentAcc = getCurrentAccount();
         setSettingsNavigation({ tab: 'account', expandAccount: currentAcc });
         if (setCurrentView) {
@@ -43,23 +70,67 @@ const FloatingProfileIcon = memo(({ setCurrentView }) => {
         }
     };
 
+    const handleBellClick = async () => {
+        if (window.notifications && unreadCount > 0) {
+            await window.notifications.markAllRead();
+            setUnreadCount(0);
+        }
+        setIsPanelOpen(true);
+    };
+
     return (
-        <div
-            className="fixed top-3 left-3 z-50"
-            style={{ WebkitAppRegion: 'no-drag' }}
-        >
-            <button
-                onClick={handleClick}
-                className="w-12 h-12 rounded-full bg-zinc-800 flex items-center justify-center overflow-hidden border border-zinc-700/50 shadow-md hover:border-primary transition-all active:scale-95 group"
+        <>
+            <div
+                className="fixed top-3 left-3 z-50 flex items-center"
+                style={{ WebkitAppRegion: 'no-drag' }}
+                onMouseEnter={() => setIsHovered(true)}
+                onMouseLeave={() => setIsHovered(false)}
             >
-                {/* profilePic will now contain the base64 of custom OR default image from backend */}
-                {profilePic ? (
-                    <img src={profilePic} alt="Profile" className="w-full h-full object-cover group-hover:opacity-80 transition-opacity" style={{ imageRendering: 'auto' }} />
-                ) : (
-                    <img src={`./Student.png?v=${imgVersion}`} alt="Profile" className="w-full h-full object-cover group-hover:opacity-80 transition-opacity" style={{ imageRendering: 'auto' }} />
-                )}
-            </button>
-        </div>
+                {/* The pill wrapper that expands on hover */}
+                <div 
+                    className={`flex items-center bg-zinc-800/90 backdrop-blur-md rounded-full border border-zinc-700/50 shadow-md transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                        isHovered ? 'w-[104px]' : 'w-12'
+                    } h-12 overflow-hidden`}
+                >
+                    {/* Profile Picture (always visible, left aligned) */}
+                    <button
+                        onClick={handleProfileClick}
+                        className="w-12 h-12 flex-shrink-0 flex items-center justify-center hover:opacity-80 transition-opacity outline-none rounded-full overflow-hidden"
+                        title="Settings"
+                    >
+                        {profilePic ? (
+                            <img src={profilePic} alt="Profile" className="w-full h-full object-cover" style={{ imageRendering: 'auto' }} />
+                        ) : (
+                            <img src={`./Student.png?v=${imgVersion}`} alt="Profile" className="w-full h-full object-cover" style={{ imageRendering: 'auto' }} />
+                        )}
+                    </button>
+
+                    {/* Bell Icon (slides in from the right) */}
+                    <div 
+                        className={`flex-1 flex justify-center items-center transition-opacity duration-200 ${
+                            isHovered ? 'opacity-100' : 'opacity-0'
+                        }`}
+                    >
+                        <button
+                            onClick={handleBellClick}
+                            className="relative p-2 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition-colors outline-none"
+                            title="Notifications"
+                        >
+                            <Bell size={20} />
+                            {unreadCount > 0 && (
+                                <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-zinc-800 shadow-sm"></span>
+                            )}
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            {/* Notification Panel Modal */}
+            <NotificationPanel 
+                isOpen={isPanelOpen} 
+                onClose={() => setIsPanelOpen(false)} 
+            />
+        </>
     );
 });
 

@@ -5652,6 +5652,30 @@ app.on('activate', () => {
         }
     });
 
+    ipcMain.handle('notifications:pin', async (_, id) => {
+        try {
+            return { success: true, changed: ndb.pinNotification(id) };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('notifications:unpin', async (_, id) => {
+        try {
+            return { success: true, changed: ndb.unpinNotification(id) };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('notifications:mark-all-read', async () => {
+        try {
+            return { success: true, changed: ndb.markAllRead() };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
     ipcMain.handle('notifications:delete', async (_, id) => {
         try {
             return { success: true, changed: ndb.deleteNotification(id) };

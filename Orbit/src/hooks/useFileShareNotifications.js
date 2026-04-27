@@ -51,6 +51,22 @@ export function useFileShareNotifications(authProfile, onIncoming) {
             // Mark as seen for each, then clean up fully-seen docs
             for (const share of unseen) {
                 try {
+                    // 1. Insert into local notifications DB
+                    if (window.notifications) {
+                        const insertedRes = await window.notifications.insert({
+                            id: share.id,
+                            senderId: share.senderId,
+                            senderName: share.senderName,
+                            fileCount: share.fileCount,
+                            fileNames: share.fileNames || (share.fileName ? [share.fileName] : []),
+                            driveLinks: share.driveLinks || (share.driveLink ? [share.driveLink] : []),
+                            expiresAt: share.expiresAt
+                        });
+                        if (insertedRes?.inserted) {
+                            window.dispatchEvent(new Event('notifications-updated'));
+                        }
+                    }
+
                     const docRef = doc(db, 'fileshares', share.id);
 
                     // Update Firestore
