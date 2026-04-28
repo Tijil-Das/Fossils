@@ -6,15 +6,15 @@
  * Shared across all accounts — resources are public.
  *
  * Architecture:
- *   orbit-resources D1 (separate DB):
- *     id              TEXT  — UUID (resource identity)
- *     thumbnail_index INTEGER — shard key → thumbnails.id in DB1-DB5
- *
- *   DB1, DB2, DB3, DB4, DB5 (vault shards):
- *     thumbnails table:  id INTEGER (shard key), data BLOB, size INTEGER
+ *   Turso Cloud DB:
+ *     thumbnails table: id INTEGER (thumbnail_index), data BLOB
  *
  *   Local SQLite (this file):
- *     resources table: UUID id, metadata, thumbnail_index, thumbnail_blob
+ *     resources      table: UUID id, metadata, thumbnail_index  (NO blob here)
+ *     local_thumbnails table: id TEXT (UUID), blob BLOB, u INTEGER (usage score)
+ *       — Hard-capped at 14,000 rows via LRU/LFU Silent Reaper
+ *     publisher_account_photo table: publisher photos
+ *     downloads table: download records
  */
 
 const path = require('path');
@@ -32,10 +32,7 @@ function initResourceCache(appInstance) {
     _app = appInstance;
     getDb(); // eagerly open + migrate
 
-    // Wipe any 0x00 sentinels left by previous pipeline bugs.
-    clearSentinels();
-
-    // Evict rows where thumbnail_index is still NULL.
+    // Evict resource rows where thumbnail_index is still NULL (can't fetch from Turso).
     const { changes: thumbChanges } = getDb().prepare(
         `DELETE FROM resources WHERE thumbnail_index IS NULL`
     ).run();
@@ -47,6 +44,10 @@ function initResourceCache(appInstance) {
         `DELETE FROM publisher_account_photo WHERE photo_blob IS NULL`
     ).run();
     if (photoChanges) console.log(`[ResourceCache] Cleared ${photoChanges} pending publisher photo row(s) for retry.`);
+
+    // Log current local thumbnail vault size.
+    const { count } = getDb().prepare(`SELECT COUNT(*) as count FROM local_thumbnails`).get();
+    console.log(`[ResourceCache] Local thumbnail vault: ${count} / 14000 entries.`);
 }
 
 
@@ -62,9 +63,10 @@ function getDb() {
     const dbPath = getDbPath();
     const Database = require('better-sqlite3');
     _db = new Database(dbPath);
-    _db.pragma('journal_mode = WAL');
+    _db.pragma('journal_mode = WAL');    // concurrent reads + writes
     _db.pragma('foreign_keys = ON');
-    _db.pragma('synchronous = NORMAL');
+    _db.pragma('synchronous = OFF');     // faster writes; WAL already protects integrity
+    _db.pragma('temp_store = MEMORY');   // keep temp tables in RAM, not disk
 
     _db.exec(`
         CREATE TABLE IF NOT EXISTS resources (
@@ -76,11 +78,22 @@ function getDb() {
             drive_id        TEXT,
             publisher_id    TEXT,
             thumbnail_index INTEGER,
-            thumbnail_blob  BLOB,
             created_at      TEXT,                 -- ISO publish date from D1/Supabase
             cached_at       INTEGER NOT NULL DEFAULT (unixepoch())
         );
         CREATE INDEX IF NOT EXISTS idx_rc_cached_at ON resources(cached_at);
+
+        -- Dedicated LRU thumbnail vault (max 14,000 rows)
+        -- id  = resource UUID (TEXT)
+        -- blob = raw WebP bytes
+        -- u   = usage score (incremented on every serve; lowest evicted first)
+        CREATE TABLE IF NOT EXISTS local_thumbnails (
+            id   TEXT    PRIMARY KEY,
+            blob BLOB    NOT NULL,
+            u    INTEGER NOT NULL DEFAULT 1
+        );
+        -- idx_lt_u lets ORDER BY u ASC for eviction scan run on the B-tree directly
+        CREATE INDEX IF NOT EXISTS idx_lt_u ON local_thumbnails(u);
 
         CREATE TABLE IF NOT EXISTS publisher_account_photo (
             publisher_id    TEXT    PRIMARY KEY,
@@ -106,6 +119,8 @@ function getDb() {
     try { _db.exec(`ALTER TABLE resources ADD COLUMN thumbnail_index INTEGER`); } catch (_) {}
     try { _db.exec(`ALTER TABLE resources ADD COLUMN created_at TEXT`); } catch (_) {}
     try { _db.exec(`ALTER TABLE publisher_account_photo ADD COLUMN publisher_name TEXT`); } catch (_) {}
+    // Drop old thumbnail_blob column data (column may still exist on old DBs — zero it out to free space)
+    try { _db.exec(`UPDATE resources SET thumbnail_blob = NULL WHERE thumbnail_blob IS NOT NULL`); } catch (_) {}
 
     console.log('[ResourceCache] Opened:', dbPath);
     return _db;
@@ -185,45 +200,115 @@ function saveResources(resources) {
     console.log(`[ResourceCache] Saved ${resources.length} resource(s).`);
 }
 
+// ── Local Thumbnail Vault API ─────────────────────────────────────────────────
+
+/**
+ * Saves a thumbnail blob to the local LRU vault.
+ * Always inserts with usage score 1 (or resets it on re-insert).
+ * @param {string} id - Resource UUID
+ * @param {Buffer} blobBuffer - Raw WebP bytes
+ */
 function saveThumbnail(id, blobBuffer) {
     if (!id || !blobBuffer) return;
-    getDb().prepare(`UPDATE resources SET thumbnail_blob = ? WHERE id = ?`).run(blobBuffer, id);
+    getDb().prepare(
+        `INSERT OR REPLACE INTO local_thumbnails (id, blob, u) VALUES (?, ?, 1)`
+    ).run(id, blobBuffer);
 }
 
+/**
+ * Returns the raw WebP blob for a resource UUID, or null if not cached.
+ * Bumps the usage score by 1 on every hit (LFU tracking).
+ * @param {string} id
+ * @returns {Buffer|null}
+ */
 function getThumbnailBlob(id) {
     if (!id) return null;
-    const row = getDb().prepare(`SELECT thumbnail_blob FROM resources WHERE id = ?`).get(id);
-    if (!row || !row.thumbnail_blob) return null;
-    if (row.thumbnail_blob.length === 1 && row.thumbnail_blob[0] === 0x00) return null; // sentinel
-    return row.thumbnail_blob;
+    const db  = getDb();
+    const row = db.prepare(`SELECT blob FROM local_thumbnails WHERE id = ?`).get(id);
+    if (!row || !row.blob) return null;
+    db.prepare(`UPDATE local_thumbnails SET u = u + 1 WHERE id = ?`).run(id);
+    return row.blob;
 }
 
+/**
+ * Returns the subset of ids NOT present in the local thumbnail vault.
+ * Used by the Orchestrator for the Differential Scan.
+ * @param {string[]} ids
+ * @returns {string[]}
+ */
 function getMissingThumbnailIds(ids) {
     if (!ids || ids.length === 0) return [];
-    const db = getDb();
-    const ph = ids.map(() => '?').join(',');
-    return db.prepare(
-        `SELECT id FROM resources WHERE id IN (${ph}) AND thumbnail_blob IS NULL`
-    ).all(...ids).map(r => r.id);
+    const cached = getLocalThumbIds(ids);
+    return ids.filter(id => !cached.has(id));
 }
 
-function clearSentinels(ids) {
+/**
+ * Returns the Set of ids that ARE present in the local thumbnail vault.
+ * O(1) lookup per id via the PRIMARY KEY index.
+ * @param {string[]} ids
+ * @returns {Set<string>}
+ */
+function getLocalThumbIds(ids) {
+    if (!ids || ids.length === 0) return new Set();
     const db = getDb();
-    if (ids && ids.length > 0) {
-        const ph = ids.map(() => '?').join(',');
-        const { changes } = db.prepare(
-            `UPDATE resources SET thumbnail_blob = NULL
-             WHERE id IN (${ph}) AND length(thumbnail_blob) = 1 AND thumbnail_blob = X'00'`
-        ).run(...ids);
-        if (changes) console.log(`[ResourceCache] Cleared ${changes} sentinel(s).`);
-    } else {
-        const { changes } = db.prepare(
-            `UPDATE resources SET thumbnail_blob = NULL
-             WHERE length(thumbnail_blob) = 1 AND thumbnail_blob = X'00'`
-        ).run();
-        if (changes) console.log(`[ResourceCache] Cleared ${changes} stale sentinel(s).`);
-    }
+    const ph = ids.map(() => '?').join(',');
+    const rows = db.prepare(`SELECT id FROM local_thumbnails WHERE id IN (${ph})`).all(...ids);
+    return new Set(rows.map(r => r.id));
 }
+
+/**
+ * Returns a { uuid: Buffer } map for the given ids from the local vault.
+ * Does NOT bump usage scores — call bumpUsageScores() separately.
+ * @param {string[]} ids
+ * @returns {Object.<string, Buffer>}
+ */
+function getLocalThumbBlobs(ids) {
+    if (!ids || ids.length === 0) return {};
+    const db = getDb();
+    const ph = ids.map(() => '?').join(',');
+    const rows = db.prepare(`SELECT id, blob FROM local_thumbnails WHERE id IN (${ph})`).all(...ids);
+    const map = {};
+    for (const r of rows) map[r.id] = r.blob;
+    return map;
+}
+
+/**
+ * Batch-increments usage scores for a list of ids in a single statement.
+ * Called after serving cached thumbnails to update their LFU heat.
+ * @param {string[]} ids
+ */
+function bumpUsageScores(ids) {
+    if (!ids || ids.length === 0) return;
+    const db = getDb();
+    const ph = ids.map(() => '?').join(',');
+    db.prepare(`UPDATE local_thumbnails SET u = u + 1 WHERE id IN (${ph})`).run(...ids);
+}
+
+/**
+ * Prunes the local thumbnail vault to at most `cap` rows.
+ * Deletes the rows with the lowest usage scores (LFU eviction).
+ * Called by the Silent Reaper in main.cjs.
+ * @param {number} [cap=14000]
+ * @returns {number} Number of rows deleted
+ */
+function pruneLocalThumbs(cap = 14_000) {
+    const db = getDb();
+    const { count } = db.prepare(`SELECT COUNT(*) as count FROM local_thumbnails`).get();
+    if (count <= cap) return 0;
+    const toDelete = count - cap;
+    const { changes } = db.prepare(
+        `DELETE FROM local_thumbnails
+         WHERE id IN (SELECT id FROM local_thumbnails ORDER BY u ASC LIMIT ?)`
+    ).run(toDelete);
+    console.log(`[LocalThumbCache] Pruned ${changes} row(s). Vault was ${count}, now ~${cap}.`);
+    return changes;
+}
+
+/**
+ * No-op — kept for backwards compatibility with old callers.
+ * Sentinels are no longer used in the Turso pipeline.
+ */
+function clearSentinels() {}
 
 function evictResources(ids) {
     if (!ids || ids.length === 0) return;
@@ -417,10 +502,15 @@ module.exports = {
     getCachedIds,
     getResourcesByIds,
     saveResources,
+    // Local thumbnail vault
     saveThumbnail,
     getThumbnailBlob,
     getMissingThumbnailIds,
-    clearSentinels,
+    getLocalThumbIds,
+    getLocalThumbBlobs,
+    bumpUsageScores,
+    pruneLocalThumbs,
+    clearSentinels,    // no-op, kept for compat
     evictResources,
     closeResourceCache,
     // Publisher account photos

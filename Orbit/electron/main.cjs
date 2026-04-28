@@ -4397,32 +4397,57 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
         return { success: false, error: 'No publisher credentials. Please reconnect Google Drive in Publish settings.' };
     }
 
-    // --- Refresh access token once (shared across all retry attempts) ---
-    let { access_token, refresh_token, token_expiry } = publisherTokens;
-    const isExpired = !token_expiry || new Date(token_expiry) < new Date(Date.now() + 60000);
-    if (isExpired && refresh_token) {
-        console.log('[Publish] Access token expired, refreshing...');
-        try {
-            const refreshResponse = await axios.post(
-                'https://oauth2.googleapis.com/token',
-                new URLSearchParams({
-                    client_id: OAUTH_CLIENT_ID,
-                    client_secret: OAUTH_CLIENT_SECRET,
-                    grant_type: 'refresh_token',
-                    refresh_token
-                }).toString(),
-                { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
-            );
-            access_token = refreshResponse.data.access_token;
-            if (!access_token) throw new Error('Token refresh returned no access_token.');
-        } catch (err) {
-            return { success: false, error: 'Failed to refresh access token. Please reconnect Google Drive.' };
-        }
+    // --- 1. Setup oAuth client with auto-refresh ---
+    const oAuth = new google.auth.OAuth2(OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET);
+    
+    // Map publisherTokens to OAuth2 credentials. 
+    // expiry_date expects a number (ms timestamp).
+    let expiryDate = null;
+    if (publisherTokens.token_expiry) {
+        const d = new Date(publisherTokens.token_expiry);
+        if (!isNaN(d.getTime())) expiryDate = d.getTime();
     }
 
-    // --- Build Drive client once (re-used across retry attempts) ---
-    const oAuth = new google.auth.OAuth2(OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET);
-    oAuth.setCredentials({ access_token, refresh_token });
+    oAuth.setCredentials({ 
+        access_token: publisherTokens.access_token, 
+        refresh_token: publisherTokens.refresh_token, 
+        expiry_date: expiryDate 
+    });
+
+    // Save refreshed tokens back to Supabase so we don't have to refresh every time
+    oAuth.on('tokens', async (tokens) => {
+        console.log('[Publish] Google tokens refreshed automatically. Syncing to Supabase...');
+        try {
+            await supabaseAdmin
+                .from('publisher_tokens')
+                .update({
+                    drive_access_token: tokens.access_token,
+                    token_expiry: tokens.expiry_date ? new Date(tokens.expiry_date).toISOString() : null,
+                    // Note: Google only sends refresh_token on first auth; it might be missing here.
+                    ...(tokens.refresh_token ? { drive_refresh_token: tokens.refresh_token } : {})
+                })
+                .eq('user_id', publisherId);
+            console.log('[Publish] Supabase tokens updated.');
+        } catch (err) {
+            console.error('[Publish] Failed to sync refreshed tokens to Supabase:', err);
+        }
+    });
+
+    // Trigger an explicit refresh check now to catch auth issues early
+    let access_token = publisherTokens.access_token;
+    try {
+        const tokenRes = await oAuth.getAccessToken();
+        if (tokenRes && tokenRes.token) {
+            access_token = tokenRes.token;
+        }
+    } catch (err) {
+        console.error('[Publish] Initial token refresh check failed:', err.message);
+        if (err.message.includes('invalid_grant') || err.message.includes('No access, refresh token')) {
+            return { success: false, error: 'Google Drive session expired. Please reconnect Google Drive in Publish settings.' };
+        }
+        // Fallback: let the drive calls attempt with current credentials
+    }
+
     const drive = google.drive({ version: 'v3', auth: oAuth });
 
     // --- Resolve publish folder once ---
@@ -4539,16 +4564,16 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             }
 
             const thumbnailIndex = resourceData.thumbnail_index;
-            progress(STEPS.dbInsert, 'Resource registered âœ“', 'done');
+            progress(STEPS.dbInsert, 'Resource registered ✓', 'done');
 
-            // â”€â”€ Step: Thumbnail (conditional) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            // ── Step: Thumbnail (conditional) ──────────────────────────────────────────
             if (thumbnailPath) {
-                progress(STEPS.thumbUpload, 'Uploading thumbnailâ€¦', 'active');
+                progress(STEPS.thumbUpload, 'Uploading thumbnail…', 'active');
                 console.log(`[Publish] Uploading thumbnail (attempt ${attempt + 1}) id=${thumbnailIndex}`);
                 
                 try {
                     await uploadThumbnail(thumbnailPath, thumbnailIndex);
-                    progress(STEPS.thumbUpload, 'Thumbnail uploaded âœ“', 'done');
+                    progress(STEPS.thumbUpload, 'Thumbnail uploaded ✓', 'done');
                 } catch (thumbError) {
                     console.error('[Publish] Thumbnail upload failed, rolling back...', thumbError);
                     await supabaseAdmin.from('resources').delete().eq('id', uuid);
@@ -4557,49 +4582,8 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             }
 
 
-            // -- Step: Write to D1 orbit-resources (with thumbnail_index) --
-            // The external Supabase->D1 sync webhook doesn't carry thumbnail_index.
-            // Write directly here to guarantee the correct value reaches D1.
-            try {
-                const { CLOUDFLARE_ACCOUNT_ID, D1_DATABASE_ID, CLOUDFLARE_API_TOKEN } = getEnv();
-                const _d1Url = `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${D1_DATABASE_ID}/query`;
-                const _d1Res = await fetch(_d1Url, {
-                    method: 'POST',
-                    headers: { 'Authorization': `Bearer ${CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        sql: `INSERT OR REPLACE INTO "orbit-resources"
-                              (id, publisher_id, title, description, drive_id, category, tags, thumbnail_index, created_at)
-                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
-                        params: [uuid, publisherId, title.trim(), description?.trim() || null,
-                                 driveFileId, category, JSON.stringify(tags || []), thumbnailIndex]
-                    }),
-                    signal: AbortSignal.timeout(10000)
-                });
-                const _d1Data = await _d1Res.json();
-                if (_d1Data.success) {
-                    console.log(`[Publish] D1 orbit-resources written (thumbnail_index=${thumbnailIndex}).`);
-                } else {
-                    console.warn('[Publish] D1 write failed (non-fatal):', JSON.stringify(_d1Data.errors));
-                }
-            } catch (_d1Err) {
-                console.warn('[Publish] D1 write error (non-fatal):', _d1Err.message);
-            }
-
             // â”€â”€ Step: Done â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             console.log(`[Publish] Resource published successfully. ID: ${uuid}`);
-
-            // Trigger precomputed feed updates via Cloudflare Worker Producer
-            try {
-                console.log(`[Publish] Triggering feed-update-queue fan-out...`);
-                await fetch('https://orbit-feed-worker.mttd01081992.workers.dev/publish-feed-update', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ resource_id: uuid, tags: tags || [] }),
-                    // A failure here does not break the publish, it just delays feed hydration
-                }).catch(err => console.warn('[Publish] Feed Worker fetch failed:', err.message));
-            } catch (err) {
-                console.warn('[Publish] Failed to enqueue feed update:', err.message);
-            }
 
             progress(STEPS.done, 'Resource published successfully!', 'done');
             return { success: true };
@@ -4927,172 +4911,115 @@ ipcMain.handle('get-home-feed', async (event, { userId }) => {
 });
 
 // ============================================================================
-// RESOURCE THUMBNAIL BATCH FETCH -- Binary-Train Pipeline
+// RESOURCE THUMBNAIL FETCHER — Turso + Local LRU Cache
 //
-// orbit-resources D1:  id = UUID (TEXT),  thumbnail_index = INTEGER shard key
-// DB1-DB5:             thumbnails table,  id = INTEGER (= thumbnail_index)
-//
-// Flow:
-//   Phase 1: check local SQLite blob cache (keyed by UUID)
-//   Phase 2: UUID -> thumbnail_index lookup (stored in local SQLite)
-//   Phase 3: batch GET orbit-thumbnails.pages.dev/api/batches?ids=<indexes>
-//   Phase 4: parse binary-train response, save blobs keyed by UUID
+// Pipeline (Hybrid-Sync Architecture):
+//   Phase 1: Differential Scan  — serve from local SQLite vault instantly (0 Turso reads)
+//   Phase 2: UUID → thumbnail_index mapping for items missing from local vault
+//   Phase 3: Single Turso batch fetch for all missing indexes
+//   Phase 4: Hydrate local vault + trigger Silent Reaper pruning every 100 inserts
+//   Phase 5: Return merged { uuid: dataUrl } result to renderer
 // ============================================================================
+
+// ── Silent Reaper state (module-level RAM counter, never persisted) ──────────
+let _thumbInsertCount = 0;     // new inserts since last prune
+const THUMB_CAP      = 14_000; // hard ceiling for local_thumbnails rows
+const PRUNE_TRIGGER  = 100;    // prune every N new inserts
+
 ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
     console.log(`\n[Thumbnails] ==== get-resource-thumbnails ====`);
-    console.log(`[Thumbnails] Received ${uuids?.length ?? 0} id(s):`, uuids);
+    console.log(`[Thumbnails] Received ${uuids?.length ?? 0} id(s)`);
 
     if (!uuids || uuids.length === 0) return { success: true, thumbnails: {} };
 
     try {
         const thumbnails = {};
-        const SENTINEL   = Buffer.from([0x00]);
-        const db         = resourceCache.getDb();
 
-        // -- Phase 1: classify each UUID from local SQLite --------------------
-        const stillMissing = [];
-        for (const id of uuids) {
-            const row = db.prepare(
-                'SELECT thumbnail_blob, thumbnail_index FROM resources WHERE id = ?'
-            ).get(id);
+        // ── Phase 1: Local Differential Scan ────────────────────────────────
+        // Check which UUIDs are already in the local vault (O(1) per ID via PK index).
+        const cachedIds    = resourceCache.getLocalThumbIds(uuids);
+        const missingUuids = uuids.filter(id => !cachedIds.has(id));
+        console.log(`[Thumbnails] Phase 1: cached=${cachedIds.size}, missing=${missingUuids.length}`);
 
-            if (!row) {
-                console.log(`[Thumbnails]   ${id} -> not in SQLite`);
-                stillMissing.push(id);
-            } else if (row.thumbnail_blob == null) {
-                console.log(`[Thumbnails]   ${id} -> blob NULL, thumbnail_index=${row.thumbnail_index}`);
-                stillMissing.push(id);
-            } else if (row.thumbnail_blob.length === 1 && row.thumbnail_blob[0] === 0x00) {
-                console.log(`[Thumbnails]   ${id} -> SENTINEL`);
-            } else {
-                console.log(`[Thumbnails]   ${id} -> cached ${row.thumbnail_blob.length} bytes`);
-                thumbnails[id] = `data:image/webp;base64,${row.thumbnail_blob.toString('base64')}`;
+        // Serve cached blobs immediately — no Turso read needed.
+        if (cachedIds.size > 0) {
+            const blobs = resourceCache.getLocalThumbBlobs([...cachedIds]);
+            for (const [id, blob] of Object.entries(blobs)) {
+                if (blob) thumbnails[id] = `data:image/webp;base64,${blob.toString('base64')}`;
             }
+            // Batch-bump usage scores for all served items in one SQL statement.
+            resourceCache.bumpUsageScores([...cachedIds]);
         }
 
-        console.log(`[Thumbnails] Phase 1: served=${Object.keys(thumbnails).length}, missing=${stillMissing.length}`);
-        if (stillMissing.length === 0) return { success: true, thumbnails };
+        if (missingUuids.length === 0) {
+            console.log(`[Thumbnails] ==== Done (all cached): ${Object.keys(thumbnails).length} ====`);
+            return { success: true, thumbnails };
+        }
 
-        // -- Phase 2: UUID -> thumbnail_index (= thumbnails.id in DB1-DB5) ---
-        const ph = stillMissing.map(() => '?').join(',');
+        // ── Phase 2: UUID → thumbnail_index mapping ──────────────────────────
+        // The Turso 'thumbnails' table uses thumbnail_index (INTEGER) as its PK.
+        const db  = resourceCache.getDb();
+        const ph2 = missingUuids.map(() => '?').join(',');
         const metaRows = db.prepare(
-            `SELECT id, thumbnail_index FROM resources WHERE id IN (${ph})`
-        ).all(...stillMissing);
+            `SELECT id, thumbnail_index FROM resources WHERE id IN (${ph2}) AND thumbnail_index IS NOT NULL`
+        ).all(...missingUuids);
 
-        console.log('[Thumbnails] thumbnail_index map:',
-            metaRows.map(r => `${r.id.slice(0,8)}...=${r.thumbnail_index}`).join(', '));
-
-        const uuidToIndex = new Map(); // UUID    -> integer
-        const indexToUuid = new Map(); // integer -> UUID
+        const uuidToIndex = new Map(); // UUID    → integer index
+        const indexToUuid = new Map(); // integer → UUID
         for (const r of metaRows) {
-            if (r.thumbnail_index != null) {
-                uuidToIndex.set(r.id, r.thumbnail_index);
-                indexToUuid.set(r.thumbnail_index, r.id);
-            }
-        }
-
-        // Sentinel UUIDs with no thumbnail_index (resource has no thumbnail)
-        const foundIds = new Set(metaRows.map(r => r.id));
-        for (const uuid of stillMissing) {
-            if (!foundIds.has(uuid)) {
-                console.warn(`[Thumbnails]   ${uuid} -> not in SQLite at all -- sentinel`);
-                resourceCache.saveThumbnail(uuid, SENTINEL);
-            } else if (!uuidToIndex.has(uuid)) {
-                console.warn(`[Thumbnails]   ${uuid} -> thumbnail_index IS NULL -- sentinel`);
-                resourceCache.saveThumbnail(uuid, SENTINEL);
-            }
+            uuidToIndex.set(r.id, r.thumbnail_index);
+            indexToUuid.set(r.thumbnail_index, r.id);
         }
 
         const sortedIndexes = [...uuidToIndex.values()].sort((a, b) => a - b);
-        console.log('[Thumbnails] thumbnails.id list for DB1-DB5:', sortedIndexes);
+        console.log(`[Thumbnails] Phase 2: ${sortedIndexes.length} index(es) to fetch from Turso`);
+
         if (sortedIndexes.length === 0) return { success: true, thumbnails };
 
-        // -- Phase 3: batch fetch from orbit-thumbnails worker ----------------
-        const batchUrl = `https://orbit-thumbnails.pages.dev/api/batches?ids=${sortedIndexes.join(',')}`;
-        console.log(`[Thumbnails] URL: ${batchUrl}`);
+        // ── Phase 3: Turso Batch Fetch ────────────────────────────────────────
+        // One single query fetches all missing thumbnails — no Worker overhead.
+        const turso = getThumbnailTursoClient();
+        const ph3   = sortedIndexes.map(() => '?').join(',');
 
-        let batchResponse;
+        let tursoRows;
         try {
-            batchResponse = await fetch(batchUrl, { signal: AbortSignal.timeout(15000) });
+            const result = await turso.execute({
+                sql:  `SELECT id, data FROM thumbnails WHERE id IN (${ph3})`,
+                args: sortedIndexes,
+            });
+            tursoRows = result.rows;
+            console.log(`[Thumbnails] Phase 3: Turso returned ${tursoRows.length} row(s)`);
         } catch (err) {
-            console.warn(`[Thumbnails] Network error: ${err.message} -- NOT sentinelling`);
+            console.warn(`[Thumbnails] Turso fetch failed: ${err.message} — returning partial cache`);
             return { success: true, thumbnails };
         }
 
-        console.log(`[Thumbnails] HTTP ${batchResponse.status} ${batchResponse.statusText}`);
-
-        if (!batchResponse.ok) {
-            const body = await batchResponse.text().catch(() => '(unreadable)');
-            console.warn(`[Thumbnails] Non-200: ${body}`);
-
-            // Only sentinel on confirmed "Not Found" — thumbnail definitively doesn't exist.
-            // "Decoding failed" = vault data is corrupt (server-side issue) → retryable, don't sentinel.
-            // Anything else → retryable too.
-            let parsed = null;
-            try { parsed = JSON.parse(body); } catch (_) {}
-            if (parsed?.error === 'Not Found') {
-                console.warn(`[Thumbnails] Vault confirmed not found — sentinelling`);
-                for (const uuid of indexToUuid.values()) resourceCache.saveThumbnail(uuid, SENTINEL);
-            } else {
-                console.warn(`[Thumbnails] Vault error is retryable (${parsed?.error ?? body}) — NOT sentinelling`);
-            }
-            return { success: true, thumbnails };
-        }
-
-
-        // -- Phase 4: parse binary-train: [JSON_HEADER | binary_blobs] -------
-        // Header: [{ id: <thumbnails.id integer>, size: <byte count> }, ...]
-        const bytes = new Uint8Array(await batchResponse.arrayBuffer());
-        console.log(`[Thumbnails] Body: ${bytes.length} bytes`);
-
-        let sepIdx = -1;
-        for (let i = 0; i < bytes.length; i++) {
-            if (bytes[i] === 124) { sepIdx = i; break; } // '|'
-        }
-        console.log(`[Thumbnails] "|" separator at index ${sepIdx}`);
-
-        if (sepIdx === -1) {
-            console.warn(`[Thumbnails] No separator! Preview: "${new TextDecoder().decode(bytes.slice(0, 300))}"`);
-            for (const uuid of indexToUuid.values()) resourceCache.saveThumbnail(uuid, SENTINEL);
-            return { success: true, thumbnails };
-        }
-
-        let metadata;
-        try {
-            metadata = JSON.parse(new TextDecoder().decode(bytes.slice(0, sepIdx)));
-            console.log('[Thumbnails] Header:', JSON.stringify(metadata));
-        } catch (e) {
-            console.warn(`[Thumbnails] Header parse error: ${e.message}`);
-            for (const uuid of indexToUuid.values()) resourceCache.saveThumbnail(uuid, SENTINEL);
-            return { success: true, thumbnails };
-        }
-
-        // entry.id = thumbnails.id integer -> map back to UUID
-        const populated = new Set();
-        let offset = sepIdx + 1;
-        for (const entry of metadata) {
-            const index = Number(entry.id);
-            const size  = Number(entry.size);
+        // ── Phase 4: Hydrate local vault + Silent Reaper ─────────────────────
+        let newInserts = 0;
+        for (const row of tursoRows) {
+            const index = Number(row.id);
             const uuid  = indexToUuid.get(index);
-            console.log(`[Thumbnails]   thumbnails.id=${index}, size=${size}, uuid=${uuid}`);
-            if (!uuid || !size) { offset += size || 0; continue; }
+            if (!uuid || !row.data) continue;
 
-            const buffer = Buffer.from(bytes.slice(offset, offset + size));
-            offset += size;
+            // libsql may return data as Uint8Array — normalise to Node Buffer.
+            const buffer = Buffer.isBuffer(row.data)
+                ? row.data
+                : Buffer.from(row.data);
+
             resourceCache.saveThumbnail(uuid, buffer);
             thumbnails[uuid] = `data:image/webp;base64,${buffer.toString('base64')}`;
-            populated.add(uuid);
-            console.log(`[Thumbnails]   -> ${buffer.length} bytes for ${uuid}`);
+            newInserts++;
         }
 
-        for (const [index, uuid] of indexToUuid.entries()) {
-            if (!populated.has(uuid)) {
-                console.warn(`[Thumbnails] thumbnails.id=${index} missing from vault -- sentinel for ${uuid}`);
-                resourceCache.saveThumbnail(uuid, SENTINEL);
-            }
+        // Silent Reaper: trigger a batch prune every PRUNE_TRIGGER new inserts.
+        // setImmediate ensures it runs after the IPC reply is sent (non-blocking).
+        _thumbInsertCount += newInserts;
+        if (_thumbInsertCount >= PRUNE_TRIGGER) {
+            _thumbInsertCount = 0;
+            setImmediate(() => resourceCache.pruneLocalThumbs(THUMB_CAP));
         }
 
-        console.log(`[Thumbnails] ==== Done: ${populated.size} fetched, ${Object.keys(thumbnails).length} total ====`);
+        console.log(`[Thumbnails] ==== Done: ${newInserts} from Turso, ${Object.keys(thumbnails).length} total ====`);
         return { success: true, thumbnails };
 
     } catch (err) {
@@ -5133,6 +5060,42 @@ function getTursoClient() {
 
     return createTursoClient({
         url: tUrl || "",
+        authToken: tToken || "",
+    });
+}
+
+/**
+ * Returns a Turso client pointed at the thumbnail storage DB
+ * (orbit-resource-thumbnails-storage), using the dedicated
+ * TURSO_THUMBNAILS_URL / TURSO_THUMBNAILS_TOKEN keys.
+ */
+function getThumbnailTursoClient() {
+    let liveEnv = env || {};
+    try {
+        const fs = require('fs');
+        const path = require('path');
+        const envPath = path.join(__dirname, '../public/Credentials.env');
+        if (fs.existsSync(envPath)) {
+            const content = fs.readFileSync(envPath, 'utf-8');
+            content.split(/\r?\n/).forEach(line => {
+                const trimmed = line.trim();
+                if (trimmed && !trimmed.startsWith('#')) {
+                    const eqIdx = trimmed.indexOf('=');
+                    if (eqIdx !== -1) liveEnv[trimmed.slice(0, eqIdx).trim()] = trimmed.slice(eqIdx + 1).trim();
+                }
+            });
+        }
+    } catch (e) {
+        console.warn("[TursoThumbs] Live Env Parse warning:", e);
+    }
+
+    const tUrl   = liveEnv.TURSO_THUMBNAILS_URL   || process.env.TURSO_THUMBNAILS_URL;
+    const tToken = liveEnv.TURSO_THUMBNAILS_TOKEN  || process.env.TURSO_THUMBNAILS_TOKEN;
+
+    if (!tUrl) console.error("[TursoThumbs] CRITICAL: TURSO_THUMBNAILS_URL is missing in Credentials.env.");
+
+    return createTursoClient({
+        url:       tUrl   || "",
         authToken: tToken || "",
     });
 }
