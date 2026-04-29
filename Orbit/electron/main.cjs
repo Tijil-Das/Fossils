@@ -4976,36 +4976,18 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
             return { success: true, thumbnails };
         }
 
-        // ── Phase 2: UUID → thumbnail_index mapping ──────────────────────────
-        // The Turso 'thumbnails' table uses thumbnail_index (INTEGER) as its PK.
-        const db  = resourceCache.getDb();
-        const ph2 = missingUuids.map(() => '?').join(',');
-        const metaRows = db.prepare(
-            `SELECT id, thumbnail_index FROM resources WHERE id IN (${ph2}) AND thumbnail_index IS NOT NULL`
-        ).all(...missingUuids);
-
-        const uuidToIndex = new Map(); // UUID    → integer index
-        const indexToUuid = new Map(); // integer → UUID
-        for (const r of metaRows) {
-            uuidToIndex.set(r.id, r.thumbnail_index);
-            indexToUuid.set(r.thumbnail_index, r.id);
-        }
-
-        const sortedIndexes = [...uuidToIndex.values()].sort((a, b) => a - b);
-        console.log(`[Thumbnails] Phase 2: ${sortedIndexes.length} index(es) to fetch from Turso`);
-
-        if (sortedIndexes.length === 0) return { success: true, thumbnails };
+        console.log(`[Thumbnails] Phase 2: ${missingUuids.length} ID(s) to fetch from Turso`);
 
         // ── Phase 3: Turso Batch Fetch ────────────────────────────────────────
         // One single query fetches all missing thumbnails — no Worker overhead.
         const turso = getThumbnailTursoClient();
-        const ph3   = sortedIndexes.map(() => '?').join(',');
+        const ph3   = missingUuids.map(() => '?').join(',');
 
         let tursoRows;
         try {
             const result = await turso.execute({
                 sql:  `SELECT id, data FROM thumbnails WHERE id IN (${ph3})`,
-                args: sortedIndexes,
+                args: missingUuids,
             });
             tursoRows = result.rows;
             console.log(`[Thumbnails] Phase 3: Turso returned ${tursoRows.length} row(s)`);
@@ -5017,8 +4999,7 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
         // ── Phase 4: Hydrate local vault + Silent Reaper ─────────────────────
         let newInserts = 0;
         for (const row of tursoRows) {
-            const index = Number(row.id);
-            const uuid  = indexToUuid.get(index);
+            const uuid = row.id;
             if (!uuid || !row.data) continue;
 
             // libsql may return data as Uint8Array — normalise to Node Buffer.

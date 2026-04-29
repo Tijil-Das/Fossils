@@ -202,7 +202,7 @@ function initFeedEngine() {
                 feedQuery = `
                     SELECT * FROM (
                         SELECT r.*, 
-                        (COALESCE(tc.trending_score, 0) / (LOG10(ABS(JULIANDAY('now') - JULIANDAY(r.created_at)) + 1.1) * 2.3025)) as final_score
+                        (COALESCE(tc.trending_score, 0) * (1.0 + (CAST(COALESCE(r.likes, 0) AS REAL) - COALESCE(r.dislikes, 0)) / (COALESCE(r.likes, 0) + COALESCE(r.dislikes, 0) + 10)) / (LOG10(ABS(JULIANDAY('now') - JULIANDAY(r.created_at)) + 1.1) * 2.3025)) as final_score
                         FROM resources r
                         LEFT JOIN trending_cache tc ON r.id = tc.resource_id
                     ) scored_results
@@ -249,9 +249,10 @@ function initFeedEngine() {
                             (
                                 (
                                     (COALESCE(tag_scores.total_weight, 0) + COALESCE(cat_prefs.score, 0)) 
-                                    * CASE WHEN f.pub_id IS NOT NULL THEN 1.4 ELSE 1.0 END
+                                    * CASE WHEN f.pub_id IS NOT NULL THEN 1.5 ELSE 1.0 END
                                 ) 
                                 * (1.0 + (COALESCE(tc.trending_score, 0) * 0.1)) 
+                                * (1.0 + (CAST(COALESCE(r.likes, 0) AS REAL) - COALESCE(r.dislikes, 0)) / (COALESCE(r.likes, 0) + COALESCE(r.dislikes, 0) + 10))
                                 / (LOG10(ABS(JULIANDAY('now') - JULIANDAY(r.created_at)) + 1.1) * 2.3025) 
                             ) as final_score
                         FROM resources r
@@ -533,6 +534,47 @@ function initFeedEngine() {
             return { success: true };
         } catch (err) {
             console.error('[FeedEngine] Error in social:unfollow:', err);
+            return { success: false, error: err.message };
+        }
+    });
+
+    ipcMain.handle('feed:get-raw-profile', async (event, { userId }) => {
+        try {
+            const turso = getTursoClient();
+            if (!turso) return { success: false, error: 'Turso client not configured' };
+
+            const res = await turso.execute({
+                sql: `
+                    SELECT 'interest' as type, tag as key, weight as val FROM user_interests WHERE user_id = ?
+                    UNION ALL
+                    SELECT 'category' as type, category as key, score as val FROM category_preferences WHERE user_id = ?
+                    UNION ALL
+                    SELECT 'follow' as type, publisher_id as key, 1.0 as val FROM user_follows WHERE user_id = ?
+                `,
+                args: [userId, userId, userId]
+            });
+
+            const profile = {
+                tag_weights: {},
+                pub_affinity: {},
+                category_weights: {},
+                pref_quality: 0.8,
+                pref_freshness: 0.6,
+                engagement_depth: 0.7,
+                session_type: 'Turso Hybrid',
+                last_synced_at: Date.now(),
+                updated_at: Date.now()
+            };
+
+            for (const row of res.rows) {
+                if (row.type === 'interest') profile.tag_weights[row.key] = row.val;
+                if (row.type === 'follow') profile.pub_affinity[row.key] = row.val;
+                if (row.type === 'category') profile.category_weights[row.key] = row.val;
+            }
+
+            return { success: true, profile };
+        } catch (err) {
+            console.error('[FeedEngine] Error in feed:get-raw-profile:', err);
             return { success: false, error: err.message };
         }
     });
