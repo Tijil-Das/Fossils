@@ -151,6 +151,10 @@ const dbModule = require('./db.cjs');
 const accPwd = require('./accountPassword.cjs');
 const resourceCache = require('./resourceCache.cjs');
 const { checkOllamaInstalled, checkOllamaRunning, startOllamaServe, killAndRestartOllamaServe, getInstalledModels, getOllamaGpuInfo, pullModel, chatStream } = require('./ollama.cjs');
+const { initFeedEngine } = require('./feedEngine.cjs');
+
+// Initialize Feed Engine
+initFeedEngine();
 
 // ============================================
 // SUPABASE CLIENT (Main Process)
@@ -4542,15 +4546,13 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             const { data: resourceData, error: insertError } = await supabaseAdmin
                 .from('resources')
                 .insert({
-                    id: uuid,
                     publisher_id: publisherId,
                     title: title.trim(),
                     description: description?.trim() || null,
                     drive_id: driveFileId,
-                    category: category,
-                    tags: tags || []
+                    category: category
                 })
-                .select('thumbnail_index')
+                .select('id')
                 .single();
 
             if (insertError) {
@@ -4563,7 +4565,23 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                 throw new Error(`Database insert failed: ${insertError.message}`);
             }
 
-            const thumbnailIndex = resourceData.thumbnail_index;
+            // Insert tags into resource_tags relation
+            if (tags && tags.length > 0) {
+                const tagRows = tags.map(tag => ({
+                    resource_id: resourceData.id,
+                    tag: tag,
+                    weight: 1.0
+                }));
+                const { error: tagError } = await supabaseAdmin
+                    .from('resource_tags')
+                    .insert(tagRows);
+                
+                if (tagError) {
+                    console.warn('[Publish] Failed to insert tags:', tagError.message);
+                }
+            }
+
+            const thumbnailIndex = resourceData.id;
             progress(STEPS.dbInsert, 'Resource registered ✓', 'done');
 
             // ── Step: Thumbnail (conditional) ──────────────────────────────────────────
@@ -4613,6 +4631,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
 // CLOUDFLARE D1 IPC BRIDGE
 // Allows the renderer to seamlessly perform D1 queries.
 // ============================================
+/*
 ipcMain.handle('d1-query', async (event, payload) => {
     try {
         const env = typeof getEnv === 'function' ? getEnv() : process.env;
@@ -4655,6 +4674,7 @@ ipcMain.handle('d1-query', async (event, payload) => {
         return { success: false, error: err.message };
     }
 });
+*/
 
 // ============================================
 // RESOURCE LIBRARY EVENTS

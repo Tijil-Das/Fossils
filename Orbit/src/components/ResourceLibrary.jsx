@@ -4,7 +4,7 @@ import { getTheme } from '../utils/store';
 import PublishButton from './PublishButton';
 import { getResolvedUserId } from '../utils/resourceLibrarySession';
 import { getOrbitStreamUrl } from '../utils/driveUtils';
-import { startTracking, stopTracking, recordView, recordDownload } from '../utils/interestDelta';
+import { startTracking, stopTracking, recordView, recordDownload, recordLike, recordDislike } from '../utils/interestDelta';
 import { startSyncScheduler, stopSyncScheduler, flushSync } from '../utils/interestSyncScheduler';
 import { reScoreWithQuery } from '../utils/feedScorer';
 import { Search } from 'lucide-react';
@@ -327,9 +327,26 @@ export default function ResourceLibrary() {
     const [activeTab, setActiveTab]             = useState('feed'); // 'feed' | 'downloads'
     const [showPublisherFinder, setShowPublisherFinder] = useState(false);
 
+    const [optimisticStats, setOptimisticStats]     = useState({});
+    const [optimisticFollows, setOptimisticFollows] = useState({});
+
+    useEffect(() => {
+        try {
+            const stats = JSON.parse(localStorage.getItem('orbit_optimistic_stats')) || {};
+            const follows = JSON.parse(localStorage.getItem('orbit_optimistic_follows')) || {};
+            setOptimisticStats(stats);
+            setOptimisticFollows(follows);
+        } catch(e) {}
+    }, []);
+
     const resolvedUidRef    = useRef(null);
     const viewObserverRef   = useRef(null);
     const viewedThisSession = useRef(new Set());
+    
+    // Pagination refs
+    const nextCursorRef = useRef(null);
+    const isLoadingNextPageRef = useRef(false);
+
 
     // Load downloads on mount and when tab changes to downloads
     const refreshDownloads = useCallback(async () => {
@@ -376,54 +393,119 @@ export default function ResourceLibrary() {
     }, [resources]);
 
     // ── Core load ──────────────────────────────────────────────────────────────
-    const loadFeed = useCallback(async () => {
+    const loadFeed = useCallback(async (page = 1) => {
         try {
-            setLoadState(STATES.FETCHING_FEED);
-            setErrorMsg(null);
-            setThumbnailsReady(false);
-            setPublisherPhotos({});
+            if (page === 1) {
+                setLoadState(STATES.FETCHING_FEED);
+                setErrorMsg(null);
+                setThumbnailsReady(false);
+                setPublisherPhotos({});
+                nextCursorRef.current = null;
+            } else {
+                isLoadingNextPageRef.current = true;
+                // No need to change loadState, keeping it READY ensures zero-jank appending
+            }
 
             const uid = await getResolvedUserId();
             if (!uid) throw new Error('Not authenticated');
 
-            // Phase 1–3: Sovereign metadata pipeline
-            const feedResult = await window.electron.invoke('get-home-feed', { userId: uid });
+            // Phase 1–3: Sovereign metadata pipeline via new IPC
+            const feedResult = await window.electron.invoke('feed:fetch-page', { 
+                userId: uid,
+                page: page,
+                cursor: nextCursorRef.current
+            });
             if (!feedResult.success) throw new Error(feedResult.error || 'Feed fetch failed');
+            
+            // Update Cursor
+            nextCursorRef.current = feedResult.nextCursor || null;
 
-            const loadedResources = feedResult.resources || [];
-            setResources(loadedResources);
-            setDisplayResources(loadedResources);
-            setLoadState(STATES.FETCHING_THUMBNAILS);
+            // Fetch from local SQLite session layer
+            const localResult = await window.electron.invoke('feed:get-local-results', { 
+                limit: 50, 
+                offset: (page - 1) * 50 
+            });
+            if (!localResult.success) throw new Error(localResult.error || 'Local DB read failed');
+
+            const loadedResources = localResult.items || [];
+            
+            // Wipe stale optimistics based on Turso's updated_at
+            setOptimisticStats(prev => {
+                let next = { ...prev };
+                let changed = false;
+                loadedResources.forEach(r => {
+                    const rTime = new Date(r.updated_at || r.created_at).getTime();
+                    if (next[r.id] && rTime > next[r.id].timestamp) {
+                        delete next[r.id];
+                        changed = true;
+                    }
+                });
+                if (changed) {
+                    localStorage.setItem('orbit_optimistic_stats', JSON.stringify(next));
+                    return next;
+                }
+                return prev;
+            });
+
+            setResources(prev => page === 1 ? loadedResources : [...prev, ...loadedResources]);
+            setDisplayResources(prev => page === 1 ? loadedResources : [...prev, ...loadedResources]);
+            
+            if (page === 1) {
+                setLoadState(STATES.FETCHING_THUMBNAILS);
+            }
 
             // Phase 4: Batch thumbnail fetch
-            const allUuids = loadedResources.map(r => r.id);
-            if (allUuids.length > 0) {
-                const thumbResult = await window.electron.invoke('get-resource-thumbnails', { uuids: allUuids });
-                setThumbnails(thumbResult.thumbnails || {});
+            const newUuids = loadedResources.map(r => r.id);
+            if (newUuids.length > 0) {
+                const thumbResult = await window.electron.invoke('get-resource-thumbnails', { uuids: newUuids });
+                if (thumbResult.success && thumbResult.thumbnails) {
+                    setThumbnails(prev => ({...prev, ...thumbResult.thumbnails}));
+                }
             }
-            setThumbnailsReady(true);
-            setLoadState(STATES.READY);
+            
+            if (page === 1) {
+                setThumbnailsReady(true);
+                setLoadState(STATES.READY);
+            }
+            
+            isLoadingNextPageRef.current = false;
 
-            // Phase 5: Publisher photos (non-blocking — grid is already full visible)
+            // Phase 5: Publisher photos (non-blocking)
             const uniquePublisherIds = [...new Set(
                 loadedResources.map(r => r.publisher_id).filter(Boolean)
             )];
             if (uniquePublisherIds.length > 0) {
                 window.electron.invoke('get-publisher-photos', { publisherIds: uniquePublisherIds })
                     .then(res => {
-                        if (res?.success) setPublisherPhotos(res.photos || {});
+                        if (res?.success && res.photos) {
+                            setPublisherPhotos(prev => ({...prev, ...res.photos}));
+                        }
                     })
                     .catch(err => console.warn('[ResourceLibrary] Publisher photos failed:', err.message));
             }
 
         } catch (err) {
             console.error('[ResourceLibrary] Load error:', err);
-            setErrorMsg(err.message);
-            setLoadState(STATES.ERROR);
+            if (page === 1) {
+                setErrorMsg(err.message);
+                setLoadState(STATES.ERROR);
+            }
+            isLoadingNextPageRef.current = false;
         }
     }, []);
 
-    useEffect(() => { loadFeed(); }, [loadFeed]);
+    useEffect(() => { loadFeed(1); }, [loadFeed]);
+
+    // ── Infinite Scroll ────────────────────────────────────────────────────────
+    const handleScroll = useCallback((e) => {
+        const { scrollTop, clientHeight, scrollHeight } = e.target;
+        // Trigger at 70% scroll depth
+        if (scrollHeight - scrollTop - clientHeight < scrollHeight * 0.3) {
+            if (!isLoadingNextPageRef.current && nextCursorRef.current && activeTab === 'feed') {
+                loadFeed(2); // Page 2+ to trigger pagination
+            }
+        }
+    }, [loadFeed, activeTab]);
 
     // ── Search ─────────────────────────────────────────────────────────────────
     const handleSearchChange = (e) => {
@@ -438,6 +520,47 @@ export default function ResourceLibrary() {
             }
         }, 200);
     };
+
+    // ── Handlers ───────────────────────────────────────────────────────────────
+    const handleLike = useCallback((resource) => {
+        recordLike(resource);
+        window.electron.invoke('log-resource-event', { userId: resolvedUidRef.current, resourceId: resource.id, eventType: 'like' }).catch(console.error);
+
+        setOptimisticStats(prev => {
+            const next = { ...prev, [resource.id]: { ...prev[resource.id], likes: (prev[resource.id]?.likes || 0) + 1, timestamp: Date.now() } };
+            localStorage.setItem('orbit_optimistic_stats', JSON.stringify(next));
+            return next;
+        });
+    }, []);
+
+    const handleDislike = useCallback((resource) => {
+        recordDislike(resource);
+        window.electron.invoke('log-resource-event', { userId: resolvedUidRef.current, resourceId: resource.id, eventType: 'dislike' }).catch(console.error);
+
+        setOptimisticStats(prev => {
+            const next = { ...prev, [resource.id]: { ...prev[resource.id], dislikes: (prev[resource.id]?.dislikes || 0) + 1, timestamp: Date.now() } };
+            localStorage.setItem('orbit_optimistic_stats', JSON.stringify(next));
+            return next;
+        });
+    }, []);
+
+    const handleFollow = useCallback(async (publisherId) => {
+        window.electron.invoke('social:follow', { followerId: resolvedUidRef.current, followingId: publisherId }).catch(console.error);
+        setOptimisticFollows(prev => {
+            const next = { ...prev, [publisherId]: { isFollowing: true, timestamp: Date.now() } };
+            localStorage.setItem('orbit_optimistic_follows', JSON.stringify(next));
+            return next;
+        });
+    }, []);
+
+    const handleUnfollow = useCallback(async (publisherId) => {
+        window.electron.invoke('social:unfollow', { followerId: resolvedUidRef.current, followingId: publisherId }).catch(console.error);
+        setOptimisticFollows(prev => {
+            const next = { ...prev, [publisherId]: { isFollowing: false, timestamp: Date.now() } };
+            localStorage.setItem('orbit_optimistic_follows', JSON.stringify(next));
+            return next;
+        });
+    }, []);
 
     const isFetchingFeed       = loadState === STATES.FETCHING_FEED;
     const isFetchingThumbnails = loadState === STATES.FETCHING_THUMBNAILS;
@@ -454,13 +577,30 @@ export default function ResourceLibrary() {
             `}</style>
 
             {/* ── Resource Viewer Overlay ── */}
-            {activeResource && (
-                <ResourceViewer
-                    resource={activeResource}
-                    downloadRecord={downloadRecords.find(d => d.id === activeResource.id) || null}
-                    onClose={() => { setActiveResource(null); refreshDownloads(); }}
-                />
-            )}
+            {activeResource && (() => {
+                const optStat = optimisticStats[activeResource.id] || {};
+                const displayStats = {
+                    views: (activeResource.views || 0) + (optStat.views || 0),
+                    likes: (activeResource.likes || 0) + (optStat.likes || 0),
+                    dislikes: (activeResource.dislikes || 0) + (optStat.dislikes || 0),
+                };
+                const optFol = optimisticFollows[activeResource.publisher_id];
+                const isFol = optFol ? optFol.isFollowing : false; // Base state is unknown without fetching from Turso, optimistic local assumes false unless interacted.
+
+                return (
+                    <ResourceViewer
+                        resource={activeResource}
+                        downloadRecord={downloadRecords.find(d => d.id === activeResource.id) || null}
+                        onClose={() => { setActiveResource(null); refreshDownloads(); }}
+                        onLike={handleLike}
+                        onDislike={handleDislike}
+                        onFollow={handleFollow}
+                        onUnfollow={handleUnfollow}
+                        displayStats={displayStats}
+                        isFollowing={isFol}
+                    />
+                );
+            })()}
 
             <div className="resource-library-container flex flex-col h-full text-white" style={{ backgroundColor: libBg }}>
                 {/* Header */}
@@ -505,7 +645,7 @@ export default function ResourceLibrary() {
                     </div>
                 </div>
 
-                <div ref={scrollContainerRef} className="flex-1 overflow-y-auto py-6 px-0 w-full">
+                <div ref={scrollContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto py-6 px-0 w-full">
 
                     {/* Publisher Finder Modal */}
                     {showPublisherFinder && (
@@ -572,7 +712,7 @@ export default function ResourceLibrary() {
                             <div className="flex flex-col items-center justify-center py-16 text-zinc-500 border-2 border-dashed border-zinc-800 rounded-3xl gap-3">
                                 <p className="text-sm text-zinc-400">Failed to load: {errorMsg}</p>
                                 <button
-                                    onClick={loadFeed}
+                                    onClick={() => loadFeed(1)}
                                     className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-sm text-zinc-200 transition-colors"
                                 >
                                     Retry

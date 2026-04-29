@@ -19,6 +19,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import {
     X, Download, CheckCircle, AlertCircle, ExternalLink,
     FileText, Film, Image, File, Loader2,
+    ThumbsUp, ThumbsDown, UserPlus, UserMinus
 } from 'lucide-react';
 import ResourcePDFViewer from './ResourcePDFViewer';
 
@@ -138,7 +139,17 @@ function useDownload(resource, existingRecord) {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 
-export default function ResourceViewer({ resource, onClose, downloadRecord }) {
+export default function ResourceViewer({ 
+    resource, 
+    onClose, 
+    downloadRecord,
+    onLike,
+    onDislike,
+    onFollow,
+    onUnfollow,
+    displayStats = { views: 0, likes: 0, dislikes: 0 },
+    isFollowing = false
+}) {
     const mimeType = resolveMimeType(resource);
     const cat      = getMimeCategory(mimeType);
 
@@ -346,10 +357,51 @@ export default function ResourceViewer({ resource, onClose, downloadRecord }) {
                     <p className="text-[13px] font-semibold text-white truncate leading-tight">
                         {resource.title || 'Untitled Resource'}
                     </p>
-                    <p className="text-[10px] text-zinc-500 leading-tight">{mimeType}</p>
+                    <div className="flex items-center gap-3 mt-1">
+                        <p className="text-[10px] text-zinc-500 leading-tight">{mimeType}</p>
+                        <span className="text-[10px] text-zinc-600">·</span>
+                        <p className="text-[10px] text-zinc-400">
+                            {displayStats.views} views • {displayStats.likes} likes • {displayStats.dislikes} dislikes
+                        </p>
+                    </div>
                 </div>
 
                 <div className="flex items-center gap-2 flex-shrink-0">
+                    
+                    {/* Social Actions */}
+                    <div className="flex items-center gap-1 mr-2 border-r border-white/10 pr-3">
+                        <button
+                            onClick={() => onLike(resource)}
+                            className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs text-zinc-400
+                                       hover:bg-indigo-500/20 hover:text-indigo-400 transition-all"
+                            title="Like (+8)"
+                        >
+                            <ThumbsUp size={14} />
+                        </button>
+                        <button
+                            onClick={() => onDislike(resource)}
+                            className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs text-zinc-400
+                                       hover:bg-red-500/20 hover:text-red-400 transition-all"
+                            title="Dislike (-12)"
+                        >
+                            <ThumbsDown size={14} />
+                        </button>
+
+                        {resource.publisher_id && (
+                            <button
+                                onClick={() => isFollowing ? onUnfollow(resource.publisher_id) : onFollow(resource.publisher_id)}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all ml-1 border ${
+                                    isFollowing 
+                                        ? 'bg-zinc-800/80 text-zinc-300 border-zinc-700 hover:bg-red-500/20 hover:text-red-400 hover:border-red-500/30'
+                                        : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20'
+                                }`}
+                            >
+                                {isFollowing ? <UserMinus size={13} /> : <UserPlus size={13} />}
+                                {isFollowing ? 'Following' : 'Follow'}
+                            </button>
+                        )}
+                    </div>
+
                     {renderDownloadBtn()}
 
                     <button

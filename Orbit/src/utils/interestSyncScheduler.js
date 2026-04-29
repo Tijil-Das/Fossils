@@ -2,12 +2,13 @@
 
 import { syncInterestProfile } from './interestSync'
 
-const SYNC_INTERVAL_MS = 10 * 60 * 1000 // 10 minutes
+const SYNC_INTERVAL_MS = 40 * 60 * 1000 // 40 minutes
 let _timer = null
 let _lastSyncAt = 0
 
 export function startSyncScheduler() {
   if (_timer) return // already running
+  _maybeSyncNow() // On-boot sync flush (fires immediately if meaningful data exists in localStorage)
   _timer = setInterval(_maybeSyncNow, SYNC_INTERVAL_MS)
 }
 
