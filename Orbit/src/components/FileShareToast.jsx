@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { Download, X, FileDown, Clock, Files } from 'lucide-react';
-import { markShareSeen } from '../hooks/useFileShareNotifications';
 
 const { shell } = window.require('electron');
 

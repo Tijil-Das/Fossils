@@ -157,6 +157,62 @@ const { initFeedEngine } = require('./feedEngine.cjs');
 initFeedEngine();
 
 // ============================================
+// FCM & RECEIPTS DB
+// ============================================
+const { setup: setupPushReceiver } = require('electron-push-receiver');
+const Database = require('better-sqlite3');
+const axios = require('axios');
+const ORBIT_WORKER_BASE_URL = 'https://orbit-private-sharing-processor.mttd01081992.workers.dev';
+
+let receiptsDb;
+let currentFcmToken = null;
+let currentUserId = null;
+
+async function registerDeviceToWorker() {
+    if (!currentUserId || !currentFcmToken) return;
+    
+    let machineId = globalStore.get('machineId');
+    if (!machineId) {
+        machineId = require('crypto').randomUUID();
+        globalStore.set('machineId', machineId);
+    }
+    
+    try {
+        await axios.post(`${ORBIT_WORKER_BASE_URL}/api/register-device`, {
+            userId: currentUserId,
+            fcmToken: currentFcmToken,
+            deviceId: machineId
+        });
+        console.log('[Main] Device registered to Cloudflare Worker successfully.');
+    } catch (err) {
+        console.error('[Main] Failed to register device:', err.message);
+    }
+}
+
+// Allow renderer to set user ID and trigger registration if token is ready
+ipcMain.on('set-current-user', (event, userId) => {
+    if (currentUserId !== userId) {
+        currentUserId = userId;
+        registerDeviceToWorker();
+    }
+});
+
+function initReceiptsDb() {
+    const dbPath = path.join(app.getPath('userData'), 'orbit_receipts.db');
+    // Using verbose: console.log as requested
+    receiptsDb = new Database(dbPath, { verbose: console.log });
+    receiptsDb.pragma('journal_mode = WAL');
+    receiptsDb.exec(`
+        CREATE TABLE IF NOT EXISTS read_receipts (
+            id TEXT PRIMARY KEY,
+            share_id TEXT NOT NULL,
+            reader_id TEXT NOT NULL,
+            timestamp TEXT NOT NULL
+        )
+    `);
+}
+
+// ============================================
 // SUPABASE CLIENT (Main Process)
 // Using Admin client (service_role) to bypass RLS for resource publishing.
 // ============================================
@@ -2001,6 +2057,60 @@ app.whenReady().then(async () => {
 
     // Create main window
     createWindow();
+
+    // Listen for renderer console messages to debug blank screen
+    if (mainWindow) {
+        mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+            if (level >= 2) { // 2 = warning, 3 = error
+                console.log(`[Renderer Error/Warn] ${message} (Source: ${sourceId}:${line})`);
+            }
+        });
+    }
+
+    initReceiptsDb();
+
+    // Intercept FCM packets in the Main Process using a proxy webContents
+    const proxyWebContents = {
+        send: (channel, ...args) => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                // Forward the raw event to renderer
+                mainWindow.webContents.send(channel, ...args);
+                
+                if (channel.includes('TOKEN_UPDATED') || channel.includes('NOTIFICATION_SERVICE_STARTED')) {
+                    currentFcmToken = args[0];
+                    registerDeviceToWorker();
+                }
+
+                // PUSH_RECEIVER:::NOTIFICATION_RECEIVED is the internal channel
+                if (channel.includes('NOTIFICATION_RECEIVED')) {
+                    const notification = args[0];
+                    
+                    // 1. Send our custom IPC message
+                    mainWindow.webContents.send('fcm-notification-received', notification);
+                    
+                    // 2. Process read-receipts in the Main process
+                    // Check if string payload and parse
+                    let data = notification.data || notification;
+                    if (typeof data === 'string') {
+                        try { data = JSON.parse(data); } catch(e) {}
+                    }
+                    
+                    if (data.type === 'read-receipt') {
+                        try {
+                            const stmt = receiptsDb.prepare('INSERT OR IGNORE INTO read_receipts (id, share_id, reader_id, timestamp) VALUES (?, ?, ?, ?)');
+                            stmt.run(data.receiptId || require('crypto').randomUUID(), data.shareId, data.readerId, new Date().toISOString());
+                            console.log('[Main] Read receipt saved to SQLite:', data.shareId);
+                        } catch (err) {
+                            console.error('[Main] Failed to save receipt:', err);
+                        }
+                    }
+                }
+            }
+        },
+        isDestroyed: () => !mainWindow || mainWindow.isDestroyed()
+    };
+
+    setupPushReceiver(proxyWebContents);
 
     // Register media keys (global shortcuts)
     if (typeof registerMediaKeys === 'function') {
@@ -5170,11 +5280,10 @@ ipcMain.handle('dialog:pick-file', async () => {
 ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderName, receiverIds }) => {
     try {
         const { getDriveClient, getSharedFolderId, getSharedManifest, saveSharedManifest } = require('./drive.cjs');
-        const { initializeApp, getApps }             = require('firebase/app');
-        const { getFirestore, collection, addDoc, serverTimestamp } = require('firebase/firestore');
         const axios   = require('axios');
         const fs      = require('fs');
         const pathMod = require('path');
+        const crypto  = require('crypto');
 
         // -- 1. Drive client + auth
         const drive    = await getDriveClient();
@@ -5230,44 +5339,37 @@ ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderNa
         const days      = Math.max(14, Math.min(90, keepDays || 30));
         const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
 
-        // -- 4. Write Firestore document
-        const firebaseConfig = {
-            apiKey:            "AIzaSyC582kOYM34Co4L9O7arPGDy5UlHqGFIEs",
-            authDomain:        "orbit-01081992.firebaseapp.com",
-            projectId:         "orbit-01081992",
-            storageBucket:     "orbit-01081992.firebasestorage.app",
-            messagingSenderId: "558658740990",
-            appId:             "1:558658740990:web:e4a46af328d83ac133fbaf"
-        };
-
-        const fbApp = getApps().length === 0
-            ? initializeApp(firebaseConfig, 'orbit-share')
-            : getApps().find(a => a.name === 'orbit-share') || initializeApp(firebaseConfig, 'orbit-share-' + Date.now());
-
-        const db = getFirestore(fbApp);
+        // Generate a random UUID for the share
+        const shareId = crypto.randomUUID();
 
         const fileNames  = uploadedFiles.map(f => f.fileName);
         const driveLinks = uploadedFiles.map(f => f.driveLink);
 
-        const docRef = await addDoc(collection(db, 'fileshares'), {
-            senderId,
-            senderName,
-            receivers:  receiverIds,
-            files:      uploadedFiles,
-            fileCount:  uploadedFiles.length,
-            fileNames,
-            driveLinks,
-            expiresAt,
-            timestamp:  serverTimestamp(),
-            seenBy:     []
-        });
+        // -- 4. Post to Cloudflare Worker
+        try {
+            await axios.post(`${ORBIT_WORKER_BASE_URL}/api/notify-share`, {
+                shareId,
+                senderId,
+                senderName,
+                receivers:  receiverIds,
+                files:      uploadedFiles,
+                fileCount:  uploadedFiles.length,
+                fileNames,
+                driveLinks,
+                expiresAt,
+                timestamp:  new Date().toISOString()
+            });
+            console.log('[share-file] Cloudflare worker notified successfully.');
+        } catch (err) {
+            console.error('[share-file] Cloudflare worker notification failed:', err.message);
+        }
 
         // -- 5. Update Shared_Files.json in Drive appDataFolder
         try {
             const sharedManifest = await getSharedManifest();
             const entries = sharedManifest.shares || [];
             entries.push({
-                shareId:     docRef.id,
+                shareId:     shareId,
                 files:       uploadedFiles,
                 expiresAt,
                 receiverIds,
@@ -5278,20 +5380,7 @@ ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderNa
             console.warn('[share-file] Could not update Shared_Files.json:', manifestErr.message);
         }
 
-        // -- 6. Call notify endpoint
-        await axios.post('https://orbit-file-sharing-function.vercel.app/api/notify', {
-            docId:      docRef.id,
-            senderId,
-            senderName,
-            receivers:  receiverIds,
-            fileNames,
-            fileCount:  uploadedFiles.length,
-            expiresAt
-        }).catch(err => {
-            console.warn('[share-file] Notify endpoint error:', err.message);
-        });
-
-        return { success: true, docId: docRef.id, uploadedFiles };
+        return { success: true, docId: shareId, uploadedFiles };
 
     } catch (err) {
         console.error('[share-file] Error:', err);
@@ -5672,6 +5761,19 @@ app.on('activate', () => {
         }
     });
 }
+
+// ============================================================================
+// READ RECEIPTS DB - IPC Handlers
+// ============================================================================
+ipcMain.handle('get-read-receipts', async (_, shareId) => {
+    try {
+        if (!receiptsDb) return { success: false, error: 'DB not initialized' };
+        const stmt = receiptsDb.prepare('SELECT * FROM read_receipts WHERE share_id = ?');
+        return { success: true, receipts: stmt.all(shareId) };
+    } catch (err) {
+        return { success: false, error: err.message };
+    }
+});
 
 // Close resource cache cleanly on quit
 app.on('will-quit', () => {
