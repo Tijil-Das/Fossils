@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { X, Pin, PinOff, Trash2, BellRing, Files, Clock, FileDown } from 'lucide-react';
+import { X, Pin, PinOff, Trash2, BellRing, Files, Clock, FileDown, CheckCheck } from 'lucide-react';
 
 export default function NotificationPanel({ isOpen, onClose }) {
     const [notifications, setNotifications] = useState([]);
+    const [readReceipts, setReadReceipts] = useState(new Set());
     const [isLoading, setIsLoading] = useState(false);
+    const [isNostrSyncing, setIsNostrSyncing] = useState(false);
 
     const fetchNotifications = async () => {
         if (!window.notifications) return;
@@ -20,10 +22,33 @@ export default function NotificationPanel({ isOpen, onClose }) {
         }
     };
 
+    const fetchReceipts = async () => {
+        try {
+            const res = await window.require('electron').ipcRenderer.invoke('get-read-receipts');
+            if (res && res.success) {
+                setReadReceipts(new Set(res.shareIds));
+            }
+        } catch (err) {
+            console.error('[NotificationPanel] receipt fetch error:', err);
+        }
+    };
+
     useEffect(() => {
         if (isOpen) {
             fetchNotifications();
+            fetchReceipts();
         }
+        
+        const onReceiptsUpdate = () => fetchReceipts();
+        const onSyncStatus = (e) => setIsNostrSyncing(e.detail);
+        
+        window.addEventListener('receipts-updated', onReceiptsUpdate);
+        window.addEventListener('nostr-sync-status', onSyncStatus);
+        
+        return () => {
+            window.removeEventListener('receipts-updated', onReceiptsUpdate);
+            window.removeEventListener('nostr-sync-status', onSyncStatus);
+        };
     }, [isOpen]);
 
     const handleClearAll = async () => {
@@ -127,6 +152,14 @@ export default function NotificationPanel({ isOpen, onClose }) {
 
                 {/* List */}
                 <div className="flex-1 overflow-y-auto custom-scrollbar p-2">
+                    {/* Nostr Sync Indicator */}
+                    {isNostrSyncing && (
+                        <div className="flex items-center justify-center gap-2 py-2 mb-2 bg-indigo-500/5 rounded-xl border border-indigo-500/10 animate-pulse">
+                            <div className="w-3 h-3 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                            <span className="text-xs font-medium text-indigo-400">Syncing read receipts...</span>
+                        </div>
+                    )}
+
                     {isLoading ? (
                         <div className="flex justify-center py-8">
                             <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
@@ -181,8 +214,11 @@ export default function NotificationPanel({ isOpen, onClose }) {
                                                 <FileDown size={14} className={isExpired ? 'text-red-400' : 'text-indigo-400'} />
                                             </div>
                                             <div className="flex flex-col min-w-0">
-                                                <h4 className="text-sm font-semibold text-gray-100 truncate">
+                                                <h4 className="text-sm font-semibold text-gray-100 truncate flex items-center gap-1.5">
                                                     {n.senderName || 'Someone'} shared with you
+                                                    {readReceipts.has(n.id) && (
+                                                        <CheckCheck size={14} className="text-blue-400" title="Read" />
+                                                    )}
                                                 </h4>
                                                 
                                                 {/* Files preview */}

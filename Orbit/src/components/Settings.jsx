@@ -1243,6 +1243,7 @@ const Settings = ({
                                             onClick={async () => {
                                                 setAuthProfile(null);
                                                 setAuthStatus('idle');
+                                                await window.orbit?.clearSession();
                                                 await supabase.auth.signOut();
                                                 setAuthSession(null);
                                             }}

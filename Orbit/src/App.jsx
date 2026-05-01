@@ -16,6 +16,7 @@ import { supabase } from './supabaseClient';
 import NotificationManager from './components/NotificationManager';
 import FileShareToast from './components/FileShareToast';
 import { useFileShareNotifications } from './hooks/useFileShareNotifications';
+import { useNostrSignals } from './hooks/useNostrSignals';
 import { AgentContext } from './lib/agent/AgentContext';
 import { initOrbitAPI } from './lib/agent/OrbitAPI';
 
@@ -211,6 +212,9 @@ function MainAppContent() {
 
   // Register FCM token + listen for incoming shares whenever profile is ready
   useFileShareNotifications(authProfile, handleIncomingShares);
+  
+  // Start global background listener for Nostr Read Receipts
+  useNostrSignals(authProfile);
 
   const [isConnectingDrive, setIsConnectingDrive] = useState(false);
 

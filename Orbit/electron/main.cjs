@@ -162,7 +162,7 @@ initFeedEngine();
 const { setup: setupPushReceiver } = require('electron-push-receiver');
 const Database = require('better-sqlite3');
 const axios = require('axios');
-const ORBIT_WORKER_BASE_URL = 'https://orbit-private-sharing-processor.mttd01081992.workers.dev';
+const ORBIT_WORKER_BASE_URL = 'https://slow-pig-48.orbitsoftwarelab.deno.net';
 
 let receiptsDb;
 let currentFcmToken = null;
@@ -177,12 +177,26 @@ async function registerDeviceToWorker() {
         globalStore.set('machineId', machineId);
     }
     
+    // Hardening: Optimized Local-First Registration
+    const lastReg = globalStore.get('lastDeviceRegistration') || 0;
+    const lastToken = globalStore.get('lastDeviceToken');
+    const now = Date.now();
+    
+    if (currentFcmToken === lastToken && (now - lastReg) < 24 * 60 * 60 * 1000) {
+        console.log('[Main] Device registration skipped (cached: < 24h & identical token).');
+        return;
+    }
+    
     try {
         await axios.post(`${ORBIT_WORKER_BASE_URL}/api/register-device`, {
             userId: currentUserId,
             fcmToken: currentFcmToken,
             deviceId: machineId
         });
+        
+        globalStore.set('lastDeviceRegistration', now);
+        globalStore.set('lastDeviceToken', currentFcmToken);
+        
         console.log('[Main] Device registered to Cloudflare Worker successfully.');
     } catch (err) {
         console.error('[Main] Failed to register device:', err.message);
@@ -193,12 +207,38 @@ async function registerDeviceToWorker() {
 ipcMain.on('set-current-user', (event, userId) => {
     if (currentUserId !== userId) {
         currentUserId = userId;
+        globalStore.set('currentUserId', userId); // For reference
+        initReceiptsDb(userId);
         registerDeviceToWorker();
     }
 });
 
-function initReceiptsDb() {
-    const dbPath = path.join(app.getPath('userData'), 'orbit_receipts.db');
+ipcMain.handle('clear-session', () => {
+    console.log('[Main] Clearing session data...');
+    currentUserId = null;
+    globalStore.delete('currentUserId');
+    if (receiptsDb) {
+        try { receiptsDb.close(); } catch (err) {}
+        receiptsDb = null;
+    }
+    return { success: true };
+});
+
+ipcMain.handle('get-device-id', () => {
+    let machineId = globalStore.get('machineId');
+    if (!machineId) {
+        machineId = require('crypto').randomUUID();
+        globalStore.set('machineId', machineId);
+    }
+    return machineId;
+});
+
+function initReceiptsDb(userId) {
+    if (!userId) return;
+    if (receiptsDb) {
+        try { receiptsDb.close(); } catch (err) {}
+    }
+    const dbPath = path.join(app.getPath('userData'), `orbit_receipts_${userId}.db`);
     // Using verbose: console.log as requested
     receiptsDb = new Database(dbPath, { verbose: console.log });
     receiptsDb.pragma('journal_mode = WAL');
@@ -211,6 +251,53 @@ function initReceiptsDb() {
         )
     `);
 }
+
+// IPC Handlers for Nostr Signaling and UI
+ipcMain.handle('save-read-receipt', async (event, payload) => {
+    if (!receiptsDb) return { success: false, error: 'DB not initialized' };
+    try {
+        const items = Array.isArray(payload) ? payload : [payload];
+        if (items.length === 0) return { success: true };
+
+        const stmt = receiptsDb.prepare(`
+            INSERT INTO read_receipts (id, share_id, reader_id, timestamp) 
+            SELECT ?, ?, ?, ? 
+            WHERE NOT EXISTS (
+                SELECT 1 FROM read_receipts WHERE share_id = ? AND reader_id = ?
+            )
+        `);
+        
+        const insertMany = receiptsDb.transaction((receipts) => {
+            let changes = 0;
+            for (const r of receipts) {
+                const info = stmt.run(require('crypto').randomUUID(), r.shareId, r.readerPk, new Date().toISOString(), r.shareId, r.readerPk);
+                changes += info.changes;
+            }
+            return changes;
+        });
+
+        const changes = insertMany(items);
+        
+        if (changes > 0) {
+            console.log(`[Main] Nostr Read receipts saved to SQLite: ${changes} new`);
+        }
+        return { success: true };
+    } catch (err) {
+        console.error('[Main] Failed to save Nostr receipt:', err);
+        return { success: false, error: err.message };
+    }
+});
+
+ipcMain.handle('get-read-receipts', async () => {
+    try {
+        if (!receiptsDb) return { success: true, shareIds: [] };
+        const rows = receiptsDb.prepare('SELECT share_id FROM read_receipts').all();
+        return { success: true, shareIds: rows.map(r => r.share_id) };
+    } catch (err) {
+        console.error('[Main] Failed to fetch receipts:', err);
+        return { success: false, shareIds: [] };
+    }
+});
 
 // ============================================
 // SUPABASE CLIENT (Main Process)
@@ -2067,8 +2154,6 @@ app.whenReady().then(async () => {
         });
     }
 
-    initReceiptsDb();
-
     // Intercept FCM packets in the Main Process using a proxy webContents
     const proxyWebContents = {
         send: (channel, ...args) => {
@@ -2096,6 +2181,10 @@ app.whenReady().then(async () => {
                     }
                     
                     if (data.type === 'read-receipt') {
+                        if (!receiptsDb) {
+                            console.log('[Main] Received Nostr receipt but receiptsDb is null (user not logged in). Dropping.');
+                            return;
+                        }
                         try {
                             const stmt = receiptsDb.prepare('INSERT OR IGNORE INTO read_receipts (id, share_id, reader_id, timestamp) VALUES (?, ?, ?, ?)');
                             stmt.run(data.receiptId || require('crypto').randomUUID(), data.shareId, data.readerId, new Date().toISOString());
@@ -5347,6 +5436,11 @@ ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderNa
 
         // -- 4. Post to Cloudflare Worker
         try {
+            let machineId = globalStore.get('machineId');
+            if (!machineId) {
+                machineId = crypto.randomUUID();
+                globalStore.set('machineId', machineId);
+            }
             await axios.post(`${ORBIT_WORKER_BASE_URL}/api/notify-share`, {
                 shareId,
                 senderId,
@@ -5357,6 +5451,7 @@ ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderNa
                 fileNames,
                 driveLinks,
                 expiresAt,
+                deviceId:   machineId,
                 timestamp:  new Date().toISOString()
             });
             console.log('[share-file] Cloudflare worker notified successfully.');

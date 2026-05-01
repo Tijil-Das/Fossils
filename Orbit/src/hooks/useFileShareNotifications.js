@@ -15,50 +15,53 @@ export function useFileShareNotifications(authProfile, onIncoming) {
     // Double-Toast Protection
     const shownShares = useRef(new Set());
 
+    // Inject a single share directly into the UI and local DB
+    const injectShare = useCallback(async (share) => {
+        if (shownShares.current.has(share.id)) return false;
+        
+        shownShares.current.add(share.id);
+        
+        // Show toasts immediately
+        onIncomingRef.current([share]);
+
+        // Insert into local notifications DB
+        if (window.notifications) {
+            const insertedRes = await window.notifications.insert({
+                id: share.id,
+                senderId: share.senderId,
+                senderName: share.senderName,
+                fileCount: share.fileCount,
+                fileNames: share.fileNames || (share.fileName ? [share.fileName] : []),
+                driveLinks: share.driveLinks || (share.driveLink ? [share.driveLink] : []),
+                expiresAt: share.expiresAt
+            });
+            if (insertedRes?.inserted) {
+                window.dispatchEvent(new Event('notifications-updated'));
+            }
+        }
+        return true;
+    }, []);
+
+    // Manual or Scheduled full sync
     const syncInbox = useCallback(async () => {
         if (!userId) return;
         try {
             console.log('[FileShare] Syncing for User:', userId);
-            const workerUrl = 'https://orbit-private-sharing-processor.mttd01081992.workers.dev/api/sync-inbox';
-            const response = await axios.get(`${workerUrl}?userId=${userId}`);
+            const deviceId = window.orbit ? await window.orbit.getDeviceId() : null;
+            const workerUrl = 'https://slow-pig-48.orbitsoftwarelab.deno.net/api/sync-inbox';
+            const url = deviceId ? `${workerUrl}?userId=${userId}&deviceId=${deviceId}` : `${workerUrl}?userId=${userId}`;
+            const response = await axios.get(url);
             
             const shares = response.data.shares || [];
-            const unseen = [];
+            let injectedCount = 0;
 
-            shares.forEach(share => {
-                // If we haven't shown it in this session, queue it
-                if (!shownShares.current.has(share.id)) {
-                    shownShares.current.add(share.id);
-                    unseen.push(share);
-                }
-            });
-
-            if (unseen.length === 0) {
-                if (shares.length > 0) {
-                    console.log('[FileShare] No new shares to display (Deduplicated)');
-                }
-                return;
+            for (const share of shares) {
+                const injected = await injectShare(share);
+                if (injected) injectedCount++;
             }
 
-            // Show toasts immediately
-            onIncomingRef.current(unseen);
-
-            // Insert into local notifications DB
-            if (window.notifications) {
-                for (const share of unseen) {
-                    const insertedRes = await window.notifications.insert({
-                        id: share.id,
-                        senderId: share.senderId,
-                        senderName: share.senderName,
-                        fileCount: share.fileCount,
-                        fileNames: share.fileNames || (share.fileName ? [share.fileName] : []),
-                        driveLinks: share.driveLinks || (share.driveLink ? [share.driveLink] : []),
-                        expiresAt: share.expiresAt
-                    });
-                    if (insertedRes?.inserted) {
-                        window.dispatchEvent(new Event('notifications-updated'));
-                    }
-                }
+            if (injectedCount === 0 && shares.length > 0) {
+                console.log('[FileShare] No new shares to display (Deduplicated)');
             }
 
         } catch (err) {
@@ -67,7 +70,7 @@ export function useFileShareNotifications(authProfile, onIncoming) {
                 alert(`Cloudflare Worker Error: ${err.response.data.error}`);
             }
         }
-    }, [userId]);
+    }, [userId, injectShare]);
 
     useEffect(() => {
         if (!userId) return;
@@ -78,23 +81,51 @@ export function useFileShareNotifications(authProfile, onIncoming) {
         ipcRenderer.send('set-current-user', userId);
         
         // Start push service (request token) using Orbit's Firebase Sender ID
-        ipcRenderer.send('PUSH_RECEIVER:::START_NOTIFICATION_SERVICE', '558658740990');
+        // Wrapped in window check to prevent electron-push-receiver crashes on double-mount
+        if (!window.__PUSH_SERVICE_STARTED) {
+            window.__PUSH_SERVICE_STARTED = true;
+            ipcRenderer.send('PUSH_RECEIVER:::START_NOTIFICATION_SERVICE', '558658740990');
+        }
 
-        // Hydration Safety: Sync on mount with a 5-second delay to ensure
-        // the auth profile and network are fully stable.
+        // Strategic Sync: Sync on mount with a 5-second delay, ONLY if >24 hours
         const hydrationTimer = setTimeout(() => {
-            syncInbox();
+            const lastSync = localStorage.getItem('orbit_last_sync');
+            const now = Date.now();
+            if (!lastSync || now - parseInt(lastSync, 10) > 86400000) {
+                syncInbox();
+                localStorage.setItem('orbit_last_sync', now.toString());
+            } else {
+                console.log('[FileShare] Strategic Sync: Skipped (Last sync was recent)');
+            }
         }, 5000);
-
-        // Re-run every time the window regains focus
-        window.addEventListener('focus', syncInbox);
         
         // Setup listener for FCM packets forwarded from Main process
-        const handleFCM = (_event, notification) => {
+        const handleFCM = async (_event, notification) => {
              const data = notification.data || notification;
              if (data.type === 'file-share') {
-                 // Trigger sync immediately upon receiving an FCM ping
-                 syncInbox();
+                 // Receiver-Side Injection: Parse fat payload immediately
+                 let parsedFileNames = [];
+                 let parsedDriveLinks = [];
+                 
+                 // FCM data limits values to strings, so parse JSON strings if provided
+                 try { parsedFileNames = JSON.parse(data.fileNames); } 
+                 catch(e) { parsedFileNames = data.fileNames ? [data.fileNames] : []; }
+                 
+                 try { parsedDriveLinks = JSON.parse(data.driveLinks); } 
+                 catch(e) { parsedDriveLinks = data.driveLinks ? [data.driveLinks] : []; }
+                 
+                 const shareData = {
+                     id: data.shareId || data.id,
+                     senderId: data.senderId,
+                     senderName: data.senderName,
+                     fileCount: parseInt(data.fileCount || 1, 10),
+                     fileNames: parsedFileNames,
+                     driveLinks: parsedDriveLinks,
+                     expiresAt: data.expiresAt
+                 };
+                 
+                 console.log('[FileShare] Fat-Payload Push received, injecting directly:', shareData.id);
+                 await injectShare(shareData);
              }
         };
         
@@ -102,8 +133,7 @@ export function useFileShareNotifications(authProfile, onIncoming) {
 
         return () => {
             clearTimeout(hydrationTimer);
-            window.removeEventListener('focus', syncInbox);
             ipcRenderer.removeListener('fcm-notification-received', handleFCM);
         };
-    }, [userId, syncInbox]);
+    }, [userId, syncInbox, injectShare]);
 }

@@ -202,6 +202,11 @@ window.orbitPuter = {
     removeAllListeners: (channel)  => ipcRenderer.removeAllListeners(channel),
 };
 
+window.orbit = {
+    getDeviceId: () => ipcRenderer.invoke('get-device-id'),
+    clearSession: () => ipcRenderer.invoke('clear-session')
+};
+
 window.addEventListener('DOMContentLoaded', () => {
     const replaceText = (selector, text) => {
         const element = document.getElementById(selector);

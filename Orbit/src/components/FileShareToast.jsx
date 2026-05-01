@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Download, X, FileDown, Clock, Files } from 'lucide-react';
+import { publishReadReceipt } from '../lib/nostr/nostrSignaling';
 
 const { shell } = window.require('electron');
 
@@ -17,6 +18,11 @@ export default function FileShareToast({ shares, userId, onDismiss }) {
     if (!shares || shares.length === 0) return null;
 
     const handleDownload = async (share) => {
+        // Broadcast the P2P read receipt over Nostr
+        publishReadReceipt(share.senderId, share.id, userId).catch(err => {
+            console.error('[FileShareToast] Failed to broadcast receipt:', err);
+        });
+
         // Open the first (or only) drive link
         const link = share.driveLinks?.[0] || share.driveLink;
         if (link) shell.openExternal(link);
