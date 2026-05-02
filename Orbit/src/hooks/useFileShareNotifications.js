@@ -1,10 +1,9 @@
 import { useEffect, useRef, useCallback } from 'react';
-import axios from 'axios';
 
 /**
  * useFileShareNotifications
  *
- * - Syncs inbox from Cloudflare Worker on mount (with 5s hydration delay) and window.focus
+ * - Handles incoming Nostr File Share P2P notifications
  * - Prevents double-toasts by tracking shown share_ids locally
  */
 export function useFileShareNotifications(authProfile, onIncoming) {
@@ -42,76 +41,46 @@ export function useFileShareNotifications(authProfile, onIncoming) {
         return true;
     }, []);
 
-    // Manual or Scheduled full sync
-    const syncInbox = useCallback(async () => {
-        if (!userId) return;
-        try {
-            console.log('[FileShare] Syncing for User:', userId);
-            const deviceId = window.orbit ? await window.orbit.getDeviceId() : null;
-            const workerUrl = 'https://slow-pig-48.orbitsoftwarelab.deno.net/api/sync-inbox';
-            const url = deviceId ? `${workerUrl}?userId=${userId}&deviceId=${deviceId}` : `${workerUrl}?userId=${userId}`;
-            const response = await axios.get(url);
-            
-            const shares = response.data.shares || [];
-            let injectedCount = 0;
-
-            for (const share of shares) {
-                const injected = await injectShare(share);
-                if (injected) injectedCount++;
-            }
-
-            if (injectedCount === 0 && shares.length > 0) {
-                console.log('[FileShare] No new shares to display (Deduplicated)');
-            }
-
-        } catch (err) {
-            console.error('[FileShare] Sync Error:', err.response?.data || err.message);
-            if (err.response?.status === 500 && err.response?.data?.error) {
-                alert(`Cloudflare Worker Error: ${err.response.data.error}`);
-            }
-        }
-    }, [userId, injectShare]);
+    const triggerHistoryPull = useCallback(() => {
+        // Debounce to prevent rapid focus events
+        const lastSync = localStorage.getItem('orbit_sync_cooldown') || 0;
+        const now = Date.now();
+        if (now - parseInt(lastSync, 10) < 60000) return;
+        localStorage.setItem('orbit_sync_cooldown', now.toString());
+        
+        window.dispatchEvent(new Event('nostr-reconnect'));
+    }, []);
 
     useEffect(() => {
         if (!userId) return;
 
         const ipcRenderer = window.require('electron').ipcRenderer;
         
-        // Let the Main process know our userId for device registration
+        // Let the Main process know our userId
         ipcRenderer.send('set-current-user', userId);
         
-        // Start push service (request token) using Orbit's Firebase Sender ID
-        // Wrapped in window check to prevent electron-push-receiver crashes on double-mount
-        if (!window.__PUSH_SERVICE_STARTED) {
-            window.__PUSH_SERVICE_STARTED = true;
-            ipcRenderer.send('PUSH_RECEIVER:::START_NOTIFICATION_SERVICE', '558658740990');
-        }
+        // Trigger Nostr History Pull on focus
+        window.addEventListener('focus', triggerHistoryPull);
 
-        // Strategic Sync: Sync on mount with a 5-second delay, ONLY if >24 hours
+        // Initial sync on mount is handled by useNostrSignals inherently,
+        // but we can ensure it's triggered just in case.
         const hydrationTimer = setTimeout(() => {
-            const lastSync = localStorage.getItem('orbit_last_sync');
-            const now = Date.now();
-            if (!lastSync || now - parseInt(lastSync, 10) > 86400000) {
-                syncInbox();
-                localStorage.setItem('orbit_last_sync', now.toString());
-            } else {
-                console.log('[FileShare] Strategic Sync: Skipped (Last sync was recent)');
-            }
-        }, 5000);
+            triggerHistoryPull();
+        }, 2000);
         
-        // Setup listener for FCM packets forwarded from Main process
-        const handleFCM = async (_event, notification) => {
-             const data = notification.data || notification;
+        // Handler for generic fat-payload notifications (from Nostr or FCM)
+        const handleNotificationPayload = async (data) => {
+             console.log('[FileShare Debug] processing payload:', data);
+             
              if (data.type === 'file-share') {
-                 // Receiver-Side Injection: Parse fat payload immediately
+                 console.log('[FileShare Debug] Valid file-share packet detected!');
                  let parsedFileNames = [];
                  let parsedDriveLinks = [];
                  
-                 // FCM data limits values to strings, so parse JSON strings if provided
-                 try { parsedFileNames = JSON.parse(data.fileNames); } 
+                 try { parsedFileNames = typeof data.fileNames === 'string' ? JSON.parse(data.fileNames) : data.fileNames; } 
                  catch(e) { parsedFileNames = data.fileNames ? [data.fileNames] : []; }
                  
-                 try { parsedDriveLinks = JSON.parse(data.driveLinks); } 
+                 try { parsedDriveLinks = typeof data.driveLinks === 'string' ? JSON.parse(data.driveLinks) : data.driveLinks; } 
                  catch(e) { parsedDriveLinks = data.driveLinks ? [data.driveLinks] : []; }
                  
                  const shareData = {
@@ -129,11 +98,14 @@ export function useFileShareNotifications(authProfile, onIncoming) {
              }
         };
         
-        ipcRenderer.on('fcm-notification-received', handleFCM);
+        // 1. Listen for P2P Nostr live events
+        const handleNostrEvent = (e) => handleNotificationPayload(e.detail);
+        window.addEventListener('nostr-file-share', handleNostrEvent);
 
         return () => {
             clearTimeout(hydrationTimer);
-            ipcRenderer.removeListener('fcm-notification-received', handleFCM);
+            window.removeEventListener('nostr-file-share', handleNostrEvent);
+            window.removeEventListener('focus', triggerHistoryPull);
         };
-    }, [userId, syncInbox, injectShare]);
+    }, [userId, triggerHistoryPull, injectShare]);
 }

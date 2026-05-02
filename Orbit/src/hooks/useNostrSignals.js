@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { listenForReceipts } from '../lib/nostr/nostrSignaling';
+import { listenForNotifications, publishFileShare, publishReadReceipt } from '../lib/nostr/nostrSignaling';
 
 export function useNostrSignals(authProfile) {
     const userId = authProfile?.id ?? null;
@@ -8,7 +8,6 @@ export function useNostrSignals(authProfile) {
         if (!userId) return;
 
         const ipcRenderer = window.require('electron').ipcRenderer;
-        let buffer = [];
         let isSyncing = true;
         let unsubscribe = () => {};
 
@@ -21,30 +20,28 @@ export function useNostrSignals(authProfile) {
             window.dispatchEvent(new CustomEvent('nostr-sync-status', { detail: true }));
             
             // Start listening to Nostr relays for read receipts targeted at our deterministic PK
-            unsubscribe = listenForReceipts(userId, async (shareId, senderPk) => {
-                // Buffer if syncing historical data, else write immediately
-                if (isSyncing) {
-                    buffer.push({ shareId, readerPk: senderPk });
-                } else {
-                    try {
-                        await ipcRenderer.invoke('save-read-receipt', { shareId, readerPk: senderPk });
-                        window.dispatchEvent(new Event('receipts-updated'));
-                    } catch (err) {
-                        console.error('[Nostr] Failed to save receipt to SQLite:', err);
+            unsubscribe = listenForNotifications(userId, async (data, senderPk) => {
+                if (data.type === 'file-share') {
+                    // Forward file-share directly to the notification hook via a CustomEvent
+                    window.dispatchEvent(new CustomEvent('nostr-file-share', { detail: data }));
+                    
+                    // Send NIP-04 ACK back to sender immediately (Kind 15 with e-tag)
+                    if (data.senderId && (data.id || data.shareId) && data.eventId) {
+                        await publishReadReceipt(data.senderId, data.id || data.shareId, data.eventId, userId);
                     }
+                    return;
                 }
-            }, async () => {
+
+                // Otherwise, handle read-receipts (Kind 15)
+                const shareId = data.shareId;
+                
+                // Dispatch directly to UI instead of saving to SQLite
+                window.dispatchEvent(new CustomEvent('nostr-read-receipt', { 
+                    detail: { shareId, readerPk: senderPk } 
+                }));
+            }, () => {
                 // eose: End of Stored Events
                 isSyncing = false;
-                if (buffer.length > 0) {
-                    try {
-                        await ipcRenderer.invoke('save-read-receipt', buffer);
-                        window.dispatchEvent(new Event('receipts-updated'));
-                    } catch (err) {
-                        console.error('[Nostr] Failed to save bulk receipts to SQLite:', err);
-                    }
-                    buffer = []; // clear
-                }
                 window.dispatchEvent(new CustomEvent('nostr-sync-status', { detail: false }));
             });
         };
@@ -52,18 +49,27 @@ export function useNostrSignals(authProfile) {
         // Initial connect
         connect();
 
-        // Connection Resilience: Reconnect when network comes back online
-        window.addEventListener('online', connect);
+        const handleReconnect = () => connect();
+        window.addEventListener('online', handleReconnect);
+        window.addEventListener('nostr-reconnect', handleReconnect);
 
         // Connection Resilience: Reconnect every hour just to be safe during long sleep sessions
-        const heartbeat = setInterval(() => {
-            connect();
-        }, 60 * 60 * 1000);
+        const heartbeat = setInterval(handleReconnect, 60 * 60 * 1000);
+
+        const handleSendShare = async (event, { receiverIds, sharePayload }) => {
+            console.log('[Nostr] P2P Sending file-share to receivers:', receiverIds);
+            for (const receiverId of receiverIds) {
+                await publishFileShare(receiverId, sharePayload, userId);
+            }
+        };
+        ipcRenderer.on('send-nostr-share', handleSendShare);
 
         return () => {
             unsubscribe();
-            window.removeEventListener('online', connect);
+            window.removeEventListener('online', handleReconnect);
+            window.removeEventListener('nostr-reconnect', handleReconnect);
             clearInterval(heartbeat);
+            ipcRenderer.removeListener('send-nostr-share', handleSendShare);
         };
     }, [userId]);
 }

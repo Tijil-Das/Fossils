@@ -22,6 +22,19 @@ export default function FileSharePanel({ authProfile, recipientIds, onClose }) {
   const [keepDays, setKeepDays] = useState(30);
   const [shareState, setShareState] = useState('idle'); // idle | sharing | done | error
   const [shareError, setShareError] = useState(null);
+  const [deviceCount, setDeviceCount] = useState(null);
+
+  // ── Pre-flight Discovery ───────────────────────────────────────────────────
+  React.useEffect(() => {
+    if (recipientIds.length === 1) {
+      window.require('electron').ipcRenderer.invoke('get-user-devices', recipientIds[0])
+        .then(res => {
+          if (res && res.success && res.devices) {
+             setDeviceCount(res.devices.length);
+          }
+        });
+    }
+  }, [recipientIds]);
 
   // ── Pick files ──────────────────────────────────────────────────────────────
   const pickFiles = useCallback(async () => {
@@ -102,6 +115,7 @@ export default function FileSharePanel({ authProfile, recipientIds, onClose }) {
           <h2 className="text-lg font-bold text-white tracking-tight">Share Files</h2>
           <p className="text-xs text-gray-500 mt-0.5">
             Sending to {recipientIds.length} {recipientIds.length === 1 ? 'person' : 'people'}
+            {recipientIds.length === 1 && deviceCount !== null && ` (${deviceCount} device${deviceCount !== 1 ? 's' : ''})`}
           </p>
         </div>
         <button

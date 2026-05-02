@@ -22,31 +22,27 @@ export default function NotificationPanel({ isOpen, onClose }) {
         }
     };
 
-    const fetchReceipts = async () => {
-        try {
-            const res = await window.require('electron').ipcRenderer.invoke('get-read-receipts');
-            if (res && res.success) {
-                setReadReceipts(new Set(res.shareIds));
-            }
-        } catch (err) {
-            console.error('[NotificationPanel] receipt fetch error:', err);
-        }
-    };
-
     useEffect(() => {
         if (isOpen) {
             fetchNotifications();
-            fetchReceipts();
         }
         
-        const onReceiptsUpdate = () => fetchReceipts();
+        const onReceiptReceived = (e) => {
+            const { shareId } = e.detail;
+            setReadReceipts(prev => {
+                const next = new Set(prev);
+                next.add(shareId);
+                return next;
+            });
+        };
+        
         const onSyncStatus = (e) => setIsNostrSyncing(e.detail);
         
-        window.addEventListener('receipts-updated', onReceiptsUpdate);
+        window.addEventListener('nostr-read-receipt', onReceiptReceived);
         window.addEventListener('nostr-sync-status', onSyncStatus);
         
         return () => {
-            window.removeEventListener('receipts-updated', onReceiptsUpdate);
+            window.removeEventListener('nostr-read-receipt', onReceiptReceived);
             window.removeEventListener('nostr-sync-status', onSyncStatus);
         };
     }, [isOpen]);

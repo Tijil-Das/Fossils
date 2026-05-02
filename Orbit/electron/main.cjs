@@ -157,145 +157,120 @@ const { initFeedEngine } = require('./feedEngine.cjs');
 initFeedEngine();
 
 // ============================================
-// FCM & RECEIPTS DB
+// TURSO DISCOVERY DB (User -> Devices)
 // ============================================
-const { setup: setupPushReceiver } = require('electron-push-receiver');
-const Database = require('better-sqlite3');
-const axios = require('axios');
-const ORBIT_WORKER_BASE_URL = 'https://slow-pig-48.orbitsoftwarelab.deno.net';
+const { createClient: createTursoClient } = require('@libsql/client');
+const { machineIdSync } = require('node-machine-id');
 
-let receiptsDb;
-let currentFcmToken = null;
+console.info('[Sovereign-Mode] Google purged. Orbit is now pure P2P Nostr Signaling.');
+
 let currentUserId = null;
 
-async function registerDeviceToWorker() {
-    if (!currentUserId || !currentFcmToken) return;
-    
+function getOrCreateMachineId() {
     let machineId = globalStore.get('machineId');
     if (!machineId) {
-        machineId = require('crypto').randomUUID();
+        try {
+            machineId = machineIdSync();
+        } catch (e) {
+            console.warn('[Main] Failed to generate hardware ID, falling back to UUID:', e);
+            machineId = require('crypto').randomUUID();
+        }
         globalStore.set('machineId', machineId);
     }
-    
-    // Hardening: Optimized Local-First Registration
-    const lastReg = globalStore.get('lastDeviceRegistration') || 0;
-    const lastToken = globalStore.get('lastDeviceToken');
-    const now = Date.now();
-    
-    if (currentFcmToken === lastToken && (now - lastReg) < 24 * 60 * 60 * 1000) {
-        console.log('[Main] Device registration skipped (cached: < 24h & identical token).');
-        return;
+    return machineId;
+}
+
+function getTursoDiscoveryClient() {
+    const liveEnv = getEnv();
+    const url = liveEnv.TURSO_DATABASE_URL;
+    const token = liveEnv.TURSO_AUTH_TOKEN;
+
+    if (!url || !token) {
+        console.warn('[Turso] Missing directory database credentials.');
+        return null;
     }
-    
-    try {
-        await axios.post(`${ORBIT_WORKER_BASE_URL}/api/register-device`, {
-            userId: currentUserId,
-            fcmToken: currentFcmToken,
-            deviceId: machineId
-        });
-        
-        globalStore.set('lastDeviceRegistration', now);
-        globalStore.set('lastDeviceToken', currentFcmToken);
-        
-        console.log('[Main] Device registered to Cloudflare Worker successfully.');
-    } catch (err) {
-        console.error('[Main] Failed to register device:', err.message);
-    }
+
+    return createTursoClient({ url, authToken: token });
 }
 
 // Allow renderer to set user ID and trigger registration if token is ready
-ipcMain.on('set-current-user', (event, userId) => {
+ipcMain.on('set-current-user', async (event, userId) => {
     if (currentUserId !== userId) {
         currentUserId = userId;
         globalStore.set('currentUserId', userId); // For reference
-        initReceiptsDb(userId);
-        registerDeviceToWorker();
+        
+        if (userId) {
+            // Upsert Device ID into Turso
+            let machineId = getOrCreateMachineId();
+            
+            const turso = getTursoDiscoveryClient();
+            if (turso) {
+                try {
+                    await turso.execute({
+                        sql: `INSERT INTO devices (device_id, user_id, fcm_token) VALUES (?, ?, ?) 
+                              ON CONFLICT(device_id) DO UPDATE SET user_id = EXCLUDED.user_id, fcm_token = EXCLUDED.fcm_token`,
+                        args: [machineId, userId, "p2p"]
+                    });
+                    console.log(`[Main] Device ${machineId} registered for user ${userId} in Turso.`);
+                } catch (err) {
+                    console.error('[Main] Failed to register device in Turso:', err.message);
+                } finally {
+                    try { await turso.close?.(); } catch (_) {}
+                }
+            }
+        }
     }
 });
 
-ipcMain.handle('clear-session', () => {
+ipcMain.handle('clear-session', async () => {
     console.log('[Main] Clearing session data...');
+    
+    // Cleanup Turso Discovery Record
+    if (currentUserId) {
+        const machineId = getOrCreateMachineId();
+        const turso = getTursoDiscoveryClient();
+        if (turso) {
+            try {
+                await turso.execute({
+                    sql: `DELETE FROM devices WHERE device_id = ?`,
+                    args: [machineId]
+                });
+                console.log(`[Main] Device ${machineId} removed from Turso directory.`);
+            } catch (err) {
+                console.error('[Main] Failed to remove device from Turso:', err.message);
+            } finally {
+                try { await turso.close?.(); } catch (_) {}
+            }
+        }
+    }
+    
     currentUserId = null;
     globalStore.delete('currentUserId');
-    if (receiptsDb) {
-        try { receiptsDb.close(); } catch (err) {}
-        receiptsDb = null;
-    }
     return { success: true };
 });
 
 ipcMain.handle('get-device-id', () => {
-    let machineId = globalStore.get('machineId');
-    if (!machineId) {
-        machineId = require('crypto').randomUUID();
-        globalStore.set('machineId', machineId);
-    }
-    return machineId;
+    return getOrCreateMachineId();
 });
 
-function initReceiptsDb(userId) {
-    if (!userId) return;
-    if (receiptsDb) {
-        try { receiptsDb.close(); } catch (err) {}
-    }
-    const dbPath = path.join(app.getPath('userData'), `orbit_receipts_${userId}.db`);
-    // Using verbose: console.log as requested
-    receiptsDb = new Database(dbPath, { verbose: console.log });
-    receiptsDb.pragma('journal_mode = WAL');
-    receiptsDb.exec(`
-        CREATE TABLE IF NOT EXISTS read_receipts (
-            id TEXT PRIMARY KEY,
-            share_id TEXT NOT NULL,
-            reader_id TEXT NOT NULL,
-            timestamp TEXT NOT NULL
-        )
-    `);
-}
-
-// IPC Handlers for Nostr Signaling and UI
-ipcMain.handle('save-read-receipt', async (event, payload) => {
-    if (!receiptsDb) return { success: false, error: 'DB not initialized' };
+ipcMain.handle('get-user-devices', async (event, userId) => {
+    if (!userId) return { success: false, devices: [] };
+    
+    const turso = getTursoDiscoveryClient();
+    if (!turso) return { success: false, devices: [] };
+    
     try {
-        const items = Array.isArray(payload) ? payload : [payload];
-        if (items.length === 0) return { success: true };
-
-        const stmt = receiptsDb.prepare(`
-            INSERT INTO read_receipts (id, share_id, reader_id, timestamp) 
-            SELECT ?, ?, ?, ? 
-            WHERE NOT EXISTS (
-                SELECT 1 FROM read_receipts WHERE share_id = ? AND reader_id = ?
-            )
-        `);
-        
-        const insertMany = receiptsDb.transaction((receipts) => {
-            let changes = 0;
-            for (const r of receipts) {
-                const info = stmt.run(require('crypto').randomUUID(), r.shareId, r.readerPk, new Date().toISOString(), r.shareId, r.readerPk);
-                changes += info.changes;
-            }
-            return changes;
+        const result = await turso.execute({
+            sql: `SELECT device_id FROM devices WHERE user_id = ?`,
+            args: [userId]
         });
-
-        const changes = insertMany(items);
-        
-        if (changes > 0) {
-            console.log(`[Main] Nostr Read receipts saved to SQLite: ${changes} new`);
-        }
-        return { success: true };
+        const devices = result.rows.map(r => r.device_id);
+        return { success: true, devices };
     } catch (err) {
-        console.error('[Main] Failed to save Nostr receipt:', err);
-        return { success: false, error: err.message };
-    }
-});
-
-ipcMain.handle('get-read-receipts', async () => {
-    try {
-        if (!receiptsDb) return { success: true, shareIds: [] };
-        const rows = receiptsDb.prepare('SELECT share_id FROM read_receipts').all();
-        return { success: true, shareIds: rows.map(r => r.share_id) };
-    } catch (err) {
-        console.error('[Main] Failed to fetch receipts:', err);
-        return { success: false, shareIds: [] };
+        console.error('[Main] Failed to fetch user devices from Turso:', err.message);
+        return { success: false, devices: [] };
+    } finally {
+        try { await turso.close?.(); } catch (_) {}
     }
 });
 
@@ -2154,52 +2129,10 @@ app.whenReady().then(async () => {
         });
     }
 
-    // Intercept FCM packets in the Main Process using a proxy webContents
-    const proxyWebContents = {
-        send: (channel, ...args) => {
-            if (mainWindow && !mainWindow.isDestroyed()) {
-                // Forward the raw event to renderer
-                mainWindow.webContents.send(channel, ...args);
-                
-                if (channel.includes('TOKEN_UPDATED') || channel.includes('NOTIFICATION_SERVICE_STARTED')) {
-                    currentFcmToken = args[0];
-                    registerDeviceToWorker();
-                }
+    // FCM Background Fallback: The Deno Backend may push to the OS tray.
+    // Ensure the renderer doesn't receive duplicate events via the old proxy,
+    // so we completely remove the proxy and let the renderer handle FCM natively via Firebase SDK.
 
-                // PUSH_RECEIVER:::NOTIFICATION_RECEIVED is the internal channel
-                if (channel.includes('NOTIFICATION_RECEIVED')) {
-                    const notification = args[0];
-                    
-                    // 1. Send our custom IPC message
-                    mainWindow.webContents.send('fcm-notification-received', notification);
-                    
-                    // 2. Process read-receipts in the Main process
-                    // Check if string payload and parse
-                    let data = notification.data || notification;
-                    if (typeof data === 'string') {
-                        try { data = JSON.parse(data); } catch(e) {}
-                    }
-                    
-                    if (data.type === 'read-receipt') {
-                        if (!receiptsDb) {
-                            console.log('[Main] Received Nostr receipt but receiptsDb is null (user not logged in). Dropping.');
-                            return;
-                        }
-                        try {
-                            const stmt = receiptsDb.prepare('INSERT OR IGNORE INTO read_receipts (id, share_id, reader_id, timestamp) VALUES (?, ?, ?, ?)');
-                            stmt.run(data.receiptId || require('crypto').randomUUID(), data.shareId, data.readerId, new Date().toISOString());
-                            console.log('[Main] Read receipt saved to SQLite:', data.shareId);
-                        } catch (err) {
-                            console.error('[Main] Failed to save receipt:', err);
-                        }
-                    }
-                }
-            }
-        },
-        isDestroyed: () => !mainWindow || mainWindow.isDestroyed()
-    };
-
-    setupPushReceiver(proxyWebContents);
 
     // Register media keys (global shortcuts)
     if (typeof registerMediaKeys === 'function') {
@@ -5231,7 +5164,7 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
 // ============================================
 // PUBLISHER FINDER : Turso DB IPC Handlers
 // ============================================
-const { createClient: createTursoClient } = require('@libsql/client');
+// (Duplicate createTursoClient require removed)
 function getTursoClient() {
     // Dynamically re-parse to bypass Electron 'env.cjs' cached module states
     let liveEnv = env || {};
@@ -5434,32 +5367,24 @@ ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderNa
         const fileNames  = uploadedFiles.map(f => f.fileName);
         const driveLinks = uploadedFiles.map(f => f.driveLink);
 
-        // -- 4. Post to Cloudflare Worker
-        try {
-            let machineId = globalStore.get('machineId');
-            if (!machineId) {
-                machineId = crypto.randomUUID();
-                globalStore.set('machineId', machineId);
-            }
-            await axios.post(`${ORBIT_WORKER_BASE_URL}/api/notify-share`, {
-                shareId,
+        // -- 4. Publish P2P Nostr Signaling
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            const sharePayload = {
+                id: shareId,
                 senderId,
                 senderName,
-                receivers:  receiverIds,
-                files:      uploadedFiles,
-                fileCount:  uploadedFiles.length,
+                fileCount: uploadedFiles.length,
                 fileNames,
                 driveLinks,
-                expiresAt,
-                deviceId:   machineId,
-                timestamp:  new Date().toISOString()
-            });
-            console.log('[share-file] Cloudflare worker notified successfully.');
-        } catch (err) {
-            console.error('[share-file] Cloudflare worker notification failed:', err.message);
+                expiresAt
+            };
+            mainWindow.webContents.send('send-nostr-share', { receiverIds, sharePayload });
         }
 
-        // -- 5. Update Shared_Files.json in Drive appDataFolder
+        // -- 5. [REMOVED] Deno Librarian Sync
+        // Orbit is now fully decentralized via P2P Nostr relays.
+
+        // -- 6. Update Shared_Files.json in Drive appDataFolder
         try {
             const sharedManifest = await getSharedManifest();
             const entries = sharedManifest.shares || [];
@@ -5860,15 +5785,7 @@ app.on('activate', () => {
 // ============================================================================
 // READ RECEIPTS DB - IPC Handlers
 // ============================================================================
-ipcMain.handle('get-read-receipts', async (_, shareId) => {
-    try {
-        if (!receiptsDb) return { success: false, error: 'DB not initialized' };
-        const stmt = receiptsDb.prepare('SELECT * FROM read_receipts WHERE share_id = ?');
-        return { success: true, receipts: stmt.all(shareId) };
-    } catch (err) {
-        return { success: false, error: err.message };
-    }
-});
+
 
 // Close resource cache cleanly on quit
 app.on('will-quit', () => {

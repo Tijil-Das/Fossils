@@ -3,7 +3,8 @@ import { SimplePool, getPublicKey, nip04, finalizeEvent } from 'nostr-tools';
 const RELAYS = [
     'wss://relay.damus.io',
     'wss://relay.snort.social',
-    'wss://nos.lol'
+    'wss://nos.lol',
+    'wss://relay.primal.net'
 ];
 
 const pool = new SimplePool();
@@ -36,10 +37,10 @@ export function getUserPublicKey(userId) {
 }
 
 /**
- * Publishes an encrypted NIP-04 read receipt directly to the sender
+ * Publishes an encrypted NIP-04 read receipt directly to the sender (Kind 15)
  */
-export async function publishReadReceipt(senderId, shareId, myUserId) {
-    if (!senderId || !shareId || !myUserId) return false;
+export async function publishReadReceipt(senderId, shareId, originalEventId, myUserId) {
+    if (!senderId || !shareId || !originalEventId || !myUserId) return false;
     try {
         const mySk = getDeterministicPrivateKey(myUserId);
         const senderPk = getUserPublicKey(senderId);
@@ -48,16 +49,19 @@ export async function publishReadReceipt(senderId, shareId, myUserId) {
         const encryptedContent = await nip04.encrypt(mySk, senderPk, payload);
 
         const event = {
-            kind: 4,
+            kind: 15,
             created_at: Math.floor(Date.now() / 1000),
-            tags: [['p', senderPk]],
+            tags: [
+                ['p', senderPk],
+                ['e', originalEventId]
+            ],
             content: encryptedContent,
         };
 
         const signedEvent = finalizeEvent(event, mySk);
 
         // Publish to all relays
-        await Promise.any(pool.publish(RELAYS, signedEvent));
+        await Promise.allSettled(pool.publish(RELAYS, signedEvent));
         console.log('[Nostr] Receipt published for share:', shareId);
         return true;
     } catch (err) {
@@ -67,52 +71,124 @@ export async function publishReadReceipt(senderId, shareId, myUserId) {
 }
 
 /**
- * Opens a persistent WebSocket listener for incoming receipts
+ * Publishes an encrypted NIP-04 file-share notification directly to the receiver
  */
-export function listenForReceipts(userId, onReceipt, onEose) {
+export async function publishFileShare(receiverId, sharePayload, myUserId) {
+    if (!receiverId || !sharePayload || !myUserId) return false;
+    try {
+        const mySk = getDeterministicPrivateKey(myUserId);
+        const receiverPk = getUserPublicKey(receiverId);
+
+        const payload = JSON.stringify({ type: 'file-share', ...sharePayload });
+        const encryptedContent = await nip04.encrypt(mySk, receiverPk, payload);
+
+        const event = {
+            kind: 4,
+            created_at: Math.floor(Date.now() / 1000),
+            tags: [['p', receiverPk]],
+            content: encryptedContent,
+        };
+
+        const signedEvent = finalizeEvent(event, mySk);
+
+        // Publish to all relays and wait for them all to settle (success or fail)
+        await Promise.allSettled(pool.publish(RELAYS, signedEvent));
+        console.log('[Nostr] File-share published to receiver:', receiverId);
+        return true;
+    } catch (err) {
+        console.error('[Nostr] File-share publish failed:', err);
+        return false;
+    }
+}
+
+/**
+ * Opens a persistent WebSocket listener for incoming notifications (receipts & shares)
+ */
+export function listenForNotifications(userId, onNotification, onEose) {
     if (!userId) return () => {};
 
     const mySk = getDeterministicPrivateKey(userId);
     const myPk = getPublicKey(mySk);
+    
+    let lastSync = localStorage.getItem('orbit_last_sync_timestamp');
+    let since = Math.floor(Date.now() / 1000) - 60; // fallback live
+    if (lastSync && !isNaN(Date.parse(lastSync))) {
+        since = Math.floor(new Date(lastSync).getTime() / 1000);
+    }
+    
+    console.log(`[Nostr] Listening for notifications on ${myPk} (since: ${since})`);
 
-    console.log('[Nostr] Listening for receipts on', myPk);
+    const sockets = [];
+    const subId = "orbit-sync-" + Date.now();
+    const seenEvents = new Set();
+    let eoseReceivedCount = 0;
 
-    // Historical Catch-up: Fetch events from the last 48 hours
-    const fortyEightHoursAgo = Math.floor(Date.now() / 1000) - (48 * 60 * 60);
+    const connectToRelay = (url) => {
+        const ws = new WebSocket(url);
+        
+        ws.onopen = () => {
+            console.log(`[Nostr] Connected to relay: ${url}`);
+            // Listen for Kind 4 (Shares) and Kind 15 (Read Receipts)
+            const req = ["REQ", subId, { kinds: [4, 15], '#p': [myPk], since: since }];
+            ws.send(JSON.stringify(req));
+        };
 
-    const sub = pool.subscribeMany(
-        RELAYS,
-        [
-            {
-                kinds: [4],
-                '#p': [myPk],
-                since: fortyEightHoursAgo
-            }
-        ],
-        {
-            onevent: async (event) => {
-                try {
+        ws.onmessage = async (e) => {
+            try {
+                const msg = JSON.parse(e.data);
+                if (msg[0] === 'EVENT' && msg[1] === subId) {
+                    const event = msg[2];
+                    
+                    // Deduplicate events arriving from multiple relays
+                    if (seenEvents.has(event.id)) return;
+                    seenEvents.add(event.id);
+                    
+                    console.log(`[Nostr] Raw event received from ${url}:`, event.id);
+                    
                     const senderPk = event.pubkey;
                     const decrypted = await nip04.decrypt(mySk, senderPk, event.content);
                     const data = JSON.parse(decrypted);
                     
                     if (data.type === 'read-receipt' && data.shareId) {
                         console.log('[Nostr] Valid read-receipt received for:', data.shareId);
-                        onReceipt(data.shareId, event.pubkey);
+                        if (onNotification) onNotification({ ...data, eventId: event.id }, event.pubkey);
+                    } else if (data.type === 'file-share') {
+                        console.log('[Nostr] Valid file-share received for:', data.id || data.shareId);
+                        if (onNotification) onNotification({ ...data, eventId: event.id }, event.pubkey);
                     }
-                } catch (err) {
-                    // Ignore decryption failures (not meant for us or bad format)
+                } else if (msg[0] === 'EOSE' && msg[1] === subId) {
+                    console.log(`[Nostr] EOSE received from ${url}. Caught up with history.`);
+                    eoseReceivedCount++;
+                    if (eoseReceivedCount === 1 && onEose) {
+                        // Update sync timestamp and trigger the EOSE callback once
+                        localStorage.setItem('orbit_last_sync_timestamp', new Date().toISOString());
+                        onEose();
+                    }
                 }
-            },
-            oneose() {
-                console.log('[Nostr] End of stored events (Historical catch-up complete)');
-                if (onEose) onEose();
-            },
-            onclose() {
-                console.log('[Nostr] Subscription closed');
+            } catch (err) {
+                // Ignore parse/decryption failures
             }
-        }
-    );
+        };
 
-    return () => sub.close();
+        ws.onerror = () => {
+            // Ignore native ws errors
+        };
+
+        ws.onclose = () => {
+            console.log(`[Nostr] Disconnected from ${url}. Reconnecting in 5s...`);
+            setTimeout(() => connectToRelay(url), 5000);
+        };
+
+        sockets.push(ws);
+        return ws;
+    };
+
+    RELAYS.forEach(connectToRelay);
+
+    return () => {
+        sockets.forEach(ws => {
+            ws.onclose = null; // Prevent auto-reconnect
+            ws.close();
+        });
+    };
 }
