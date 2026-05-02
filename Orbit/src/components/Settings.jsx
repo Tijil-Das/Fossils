@@ -146,6 +146,11 @@ const Settings = ({
     const [showUserFinder, setShowUserFinder] = useState(false);
     const [shareRecipients, setShareRecipients] = useState(null); // null = picker step, array = panel step
 
+    // Single-Device Login Enforcement State
+    const [pendingSession, setPendingSession] = useState(null);
+    const [showConflictModal, setShowConflictModal] = useState(false);
+    const [resolvingConflict, setResolvingConflict] = useState(false);
+
     // Orbit Profile Edit State
     const [isEditingOrbitName, setIsEditingOrbitName] = useState(false);
     const [editedOrbitName, setEditedOrbitName] = useState('');
@@ -255,6 +260,18 @@ const Settings = ({
                 }
                 
                 if (newSession) {
+                    const userId = newSession.user?.id;
+                    if (userId) {
+                        const conflictCheck = await window.electron.invoke('check-device-conflict', userId);
+                        if (conflictCheck.hasConflict) {
+                            console.log('[Settings] Device conflict detected. Holding session.');
+                            setPendingSession(newSession);
+                            setShowConflictModal(true);
+                            setAuthStatus('idle'); // Stop loading spinner
+                            return; // Do NOT setAuthSession yet
+                        }
+                    }
+                    // No conflict or no user id
                     setAuthSession(newSession);
                 }
                 // Removed explicit setAuthStatus('done') here. 
@@ -761,7 +778,69 @@ const Settings = ({
     };
 
     return (
-        <div className="p-6 max-w-5xl mx-auto mt-4">
+        <div className="p-6 max-w-5xl mx-auto mt-4 relative">
+            
+            {/* Conflict Modal Overlay */}
+            {showConflictModal && (
+                <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+                    <div className="bg-surface border border-zinc-800 rounded-2xl p-6 max-w-md w-full shadow-2xl">
+                        <div className="flex items-center gap-3 text-amber-500 mb-4">
+                            <AlertTriangle size={24} />
+                            <h2 className="text-xl font-bold text-white">Login Conflict Detected</h2>
+                        </div>
+                        <p className="text-zinc-300 mb-6">
+                            You are logged into this account on another device. Orbit only supports staying logged into one device at a time for security.
+                        </p>
+                        <div className="flex flex-col gap-3">
+                            <button
+                                onClick={async () => {
+                                    setResolvingConflict(true);
+                                    try {
+                                        // 1. Tell Nostr to force logout the old device
+                                        // publishForceLogout implementation will be added in nostrSignaling.js
+                                        if (pendingSession?.user?.email) {
+                                            const { publishForceLogout } = await import('../lib/nostr/nostrSignaling.js');
+                                            await publishForceLogout(pendingSession.user.id, pendingSession.user.email);
+                                        }
+
+                                        // 2. Resolve the Turso Conflict (Reclaim the device_id row)
+                                        await window.electron.invoke('resolve-device-conflict', pendingSession.user.id);
+                                        
+                                        // 3. Login here locally
+                                        setAuthSession(pendingSession);
+                                        setShowConflictModal(false);
+                                        setPendingSession(null);
+                                    } catch (err) {
+                                        console.error('Failed to resolve conflict:', err);
+                                        showStatus("Error resolving conflict.");
+                                    } finally {
+                                        setResolvingConflict(false);
+                                    }
+                                }}
+                                disabled={resolvingConflict}
+                                className="w-full flex items-center justify-center py-2.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 font-semibold transition-colors border border-amber-500/20 disabled:opacity-50"
+                            >
+                                {resolvingConflict ? <Loader2 size={18} className="animate-spin mr-2" /> : null}
+                                Logout from other device and Login
+                            </button>
+                            <button
+                                onClick={async () => {
+                                    // Clear local Supabase tokens without logging in
+                                    await supabase.auth.signOut();
+                                    setShowConflictModal(false);
+                                    setPendingSession(null);
+                                    setAuthStatus('idle');
+                                }}
+                                disabled={resolvingConflict}
+                                className="w-full py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium transition-colors"
+                            >
+                                Don't Login
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             <h1 className="text-3xl font-bold mb-8">Settings</h1>
 
             <div className="flex gap-6">

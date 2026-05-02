@@ -22,6 +22,7 @@ import {
     ThumbsUp, ThumbsDown, UserPlus, UserMinus
 } from 'lucide-react';
 import ResourcePDFViewer from './ResourcePDFViewer';
+import PublisherInfoPanel from './PublisherInfoPanel';
 
 const { ipcRenderer } = window.require('electron');
 
@@ -148,12 +149,17 @@ export default function ResourceViewer({
     onFollow,
     onUnfollow,
     displayStats = { views: 0, likes: 0, dislikes: 0 },
-    isFollowing = false
+    isFollowing = false,
+    userReactions = {},
+    publisherName = ''
 }) {
     const mimeType = resolveMimeType(resource);
     const cat      = getMimeCategory(mimeType);
 
     const dl = useDownload(resource, downloadRecord);
+    const [showPublisherPanel, setShowPublisherPanel] = useState(false);
+
+    const userReaction = userReactions[resource?.id] || null;
 
     // For PDFs: auto-trigger download when viewer opens (if not already downloaded)
     useEffect(() => {
@@ -339,13 +345,19 @@ export default function ResourceViewer({
 
     return (
         <div
-            className="fixed inset-0 z-[9999] flex flex-col"
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-8"
             style={{
-                background: 'rgba(0,0,0,0.88)',
-                backdropFilter: 'blur(28px)',
-                WebkitBackdropFilter: 'blur(28px)',
+                background: 'rgba(0,0,0,0.6)',
+                backdropFilter: 'blur(8px)',
+                WebkitBackdropFilter: 'blur(8px)',
             }}
+            onClick={onClose}
         >
+            <div 
+                className="flex flex-col bg-[#0c0c12] rounded-xl overflow-hidden shadow-2xl border border-white/10"
+                style={{ width: '100%', maxWidth: '1000px', height: '100%', maxHeight: '85vh' }}
+                onClick={e => e.stopPropagation()}
+            >
             {/* ── Top bar ── */}
             <div
                 className="flex items-center gap-3 px-5 py-2.5 border-b border-white/8 flex-shrink-0"
@@ -354,13 +366,22 @@ export default function ResourceViewer({
                 <MimeIcon mimeType={mimeType} size={18} />
 
                 <div className="flex-1 min-w-0">
-                    <p className="text-[13px] font-semibold text-white truncate leading-tight">
+                    <p className="text-[14px] font-semibold text-white truncate leading-tight">
                         {resource.title || 'Untitled Resource'}
                     </p>
-                    <div className="flex items-center gap-3 mt-1">
-                        <p className="text-[10px] text-zinc-500 leading-tight">{mimeType}</p>
+                    <div className="flex items-center gap-2 mt-1">
+                        {resource.publisher_id && (
+                            <button 
+                                onClick={() => setShowPublisherPanel(true)}
+                                className="text-[11px] font-medium text-indigo-400 hover:text-indigo-300 hover:underline truncate"
+                            >
+                                {publisherName || 'Unknown Publisher'}
+                            </button>
+                        )}
+                        {resource.publisher_id && <span className="text-[10px] text-zinc-600">·</span>}
+                        <p className="text-[11px] text-zinc-500 leading-tight">{mimeType}</p>
                         <span className="text-[10px] text-zinc-600">·</span>
-                        <p className="text-[10px] text-zinc-400">
+                        <p className="text-[11px] text-zinc-400">
                             {displayStats.views} views • {displayStats.likes} likes • {displayStats.dislikes} dislikes
                         </p>
                     </div>
@@ -372,17 +393,23 @@ export default function ResourceViewer({
                     <div className="flex items-center gap-1 mr-2 border-r border-white/10 pr-3">
                         <button
                             onClick={() => onLike(resource)}
-                            className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs text-zinc-400
-                                       hover:bg-indigo-500/20 hover:text-indigo-400 transition-all"
-                            title="Like (+8)"
+                            className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs transition-all ${
+                                userReaction === 'like' 
+                                ? 'bg-indigo-500/30 text-indigo-300 border border-indigo-500/50' 
+                                : 'text-zinc-400 hover:bg-indigo-500/20 hover:text-indigo-400 border border-transparent'
+                            }`}
+                            title="Like"
                         >
                             <ThumbsUp size={14} />
                         </button>
                         <button
                             onClick={() => onDislike(resource)}
-                            className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs text-zinc-400
-                                       hover:bg-red-500/20 hover:text-red-400 transition-all"
-                            title="Dislike (-12)"
+                            className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs transition-all ${
+                                userReaction === 'dislike' 
+                                ? 'bg-red-500/30 text-red-300 border border-red-500/50' 
+                                : 'text-zinc-400 hover:bg-red-500/20 hover:text-red-400 border border-transparent'
+                            }`}
+                            title="Dislike"
                         >
                             <ThumbsDown size={14} />
                         </button>
@@ -428,9 +455,19 @@ export default function ResourceViewer({
             </div>
 
             {/* ── Content ── */}
-            <div className="flex-1 overflow-hidden flex flex-col">
+            <div className="flex-1 overflow-hidden flex flex-col relative">
                 {renderContent()}
+                
+                {/* Publisher Info Panel Overlay */}
+                {showPublisherPanel && resource.publisher_id && (
+                    <PublisherInfoPanel 
+                        publisherId={resource.publisher_id} 
+                        publisherName={publisherName}
+                        onClose={() => setShowPublisherPanel(false)} 
+                    />
+                )}
             </div>
+        </div>
         </div>
     );
 }

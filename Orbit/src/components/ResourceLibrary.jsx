@@ -4,7 +4,7 @@ import { getTheme } from '../utils/store';
 import PublishButton from './PublishButton';
 import { getResolvedUserId } from '../utils/resourceLibrarySession';
 import { getOrbitStreamUrl } from '../utils/driveUtils';
-import { startTracking, stopTracking, recordView, recordDownload, recordLike, recordDislike } from '../utils/interestDelta';
+import { startTracking, stopTracking, recordView, recordDownload, recordLike, recordDislike, recordFollow, recordUnfollow, revertLike, revertDislike } from '../utils/interestDelta';
 import { startSyncScheduler, stopSyncScheduler, flushSync } from '../utils/interestSyncScheduler';
 import { reScoreWithQuery } from '../utils/feedScorer';
 import { Search } from 'lucide-react';
@@ -329,13 +329,18 @@ export default function ResourceLibrary() {
 
     const [optimisticStats, setOptimisticStats]     = useState({});
     const [optimisticFollows, setOptimisticFollows] = useState({});
+    const [userReactions, setUserReactions]         = useState({});
+    const userReactionsRef = useRef({});
 
     useEffect(() => {
         try {
             const stats = JSON.parse(localStorage.getItem('orbit_optimistic_stats')) || {};
             const follows = JSON.parse(localStorage.getItem('orbit_optimistic_follows')) || {};
+            const reactions = JSON.parse(localStorage.getItem('orbit_user_reactions')) || {};
             setOptimisticStats(stats);
             setOptimisticFollows(follows);
+            setUserReactions(reactions);
+            userReactionsRef.current = reactions;
         } catch(e) {}
     }, []);
 
@@ -523,29 +528,85 @@ export default function ResourceLibrary() {
 
     // ── Handlers ───────────────────────────────────────────────────────────────
     const handleLike = useCallback((resource) => {
-        recordLike(resource);
-        window.electron.invoke('log-resource-event', { userId: resolvedUidRef.current, resourceId: resource.id, eventType: 'like' }).catch(console.error);
+        const currentState = userReactionsRef.current[resource.id];
+        let likeInc = 0;
+        let dislikeInc = 0;
+        let nextReaction = null;
 
-        setOptimisticStats(prev => {
-            const next = { ...prev, [resource.id]: { ...prev[resource.id], likes: (prev[resource.id]?.likes || 0) + 1, timestamp: Date.now() } };
-            localStorage.setItem('orbit_optimistic_stats', JSON.stringify(next));
-            return next;
+        if (currentState === 'like') {
+            // Undo like
+            revertLike(resource);
+            likeInc = -1;
+        } else {
+            // Apply like
+            recordLike(resource);
+            nextReaction = 'like';
+            likeInc = 1;
+            if (currentState === 'dislike') {
+                // Revert dislike first
+                revertDislike(resource);
+                dislikeInc = -1;
+            }
+        }
+
+        const nextState = { ...userReactionsRef.current, [resource.id]: nextReaction };
+        userReactionsRef.current = nextState;
+        setUserReactions(nextState);
+        localStorage.setItem('orbit_user_reactions', JSON.stringify(nextState));
+
+        setOptimisticStats(oldStats => {
+            const nextStats = { ...oldStats, [resource.id]: { 
+                ...oldStats[resource.id], 
+                likes: (oldStats[resource.id]?.likes || 0) + likeInc,
+                dislikes: (oldStats[resource.id]?.dislikes || 0) + dislikeInc,
+                timestamp: Date.now() 
+            }};
+            localStorage.setItem('orbit_optimistic_stats', JSON.stringify(nextStats));
+            return nextStats;
         });
     }, []);
 
     const handleDislike = useCallback((resource) => {
-        recordDislike(resource);
-        window.electron.invoke('log-resource-event', { userId: resolvedUidRef.current, resourceId: resource.id, eventType: 'dislike' }).catch(console.error);
+        const currentState = userReactionsRef.current[resource.id];
+        let likeInc = 0;
+        let dislikeInc = 0;
+        let nextReaction = null;
 
-        setOptimisticStats(prev => {
-            const next = { ...prev, [resource.id]: { ...prev[resource.id], dislikes: (prev[resource.id]?.dislikes || 0) + 1, timestamp: Date.now() } };
-            localStorage.setItem('orbit_optimistic_stats', JSON.stringify(next));
-            return next;
+        if (currentState === 'dislike') {
+            // Undo dislike
+            revertDislike(resource);
+            dislikeInc = -1;
+        } else {
+            // Apply dislike
+            recordDislike(resource);
+            nextReaction = 'dislike';
+            dislikeInc = 1;
+            if (currentState === 'like') {
+                // Revert like first
+                revertLike(resource);
+                likeInc = -1;
+            }
+        }
+
+        const nextState = { ...userReactionsRef.current, [resource.id]: nextReaction };
+        userReactionsRef.current = nextState;
+        setUserReactions(nextState);
+        localStorage.setItem('orbit_user_reactions', JSON.stringify(nextState));
+
+        setOptimisticStats(oldStats => {
+            const nextStats = { ...oldStats, [resource.id]: { 
+                ...oldStats[resource.id], 
+                likes: (oldStats[resource.id]?.likes || 0) + likeInc,
+                dislikes: (oldStats[resource.id]?.dislikes || 0) + dislikeInc,
+                timestamp: Date.now() 
+            }};
+            localStorage.setItem('orbit_optimistic_stats', JSON.stringify(nextStats));
+            return nextStats;
         });
     }, []);
 
     const handleFollow = useCallback(async (publisherId) => {
-        window.electron.invoke('social:follow', { followerId: resolvedUidRef.current, followingId: publisherId }).catch(console.error);
+        recordFollow(publisherId);
         setOptimisticFollows(prev => {
             const next = { ...prev, [publisherId]: { isFollowing: true, timestamp: Date.now() } };
             localStorage.setItem('orbit_optimistic_follows', JSON.stringify(next));
@@ -554,7 +615,7 @@ export default function ResourceLibrary() {
     }, []);
 
     const handleUnfollow = useCallback(async (publisherId) => {
-        window.electron.invoke('social:unfollow', { followerId: resolvedUidRef.current, followingId: publisherId }).catch(console.error);
+        recordUnfollow(publisherId);
         setOptimisticFollows(prev => {
             const next = { ...prev, [publisherId]: { isFollowing: false, timestamp: Date.now() } };
             localStorage.setItem('orbit_optimistic_follows', JSON.stringify(next));
@@ -598,6 +659,8 @@ export default function ResourceLibrary() {
                         onUnfollow={handleUnfollow}
                         displayStats={displayStats}
                         isFollowing={isFol}
+                        userReactions={userReactions}
+                        publisherName={publisherPhotos[activeResource.publisher_id]?.name || ''}
                     />
                 );
             })()}

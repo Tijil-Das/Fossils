@@ -102,6 +102,41 @@ export async function publishFileShare(receiverId, sharePayload, myUserId) {
 }
 
 /**
+ * Publishes an encrypted NIP-04 force-logout signal to all devices owned by this user
+ */
+export async function publishForceLogout(userId, email) {
+    if (!userId || !email) return false;
+    try {
+        const mySk = getDeterministicPrivateKey(userId);
+        const myPk = getPublicKey(mySk);
+
+        const payload = JSON.stringify({ 
+            type: 'force-logout', 
+            email, 
+            timestamp: Date.now() 
+        });
+        
+        const encryptedContent = await nip04.encrypt(mySk, myPk, payload);
+
+        const event = {
+            kind: 15, // Using kind 15 for encrypted app-specific signals
+            created_at: Math.floor(Date.now() / 1000),
+            tags: [['p', myPk]], // Sending to ourselves
+            content: encryptedContent,
+        };
+
+        const signedEvent = finalizeEvent(event, mySk);
+
+        await Promise.allSettled(pool.publish(RELAYS, signedEvent));
+        console.log('[Nostr] Force-logout signal published for:', email);
+        return true;
+    } catch (err) {
+        console.error('[Nostr] Force-logout publish failed:', err);
+        return false;
+    }
+}
+
+/**
  * Opens a persistent WebSocket listener for incoming notifications (receipts & shares)
  */
 export function listenForNotifications(userId, onNotification, onEose) {
@@ -155,6 +190,14 @@ export function listenForNotifications(userId, onNotification, onEose) {
                     } else if (data.type === 'file-share') {
                         console.log('[Nostr] Valid file-share received for:', data.id || data.shareId);
                         if (onNotification) onNotification({ ...data, eventId: event.id }, event.pubkey);
+                    } else if (data.type === 'force-logout') {
+                        // Deduplicate processed force-logout events using localStorage
+                        const processedKey = `orbit_processed_logout_${event.id}`;
+                        if (!localStorage.getItem(processedKey)) {
+                            localStorage.setItem(processedKey, 'true');
+                            console.log('[Nostr] Valid force-logout signal received.');
+                            window.dispatchEvent(new CustomEvent('nostr-force-logout', { detail: data }));
+                        }
                     }
                 } else if (msg[0] === 'EOSE' && msg[1] === subId) {
                     console.log(`[Nostr] EOSE received from ${url}. Caught up with history.`);

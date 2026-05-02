@@ -256,11 +256,25 @@ function MainAppContent() {
       }
     });
 
+    // Global listener for remote Nostr force-logout
+    const onForceLogout = async (e) => {
+      const data = e.detail;
+      const currentEmail = authSession?.user?.email;
+      if (currentEmail && data.email === currentEmail) {
+        console.warn('[App] Received FORCE_LOGOUT signal for this account. Terminating session.');
+        alert('You have been logged out because this account signed in on another device.');
+        await supabase.auth.signOut();
+        // The onAuthStateChange will automatically handle local state cleanup
+      }
+    };
+    window.addEventListener('nostr-force-logout', onForceLogout);
+
     return () => {
       mounted = false;
       subscription.unsubscribe();
+      window.removeEventListener('nostr-force-logout', onForceLogout);
     };
-  }, []);
+  }, [authSession?.user?.email]);
 
   // 2. Profile fetcher and Realtime watcher
   useEffect(() => {

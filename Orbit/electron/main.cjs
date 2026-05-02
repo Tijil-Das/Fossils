@@ -160,21 +160,53 @@ initFeedEngine();
 // TURSO DISCOVERY DB (User -> Devices)
 // ============================================
 const { createClient: createTursoClient } = require('@libsql/client');
-const { machineIdSync } = require('node-machine-id');
+const { execSync } = require('child_process');
+const crypto = require('crypto');
+const os = require('os');
 
 console.info('[Sovereign-Mode] Google purged. Orbit is now pure P2P Nostr Signaling.');
 
 let currentUserId = null;
 
+function getHardwareId() {
+    let rawId = '';
+    try {
+        if (process.platform === 'win32') {
+            rawId = execSync('wmic baseboard get serialnumber', { encoding: 'utf8' }).split('\n')[1].trim();
+        } else if (process.platform === 'darwin') {
+            const out = execSync('ioreg -rd1 -c IOPlatformExpertDevice | grep IOPlatformUUID', { encoding: 'utf8' });
+            const match = out.match(/"IOPlatformUUID"\s*=\s*"([^"]+)"/);
+            if (match) rawId = match[1];
+        } else if (process.platform === 'linux') {
+            rawId = execSync('cat /sys/class/dmi/id/board_serial', { encoding: 'utf8' }).trim();
+        }
+    } catch (e) {
+        console.warn('[Main] Hardware ID native fetch failed, using fallback.');
+    }
+
+    if (!rawId || rawId.toLowerCase().includes('o.e.m') || rawId.toLowerCase() === 'default string') {
+        try {
+            // Fallback: CPU + MAC address combo
+            const cpus = os.cpus().map(c => c.model).join('');
+            let mac = '';
+            if (process.platform === 'win32') {
+                mac = execSync('getmac', { encoding: 'utf8' }).split('\n')[3].trim().split(' ')[0];
+            } else {
+                mac = execSync('ifconfig | grep -o -E "([[:xdigit:]]{1,2}:){5}[[:xdigit:]]{1,2}" | head -n 1', { encoding: 'utf8' }).trim();
+            }
+            rawId = cpus + mac;
+        } catch (e) {
+            rawId = os.hostname();
+        }
+    }
+
+    return crypto.createHash('sha256').update(rawId).digest('hex');
+}
+
 function getOrCreateMachineId() {
     let machineId = globalStore.get('machineId');
     if (!machineId) {
-        try {
-            machineId = machineIdSync();
-        } catch (e) {
-            console.warn('[Main] Failed to generate hardware ID, falling back to UUID:', e);
-            machineId = require('crypto').randomUUID();
-        }
+        machineId = getHardwareId();
         globalStore.set('machineId', machineId);
     }
     return machineId;
@@ -207,9 +239,8 @@ ipcMain.on('set-current-user', async (event, userId) => {
             if (turso) {
                 try {
                     await turso.execute({
-                        sql: `INSERT INTO devices (device_id, user_id, fcm_token) VALUES (?, ?, ?) 
-                              ON CONFLICT(device_id) DO UPDATE SET user_id = EXCLUDED.user_id, fcm_token = EXCLUDED.fcm_token`,
-                        args: [machineId, userId, "p2p"]
+                        sql: `INSERT OR REPLACE INTO devices (user_id, device_id) VALUES (?, ?)`,
+                        args: [userId, machineId]
                     });
                     console.log(`[Main] Device ${machineId} registered for user ${userId} in Turso.`);
                 } catch (err) {
@@ -269,6 +300,62 @@ ipcMain.handle('get-user-devices', async (event, userId) => {
     } catch (err) {
         console.error('[Main] Failed to fetch user devices from Turso:', err.message);
         return { success: false, devices: [] };
+    } finally {
+        try { await turso.close?.(); } catch (_) {}
+    }
+});
+
+ipcMain.handle('check-device-conflict', async (event, userId) => {
+    if (!userId) return { hasConflict: false };
+    
+    const turso = getTursoDiscoveryClient();
+    if (!turso) return { hasConflict: false }; // Fail open if no DB
+    
+    try {
+        const machineId = getOrCreateMachineId();
+        const result = await turso.execute({
+            sql: `SELECT device_id FROM devices WHERE user_id = ?`,
+            args: [userId]
+        });
+        
+        if (result.rows.length > 0) {
+            const registeredDevice = result.rows[0].device_id;
+            if (registeredDevice !== machineId) {
+                return { hasConflict: true, conflictingDeviceId: registeredDevice, currentDeviceId: machineId };
+            }
+        }
+        return { hasConflict: false };
+    } catch (err) {
+        console.error('[Main] Failed to check device conflict:', err.message);
+        return { hasConflict: false };
+    } finally {
+        try { await turso.close?.(); } catch (_) {}
+    }
+});
+
+ipcMain.handle('resolve-device-conflict', async (event, userId) => {
+    if (!userId) return { success: false };
+    
+    const turso = getTursoDiscoveryClient();
+    if (!turso) return { success: false };
+    
+    try {
+        const machineId = getOrCreateMachineId();
+        // Delete all old instances of this user on any device
+        await turso.execute({
+            sql: `DELETE FROM devices WHERE user_id = ?`,
+            args: [userId]
+        });
+        
+        await turso.execute({
+            sql: `INSERT OR REPLACE INTO devices (user_id, device_id) VALUES (?, ?)`,
+            args: [userId, machineId]
+        });
+        console.log(`[Main] Conflict resolved: Device ${machineId} registered for user ${userId}.`);
+        return { success: true };
+    } catch (err) {
+        console.error('[Main] Failed to resolve device conflict:', err.message);
+        return { success: false };
     } finally {
         try { await turso.close?.(); } catch (_) {}
     }

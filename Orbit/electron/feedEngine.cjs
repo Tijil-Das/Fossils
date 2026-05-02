@@ -508,32 +508,33 @@ function initFeedEngine() {
         }
     });
 
-    ipcMain.handle('social:follow', async (event, { followerId, followingId }) => {
+    ipcMain.handle('social:sync-batch', async (event, { followerId, actions = {} }) => {
         try {
             const tursoSF = getTursoSFClient();
             if (!tursoSF) return { success: false, error: 'Turso SF client not configured' };
-            await tursoSF.execute({
-                sql: `INSERT INTO follows (follower_id, following_id) VALUES (?, ?) ON CONFLICT DO NOTHING`,
-                args: [followerId, followingId]
-            });
-            return { success: true };
-        } catch (err) {
-            console.error('[FeedEngine] Error in social:follow:', err);
-            return { success: false, error: err.message };
-        }
-    });
 
-    ipcMain.handle('social:unfollow', async (event, { followerId, followingId }) => {
-        try {
-            const tursoSF = getTursoSFClient();
-            if (!tursoSF) return { success: false, error: 'Turso SF client not configured' };
-            await tursoSF.execute({
-                sql: `DELETE FROM follows WHERE follower_id = ? AND following_id = ?`,
-                args: [followerId, followingId]
-            });
+            const queries = [];
+            for (const [publisherId, action] of Object.entries(actions)) {
+                if (action === 'follow') {
+                    queries.push({
+                        sql: `INSERT INTO follows (follower_id, following_id) VALUES (?, ?) ON CONFLICT DO NOTHING`,
+                        args: [followerId, publisherId]
+                    });
+                } else if (action === 'unfollow') {
+                    queries.push({
+                        sql: `DELETE FROM follows WHERE follower_id = ? AND following_id = ?`,
+                        args: [followerId, publisherId]
+                    });
+                }
+            }
+
+            if (queries.length > 0) {
+                await tursoSF.batch(queries);
+            }
+            
             return { success: true };
         } catch (err) {
-            console.error('[FeedEngine] Error in social:unfollow:', err);
+            console.error('[FeedEngine] Error in social:sync-batch:', err);
             return { success: false, error: err.message };
         }
     });

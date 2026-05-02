@@ -1,6 +1,7 @@
 // src/utils/interestDelta.js
 
 const STORAGE_KEY = 'orbit_pending_interest_delta';
+const SOCIAL_STORAGE_KEY = 'orbit_pending_social_delta';
 
 const DEFAULT_DELTA = () => ({
   tag_weights: {},      // { [tag_id]: number }
@@ -23,6 +24,16 @@ try {
   console.warn('[InterestDelta] Failed to load saved delta:', e);
 }
 
+let _socialDelta = {}; // { [publisher_id]: 'follow' | 'unfollow' }
+try {
+  const savedSocial = localStorage.getItem(SOCIAL_STORAGE_KEY);
+  if (savedSocial) {
+    _socialDelta = JSON.parse(savedSocial);
+  }
+} catch (e) {
+  console.warn('[InterestDelta] Failed to load saved social delta:', e);
+}
+
 let _isTracking = false
 
 function _persist() {
@@ -33,11 +44,19 @@ function _persist() {
   }
 }
 
-function _incrementStat(resourceId, field) {
+function _persistSocial() {
+  try {
+    localStorage.setItem(SOCIAL_STORAGE_KEY, JSON.stringify(_socialDelta));
+  } catch (e) {
+    console.warn('[InterestDelta] Failed to save social delta:', e);
+  }
+}
+
+function _updateStat(resourceId, field, amount) {
   if (!_delta.resource_updates[resourceId]) {
     _delta.resource_updates[resourceId] = { views: 0, likes: 0, dislikes: 0 };
   }
-  _delta.resource_updates[resourceId][field]++;
+  _delta.resource_updates[resourceId][field] += amount;
 }
 
 export function startTracking() {
@@ -51,7 +70,7 @@ export function stopTracking() {
 export function recordView(resource) {
   if (!_isTracking) return
   _delta.views++
-  _incrementStat(resource.id, 'views')
+  _updateStat(resource.id, 'views', 1)
   _applyResourceSignals(resource, 0.5) // views are weak signals
 }
 
@@ -70,14 +89,38 @@ export function recordRating(resource, rating) {
 
 export function recordLike(resource) {
   if (!_isTracking) return
-  _incrementStat(resource.id, 'likes')
+  _updateStat(resource.id, 'likes', 1)
   _applyResourceSignals(resource, 8.0)
+}
+
+export function revertLike(resource) {
+  if (!_isTracking) return
+  _updateStat(resource.id, 'likes', -1)
+  _applyResourceSignals(resource, -8.0)
 }
 
 export function recordDislike(resource) {
   if (!_isTracking) return
-  _incrementStat(resource.id, 'dislikes')
+  _updateStat(resource.id, 'dislikes', 1)
   _applyResourceSignals(resource, -12.0)
+}
+
+export function revertDislike(resource) {
+  if (!_isTracking) return
+  _updateStat(resource.id, 'dislikes', -1)
+  _applyResourceSignals(resource, 12.0)
+}
+
+export function recordFollow(publisherId) {
+  if (!_isTracking || !publisherId) return;
+  _socialDelta[publisherId] = 'follow';
+  _persistSocial();
+}
+
+export function recordUnfollow(publisherId) {
+  if (!_isTracking || !publisherId) return;
+  _socialDelta[publisherId] = 'unfollow';
+  _persistSocial();
 }
 
 function _applyResourceSignals(resource, weight) {
@@ -134,4 +177,15 @@ export function consumeDelta() {
 
 export function peekDelta() {
   return _delta // for debugging only, don't mutate
+}
+
+export function hasSocialData() {
+  return Object.keys(_socialDelta).length > 0;
+}
+
+export function consumeSocialDelta() {
+  const snapshot = { ..._socialDelta };
+  _socialDelta = {};
+  _persistSocial();
+  return snapshot;
 }
