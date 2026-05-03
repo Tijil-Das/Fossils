@@ -4,6 +4,7 @@ import ProfilePictureCropper from './ProfilePictureCropper';
 import PublishButton from './PublishButton';
 import UserFinder from './UserFinder';
 import FileSharePanel from './FileSharePanel';
+import QRCode from 'qrcode';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
 import { supabase } from '../supabaseClient';import {
     getUserProfile, setUserProfile as saveUserProfile,
@@ -112,11 +113,53 @@ const Settings = ({
 }) => {
     const [activeTab, setActiveTab] = useState('account');
     const [aiMode, setAiMode] = useState('api'); // 'api' | 'local'
+    const [showPhoneConnect, setShowPhoneConnect] = useState(false);
+    const [phoneQrSvg, setPhoneQrSvg] = useState('');
     const { status: ollamaStatus, capability, installedModels, refresh: refreshOllama } = useOllamaSetup();
     
     // Puter BYOC Auth State
     const [puterStatus, setPuterStatus] = useState({ isSignedIn: false, username: null });
     const [puterSignInLoading, setPuterSignInLoading] = useState(false);
+
+    const [connectedPhones, setConnectedPhones] = useState([]);
+
+    const loadPhones = async () => {
+        if (!window.electron) return;
+        try {
+            const res = await window.electron.invoke('get-phones', { accountName: getCurrentAccount() });
+            if (res.success) setConnectedPhones(res.phones);
+        } catch (err) {
+            console.error('Failed to load phones', err);
+        }
+    };
+
+    useEffect(() => {
+        if (showSettings) {
+            loadPhones();
+        }
+    }, [showSettings]);
+
+    useEffect(() => {
+        if (!window.electron) return;
+        const remove1 = window.electron.on('phone-connected', (data) => {
+            setShowPhoneConnect(false);
+            if (window.showStatus) {
+                window.showStatus(`📱 ${data.phoneName || 'Phone'} connected!`);
+            } else {
+                alert(`📱 ${data.phoneName || 'Phone'} connected!`);
+            }
+            loadPhones();
+        });
+        const remove2 = window.electron.on('phone-server-timeout', () => {
+            setShowPhoneConnect(false);
+            if (window.showStatus) window.showStatus('Connection timed out. Try again.');
+            else alert('Connection timed out. Try again.');
+        });
+        return () => {
+            remove1();
+            remove2();
+        };
+    }, []);
 
     const [userProfile, setUserProfile] = useState(() => getUserProfile() || {
         name: 'Student',
@@ -2149,6 +2192,85 @@ const Settings = ({
                                     </div>
                                 </div>
                             </div>
+
+                            {/* Connect Phone Section */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6 relative">
+                                <div className="flex items-start gap-4">
+                                    <div className="flex-1">
+                                        <h2 className="text-xl font-semibold mb-3">Connect Phone</h2>
+                                        <p className="text-sm text-secondary mb-4">Scan a QR code to connect your phone to Orbit.</p>
+                                        <div className="flex gap-2">
+                                            <button 
+                                                onClick={async () => {
+                                                    const sessionUuid = crypto.randomUUID();
+                                                try {
+                                                    const url = await window.electron.invoke('start-phone-server', { 
+                                                        accountName: getCurrentAccount(), 
+                                                        sessionId: sessionUuid 
+                                                    });
+                                                    const svg = await QRCode.toString(url, { type: 'svg', width: 256, margin: 1 });
+                                                    setPhoneQrSvg(svg);
+                                                    setShowPhoneConnect(true);
+                                                } catch (err) {
+                                                    console.error(err);
+                                                    if (err.message && err.message.includes('Port 3727 is in use')) {
+                                                        if (window.showStatus) window.showStatus('Port 3727 is in use. Please free it and try again.');
+                                                        else alert('Port 3727 is in use. Please free it and try again.');
+                                                    }
+                                                }
+                                                }}
+                                                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors text-sm font-medium"
+                                            >
+                                                Connect Phone
+                                            </button>
+                                            <button 
+                                                onClick={async () => {
+                                                    try {
+                                                        const res = await window.electron.invoke('send-to-phone', { accountName: getCurrentAccount() });
+                                                        if (res.success) {
+                                                            if (window.showStatus) window.showStatus('Test notification sent!');
+                                                            else alert('Test notification sent!');
+                                                        } else {
+                                                            if (window.showStatus) window.showStatus('Error: ' + res.error);
+                                                            else alert('Error: ' + res.error);
+                                                        }
+                                                    } catch (err) {
+                                                        console.error(err);
+                                                    }
+                                                }}
+                                                className="px-4 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded-lg transition-colors text-sm font-medium"
+                                            >
+                                                Send to Phone
+                                            </button>
+                                        </div>
+                                        
+                                        {connectedPhones.length > 0 && (
+                                            <div className="mt-6 pt-6 border-t border-zinc-800">
+                                                <h3 className="text-sm font-semibold mb-3">Connected Phones</h3>
+                                                <div className="space-y-2">
+                                                    {connectedPhones.map((phone, idx) => (
+                                                        <div key={idx} className="flex items-center justify-between bg-zinc-900/50 p-3 rounded-lg border border-zinc-800/50">
+                                                            <div className="flex flex-col">
+                                                                <span className="text-sm font-medium">{phone.phoneName}</span>
+                                                                <span className="text-xs text-zinc-500">Connected {new Date(phone.connectedAt).toLocaleDateString()}</span>
+                                                            </div>
+                                                            <button 
+                                                                onClick={async () => {
+                                                                    await window.electron.invoke('remove-phone', { accountName: getCurrentAccount(), fcmToken: phone.fcmToken });
+                                                                    loadPhones();
+                                                                }}
+                                                                className="text-xs text-red-400 hover:text-red-300 px-3 py-1.5 rounded-md bg-red-400/10 hover:bg-red-400/20 transition-colors font-medium"
+                                                            >
+                                                                Disconnect
+                                                            </button>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     )}
 
@@ -2377,6 +2499,25 @@ const Settings = ({
                                         Share
                                     </button>
                                 </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Phone Connect Modal */}
+                    {showPhoneConnect && (
+                        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[110]" onClick={() => setShowPhoneConnect(false)}>
+                            <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-96 shadow-2xl flex flex-col items-center" onClick={e => e.stopPropagation()}>
+                                <h3 className="text-lg font-semibold text-white mb-2">Connect Phone</h3>
+                                <p className="text-zinc-400 text-sm mb-6 text-center">Scan with your phone to connect</p>
+                                
+                                <div className="bg-white p-2 rounded-xl mb-4">
+                                    <div dangerouslySetInnerHTML={{ __html: phoneQrSvg }} />
+                                </div>
+                                
+                                <p className="text-sm text-zinc-400 mb-6 text-center">Make sure your phone is on the same WiFi as this computer</p> 
+                                <button onClick={() => setShowPhoneConnect(false)} className="px-6 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded-lg w-full transition-colors font-medium">
+                                    Close
+                                </button>
                             </div>
                         </div>
                     )}

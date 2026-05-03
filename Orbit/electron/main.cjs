@@ -284,6 +284,375 @@ ipcMain.handle('get-device-id', () => {
     return getOrCreateMachineId();
 });
 
+let phoneServer = null;
+let phoneFileLock = Promise.resolve();
+ipcMain.handle('start-phone-server', (event, { accountName, sessionId }) => {
+    return new Promise((resolve, reject) => {
+        if (phoneServer) {
+            if (phoneServer.timeoutTimer) clearTimeout(phoneServer.timeoutTimer);
+            phoneServer.close();
+            phoneServer = null;
+        }
+
+        const os = require('os');
+        const fs = require('fs');
+        const path = require('path');
+        const http = require('http');
+
+        let localIp = '127.0.0.1';
+        const interfaces = os.networkInterfaces();
+        for (const name of Object.keys(interfaces)) {
+            for (const iface of interfaces[name]) {
+                if (iface.family === 'IPv4' && !iface.internal) {
+                    localIp = iface.address;
+                    break;
+                }
+            }
+            if (localIp !== '127.0.0.1') break;
+        }
+
+        phoneServer = http.createServer((req, res) => {
+            phoneServer.setTimeout(30000); // Drop abandoned sockets after 30s
+            
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+            res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+            if (req.method === 'OPTIONS') {
+                res.writeHead(200);
+                return res.end();
+            }
+
+            const urlObj = new URL(req.url, `http://${req.headers.host}`);
+            
+            if (req.method === 'GET' && urlObj.pathname === '/firebase-messaging-sw.js') {
+                res.writeHead(200, { 'Content-Type': 'application/javascript' });
+                return res.end(`
+importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js');
+importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js');
+
+firebase.initializeApp({
+  apiKey: "AIzaSyDvMmMGSqaJCRMNLRPDLakeCGh0lGFu3WU",
+  authDomain: "orbit-phone-connect.firebaseapp.com",
+  projectId: "orbit-phone-connect",
+  storageBucket: "orbit-phone-connect.firebasestorage.app",
+  messagingSenderId: "749300498059",
+  appId: "1:749300498059:web:4b8c2e26a00a19bc15bfb6"
+});
+
+const messaging = firebase.messaging();
+messaging.onBackgroundMessage(payload => {
+  self.registration.showNotification(payload.notification.title, {
+    body: payload.notification.body,
+    data: payload.data
+  });
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = event.notification.data?.url || 'https://orbit-software-site.pages.dev';
+  
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (let i = 0; i < windowClients.length; i++) {
+        const client = windowClients[i];
+        if (client.url.includes('orbit-software-site.pages.dev') && 'focus' in client) {
+          return client.focus();
+        }
+      }
+      if (clients.openWindow) {
+        return clients.openWindow(targetUrl);
+      }
+    })
+  );
+});
+`);
+            }
+
+            if (req.method === 'GET' && urlObj.pathname === '/connect') {
+                const reqSession = urlObj.searchParams.get('session');
+                if (reqSession !== sessionId) {
+                    res.writeHead(403);
+                    return res.end('Invalid session');
+                }
+                res.writeHead(200, { 'Content-Type': 'text/html' });
+                res.end(`
+                    <!DOCTYPE html>
+                    <html lang="en">
+                    <head>
+                        <meta charset="UTF-8">
+                        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                        <title>Connect Phone to Orbit</title>
+                        <style>
+                            body { background-color: #000; color: #fff; font-family: sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; flex-direction: column; text-align: center; }
+                            .spinner { width: 40px; height: 40px; border: 4px solid rgba(255,255,255,0.1); border-left-color: #3b82f6; border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px; }
+                            @keyframes spin { to { transform: rotate(360deg); } }
+                        </style>
+                    </head>
+                    <body>
+                        <div id="content">
+                            <div class="spinner"></div>
+                            <p>Connecting to Orbit...</p>
+                        </div>
+                        <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+                        <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js"></script>
+                        <script>
+                            const firebaseConfig = {
+                                apiKey: "AIzaSyDvMmMGSqaJCRMNLRPDLakeCGh0lGFu3WU",
+                                authDomain: "orbit-phone-connect.firebaseapp.com",
+                                projectId: "orbit-phone-connect",
+                                storageBucket: "orbit-phone-connect.firebasestorage.app",
+                                messagingSenderId: "749300498059",
+                                appId: "1:749300498059:web:4b8c2e26a00a19bc15bfb6"
+                            };
+                            firebase.initializeApp(firebaseConfig);
+                            const messaging = firebase.messaging();
+                            
+                            messaging.onMessage((payload) => {
+                                new Notification(payload.notification.title, {
+                                    body: payload.notification.body,
+                                    data: payload.data
+                                });
+                            });
+
+                            async function register() {
+                                try {
+                                    const permission = await Notification.requestPermission();
+                                    if (permission !== 'granted') {
+                                        document.getElementById('content').innerHTML = '<p>❌ Notification permission denied.</p>';
+                                        return;
+                                    }
+
+                                    const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+                                    
+                                    const fcmToken = await messaging.getToken({
+                                        vapidKey: "BP63iRQLIiYLWWG1eRq15k_ITk1excX8hwgCSJDHjr8SG2kCPdGh0Uvr4OydHHOB6NFnv7iVec0M2WcOh5u_3wE",
+                                        serviceWorkerRegistration: registration
+                                    });
+
+                                    let phoneName = navigator.userAgentData?.platform || navigator.platform || 'Unknown Phone';
+                                    if (navigator.userAgent.match(/Android/i)) phoneName = 'Android Device';
+                                    else if (navigator.userAgent.match(/iPhone|iPad|iPod/i)) phoneName = 'iOS Device';
+
+                                    const res = await fetch('/connect/register', {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ phoneName, fcmToken })
+                                    });
+
+                                    if (res.ok) {
+                                        document.getElementById('content').innerHTML = '<h2>✅ Phone connected!</h2><p>You can close this tab.</p>';
+                                    } else {
+                                        document.getElementById('content').innerHTML = '<p>❌ Failed to connect.</p>';
+                                    }
+                                } catch(e) {
+                                    console.error(e);
+                                    document.getElementById('content').innerHTML = '<p>❌ Error connecting.</p>';
+                                }
+                            }
+                            register();
+                        </script>
+                    </body>
+                    </html>
+                `);
+            } else if (req.method === 'POST' && urlObj.pathname === '/connect/register') {
+                let body = '';
+                req.on('data', chunk => {
+                    body += chunk.toString();
+                    if (body.length > 10240) { // 10KB limit
+                        res.writeHead(413, 'Payload Too Large');
+                        res.end();
+                        req.socket.destroy();
+                    }
+                });
+                req.on('end', () => {
+                    if (body.length > 10240) return;
+                    phoneFileLock = phoneFileLock.catch(() => {}).then(() => {
+                        try {
+                            const data = JSON.parse(body);
+                            const userDataPath = app.getPath('userData');
+                            const targetDir = path.join(userDataPath, 'Data', accountName);
+                            if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
+                            const filePath = path.join(targetDir, 'phone_connections.json');
+                            
+                            let connections = [];
+                            if (fs.existsSync(filePath)) {
+                                connections = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                            }
+                            
+                            connections.push({
+                                phoneName: data.phoneName,
+                                fcmToken: data.fcmToken,
+                                connectedAt: new Date().toISOString()
+                            });
+                            
+                            fs.writeFileSync(filePath, JSON.stringify(connections, null, 2));
+                            
+                            if (mainWindow && !mainWindow.isDestroyed()) {
+                                mainWindow.webContents.send('phone-connected', { phoneName: data.phoneName });
+                            }
+                            
+                            res.writeHead(200);
+                            res.end('OK');
+                            
+                            setTimeout(() => {
+                                if (phoneServer) {
+                                    if (phoneServer.timeoutTimer) clearTimeout(phoneServer.timeoutTimer);
+                                    phoneServer.close();
+                                    phoneServer = null;
+                                }
+                            }, 1000);
+                        } catch (e) {
+                            res.writeHead(500);
+                            res.end('Error');
+                        }
+                    });
+                });
+            } else {
+                res.writeHead(404);
+                res.end('Not found');
+            }
+        });
+
+        phoneServer.listen(3727, '0.0.0.0', () => {
+            const url = `http://${localIp}:3727/connect?session=${sessionId}`;
+            resolve(url);
+            
+            phoneServer.timeoutTimer = setTimeout(() => {
+                if (phoneServer) {
+                    phoneServer.close();
+                    phoneServer = null;
+                }
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('phone-server-timeout');
+                }
+            }, 3 * 60 * 1000);
+        });
+        
+        phoneServer.on('error', (err) => {
+            console.error('Phone server error:', err);
+            if (err.code === 'EADDRINUSE') {
+                reject(new Error('Port 3727 is in use'));
+            } else {
+                reject(err);
+            }
+        });
+    });
+});
+
+ipcMain.handle('get-phones', async (event, { accountName }) => {
+    return new Promise((resolve) => {
+        phoneFileLock = phoneFileLock.catch(() => {}).then(() => {
+            const fs = require('fs');
+            const path = require('path');
+            const userDataPath = app.getPath('userData');
+            const targetDir = path.join(userDataPath, 'Data', accountName);
+            const filePath = path.join(targetDir, 'phone_connections.json');
+            if (!fs.existsSync(filePath)) return resolve({ success: true, phones: [] });
+            try {
+                const connections = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                resolve({ success: true, phones: connections });
+            } catch (e) {
+                resolve({ success: false, error: e.message });
+            }
+        });
+    });
+});
+
+ipcMain.handle('remove-phone', async (event, { accountName, fcmToken }) => {
+    return new Promise((resolve) => {
+        phoneFileLock = phoneFileLock.catch(() => {}).then(() => {
+            const fs = require('fs');
+            const path = require('path');
+            const userDataPath = app.getPath('userData');
+            const targetDir = path.join(userDataPath, 'Data', accountName);
+            const filePath = path.join(targetDir, 'phone_connections.json');
+            if (!fs.existsSync(filePath)) return resolve({ success: true });
+            try {
+                let connections = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                connections = connections.filter(c => c.fcmToken !== fcmToken);
+                fs.writeFileSync(filePath, JSON.stringify(connections, null, 2));
+                resolve({ success: true });
+            } catch (e) {
+                resolve({ success: false, error: e.message });
+            }
+        });
+    });
+});
+
+ipcMain.handle('send-to-phone', async (event, { accountName }) => {
+    try {
+        const fs = require('fs');
+        const path = require('path');
+        const { GoogleAuth } = require('google-auth-library');
+        
+        const userDataPath = app.getPath('userData');
+        const targetDir = path.join(userDataPath, 'Data', accountName);
+        const filePath = path.join(targetDir, 'phone_connections.json');
+        
+        if (!fs.existsSync(filePath)) {
+            return { success: false, error: "No phones connected" };
+        }
+        
+        const connections = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        if (connections.length === 0) {
+            return { success: false, error: "No phones connected" };
+        }
+        
+        const fcmToken = connections[0].fcmToken;
+        
+        const auth = new GoogleAuth({
+            keyFile: path.join(userDataPath, 'firebase-admin.json'),
+            scopes: ['https://www.googleapis.com/auth/firebase.messaging'],
+        });
+        
+        const authPromise = auth.getAccessToken();
+        const authTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('Auth timeout')), 10000));
+        const accessToken = await Promise.race([authPromise, authTimeout]);
+        
+        const controller = new AbortController();
+        const fetchTimeout = setTimeout(() => controller.abort(), 10000);
+        
+        const response = await fetch('https://fcm.googleapis.com/v1/projects/orbit-phone-connect/messages:send', {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+                'Authorization': `Bearer ${accessToken}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                message: {
+                    token: fcmToken,
+                    notification: { title: "Orbit", body: "Tap to open" },
+                    data: { url: "https://orbit-software-site.pages.dev" }
+                }
+            })
+        });
+        
+        clearTimeout(fetchTimeout);
+        
+        if (!response.ok) {
+            const errText = await response.text();
+            if (errText.includes('UNREGISTERED')) {
+                phoneFileLock = phoneFileLock.catch(() => {}).then(() => {
+                    if (!fs.existsSync(filePath)) return;
+                    try {
+                        let c = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                        c = c.filter(x => x.fcmToken !== fcmToken);
+                        fs.writeFileSync(filePath, JSON.stringify(c, null, 2));
+                    } catch(e) {}
+                });
+            }
+            throw new Error(`FCM Error: ${response.status} ${errText}`);
+        }
+        
+        return { success: true };
+    } catch (error) {
+        console.error('Send to phone error:', error);
+        return { success: false, error: error.message };
+    }
+});
+
 ipcMain.handle('get-user-devices', async (event, userId) => {
     if (!userId) return { success: false, devices: [] };
     
