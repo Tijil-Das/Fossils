@@ -66,34 +66,15 @@
                 if (navigator.userAgent.match(/Android/i)) phoneName = 'Android Device';
                 else if (navigator.userAgent.match(/iPhone|iPad|iPod/i)) phoneName = 'iOS Device';
 
-                // Bypass Mixed Content blocking HTTPS -> HTTP fetch by using a top-level form navigation
-                const form = document.createElement('form');
-                form.method = 'POST';
-                form.action = callback;
+                // Bypass Chrome's "form submitted over insecure connection" POST warning by doing a clean top-level GET navigation
+                const targetUrl = new URL(callback);
+                targetUrl.searchParams.set('fcmToken', fcmToken);
+                targetUrl.searchParams.set('phoneName', phoneName);
+                targetUrl.searchParams.set('sessionId', sessionId);
                 
-                const fToken = document.createElement('input');
-                fToken.type = 'hidden';
-                fToken.name = 'fcmToken';
-                fToken.value = fcmToken;
+                window.location.href = targetUrl.href;
                 
-                const fName = document.createElement('input');
-                fName.type = 'hidden';
-                fName.name = 'phoneName';
-                fName.value = phoneName;
-
-                const fSession = document.createElement('input');
-                fSession.type = 'hidden';
-                fSession.name = 'sessionId';
-                fSession.value = sessionId;
-                
-                form.appendChild(fToken);
-                form.appendChild(fName);
-                form.appendChild(fSession);
-                document.body.appendChild(form);
-                form.submit();
-                
-                // Form submission will natively navigate the browser away from this page
-                document.getElementById('content').innerHTML = '<div class="spinner"></div><p>Redirecting to Orbit...</p>';
+                document.getElementById('content').innerHTML = '<div class="spinner"></div><p>Finalizing connection...</p>';
             } catch(e) {
                 console.error(e);
                 document.getElementById('content').innerHTML = `
