@@ -64,11 +64,11 @@
                 if (navigator.userAgent.match(/Android/i)) phoneName = 'Android Device';
                 else if (navigator.userAgent.match(/iPhone|iPad|iPod/i)) phoneName = 'iOS Device';
 
-                // POST back to local app via the Cloudflare Worker Relay to bypass HTTPS -> HTTP mixed content blocks
-                const res = await fetch(`/api/relay`, {
+                // POST back to local app to bypass HTTPS -> HTTP mixed content blocks via redirect/PNA headers
+                const res = await fetch(callback, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ sessionId, fcmToken, phoneName, callback })
+                    body: JSON.stringify({ phoneName, fcmToken })
                 });
 
                 if (res.ok) {
