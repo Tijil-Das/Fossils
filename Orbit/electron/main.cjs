@@ -4731,7 +4731,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             const driveFileId = uploadResponse.data.id;
             uploadedDriveFileId = driveFileId;
             console.log(`[Publish] Drive upload complete. File ID: ${driveFileId}`);
-            progress(STEPS.driveUpload, 'File uploaded to Google Drive âœ“', 'done');
+            progress(STEPS.driveUpload, 'File uploaded to Google Drive ✓', 'done');
 
             // -- Step: Grant public reader permission (idempotent) ----------------------------
             // Allows any Orbit consumer to stream raw bytes via alt=media.
