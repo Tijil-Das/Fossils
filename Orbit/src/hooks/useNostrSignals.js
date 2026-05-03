@@ -10,6 +10,7 @@ export function useNostrSignals(authProfile) {
         const ipcRenderer = window.require('electron').ipcRenderer;
         let isSyncing = true;
         let unsubscribe = () => {};
+        const processedEvents = new Set(); // Prevent duplicate alerts during EOSE pull
 
         const connect = () => {
             // Clean up old connection if any
@@ -21,6 +22,31 @@ export function useNostrSignals(authProfile) {
             
             // Start listening to Nostr relays for read receipts targeted at our deterministic PK
             unsubscribe = listenForNotifications(userId, async (data, senderPk) => {
+                // Redundancy Check
+                if (data.eventId && processedEvents.has(data.eventId)) return;
+                if (data.eventId) processedEvents.add(data.eventId);
+
+                if (data.type === 'publisher-notification') {
+                    // 1. System Level Notification via Electron/Web API
+                    if (Notification.permission === 'granted') {
+                        new Notification("Orbit Update", {
+                            body: data.message || "A publisher you follow uploaded something new."
+                        });
+                    } else if (Notification.permission !== 'denied') {
+                        Notification.requestPermission().then(perm => {
+                            if (perm === 'granted') {
+                                new Notification("Orbit Update", {
+                                    body: data.message || "A publisher you follow uploaded something new."
+                                });
+                            }
+                        });
+                    }
+
+                    // 2. Local UI Event for NotificationPanel
+                    window.dispatchEvent(new CustomEvent('nostr-publisher-notification', { detail: data }));
+                    return;
+                }
+
                 if (data.type === 'file-share') {
                     // Forward file-share directly to the notification hook via a CustomEvent
                     window.dispatchEvent(new CustomEvent('nostr-file-share', { detail: data }));

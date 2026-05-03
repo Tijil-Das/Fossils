@@ -214,11 +214,11 @@ function getOrCreateMachineId() {
 
 function getTursoDiscoveryClient() {
     const liveEnv = getEnv();
-    const url = liveEnv.TURSO_DATABASE_URL;
-    const token = liveEnv.TURSO_AUTH_TOKEN;
+    const url = liveEnv.TURSO_DEVICES_DB_URL;
+    const token = liveEnv.TURSO_DEVICES_DB_TOKEN;
 
     if (!url || !token) {
-        console.warn('[Turso] Missing directory database credentials.');
+        console.warn('[Turso] Missing devices database credentials.');
         return null;
     }
 
@@ -4821,6 +4821,71 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
 
             // â”€â”€ Step: Done â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             console.log(`[Publish] Resource published successfully. ID: ${uuid}`);
+
+            // ── Step: Publisher Notification (Nostr) ──────────────────────────────────
+            try {
+                // 1. Fetch publisher name from Supabase profiles
+                const { data: profile } = await supabaseAdmin
+                    .from('profiles')
+                    .select('full_name')
+                    .eq('id', publisherId)
+                    .single();
+                const publisherName = profile?.full_name || 'A user';
+
+                // 2. Check follower count in Turso SF
+                const sfUrl = env.TURSO_SF_URL;
+                const sfToken = env.TURSO_SF_DB_TOKEN;
+                if (sfUrl && sfToken) {
+                    const { createClient: createTursoClient } = require('@libsql/client');
+                    const tursoSF = createTursoClient({ url: sfUrl, authToken: sfToken });
+                    
+                    const countRes = await tursoSF.execute({
+                        sql: 'SELECT count FROM follower_count WHERE publisher_id = ?',
+                        args: [publisherId]
+                    });
+                    
+                    if (countRes.rows.length > 0 && countRes.rows[0].count > 0) {
+                        // 3. Fetch followers
+                        const followRes = await tursoSF.execute({
+                            sql: 'SELECT follower_id FROM follows WHERE following_id = ?',
+                            args: [publisherId]
+                        });
+                        const followerIds = followRes.rows.map(r => r.follower_id);
+                        
+                        if (followerIds.length > 0) {
+                            // 4. Fetch device IDs from orbit-devices
+                            const tursoDiscovery = getTursoDiscoveryClient();
+                            if (tursoDiscovery) {
+                                const placeholders = followerIds.map(() => '?').join(',');
+                                const deviceRes = await tursoDiscovery.execute({
+                                    sql: `SELECT device_id FROM devices WHERE user_id IN (${placeholders})`,
+                                    args: followerIds
+                                });
+                                const deviceIds = deviceRes.rows.map(r => r.device_id);
+                                
+                                // 5. Send Nostr Share IPC
+                                if (deviceIds.length > 0) {
+                                    console.log(`[Publish] Broadcasting Nostr notification to ${deviceIds.length} followers.`);
+                                    progress(STEPS.done, 'Notifying Followers about the Publish', 'active');
+                                    event.sender.send('send-nostr-share', {
+                                        receiverIds: deviceIds,
+                                        sharePayload: {
+                                            type: 'publisher-notification',
+                                            message: `${publisherName} Published a Resource`,
+                                            publisher_id: publisherId,
+                                            publisher_name: publisherName,
+                                            resource_title: title.trim(),
+                                            resource_id: uuid
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (notifErr) {
+                console.warn('[Publish] Failed to send publisher notifications:', notifErr.message);
+            }
 
             progress(STEPS.done, 'Resource published successfully!', 'done');
             return { success: true };
