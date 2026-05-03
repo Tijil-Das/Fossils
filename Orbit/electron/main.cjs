@@ -4832,7 +4832,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     .single();
                 const publisherName = profile?.full_name || 'A user';
 
-                // 2. Check follower count in Turso SF
+                // 2. Fetch followers in Turso SF
                 const sfUrl = env.TURSO_SF_URL;
                 const sfToken = env.TURSO_SF_DB_TOKEN;
                 if (sfUrl && sfToken) {
@@ -4840,12 +4840,11 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     const tursoSF = createTursoClient({ url: sfUrl, authToken: sfToken });
                     
                     const countRes = await tursoSF.execute({
-                        sql: 'SELECT count FROM follower_count WHERE publisher_id = ?',
+                        sql: 'SELECT count FROM follower_count WHERE following_id = ?',
                         args: [publisherId]
                     });
-                    
+
                     if (countRes.rows.length > 0 && countRes.rows[0].count > 0) {
-                        // 3. Fetch followers
                         const followRes = await tursoSF.execute({
                             sql: 'SELECT follower_id FROM follows WHERE following_id = ?',
                             args: [publisherId]
@@ -4853,7 +4852,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                         const followerIds = followRes.rows.map(r => r.follower_id);
                         
                         if (followerIds.length > 0) {
-                            // 4. Fetch device IDs from orbit-devices
+                            // 3. Fetch device IDs from orbit-devices
                             const tursoDiscovery = getTursoDiscoveryClient();
                             if (tursoDiscovery) {
                                 const placeholders = followerIds.map(() => '?').join(',');
@@ -4863,7 +4862,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                                 });
                                 const deviceIds = deviceRes.rows.map(r => r.device_id);
                                 
-                                // 5. Send Nostr Share IPC
+                                // 4. Send Nostr Share IPC
                                 if (deviceIds.length > 0) {
                                     console.log(`[Publish] Broadcasting Nostr notification to ${deviceIds.length} followers.`);
                                     progress(STEPS.done, 'Notifying Followers about the Publish', 'active');
