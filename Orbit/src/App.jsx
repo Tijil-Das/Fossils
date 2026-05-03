@@ -204,6 +204,11 @@ function MainAppContent() {
   const [forceLogoutReason, setForceLogoutReason] = useState(null);
   const realtimeChannelRef = useRef(null);
 
+  // --- Device Conflict State (managed globally to intercept any auth path) ---
+  const [pendingSession, setPendingSession] = useState(null);
+  const [showConflictModal, setShowConflictModal] = useState(false);
+  const [resolvingConflict, setResolvingConflict] = useState(false);
+
   // --- Incoming file-share banners ---
   const [incomingShares, setIncomingShares] = useState([]);
   const handleIncomingShares = useCallback((shares) => setIncomingShares(shares), []);
@@ -233,27 +238,53 @@ function MainAppContent() {
     };
   }, []);
 
+  // Helper: gate a fresh session through conflict-check before accepting it
+  const acceptSession = useCallback(async (session) => {
+    if (!session) return;
+    const userId = session.user?.id;
+    if (userId) {
+      try {
+        const conflictCheck = await window.electron.invoke('check-device-conflict', userId);
+        if (conflictCheck.hasConflict) {
+          console.warn('[App] Device conflict detected — holding session for user confirmation.');
+          setPendingSession(session);
+          setShowConflictModal(true);
+          setAuthStatus('idle');
+          return; // Do NOT setAuthSession — user must resolve first
+        }
+        // No conflict: register this device then accept
+        window.require('electron').ipcRenderer.send('set-current-user', userId);
+      } catch (err) {
+        console.error('[App] Device conflict check failed, proceeding anyway:', err);
+      }
+    }
+    setAuthSession(session);
+  }, []);
+
   // 1. Session state tracker
   useEffect(() => {
     let mounted = true;
-    
-    // Initial fetch to prevent UI delay
+
+    // Initial fetch — run through conflict gate
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (mounted && session) {
-        setAuthSession(session);
-      }
+      if (mounted && session) acceptSession(session);
     });
 
-    // Auth state watcher
+    // Auth state watcher — ALL login paths hit this (OAuth, magic link, token refresh)
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (mounted) {
-        if (session) {
-          setAuthSession(session);
+      if (!mounted) return;
+      if (session) {
+        // Only run the conflict gate on actual sign-in events, not token refreshes
+        if (event === 'SIGNED_IN') {
+          await acceptSession(session);
         } else {
-          setAuthSession(null);
-          setAuthProfile(null);
-          setAuthStatus('idle');
+          // Token refresh etc — just update silently, device is already registered
+          setAuthSession(session);
         }
+      } else {
+        setAuthSession(null);
+        setAuthProfile(null);
+        setAuthStatus('idle');
       }
     });
 
@@ -262,10 +293,11 @@ function MainAppContent() {
       const data = e.detail;
       const currentEmail = authSession?.user?.email;
       if (currentEmail && data.email === currentEmail) {
-        console.warn('[App] Received FORCE_LOGOUT signal for this account. Terminating session.');
+        console.warn('[App] Received FORCE_LOGOUT signal. Terminating session.');
         setForceLogoutReason('You have been logged out because this account signed in on another device.');
+        // Clean up ghost device from Turso before signing out
+        try { await window.electron.invoke('clear-session'); } catch (_) {}
         await supabase.auth.signOut();
-        // The onAuthStateChange will automatically handle local state cleanup
       }
     };
     window.addEventListener('nostr-force-logout', onForceLogout);
@@ -275,7 +307,7 @@ function MainAppContent() {
       subscription.unsubscribe();
       window.removeEventListener('nostr-force-logout', onForceLogout);
     };
-  }, [authSession?.user?.email]);
+  }, [authSession?.user?.email, acceptSession]);
 
   // 2. Profile fetcher and Realtime watcher
   useEffect(() => {
@@ -533,24 +565,79 @@ function MainAppContent() {
           <MiniPlayer onExpand={() => setShowFullPlayer(true)} />
         </Suspense>
 
-        {/* React-level App Message for Force Logout */}
+        {/* React-level: Force Logout Overlay (shown on the OLD device) */}
         {forceLogoutReason && (
-            <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-200">
+            <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-6">
                 <div className="bg-[#18181b] border border-zinc-800 rounded-2xl p-8 max-w-md w-full text-center shadow-2xl">
                     <div className="w-16 h-16 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center mx-auto mb-6">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
                     </div>
                     <h2 className="text-2xl font-bold text-white mb-3">Session Terminated</h2>
                     <p className="text-zinc-400 mb-8">{forceLogoutReason}</p>
-                    <button 
-                        onClick={() => {
-                            setForceLogoutReason(null);
-                            setCurrentView('settings'); // Send them to settings to login again
-                        }}
+                    <button
+                        onClick={() => { setForceLogoutReason(null); setCurrentView('settings'); }}
                         className="w-full bg-white text-black font-semibold py-3 rounded-xl hover:bg-zinc-200 transition-colors"
                     >
                         Log In Again
                     </button>
+                </div>
+            </div>
+        )}
+
+        {/* React-level: Device Conflict Modal (shown on the NEW device trying to log in) */}
+        {showConflictModal && (
+            <div className="fixed inset-0 z-[9999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+                <div className="bg-[#18181b] border border-zinc-800 rounded-2xl p-6 max-w-md w-full shadow-2xl">
+                    <div className="flex items-center gap-3 text-amber-500 mb-4">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                        <h2 className="text-xl font-bold text-white">Login Conflict Detected</h2>
+                    </div>
+                    <p className="text-zinc-300 mb-6">
+                        You are already logged into this account on another device. Orbit only supports one active device at a time for security.
+                    </p>
+                    <div className="flex flex-col gap-3">
+                        <button
+                            onClick={async () => {
+                                setResolvingConflict(true);
+                                try {
+                                    // 1. Broadcast Nostr force-logout to kick old device
+                                    if (pendingSession?.user?.email) {
+                                        const { publishForceLogout } = await import('./lib/nostr/nostrSignaling.js');
+                                        await publishForceLogout(pendingSession.user.id, pendingSession.user.email);
+                                    }
+                                    // 2. Overwrite Turso with this device
+                                    await window.electron.invoke('resolve-device-conflict', pendingSession.user.id);
+                                    // 3. Accept the session locally
+                                    setAuthSession(pendingSession);
+                                    setShowConflictModal(false);
+                                    setPendingSession(null);
+                                } catch (err) {
+                                    console.error('[App] Failed to resolve conflict:', err);
+                                } finally {
+                                    setResolvingConflict(false);
+                                }
+                            }}
+                            disabled={resolvingConflict}
+                            className="w-full flex items-center justify-center py-2.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 font-semibold transition-colors border border-amber-500/20 disabled:opacity-50"
+                        >
+                            {resolvingConflict ? (
+                                <svg className="animate-spin mr-2" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                            ) : null}
+                            Logout from other device and Login
+                        </button>
+                        <button
+                            onClick={async () => {
+                                await supabase.auth.signOut();
+                                setShowConflictModal(false);
+                                setPendingSession(null);
+                                setAuthStatus('idle');
+                            }}
+                            disabled={resolvingConflict}
+                            className="w-full py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium transition-colors"
+                        >
+                            Don't Login
+                        </button>
+                    </div>
                 </div>
             </div>
         )}
