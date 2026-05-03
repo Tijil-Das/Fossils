@@ -59,8 +59,8 @@
                         return;
                     }
 
-                    const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js').catch(
-                        () => navigator.serviceWorker.register('/public/firebase-messaging-sw.js')
+                    const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js?v=2').catch(
+                        () => navigator.serviceWorker.register('/public/firebase-messaging-sw.js?v=2')
                     );
                     
                     await navigator.serviceWorker.ready; // Explicitly wait for SW to activate on mobile
