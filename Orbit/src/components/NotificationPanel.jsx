@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { X, Pin, PinOff, Trash2, BellRing, Files, Clock, FileDown, CheckCheck } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { X, Pin, PinOff, Trash2, BellRing, Files, Clock, FileDown, CheckCheck, BookOpen } from 'lucide-react';
 
 export default function NotificationPanel({ isOpen, onClose }) {
     const [notifications, setNotifications] = useState([]);
+    const [publisherNotifications, setPublisherNotifications] = useState([]);
     const [readReceipts, setReadReceipts] = useState(new Set());
     const [isLoading, setIsLoading] = useState(false);
     const [isNostrSyncing, setIsNostrSyncing] = useState(false);
@@ -22,6 +23,10 @@ export default function NotificationPanel({ isOpen, onClose }) {
         }
     };
 
+    const dismissPublisherNotif = useCallback((id) => {
+        setPublisherNotifications(prev => prev.filter(n => n._id !== id));
+    }, []);
+
     useEffect(() => {
         if (isOpen) {
             fetchNotifications();
@@ -37,13 +42,24 @@ export default function NotificationPanel({ isOpen, onClose }) {
         };
         
         const onSyncStatus = (e) => setIsNostrSyncing(e.detail);
+
+        const onPublisherNotif = (e) => {
+            const data = e.detail;
+            setPublisherNotifications(prev => {
+                // Deduplicate by resource_id
+                if (prev.some(n => n.resource_id === data.resource_id)) return prev;
+                return [{ ...data, _id: crypto.randomUUID(), _at: Date.now() }, ...prev];
+            });
+        };
         
         window.addEventListener('nostr-read-receipt', onReceiptReceived);
         window.addEventListener('nostr-sync-status', onSyncStatus);
+        window.addEventListener('nostr-publisher-notification', onPublisherNotif);
         
         return () => {
             window.removeEventListener('nostr-read-receipt', onReceiptReceived);
             window.removeEventListener('nostr-sync-status', onSyncStatus);
+            window.removeEventListener('nostr-publisher-notification', onPublisherNotif);
         };
     }, [isOpen]);
 
@@ -160,13 +176,43 @@ export default function NotificationPanel({ isOpen, onClose }) {
                         <div className="flex justify-center py-8">
                             <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
                         </div>
-                    ) : notifications.length === 0 ? (
+                    ) : (notifications.length === 0 && publisherNotifications.length === 0) ? (
                         <div className="flex flex-col items-center justify-center py-12 text-gray-500">
                             <BellRing size={32} className="opacity-20 mb-3" />
                             <p className="text-sm font-medium">No new notifications</p>
                         </div>
                     ) : (
                         <div className="flex flex-col gap-1.5">
+                            {/* Publisher notifications — arrive via Nostr */}
+                            {publisherNotifications.map(n => (
+                                <div
+                                    key={n._id}
+                                    className="group relative flex flex-col p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 transition-all"
+                                >
+                                    <button
+                                        onClick={() => dismissPublisherNotif(n._id)}
+                                        className="absolute top-2 right-2 p-1.5 text-gray-400 hover:text-red-400 rounded-md hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100"
+                                        title="Dismiss"
+                                    >
+                                        <X size={14} />
+                                    </button>
+                                    <div className="flex items-start gap-3 pr-8">
+                                        <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 bg-emerald-500/20">
+                                            <BookOpen size={14} className="text-emerald-400" />
+                                        </div>
+                                        <div className="flex flex-col min-w-0">
+                                            <h4 className="text-sm font-semibold text-gray-100 truncate">
+                                                {n.publisher_name || 'A publisher'} Published a Resource
+                                            </h4>
+                                            {n.resource_title && (
+                                                <p className="text-xs text-gray-400 mt-0.5 truncate">{n.resource_title}</p>
+                                            )}
+                                            <p className="text-[11px] text-emerald-500/80 font-medium mt-1">New in Resource Library</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+
                             {notifications.map(n => {
                                 const fileNames = n.fileNames || [];
                                 const isExpired = n.expiresAt && new Date(n.expiresAt) < new Date();
