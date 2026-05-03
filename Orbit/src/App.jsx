@@ -209,6 +209,11 @@ function MainAppContent() {
   const [showConflictModal, setShowConflictModal] = useState(false);
   const [resolvingConflict, setResolvingConflict] = useState(false);
 
+  // Refs — never cause re-renders, safe to read in callbacks/effects
+  const currentEmailRef = useRef(null);         // live email for force-logout check
+  const conflictResolvingRef = useRef(false);   // true while user is resolving a conflict
+  const sessionCheckInFlightRef = useRef(false); // deduplicate concurrent acceptSession calls
+
   // --- Incoming file-share banners ---
   const [incomingShares, setIncomingShares] = useState([]);
   const handleIncomingShares = useCallback((shares) => setIncomingShares(shares), []);
@@ -238,78 +243,78 @@ function MainAppContent() {
     };
   }, []);
 
-  // Helper: gate a fresh session through conflict-check before accepting it
+  // Helper: gate a fresh session through the conflict check before accepting it.
+  // Uses refs to prevent duplicate concurrent calls and to skip checks mid-resolution.
   const acceptSession = useCallback(async (session) => {
     if (!session) return;
-    
-    // Prevent double-checking if getSession() and onAuthStateChange both fire at startup
-    if (window.orbitConflictCheckStarted) return;
-    window.orbitConflictCheckStarted = true;
+    // If another check is already running, bail out (deduplicates getSession + SIGNED_IN)
+    if (sessionCheckInFlightRef.current) return;
+    sessionCheckInFlightRef.current = true;
 
-    const userId = session.user?.id;
-    if (userId) {
-      try {
+    try {
+      const userId = session.user?.id;
+      if (userId && !conflictResolvingRef.current) {
         const conflictCheck = await window.electron.invoke('check-device-conflict', userId);
         if (conflictCheck.hasConflict) {
           console.warn('[App] Device conflict detected — holding session for user confirmation.');
           setPendingSession(session);
           setShowConflictModal(true);
           setAuthStatus('idle');
-          return; // Do NOT setAuthSession — user must resolve first
+          return; // Do NOT accept session yet
         }
-        // No conflict: register this device then accept
+        // No conflict: register this device in Turso
         window.require('electron').ipcRenderer.send('set-current-user', userId);
-      } catch (err) {
-        console.error('[App] Device conflict check failed, proceeding anyway:', err);
       }
+      // Accept the session into React state
+      setAuthSession(session);
+      currentEmailRef.current = session.user?.email ?? null;
+    } catch (err) {
+      console.error('[App] Device conflict check failed, proceeding anyway:', err);
+      setAuthSession(session);
+      currentEmailRef.current = session.user?.email ?? null;
+    } finally {
+      sessionCheckInFlightRef.current = false;
     }
-    window.orbitSessionStartTime = Date.now();
-    setAuthSession(session);
   }, []);
 
-  // 1. Session state tracker
+  // 1. Session state tracker — runs ONCE on mount.
+  //    Empty deps array is intentional: refs keep live values, no stale closures.
   useEffect(() => {
     let mounted = true;
 
-    // Initial fetch — run through conflict gate
+    // Initial fetch: pick up an existing stored session on app start
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (mounted && session) acceptSession(session);
     });
 
-    // Auth state watcher — ALL login paths hit this (OAuth, magic link, token refresh)
+    // Supabase auth watcher: catches ALL sign-in paths (OAuth, magic link, etc.)
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
       if (session) {
-        // Only run the conflict gate on actual sign-in events, not token refreshes
-        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+        if (event === 'SIGNED_IN') {
+          // Run through the conflict gate for real sign-in events
           await acceptSession(session);
         } else {
-          // Token refresh etc — just update silently, device is already registered
+          // TOKEN_REFRESHED etc — device already registered, just sync silently
           setAuthSession(session);
+          currentEmailRef.current = session.user?.email ?? null;
         }
       } else {
-        window.orbitConflictCheckStarted = false;
-        window.orbitSessionStartTime = null;
+        // SIGNED_OUT
         setAuthSession(null);
         setAuthProfile(null);
         setAuthStatus('idle');
+        currentEmailRef.current = null;
       }
     });
 
-    // Global listener for remote Nostr force-logout
+    // Force-logout signal from the old device being kicked off
     const onForceLogout = async (e) => {
       const data = e.detail;
-      const currentEmail = authSession?.user?.email;
-      if (currentEmail && data.email === currentEmail) {
-        // Ignore stale force-logout signals from the relay that were sent before we logged in
-        if (window.orbitSessionStartTime && data.timestamp < window.orbitSessionStartTime) {
-          console.log('[App] Ignoring stale FORCE_LOGOUT signal from previous session.');
-          return;
-        }
-
+      // Read from ref — no stale closure, no effect re-runs
+      if (currentEmailRef.current && data.email === currentEmailRef.current) {
         console.warn('[App] Received FORCE_LOGOUT signal. Terminating session.');
         setForceLogoutReason('You have been logged out because this account signed in on another device.');
-        // Clean up ghost device from Turso before signing out
         try { await window.electron.invoke('clear-session'); } catch (_) {}
         await supabase.auth.signOut();
       }
@@ -321,7 +326,7 @@ function MainAppContent() {
       subscription.unsubscribe();
       window.removeEventListener('nostr-force-logout', onForceLogout);
     };
-  }, [authSession?.user?.email, acceptSession]);
+  }, []); // intentionally empty — refs handle all live values
 
   // 2. Profile fetcher and Realtime watcher
   useEffect(() => {
@@ -613,16 +618,19 @@ function MainAppContent() {
                         <button
                             onClick={async () => {
                                 setResolvingConflict(true);
+                                conflictResolvingRef.current = true; // Suppress any concurrent conflict checks
                                 try {
-                                    // 1. Broadcast Nostr force-logout to kick old device
+                                    // 1. Broadcast Nostr force-logout to kick the old device
                                     if (pendingSession?.user?.email) {
                                         const { publishForceLogout } = await import('./lib/nostr/nostrSignaling.js');
                                         await publishForceLogout(pendingSession.user.id, pendingSession.user.email);
                                     }
-                                    // 2. Overwrite Turso with this device
+                                    // 2. Overwrite Turso: delete old device, register this one
                                     await window.electron.invoke('resolve-device-conflict', pendingSession.user.id);
-                                    // 3. Accept the session locally
-                                    window.orbitSessionStartTime = Date.now();
+                                    // 3. Register device in main process local state
+                                    window.require('electron').ipcRenderer.send('set-current-user', pendingSession.user.id);
+                                    // 4. Accept session — update ref BEFORE state to avoid stale reads
+                                    currentEmailRef.current = pendingSession.user?.email ?? null;
                                     setAuthSession(pendingSession);
                                     setShowConflictModal(false);
                                     setPendingSession(null);
@@ -630,6 +638,7 @@ function MainAppContent() {
                                     console.error('[App] Failed to resolve conflict:', err);
                                 } finally {
                                     setResolvingConflict(false);
+                                    conflictResolvingRef.current = false;
                                 }
                             }}
                             disabled={resolvingConflict}
@@ -638,7 +647,7 @@ function MainAppContent() {
                             {resolvingConflict ? (
                                 <svg className="animate-spin mr-2" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
                             ) : null}
-                            Logout from other device and Login here
+                            Logout from other device and Login
                         </button>
                         <button
                             onClick={async () => {
