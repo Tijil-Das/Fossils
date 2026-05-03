@@ -145,7 +145,6 @@ export function usePublisherGate() {
           {
             publisher_id: uid,
             description:  description || null,
-            stars:        0,
             region:       region || null,
           },
           { onConflict: 'publisher_id' }
