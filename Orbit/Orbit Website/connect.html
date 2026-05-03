@@ -55,6 +55,8 @@
                     () => navigator.serviceWorker.register('/public/firebase-messaging-sw.js')
                 );
                 
+                await navigator.serviceWorker.ready; // Explicitly wait for SW to activate on mobile
+                
                 const fcmToken = await messaging.getToken({
                     vapidKey: "BP63iRQLIiYLWWG1eRq15k_ITk1excX8hwgCSJDHjr8SG2kCPdGh0Uvr4OydHHOB6NFnv7iVec0M2WcOh5u_3wE",
                     serviceWorkerRegistration: registration
@@ -94,7 +96,12 @@
                 document.getElementById('content').innerHTML = '<div class="spinner"></div><p>Redirecting to Orbit...</p>';
             } catch(e) {
                 console.error(e);
-                document.getElementById('content').innerHTML = '<p>❌ Error connecting.</p>';
+                document.getElementById('content').innerHTML = `
+                    <p>❌ Error connecting.</p>
+                    <div style="background: rgba(255,0,0,0.1); border: 1px solid red; padding: 10px; margin: 20px; font-size: 12px; color: #ff8888; text-align: left; word-break: break-all; border-radius: 5px;">
+                        <strong>${e.name || 'Error'}</strong>: ${e.message || e.toString()}
+                    </div>
+                `;
             }
         }
         register();
