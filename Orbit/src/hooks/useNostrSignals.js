@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { listenForNotifications, publishFileShare, publishReadReceipt } from '../lib/nostr/nostrSignaling';
+import { listenForNotifications, publishFileShare, publishReadReceipt, publishDeviceNotification } from '../lib/nostr/nostrSignaling';
 
 export function useNostrSignals(authProfile) {
     const userId = authProfile?.id ?? null;
@@ -10,24 +10,23 @@ export function useNostrSignals(authProfile) {
         const ipcRenderer = window.require('electron').ipcRenderer;
         let isSyncing = true;
         let unsubscribe = () => {};
-        const processedEvents = new Set(); // Prevent duplicate alerts during EOSE pull
+        const processedEvents = new Set();
+        let deviceId = null;
+        let cleanedUp = false;
 
         const connect = () => {
-            // Clean up old connection if any
             unsubscribe();
-            
-            // UI State: Dispatch syncing status
             isSyncing = true;
             window.dispatchEvent(new CustomEvent('nostr-sync-status', { detail: true }));
-            
-            // Start listening to Nostr relays for read receipts targeted at our deterministic PK
-            unsubscribe = listenForNotifications(userId, async (data, senderPk) => {
-                // Redundancy Check
+
+            // Pass deviceId so the listener can subscribe to the device-specific key
+            // for targeted force-logout signals
+            unsubscribe = listenForNotifications(userId, deviceId, async (data, senderPk) => {
+                // Redundancy check
                 if (data.eventId && processedEvents.has(data.eventId)) return;
                 if (data.eventId) processedEvents.add(data.eventId);
 
                 if (data.type === 'publisher-notification') {
-                    // 1. System Level Notification via Electron/Web API
                     if (Notification.permission === 'granted') {
                         new Notification("Orbit Update", {
                             body: data.message || "A publisher you follow uploaded something new."
@@ -41,45 +40,44 @@ export function useNostrSignals(authProfile) {
                             }
                         });
                     }
-
-                    // 2. Local UI Event for NotificationPanel
                     window.dispatchEvent(new CustomEvent('nostr-publisher-notification', { detail: data }));
                     return;
                 }
 
                 if (data.type === 'file-share') {
-                    // Forward file-share directly to the notification hook via a CustomEvent
                     window.dispatchEvent(new CustomEvent('nostr-file-share', { detail: data }));
-                    
-                    // Send NIP-04 ACK back to sender immediately (Kind 15 with e-tag)
                     if (data.senderId && (data.id || data.shareId) && data.eventId) {
                         await publishReadReceipt(data.senderId, data.id || data.shareId, data.eventId, userId);
                     }
                     return;
                 }
 
-                // Otherwise, handle read-receipts (Kind 15)
+                // Read-receipts (Kind 15)
                 const shareId = data.shareId;
-                
-                // Dispatch directly to UI instead of saving to SQLite
-                window.dispatchEvent(new CustomEvent('nostr-read-receipt', { 
-                    detail: { shareId, readerPk: senderPk } 
+                window.dispatchEvent(new CustomEvent('nostr-read-receipt', {
+                    detail: { shareId, readerPk: senderPk }
                 }));
             }, () => {
-                // eose: End of Stored Events
                 isSyncing = false;
                 window.dispatchEvent(new CustomEvent('nostr-sync-status', { detail: false }));
             });
         };
 
-        // Initial connect
-        connect();
+        // Fetch own device ID first, then connect
+        // deviceId is needed to subscribe to the device-specific Nostr key
+        window.electron.invoke('get-device-id').then((id) => {
+            if (cleanedUp) return;
+            deviceId = id;
+            connect();
+        }).catch(() => {
+            // Fallback: connect without device key (force-logout won't work but rest will)
+            if (!cleanedUp) connect();
+        });
 
         const handleReconnect = () => connect();
         window.addEventListener('online', handleReconnect);
         window.addEventListener('nostr-reconnect', handleReconnect);
 
-        // Connection Resilience: Reconnect every hour just to be safe during long sleep sessions
         const heartbeat = setInterval(handleReconnect, 60 * 60 * 1000);
 
         const handleSendShare = async (event, { receiverIds, sharePayload }) => {
@@ -90,12 +88,23 @@ export function useNostrSignals(authProfile) {
         };
         ipcRenderer.on('send-nostr-share', handleSendShare);
 
+        // Publisher notification: each receiver has {userId, deviceId} — encrypt to device-specific key
+        const handleSendPublisherNotification = async (event, { receivers, sharePayload }) => {
+            console.log('[Nostr] Sending publisher notification to', receivers.length, 'devices');
+            for (const receiver of receivers) {
+                await publishDeviceNotification(receiver.userId, receiver.deviceId, sharePayload, userId);
+            }
+        };
+        ipcRenderer.on('send-publisher-notification', handleSendPublisherNotification);
+
         return () => {
+            cleanedUp = true;
             unsubscribe();
             window.removeEventListener('online', handleReconnect);
             window.removeEventListener('nostr-reconnect', handleReconnect);
             clearInterval(heartbeat);
             ipcRenderer.removeListener('send-nostr-share', handleSendShare);
+            ipcRenderer.removeListener('send-publisher-notification', handleSendPublisherNotification);
         };
     }, [userId]);
 }

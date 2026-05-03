@@ -4849,22 +4849,26 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                         const followerIds = followRes.rows.map(r => r.follower_id);
                         
                         if (followerIds.length > 0) {
-                            // 3. Fetch device IDs from orbit-devices
+                            // 3. Fetch device IDs + user IDs from orbit-devices
                             const tursoDiscovery = getTursoDiscoveryClient();
                             if (tursoDiscovery) {
                                 const placeholders = followerIds.map(() => '?').join(',');
                                 const deviceRes = await tursoDiscovery.execute({
-                                    sql: `SELECT device_id FROM devices WHERE user_id IN (${placeholders})`,
+                                    sql: `SELECT user_id, device_id FROM devices WHERE user_id IN (${placeholders})`,
                                     args: followerIds
                                 });
-                                const deviceIds = deviceRes.rows.map(r => r.device_id);
+                                // Build receivers array with both userId + deviceId (needed for device-specific Nostr keys)
+                                const receivers = deviceRes.rows.map(r => ({
+                                    userId: r.user_id,
+                                    deviceId: r.device_id
+                                }));
                                 
-                                // 4. Send Nostr Share IPC
-                                if (deviceIds.length > 0) {
-                                    console.log(`[Publish] Broadcasting Nostr notification to ${deviceIds.length} followers.`);
+                                // 4. Send publisher notification via dedicated IPC
+                                if (receivers.length > 0) {
+                                    console.log(`[Publish] Broadcasting Nostr notification to ${receivers.length} follower devices.`);
                                     progress(STEPS.done, 'Notifying Followers about the Publish', 'active');
-                                    event.sender.send('send-nostr-share', {
-                                        receiverIds: deviceIds,
+                                    event.sender.send('send-publisher-notification', {
+                                        receivers,
                                         sharePayload: {
                                             type: 'publisher-notification',
                                             message: `${publisherName} Published a Resource`,
@@ -4874,8 +4878,6 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                                             resource_id: uuid
                                         }
                                     });
-                                    // Add a slight UX delay so the UI step doesn't flash by in 1 millisecond
-                                    await new Promise(r => setTimeout(r, 1500));
                                 }
                             }
                         }

@@ -210,9 +210,10 @@ function MainAppContent() {
   const [resolvingConflict, setResolvingConflict] = useState(false);
 
   // Refs — never cause re-renders, safe to read in callbacks/effects
-  const currentEmailRef = useRef(null);         // live email for force-logout check
-  const conflictResolvingRef = useRef(false);   // true while user is resolving a conflict
-  const sessionCheckInFlightRef = useRef(false); // deduplicate concurrent acceptSession calls
+  const currentEmailRef = useRef(null);           // live email for force-logout check
+  const conflictResolvingRef = useRef(false);     // true while user is resolving a conflict
+  const sessionCheckInFlightRef = useRef(false);  // deduplicate concurrent acceptSession calls
+  const pendingConflictDeviceIdRef = useRef(null); // device_id of the old device from Turso
 
   // --- Incoming file-share banners ---
   const [incomingShares, setIncomingShares] = useState([]);
@@ -257,6 +258,8 @@ function MainAppContent() {
         const conflictCheck = await window.electron.invoke('check-device-conflict', userId);
         if (conflictCheck.hasConflict) {
           console.warn('[App] Device conflict detected — holding session for user confirmation.');
+          // Store the old device_id from Turso so we can target it precisely
+          pendingConflictDeviceIdRef.current = conflictCheck.conflictingDeviceId;
           setPendingSession(session);
           setShowConflictModal(true);
           setAuthStatus('idle');
@@ -308,10 +311,10 @@ function MainAppContent() {
       }
     });
 
-    // Force-logout signal from the old device being kicked off
+    // Force-logout signal — only this device's unique key can decrypt this, so no email check needed.
+    // But we still verify email as a secondary safety check.
     const onForceLogout = async (e) => {
       const data = e.detail;
-      // Read from ref — no stale closure, no effect re-runs
       if (currentEmailRef.current && data.email === currentEmailRef.current) {
         console.warn('[App] Received FORCE_LOGOUT signal. Terminating session.');
         setForceLogoutReason('You have been logged out because this account signed in on another device.');
@@ -618,22 +621,27 @@ function MainAppContent() {
                         <button
                             onClick={async () => {
                                 setResolvingConflict(true);
-                                conflictResolvingRef.current = true; // Suppress any concurrent conflict checks
+                                conflictResolvingRef.current = true;
                                 try {
-                                    // 1. Broadcast Nostr force-logout to kick the old device
-                                    if (pendingSession?.user?.email) {
+                                    // 1. Send force-logout ONLY to the specific old device (by its device_id from Turso)
+                                    if (pendingSession?.user?.email && pendingConflictDeviceIdRef.current) {
                                         const { publishForceLogout } = await import('./lib/nostr/nostrSignaling.js');
-                                        await publishForceLogout(pendingSession.user.id, pendingSession.user.email);
+                                        await publishForceLogout(
+                                            pendingSession.user.id,
+                                            pendingSession.user.email,
+                                            pendingConflictDeviceIdRef.current // exact old device_id
+                                        );
                                     }
-                                    // 2. Overwrite Turso: delete old device, register this one
+                                    // 2. Overwrite Turso: remove old device, register this one
                                     await window.electron.invoke('resolve-device-conflict', pendingSession.user.id);
-                                    // 3. Register device in main process local state
+                                    // 3. Register in main process local state
                                     window.require('electron').ipcRenderer.send('set-current-user', pendingSession.user.id);
-                                    // 4. Accept session — update ref BEFORE state to avoid stale reads
+                                    // 4. Accept session
                                     currentEmailRef.current = pendingSession.user?.email ?? null;
                                     setAuthSession(pendingSession);
                                     setShowConflictModal(false);
                                     setPendingSession(null);
+                                    pendingConflictDeviceIdRef.current = null;
                                 } catch (err) {
                                     console.error('[App] Failed to resolve conflict:', err);
                                 } finally {
