@@ -241,6 +241,11 @@ function MainAppContent() {
   // Helper: gate a fresh session through conflict-check before accepting it
   const acceptSession = useCallback(async (session) => {
     if (!session) return;
+    
+    // Prevent double-checking if getSession() and onAuthStateChange both fire at startup
+    if (window.orbitConflictCheckStarted) return;
+    window.orbitConflictCheckStarted = true;
+
     const userId = session.user?.id;
     if (userId) {
       try {
@@ -258,6 +263,7 @@ function MainAppContent() {
         console.error('[App] Device conflict check failed, proceeding anyway:', err);
       }
     }
+    window.orbitSessionStartTime = Date.now();
     setAuthSession(session);
   }, []);
 
@@ -275,13 +281,15 @@ function MainAppContent() {
       if (!mounted) return;
       if (session) {
         // Only run the conflict gate on actual sign-in events, not token refreshes
-        if (event === 'SIGNED_IN') {
+        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
           await acceptSession(session);
         } else {
           // Token refresh etc — just update silently, device is already registered
           setAuthSession(session);
         }
       } else {
+        window.orbitConflictCheckStarted = false;
+        window.orbitSessionStartTime = null;
         setAuthSession(null);
         setAuthProfile(null);
         setAuthStatus('idle');
@@ -293,6 +301,12 @@ function MainAppContent() {
       const data = e.detail;
       const currentEmail = authSession?.user?.email;
       if (currentEmail && data.email === currentEmail) {
+        // Ignore stale force-logout signals from the relay that were sent before we logged in
+        if (window.orbitSessionStartTime && data.timestamp < window.orbitSessionStartTime) {
+          console.log('[App] Ignoring stale FORCE_LOGOUT signal from previous session.');
+          return;
+        }
+
         console.warn('[App] Received FORCE_LOGOUT signal. Terminating session.');
         setForceLogoutReason('You have been logged out because this account signed in on another device.');
         // Clean up ghost device from Turso before signing out
@@ -608,6 +622,7 @@ function MainAppContent() {
                                     // 2. Overwrite Turso with this device
                                     await window.electron.invoke('resolve-device-conflict', pendingSession.user.id);
                                     // 3. Accept the session locally
+                                    window.orbitSessionStartTime = Date.now();
                                     setAuthSession(pendingSession);
                                     setShowConflictModal(false);
                                     setPendingSession(null);
