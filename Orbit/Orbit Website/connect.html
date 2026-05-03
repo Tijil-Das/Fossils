@@ -22,12 +22,12 @@
 
     <script>
         const firebaseConfig = {
-            apiKey: "AIzaSyDvMmMGSqaJCRMNLRPDLakeCGh0lGFu3WU",
-            authDomain: "orbit-phone-connect.firebaseapp.com",
-            projectId: "orbit-phone-connect",
-            storageBucket: "orbit-phone-connect.firebasestorage.app",
-            messagingSenderId: "749300498059",
-            appId: "1:749300498059:web:4b8c2e26a00a19bc15bfb6"
+            apiKey: "AIzaSyC582kOYM34Co4L9O7arPGDy5UlHqGFIEs",
+            authDomain: "orbit-01081992.firebaseapp.com",
+            projectId: "orbit-01081992",
+            storageBucket: "orbit-01081992.firebasestorage.app",
+            messagingSenderId: "558658740990",
+            appId: "1:558658740990:web:e4a46af328d83ac133fbaf"
         };
         firebase.initializeApp(firebaseConfig);
         const messaging = firebase.messaging();
@@ -58,7 +58,7 @@
                 await navigator.serviceWorker.ready; // Explicitly wait for SW to activate on mobile
                 
                 const fcmToken = await messaging.getToken({
-                    vapidKey: "BP63iRQLIiYLWWG1eRq15k_ITk1excX8hwgCSJDHjr8SG2kCPdGh0Uvr4OydHHOB6NFnv7iVec0M2WcOh5u_3wE",
+                    vapidKey: "BDD5F8mq9Gs43KpmrEI8ttrpcztqEnBjm8aTbUxZT-lMNQuv0TOVIYzJT9noDSY5srRNkz3qiPMkyW0yrvGWLNI",
                     serviceWorkerRegistration: registration
                 });
 
