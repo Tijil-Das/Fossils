@@ -4821,7 +4821,6 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
 
             // ── Step: Publisher Notification (Nostr) ──────────────────────────────────
             try {
-                // 1. Fetch publisher name from Supabase profiles
                 const { data: profile } = await supabaseAdmin
                     .from('profiles')
                     .select('full_name')
@@ -4829,10 +4828,13 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     .single();
                 const publisherName = profile?.full_name || 'A user';
 
-                // 2. Fetch followers in Turso SF
                 const sfUrl = env.TURSO_SF_URL;
                 const sfToken = env.TURSO_SF_DB_TOKEN;
-                if (sfUrl && sfToken) {
+
+                if (!sfUrl || !sfToken) {
+                    console.log('[Publish] No Turso SF credentials; skipping follower notifications.');
+                    progress(STEPS.notify, 'Notification relay unavailable', 'done');
+                } else {
                     const { createClient: createTursoClient } = require('@libsql/client');
                     const tursoSF = createTursoClient({ url: sfUrl, authToken: sfToken });
                     
@@ -4841,30 +4843,36 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                         args: [publisherId]
                     });
 
-                    if (countRes.rows.length > 0 && countRes.rows[0].count > 0) {
+                    if (!(countRes.rows.length > 0 && countRes.rows[0].count > 0)) {
+                        progress(STEPS.notify, 'No followers to notify', 'done');
+                    } else {
                         const followRes = await tursoSF.execute({
                             sql: 'SELECT follower_id FROM follows WHERE following_id = ?',
                             args: [publisherId]
                         });
                         const followerIds = followRes.rows.map(r => r.follower_id);
                         
-                        if (followerIds.length > 0) {
-                            // 3. Fetch device IDs + user IDs from orbit-devices
+                        if (followerIds.length === 0) {
+                            progress(STEPS.notify, 'No followers found', 'done');
+                        } else {
                             const tursoDiscovery = getTursoDiscoveryClient();
-                            if (tursoDiscovery) {
+                            if (!tursoDiscovery) {
+                                progress(STEPS.notify, 'Discovery client unavailable', 'done');
+                            } else {
                                 const placeholders = followerIds.map(() => '?').join(',');
                                 const deviceRes = await tursoDiscovery.execute({
                                     sql: `SELECT user_id, device_id FROM devices WHERE user_id IN (${placeholders})`,
                                     args: followerIds
                                 });
-                                // Build receivers array with both userId + deviceId (needed for device-specific Nostr keys)
+                                
                                 const receivers = deviceRes.rows.map(r => ({
                                     userId: r.user_id,
                                     deviceId: r.device_id
                                 }));
-                                
-                                // 4. Send publisher notification via dedicated IPC
-                                if (receivers.length > 0) {
+
+                                if (receivers.length === 0) {
+                                    progress(STEPS.notify, 'No active follower devices', 'done');
+                                } else {
                                     console.log(`[Publish] Broadcasting Nostr notification to ${receivers.length} follower devices.`);
                                     progress(STEPS.notify, 'Notifying Followers about the Publish', 'active');
                                     event.sender.send('send-publisher-notification', {
@@ -4878,18 +4886,11 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                                             resource_id: uuid
                                         }
                                     });
-                                } else {
-                                    progress(STEPS.notify, 'No active follower devices', 'done');
                                 }
-                            } else {
-                                progress(STEPS.notify, 'No active follower devices', 'done');
                             }
-                        } else {
-                            progress(STEPS.notify, 'No followers to notify', 'done');
                         }
-                    } else {
-                        progress(STEPS.notify, 'No followers to notify', 'done');
                     }
+                }
             } catch (notifErr) {
                 console.warn('[Publish] Failed to send publisher notifications:', notifErr.message);
             }
