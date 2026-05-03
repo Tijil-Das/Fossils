@@ -11,81 +11,87 @@
     </style>
 </head>
 <body>
-    <div id="content">
-        <div class="spinner"></div>
-        <p>Connecting to Orbit...</p>
-    </div>
+        <div id="content">
+            <h2>Name Your Phone</h2>
+            <p style="color: #aaa; font-size: 14px;">Enter a name to identify this device in Orbit.</p>
+            <input type="text" id="phoneNameInput" placeholder="e.g. Galaxy S23" style="padding: 12px; margin: 20px 0; width: 80%; border-radius: 8px; border: 1px solid #444; background: #222; color: white; outline: none; font-size: 16px; text-align: center;">
+            <br>
+            <button id="connectBtn" style="padding: 12px 30px; background-color: #3b82f6; color: white; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer;">Connect</button>
+        </div>
 
-    <!-- Load Firebase SDK -->
-    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js"></script>
+        <!-- Load Firebase SDK -->
+        <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+        <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js"></script>
 
-    <script>
-        const firebaseConfig = {
-            apiKey: "AIzaSyC582kOYM34Co4L9O7arPGDy5UlHqGFIEs",
-            authDomain: "orbit-01081992.firebaseapp.com",
-            projectId: "orbit-01081992",
-            storageBucket: "orbit-01081992.firebasestorage.app",
-            messagingSenderId: "558658740990",
-            appId: "1:558658740990:web:e4a46af328d83ac133fbaf"
-        };
-        firebase.initializeApp(firebaseConfig);
-        const messaging = firebase.messaging();
+        <script>
+            const firebaseConfig = {
+                apiKey: "AIzaSyC582kOYM34Co4L9O7arPGDy5UlHqGFIEs",
+                authDomain: "orbit-01081992.firebaseapp.com",
+                projectId: "orbit-01081992",
+                storageBucket: "orbit-01081992.firebasestorage.app",
+                messagingSenderId: "558658740990",
+                appId: "1:558658740990:web:e4a46af328d83ac133fbaf"
+            };
+            firebase.initializeApp(firebaseConfig);
+            const messaging = firebase.messaging();
 
-        async function register() {
-            const params = new URLSearchParams(window.location.search);
-            const sessionId = params.get('session');
-            const callback = params.get('callback');
+            async function register() {
+                const phoneInput = document.getElementById('phoneNameInput').value.trim();
+                let phoneName = phoneInput || navigator.userAgentData?.platform || navigator.platform || 'Unknown Phone';
+                if (!phoneInput && navigator.userAgent.match(/Android/i)) phoneName = 'Android Device';
+                else if (!phoneInput && navigator.userAgent.match(/iPhone|iPad|iPod/i)) phoneName = 'iOS Device';
 
-            if (!sessionId || !callback) {
-                document.getElementById('content').innerHTML = '<p>❌ Missing parameters.</p>';
-                return;
-            }
+                const params = new URLSearchParams(window.location.search);
+                const sessionId = params.get('session');
+                const callback = params.get('callback');
 
-            try {
-                const permission = await Notification.requestPermission();
-                if (permission !== 'granted') {
-                    document.getElementById('content').innerHTML = '<p>❌ Notification permission denied.</p>';
+                if (!sessionId || !callback) {
+                    document.getElementById('content').innerHTML = '<p>❌ Missing parameters.</p>';
                     return;
                 }
 
-                // Note: The SW path might depend on your site deployment. 
-                // We attempt to register from the root or /public.
-                const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js').catch(
-                    () => navigator.serviceWorker.register('/public/firebase-messaging-sw.js')
-                );
-                
-                await navigator.serviceWorker.ready; // Explicitly wait for SW to activate on mobile
-                
-                const fcmToken = await messaging.getToken({
-                    vapidKey: "BDD5F8mq9Gs43KpmrEI8ttrpcztqEnBjm8aTbUxZT-lMNQuv0TOVIYzJT9noDSY5srRNkz3qiPMkyW0yrvGWLNI",
-                    serviceWorkerRegistration: registration
-                });
+                document.getElementById('content').innerHTML = '<div class="spinner"></div><p>Connecting to Orbit...</p>';
 
-                let phoneName = navigator.userAgentData?.platform || navigator.platform || 'Unknown Phone';
-                if (navigator.userAgent.match(/Android/i)) phoneName = 'Android Device';
-                else if (navigator.userAgent.match(/iPhone|iPad|iPod/i)) phoneName = 'iOS Device';
+                try {
+                    const permission = await Notification.requestPermission();
+                    if (permission !== 'granted') {
+                        document.getElementById('content').innerHTML = '<p>❌ Notification permission denied.</p>';
+                        return;
+                    }
 
-                // Bypass Chrome's "form submitted over insecure connection" POST warning by doing a clean top-level GET navigation
-                const targetUrl = new URL(callback);
-                targetUrl.searchParams.set('fcmToken', fcmToken);
-                targetUrl.searchParams.set('phoneName', phoneName);
-                targetUrl.searchParams.set('sessionId', sessionId);
-                
-                window.location.href = targetUrl.href;
-                
-                document.getElementById('content').innerHTML = '<div class="spinner"></div><p>Finalizing connection...</p>';
-            } catch(e) {
-                console.error(e);
-                document.getElementById('content').innerHTML = `
-                    <p>❌ Error connecting.</p>
-                    <div style="background: rgba(255,0,0,0.1); border: 1px solid red; padding: 10px; margin: 20px; font-size: 12px; color: #ff8888; text-align: left; word-break: break-all; border-radius: 5px;">
-                        <strong>${e.name || 'Error'}</strong>: ${e.message || e.toString()}
-                    </div>
-                `;
+                    const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js').catch(
+                        () => navigator.serviceWorker.register('/public/firebase-messaging-sw.js')
+                    );
+                    
+                    await navigator.serviceWorker.ready; // Explicitly wait for SW to activate on mobile
+                    
+                    const fcmToken = await messaging.getToken({
+                        vapidKey: "BDD5F8mq9Gs43KpmrEI8ttrpcztqEnBjm8aTbUxZT-lMNQuv0TOVIYzJT9noDSY5srRNkz3qiPMkyW0yrvGWLNI",
+                        serviceWorkerRegistration: registration
+                    });
+
+                    // Bypass Chrome's POST warning by doing a clean top-level GET navigation
+                    const targetUrl = new URL(callback);
+                    targetUrl.searchParams.set('fcmToken', fcmToken);
+                    targetUrl.searchParams.set('phoneName', phoneName);
+                    targetUrl.searchParams.set('sessionId', sessionId);
+                    
+                    window.location.href = targetUrl.href;
+                    
+                    document.getElementById('content').innerHTML = '<div class="spinner"></div><p>Finalizing connection...</p>';
+                } catch(e) {
+                    console.error(e);
+                    document.getElementById('content').innerHTML = `
+                        <p>❌ Error connecting.</p>
+                        <div style="background: rgba(255,0,0,0.1); border: 1px solid red; padding: 10px; margin: 20px; font-size: 12px; color: #ff8888; text-align: left; word-break: break-all; border-radius: 5px;">
+                            <strong>${e.name || 'Error'}</strong>: ${e.message || e.toString()}
+                        </div>
+                        <button onclick="location.reload()" style="padding: 10px 20px; background: #3b82f6; color: white; border: none; border-radius: 5px; cursor: pointer; margin-top: 10px;">Try Again</button>
+                    `;
+                }
             }
-        }
-        register();
-    </script>
+
+            document.getElementById('connectBtn').addEventListener('click', register);
+        </script>
 </body>
 </html>
