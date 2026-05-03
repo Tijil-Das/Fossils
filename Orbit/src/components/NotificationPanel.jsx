@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { X, Pin, PinOff, Trash2, BellRing, Files, Clock, FileDown, CheckCheck, BookOpen } from 'lucide-react';
 
-export default function NotificationPanel({ isOpen, onClose }) {
+export default function NotificationPanel({ isOpen, onClose, onPublisherNotifCount }) {
     const [notifications, setNotifications] = useState([]);
     const [publisherNotifications, setPublisherNotifications] = useState([]);
     const [readReceipts, setReadReceipts] = useState(new Set());
@@ -48,7 +48,10 @@ export default function NotificationPanel({ isOpen, onClose }) {
             setPublisherNotifications(prev => {
                 // Deduplicate by resource_id
                 if (prev.some(n => n.resource_id === data.resource_id)) return prev;
-                return [{ ...data, _id: crypto.randomUUID(), _at: Date.now() }, ...prev];
+                const updated = [{ ...data, _id: crypto.randomUUID(), _at: Date.now() }, ...prev];
+                // Notify the badge counter in FloatingProfileIcon
+                window.dispatchEvent(new Event('notifications-updated'));
+                return updated;
             });
         };
         

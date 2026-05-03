@@ -12,6 +12,7 @@ const FloatingProfileIcon = memo(({ setCurrentView }) => {
     // Notification states
     const [isHovered, setIsHovered] = useState(false);
     const [unreadCount, setUnreadCount] = useState(0);
+    const [publisherNotifCount, setPublisherNotifCount] = useState(0);
     const [isPanelOpen, setIsPanelOpen] = useState(false);
 
     // Fetch unread count
@@ -52,13 +53,24 @@ const FloatingProfileIcon = memo(({ setCurrentView }) => {
         // Fetch initial unread count
         fetchUnreadCount();
         
-        // Listen for new notifications
+        // Listen for new file-share notifications
         const handleNotifUpdate = () => fetchUnreadCount();
         window.addEventListener('notifications-updated', handleNotifUpdate);
+
+        // Listen for publisher notifications to bump the badge
+        const seenPublisherResources = new Set();
+        const handlePublisherNotif = (e) => {
+            const rid = e.detail?.resource_id;
+            if (rid && seenPublisherResources.has(rid)) return;
+            if (rid) seenPublisherResources.add(rid);
+            setPublisherNotifCount(prev => prev + 1);
+        };
+        window.addEventListener('nostr-publisher-notification', handlePublisherNotif);
 
         return () => {
             ipcRenderer.removeListener('profile-picture-updated', handleProfileUpdate);
             window.removeEventListener('notifications-updated', handleNotifUpdate);
+            window.removeEventListener('nostr-publisher-notification', handlePublisherNotif);
         };
     }, []);
 
@@ -75,8 +87,11 @@ const FloatingProfileIcon = memo(({ setCurrentView }) => {
             await window.notifications.markAllRead();
             setUnreadCount(0);
         }
+        setPublisherNotifCount(0); // reset publisher badge on open
         setIsPanelOpen(true);
     };
+
+    const totalBadge = unreadCount + publisherNotifCount;
 
     return (
         <>
@@ -117,7 +132,7 @@ const FloatingProfileIcon = memo(({ setCurrentView }) => {
                             title="Notifications"
                         >
                             <Bell size={20} />
-                            {unreadCount > 0 && (
+                            {totalBadge > 0 && (
                                 <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-zinc-800 shadow-sm"></span>
                             )}
                         </button>

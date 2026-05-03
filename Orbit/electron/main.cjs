@@ -4693,13 +4693,13 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     }
 
     // --- Progress helpers ---
-    // total = 5 when thumbnail is present, 4 when it is not.
-    const total = thumbnailPath ? 5 : 4;
-
     // Map logical roles to step numbers based on whether thumbnail is included
     const STEPS = thumbnailPath
-        ? { prepare: 1, driveUpload: 2, dbInsert: 3, thumbUpload: 4, done: 5 }
-        : { prepare: 1, driveUpload: 2, dbInsert: 3, done: 4 };
+        ? { prepare: 1, driveUpload: 2, dbInsert: 3, thumbUpload: 4, notify: 5, done: 6 }
+        : { prepare: 1, driveUpload: 2, dbInsert: 3, notify: 4, done: 5 };
+
+    // Derive total from STEPS so it always stays in sync
+    const total = Math.max(...Object.values(STEPS));
 
     const progress = (step, message, status) => {
         try {
@@ -4866,7 +4866,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                                 // 4. Send publisher notification via dedicated IPC
                                 if (receivers.length > 0) {
                                     console.log(`[Publish] Broadcasting Nostr notification to ${receivers.length} follower devices.`);
-                                    progress(STEPS.done, 'Notifying Followers about the Publish', 'active');
+                                    progress(STEPS.notify, 'Notifying Followers about the Publish', 'active');
                                     event.sender.send('send-publisher-notification', {
                                         receivers,
                                         sharePayload: {
@@ -4878,11 +4878,18 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                                             resource_id: uuid
                                         }
                                     });
+                                } else {
+                                    progress(STEPS.notify, 'No active follower devices', 'done');
                                 }
+                            } else {
+                                progress(STEPS.notify, 'No active follower devices', 'done');
                             }
+                        } else {
+                            progress(STEPS.notify, 'No followers to notify', 'done');
                         }
+                    } else {
+                        progress(STEPS.notify, 'No followers to notify', 'done');
                     }
-                }
             } catch (notifErr) {
                 console.warn('[Publish] Failed to send publisher notifications:', notifErr.message);
             }
