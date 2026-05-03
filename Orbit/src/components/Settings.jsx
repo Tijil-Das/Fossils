@@ -134,10 +134,8 @@ const Settings = ({
     };
 
     useEffect(() => {
-        if (showSettings) {
-            loadPhones();
-        }
-    }, [showSettings]);
+        loadPhones();
+    }, []);
 
     useEffect(() => {
         if (!window.electron) return;

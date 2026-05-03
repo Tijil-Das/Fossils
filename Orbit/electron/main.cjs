@@ -287,7 +287,7 @@ ipcMain.handle('get-device-id', () => {
 let phoneServer = null;
 let phoneFileLock = Promise.resolve();
 ipcMain.handle('start-phone-server', (event, { accountName, sessionId }) => {
-    return new Promise((resolve, reject) => {
+    return new Promise(async (resolve, reject) => {
         if (phoneServer) {
             if (phoneServer.timeoutTimer) clearTimeout(phoneServer.timeoutTimer);
             phoneServer.close();
@@ -298,17 +298,21 @@ ipcMain.handle('start-phone-server', (event, { accountName, sessionId }) => {
         const fs = require('fs');
         const path = require('path');
         const http = require('http');
+        const { createSocket } = require('dgram');
 
         let localIp = '127.0.0.1';
-        const interfaces = os.networkInterfaces();
-        for (const name of Object.keys(interfaces)) {
-            for (const iface of interfaces[name]) {
-                if (iface.family === 'IPv4' && !iface.internal) {
-                    localIp = iface.address;
-                    break;
-                }
-            }
-            if (localIp !== '127.0.0.1') break;
+        try {
+            localIp = await new Promise((res, rej) => {
+                const socket = createSocket('udp4');
+                socket.connect(80, '8.8.8.8', () => {
+                    const ip = socket.address().address;
+                    socket.close();
+                    res(ip);
+                });
+                socket.on('error', rej);
+            });
+        } catch (err) {
+            console.error('UDP IP resolution failed, falling back to localhost:', err);
         }
 
         phoneServer = http.createServer((req, res) => {
@@ -317,6 +321,7 @@ ipcMain.handle('start-phone-server', (event, { accountName, sessionId }) => {
             res.setHeader('Access-Control-Allow-Origin', '*');
             res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
             res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+            res.setHeader('Access-Control-Allow-Private-Network', 'true');
 
             if (req.method === 'OPTIONS') {
                 res.writeHead(200);
@@ -369,93 +374,7 @@ self.addEventListener('notificationclick', (event) => {
 `);
             }
 
-            if (req.method === 'GET' && urlObj.pathname === '/connect') {
-                const reqSession = urlObj.searchParams.get('session');
-                if (reqSession !== sessionId) {
-                    res.writeHead(403);
-                    return res.end('Invalid session');
-                }
-                res.writeHead(200, { 'Content-Type': 'text/html' });
-                res.end(`
-                    <!DOCTYPE html>
-                    <html lang="en">
-                    <head>
-                        <meta charset="UTF-8">
-                        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                        <title>Connect Phone to Orbit</title>
-                        <style>
-                            body { background-color: #000; color: #fff; font-family: sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; flex-direction: column; text-align: center; }
-                            .spinner { width: 40px; height: 40px; border: 4px solid rgba(255,255,255,0.1); border-left-color: #3b82f6; border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px; }
-                            @keyframes spin { to { transform: rotate(360deg); } }
-                        </style>
-                    </head>
-                    <body>
-                        <div id="content">
-                            <div class="spinner"></div>
-                            <p>Connecting to Orbit...</p>
-                        </div>
-                        <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
-                        <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js"></script>
-                        <script>
-                            const firebaseConfig = {
-                                apiKey: "AIzaSyDvMmMGSqaJCRMNLRPDLakeCGh0lGFu3WU",
-                                authDomain: "orbit-phone-connect.firebaseapp.com",
-                                projectId: "orbit-phone-connect",
-                                storageBucket: "orbit-phone-connect.firebasestorage.app",
-                                messagingSenderId: "749300498059",
-                                appId: "1:749300498059:web:4b8c2e26a00a19bc15bfb6"
-                            };
-                            firebase.initializeApp(firebaseConfig);
-                            const messaging = firebase.messaging();
-                            
-                            messaging.onMessage((payload) => {
-                                new Notification(payload.notification.title, {
-                                    body: payload.notification.body,
-                                    data: payload.data
-                                });
-                            });
-
-                            async function register() {
-                                try {
-                                    const permission = await Notification.requestPermission();
-                                    if (permission !== 'granted') {
-                                        document.getElementById('content').innerHTML = '<p>❌ Notification permission denied.</p>';
-                                        return;
-                                    }
-
-                                    const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
-                                    
-                                    const fcmToken = await messaging.getToken({
-                                        vapidKey: "BP63iRQLIiYLWWG1eRq15k_ITk1excX8hwgCSJDHjr8SG2kCPdGh0Uvr4OydHHOB6NFnv7iVec0M2WcOh5u_3wE",
-                                        serviceWorkerRegistration: registration
-                                    });
-
-                                    let phoneName = navigator.userAgentData?.platform || navigator.platform || 'Unknown Phone';
-                                    if (navigator.userAgent.match(/Android/i)) phoneName = 'Android Device';
-                                    else if (navigator.userAgent.match(/iPhone|iPad|iPod/i)) phoneName = 'iOS Device';
-
-                                    const res = await fetch('/connect/register', {
-                                        method: 'POST',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({ phoneName, fcmToken })
-                                    });
-
-                                    if (res.ok) {
-                                        document.getElementById('content').innerHTML = '<h2>✅ Phone connected!</h2><p>You can close this tab.</p>';
-                                    } else {
-                                        document.getElementById('content').innerHTML = '<p>❌ Failed to connect.</p>';
-                                    }
-                                } catch(e) {
-                                    console.error(e);
-                                    document.getElementById('content').innerHTML = '<p>❌ Error connecting.</p>';
-                                }
-                            }
-                            register();
-                        </script>
-                    </body>
-                    </html>
-                `);
-            } else if (req.method === 'POST' && urlObj.pathname === '/connect/register') {
+            if (req.method === 'POST' && urlObj.pathname === '/connect/register') {
                 let body = '';
                 req.on('data', chunk => {
                     body += chunk.toString();
@@ -469,7 +388,23 @@ self.addEventListener('notificationclick', (event) => {
                     if (body.length > 10240) return;
                     phoneFileLock = phoneFileLock.catch(() => {}).then(() => {
                         try {
-                            const data = JSON.parse(body);
+                            let data;
+                            if (req.headers['content-type'] && req.headers['content-type'].includes('application/x-www-form-urlencoded')) {
+                                const params = new URLSearchParams(body);
+                                data = {
+                                    phoneName: params.get('phoneName'),
+                                    fcmToken: params.get('fcmToken'),
+                                    sessionId: params.get('sessionId')
+                                };
+                            } else {
+                                data = JSON.parse(body);
+                            }
+
+                            if (data.sessionId !== sessionId) {
+                                res.writeHead(403);
+                                return res.end('Invalid session ID');
+                            }
+
                             const userDataPath = app.getPath('userData');
                             const targetDir = path.join(userDataPath, 'Data', accountName);
                             if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
@@ -492,22 +427,39 @@ self.addEventListener('notificationclick', (event) => {
                                 mainWindow.webContents.send('phone-connected', { phoneName: data.phoneName });
                             }
                             
-                            res.writeHead(200);
-                            res.end('OK');
+                            // 303 Redirect to success page
+                            res.writeHead(303, { 'Location': '/connect/success' });
+                            res.end();
                             
+                            // Delay closing the server to allow the success page to load
                             setTimeout(() => {
                                 if (phoneServer) {
                                     if (phoneServer.timeoutTimer) clearTimeout(phoneServer.timeoutTimer);
                                     phoneServer.close();
                                     phoneServer = null;
                                 }
-                            }, 1000);
+                            }, 2000);
                         } catch (e) {
                             res.writeHead(500);
                             res.end('Error');
                         }
                     });
                 });
+            } else if (req.method === 'GET' && urlObj.pathname === '/connect/success') {
+                res.writeHead(200, { 'Content-Type': 'text/html' });
+                res.end(`
+                    <!DOCTYPE html>
+                    <html lang="en">
+                    <head>
+                        <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+                        <title>Connected</title>
+                        <style>body { background-color: #000; color: #fff; font-family: sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; text-align: center; }</style>
+                    </head>
+                    <body>
+                        <div><h2>✅ Phone connected!</h2><p>You can securely close this tab.</p></div>
+                    </body>
+                    </html>
+                `);
             } else {
                 res.writeHead(404);
                 res.end('Not found');
@@ -515,7 +467,7 @@ self.addEventListener('notificationclick', (event) => {
         });
 
         phoneServer.listen(3727, '0.0.0.0', () => {
-            const url = `http://${localIp}:3727/connect?session=${sessionId}`;
+            const url = `https://orbit-software-site.pages.dev/connect.html?session=${sessionId}&callback=http://${localIp}:3727/connect/register`;
             resolve(url);
             
             phoneServer.timeoutTimer = setTimeout(() => {
