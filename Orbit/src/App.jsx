@@ -11,6 +11,7 @@ import NoteLoadingScreen from './components/NoteLoadingScreen';
 import { getTheme, getNavbarMode, initMusicDefaults, updateStreak } from './utils/store';
 import { MusicProvider } from './contexts/MusicProvider';
 import { useMusic } from './contexts/MusicContext';
+import { setResolvedUserId } from './utils/resourceLibrarySession';
 import { useTransferStore } from './store/transferStore';
 import { supabase } from './supabaseClient';
 import NotificationManager from './components/NotificationManager';
@@ -269,10 +270,12 @@ function MainAppContent() {
         window.require('electron').ipcRenderer.send('set-current-user', userId);
       }
       // Accept the session into React state
+      if (session?.user) setResolvedUserId(session.user);
       setAuthSession(session);
       currentEmailRef.current = session.user?.email ?? null;
     } catch (err) {
       console.error('[App] Device conflict check failed, proceeding anyway:', err);
+      if (session?.user) setResolvedUserId(session.user);
       setAuthSession(session);
       currentEmailRef.current = session.user?.email ?? null;
     } finally {
@@ -299,6 +302,7 @@ function MainAppContent() {
           await acceptSession(session);
         } else {
           // TOKEN_REFRESHED etc — device already registered, just sync silently
+          if (session?.user) setResolvedUserId(session.user);
           setAuthSession(session);
           currentEmailRef.current = session.user?.email ?? null;
         }
@@ -638,6 +642,7 @@ function MainAppContent() {
                                     window.require('electron').ipcRenderer.send('set-current-user', pendingSession.user.id);
                                     // 4. Accept session
                                     currentEmailRef.current = pendingSession.user?.email ?? null;
+                                    if (pendingSession?.user) setResolvedUserId(pendingSession.user);
                                     setAuthSession(pendingSession);
                                     setShowConflictModal(false);
                                     setPendingSession(null);

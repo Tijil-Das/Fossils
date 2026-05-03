@@ -8,6 +8,15 @@ let _cachedUserId = null;
 let _cachedUserEmail = null;
 let _currentSessionId = crypto.randomUUID(); // Unique ID for this specific app session
 
+export function setResolvedUserId(user) {
+  if (!user) return;
+  if (_cachedUserEmail && _cachedUserEmail !== user.email) {
+    _currentSessionId = crypto.randomUUID();
+  }
+  _cachedUserId = user.id;
+  _cachedUserEmail = user.email;
+}
+
 /**
  * Returns the verified user.id by calling supabase.auth.getUser(),
  * which skips relying purely on local storage. Once authenticated,
