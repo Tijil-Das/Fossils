@@ -190,6 +190,9 @@ export function listenForNotifications(userId, onNotification, onEose) {
                     } else if (data.type === 'file-share') {
                         console.log('[Nostr] Valid file-share received for:', data.id || data.shareId);
                         if (onNotification) onNotification({ ...data, eventId: event.id }, event.pubkey);
+                    } else if (data.type === 'publisher-notification') {
+                        console.log('[Nostr] Valid publisher-notification received');
+                        if (onNotification) onNotification({ ...data, eventId: event.id }, event.pubkey);
                     } else if (data.type === 'force-logout') {
                         // Deduplicate processed force-logout events using localStorage
                         const processedKey = `orbit_processed_logout_${event.id}`;
