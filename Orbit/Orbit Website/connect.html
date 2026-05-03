@@ -64,18 +64,34 @@
                 if (navigator.userAgent.match(/Android/i)) phoneName = 'Android Device';
                 else if (navigator.userAgent.match(/iPhone|iPad|iPod/i)) phoneName = 'iOS Device';
 
-                // POST back to local app to bypass HTTPS -> HTTP mixed content blocks via redirect/PNA headers
-                const res = await fetch(callback, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ phoneName, fcmToken })
-                });
+                // Bypass Mixed Content blocking HTTPS -> HTTP fetch by using a top-level form navigation
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.action = callback;
+                
+                const fToken = document.createElement('input');
+                fToken.type = 'hidden';
+                fToken.name = 'fcmToken';
+                fToken.value = fcmToken;
+                
+                const fName = document.createElement('input');
+                fName.type = 'hidden';
+                fName.name = 'phoneName';
+                fName.value = phoneName;
 
-                if (res.ok) {
-                    document.getElementById('content').innerHTML = '<h2>✅ Phone connected!</h2><p>You can close this tab.</p>';
-                } else {
-                    document.getElementById('content').innerHTML = '<p>❌ Failed to connect to local app.</p>';
-                }
+                const fSession = document.createElement('input');
+                fSession.type = 'hidden';
+                fSession.name = 'sessionId';
+                fSession.value = sessionId;
+                
+                form.appendChild(fToken);
+                form.appendChild(fName);
+                form.appendChild(fSession);
+                document.body.appendChild(form);
+                form.submit();
+                
+                // Form submission will natively navigate the browser away from this page
+                document.getElementById('content').innerHTML = '<div class="spinner"></div><p>Redirecting to Orbit...</p>';
             } catch(e) {
                 console.error(e);
                 document.getElementById('content').innerHTML = '<p>❌ Error connecting.</p>';
