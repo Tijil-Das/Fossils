@@ -4769,7 +4769,8 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     title: title.trim(),
                     description: description?.trim() || null,
                     drive_id: driveFileId,
-                    category: category
+                    category: category,
+                    resource_tags: tags
                 })
                 .select('id')
                 .single();
@@ -4784,21 +4785,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                 throw new Error(`Database insert failed: ${insertError.message}`);
             }
 
-            // Insert tags into resource_tags relation
-            if (tags && tags.length > 0) {
-                const tagRows = tags.map(tag => ({
-                    resource_id: resourceData.id,
-                    tag: tag,
-                    weight: 1.0
-                }));
-                const { error: tagError } = await supabaseAdmin
-                    .from('resource_tags')
-                    .insert(tagRows);
-                
-                if (tagError) {
-                    console.warn('[Publish] Failed to insert tags:', tagError.message);
-                }
-            }
+            // Tags are inserted directly into the resources table as an array now
 
             const thumbnailIndex = resourceData.id;
             progress(STEPS.dbInsert, 'Resource registered ✓', 'done');
@@ -4877,6 +4864,8 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                                             resource_id: uuid
                                         }
                                     });
+                                    // Add a slight UX delay so the UI step doesn't flash by in 1 millisecond
+                                    await new Promise(r => setTimeout(r, 1500));
                                 }
                             }
                         }
