@@ -21,14 +21,12 @@ const folderLocks = new Map();
 async function getOrCreateFolder(drive, name, parentId = 'root') {
     const cacheKey = `${parentId}_${name}`;
 
-    if (folderCache.has(cacheKey)) {
-        return folderCache.get(cacheKey);
-    }
-    if (folderLocks.has(cacheKey)) {
-        return folderLocks.get(cacheKey);
-    }
+    // Helper to perform the actual resolution
+    const resolve = async (useCache = true) => {
+        if (useCache && folderCache.has(cacheKey)) {
+            return folderCache.get(cacheKey);
+        }
 
-    const creationPromise = (async () => {
         try {
             console.log(`Searching for existing folder: ${name} in ${parentId}`);
             const query = `mimeType='application/vnd.google-apps.folder' and name='${name}' and '${parentId}' in parents and trashed=false`;
@@ -59,6 +57,10 @@ async function getOrCreateFolder(drive, name, parentId = 'root') {
                         console.log(`[Drive] Updated color for existing folder '${name}' to ${targetColor}`);
                     } catch (e) {
                         console.error(`[Drive] Failed to update folder color for '${name}':`, e.message);
+                        // If the folder was JUST deleted, the update might fail with 404
+                        if (e.message.includes('File not found')) {
+                            throw e; // Re-throw to trigger the retry/re-creation logic below
+                        }
                     }
                 }
 
@@ -85,10 +87,27 @@ async function getOrCreateFolder(drive, name, parentId = 'root') {
             console.log(`Created new folder ${name}: ${folder.data.webViewLink}`);
             folderCache.set(cacheKey, folder.data.id);
             return folder.data.id;
-        } finally {
-            folderLocks.delete(cacheKey);
+        } catch (err) {
+            // If we get a "File not found" error, it usually means:
+            // 1. The cached folder ID is gone.
+            // 2. The parentId we were given is gone.
+            if (err.message.includes('File not found')) {
+                console.warn(`[Drive] File not found error during resolution of '${name}'. Clearing cache.`);
+                folderCache.delete(cacheKey);
+                // We don't automatically retry here to avoid infinite loops, 
+                // but clearing the cache allows the next attempt to start fresh.
+            }
+            throw err;
         }
-    })();
+    };
+
+    if (folderLocks.has(cacheKey)) {
+        return folderLocks.get(cacheKey);
+    }
+
+    const creationPromise = resolve().finally(() => {
+        folderLocks.delete(cacheKey);
+    });
 
     folderLocks.set(cacheKey, creationPromise);
     return creationPromise;

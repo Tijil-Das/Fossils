@@ -4679,7 +4679,17 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
         const orbitFolderId = await getOrCreateFolder(drive, 'Orbit', 'root');
         publishFolderId = await getOrCreateFolder(drive, 'Published Resources', orbitFolderId);
     } catch (err) {
-        return { success: false, error: 'Failed to resolve Google Drive folder: ' + err.message };
+        if (err.message.includes('File not found')) {
+            console.warn('[Publish] Folder resolution failed (likely deleted). Retrying once after clearing cache...');
+            try {
+                const orbitFolderId = await getOrCreateFolder(drive, 'Orbit', 'root');
+                publishFolderId = await getOrCreateFolder(drive, 'Published Resources', orbitFolderId);
+            } catch (retryErr) {
+                return { success: false, error: 'Failed to resolve Google Drive folder on retry: ' + retryErr.message };
+            }
+        } else {
+            return { success: false, error: 'Failed to resolve Google Drive folder: ' + err.message };
+        }
     }
 
     // --- Progress helpers ---
