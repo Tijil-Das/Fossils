@@ -127,6 +127,10 @@ export async function publishForceLogout(userId, email) {
 
         const signedEvent = finalizeEvent(event, mySk);
 
+        // IMPORTANT: Prevent the local device from logging itself out!
+        // Mark this specific event ID as already processed locally before publishing.
+        localStorage.setItem(`orbit_processed_logout_${signedEvent.id}`, 'true');
+
         await Promise.allSettled(pool.publish(RELAYS, signedEvent));
         console.log('[Nostr] Force-logout signal published for:', email);
         return true;

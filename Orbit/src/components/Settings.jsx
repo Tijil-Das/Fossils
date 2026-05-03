@@ -783,7 +783,7 @@ const Settings = ({
             {/* Conflict Modal Overlay */}
             {showConflictModal && (
                 <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-                    <div className="bg-surface border border-zinc-800 rounded-2xl p-6 max-w-md w-full shadow-2xl">
+                    <div className="bg-[#18181b] border border-zinc-800 rounded-2xl p-6 max-w-md w-full shadow-2xl">
                         <div className="flex items-center gap-3 text-amber-500 mb-4">
                             <AlertTriangle size={24} />
                             <h2 className="text-xl font-bold text-white">Login Conflict Detected</h2>

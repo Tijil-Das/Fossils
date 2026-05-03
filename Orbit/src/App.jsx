@@ -201,6 +201,7 @@ function MainAppContent() {
   const [authSession, setAuthSession] = useState(null);
   const [authProfile, setAuthProfile] = useState(null);
   const [authStatus, setAuthStatus] = useState('idle');
+  const [forceLogoutReason, setForceLogoutReason] = useState(null);
   const realtimeChannelRef = useRef(null);
 
   // --- Incoming file-share banners ---
@@ -262,7 +263,7 @@ function MainAppContent() {
       const currentEmail = authSession?.user?.email;
       if (currentEmail && data.email === currentEmail) {
         console.warn('[App] Received FORCE_LOGOUT signal for this account. Terminating session.');
-        alert('You have been logged out because this account signed in on another device.');
+        setForceLogoutReason('You have been logged out because this account signed in on another device.');
         await supabase.auth.signOut();
         // The onAuthStateChange will automatically handle local state cleanup
       }
@@ -531,6 +532,28 @@ function MainAppContent() {
         <Suspense fallback={null}>
           <MiniPlayer onExpand={() => setShowFullPlayer(true)} />
         </Suspense>
+
+        {/* React-level App Message for Force Logout */}
+        {forceLogoutReason && (
+            <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-200">
+                <div className="bg-[#18181b] border border-zinc-800 rounded-2xl p-8 max-w-md w-full text-center shadow-2xl">
+                    <div className="w-16 h-16 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center mx-auto mb-6">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
+                    </div>
+                    <h2 className="text-2xl font-bold text-white mb-3">Session Terminated</h2>
+                    <p className="text-zinc-400 mb-8">{forceLogoutReason}</p>
+                    <button 
+                        onClick={() => {
+                            setForceLogoutReason(null);
+                            setCurrentView('settings'); // Send them to settings to login again
+                        }}
+                        className="w-full bg-white text-black font-semibold py-3 rounded-xl hover:bg-zinc-200 transition-colors"
+                    >
+                        Log In Again
+                    </button>
+                </div>
+            </div>
+        )}
       </div>
     </div>
   );
