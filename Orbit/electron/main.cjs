@@ -569,13 +569,19 @@ ipcMain.handle('send-to-phone', async (event, { accountName }) => {
                     token: fcmToken,
                     notification: { title: "Orbit", body: "Tap to open" },
                     data: { url: "https://orbit-software-site.pages.dev" },
+                    android: {
+                        priority: "high",
+                        notification: {
+                            channel_id: "orbit_high_importance",
+                            notification_priority: "PRIORITY_HIGH",
+                            default_vibrate_timings: true,
+                            visibility: "PUBLIC"
+                        }
+                    },
                     webpush: {
                         headers: {
                             Urgency: "high"
                         }
-                    },
-                    android: {
-                        priority: "high"
                     }
                 }
             })
