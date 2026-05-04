@@ -139,6 +139,12 @@ function stopAuthServer() {
 }
 
 const fs = require('fs');
+const { autoUpdater } = require('electron-updater');
+
+// Configure Auto Updater
+autoUpdater.autoDownload = true;
+autoUpdater.logger = console;
+
 const Store = require('electron-store');
 let FocusManager = require('./focusManager.cjs');
 
@@ -337,20 +343,24 @@ importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js
 importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js');
 
 firebase.initializeApp({
-  apiKey: "AIzaSyDvMmMGSqaJCRMNLRPDLakeCGh0lGFu3WU",
-  authDomain: "orbit-phone-connect.firebaseapp.com",
-  projectId: "orbit-phone-connect",
-  storageBucket: "orbit-phone-connect.firebasestorage.app",
-  messagingSenderId: "749300498059",
-  appId: "1:749300498059:web:4b8c2e26a00a19bc15bfb6"
+  apiKey: "AIzaSyC582kOYM34Co4L9O7arPGDy5UlHqGFIEs",
+  authDomain: "orbit-01081992.firebaseapp.com",
+  projectId: "orbit-01081992",
+  storageBucket: "orbit-01081992.firebasestorage.app",
+  messagingSenderId: "558658740990",
+  appId: "1:558658740990:web:e4a46af328d83ac133fbaf"
 });
 
 const messaging = firebase.messaging();
 messaging.onBackgroundMessage(payload => {
-  self.registration.showNotification(payload.notification.title, {
+  const notificationTitle = payload.notification.title;
+  const notificationOptions = {
     body: payload.notification.body,
-    data: payload.data
-  });
+    data: payload.data,
+    vibrate: [200, 100, 200],
+    requireInteraction: true
+  };
+  self.registration.showNotification(notificationTitle, notificationOptions);
 });
 
 self.addEventListener('notificationclick', (event) => {
@@ -374,76 +384,58 @@ self.addEventListener('notificationclick', (event) => {
 `);
             }
 
-            if (req.method === 'POST' && urlObj.pathname === '/connect/register') {
-                let body = '';
-                req.on('data', chunk => {
-                    body += chunk.toString();
-                    if (body.length > 10240) { // 10KB limit
-                        res.writeHead(413, 'Payload Too Large');
-                        res.end();
-                        req.socket.destroy();
-                    }
-                });
-                req.on('end', () => {
-                    if (body.length > 10240) return;
-                    phoneFileLock = phoneFileLock.catch(() => {}).then(() => {
-                        try {
-                            let data;
-                            if (req.headers['content-type'] && req.headers['content-type'].includes('application/x-www-form-urlencoded')) {
-                                const params = new URLSearchParams(body);
-                                data = {
-                                    phoneName: params.get('phoneName'),
-                                    fcmToken: params.get('fcmToken'),
-                                    sessionId: params.get('sessionId')
-                                };
-                            } else {
-                                data = JSON.parse(body);
-                            }
+            if (req.method === 'GET' && urlObj.pathname === '/connect/register') {
+                phoneFileLock = phoneFileLock.catch(() => {}).then(() => {
+                    try {
+                        const data = {
+                            phoneName: urlObj.searchParams.get('phoneName'),
+                            fcmToken: urlObj.searchParams.get('fcmToken'),
+                            sessionId: urlObj.searchParams.get('sessionId')
+                        };
 
-                            if (data.sessionId !== sessionId) {
-                                res.writeHead(403);
-                                return res.end('Invalid session ID');
-                            }
-
-                            const userDataPath = app.getPath('userData');
-                            const targetDir = path.join(userDataPath, 'Data', accountName);
-                            if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
-                            const filePath = path.join(targetDir, 'phone_connections.json');
-                            
-                            let connections = [];
-                            if (fs.existsSync(filePath)) {
-                                connections = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-                            }
-                            
-                            connections.push({
-                                phoneName: data.phoneName,
-                                fcmToken: data.fcmToken,
-                                connectedAt: new Date().toISOString()
-                            });
-                            
-                            fs.writeFileSync(filePath, JSON.stringify(connections, null, 2));
-                            
-                            if (mainWindow && !mainWindow.isDestroyed()) {
-                                mainWindow.webContents.send('phone-connected', { phoneName: data.phoneName });
-                            }
-                            
-                            // 303 Redirect to success page
-                            res.writeHead(303, { 'Location': '/connect/success' });
-                            res.end();
-                            
-                            // Delay closing the server to allow the success page to load
-                            setTimeout(() => {
-                                if (phoneServer) {
-                                    if (phoneServer.timeoutTimer) clearTimeout(phoneServer.timeoutTimer);
-                                    phoneServer.close();
-                                    phoneServer = null;
-                                }
-                            }, 2000);
-                        } catch (e) {
-                            res.writeHead(500);
-                            res.end('Error');
+                        if (!data.fcmToken || data.sessionId !== sessionId) {
+                            res.writeHead(403);
+                            return res.end('Invalid session ID');
                         }
-                    });
+
+                        const userDataPath = app.getPath('userData');
+                        const targetDir = path.join(userDataPath, 'Data', accountName);
+                        if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
+                        const filePath = path.join(targetDir, 'phone_connections.json');
+                        
+                        let connections = [];
+                        if (fs.existsSync(filePath)) {
+                            connections = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                        }
+                        
+                        connections.push({
+                            phoneName: data.phoneName,
+                            fcmToken: data.fcmToken,
+                            connectedAt: new Date().toISOString()
+                        });
+                        
+                        fs.writeFileSync(filePath, JSON.stringify(connections, null, 2));
+                        
+                        if (mainWindow && !mainWindow.isDestroyed()) {
+                            mainWindow.webContents.send('phone-connected', { phoneName: data.phoneName });
+                        }
+                        
+                        // 303 Redirect to success page
+                        res.writeHead(303, { 'Location': '/connect/success' });
+                        res.end();
+                        
+                        // Delay closing the server to allow the success page to load
+                        setTimeout(() => {
+                            if (phoneServer) {
+                                if (phoneServer.timeoutTimer) clearTimeout(phoneServer.timeoutTimer);
+                                phoneServer.close();
+                                phoneServer = null;
+                            }
+                        }, 2000);
+                    } catch (e) {
+                        res.writeHead(500);
+                        res.end('Error');
+                    }
                 });
             } else if (req.method === 'GET' && urlObj.pathname === '/connect/success') {
                 res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -565,7 +557,7 @@ ipcMain.handle('send-to-phone', async (event, { accountName }) => {
         const controller = new AbortController();
         const fetchTimeout = setTimeout(() => controller.abort(), 10000);
         
-        const response = await fetch('https://fcm.googleapis.com/v1/projects/orbit-phone-connect/messages:send', {
+        const response = await fetch('https://fcm.googleapis.com/v1/projects/orbit-01081992/messages:send', {
             method: 'POST',
             signal: controller.signal,
             headers: {
@@ -576,7 +568,15 @@ ipcMain.handle('send-to-phone', async (event, { accountName }) => {
                 message: {
                     token: fcmToken,
                     notification: { title: "Orbit", body: "Tap to open" },
-                    data: { url: "https://orbit-software-site.pages.dev" }
+                    data: { url: "https://orbit-software-site.pages.dev" },
+                    webpush: {
+                        headers: {
+                            Urgency: "high"
+                        }
+                    },
+                    android: {
+                        priority: "high"
+                    }
                 }
             })
         });
@@ -884,6 +884,9 @@ async function executeAccountAction(type, accountName, newName = null, options =
 let currentAccount = globalStore.get('currentAccount') || 'Account 1';
 
 let mainWindow = null;
+let updaterIntervalId = null;
+let isCheckingForUpdates = false;
+let isDownloadingUpdate = false;
 let pdfWindowsByBookId = new Map(); // Track PDF windows by book ID for single window focus
 
 function createWindow() {
@@ -2525,8 +2528,75 @@ app.whenReady().then(async () => {
         }
     }
 
+    // Double-flag conflict resolution: prioritize pending update over cache wipe
+    if (globalStore.get('updatePending')) {
+        const currentVersion = app.getVersion();
+        const downloadedVersion = globalStore.get('downloadedVersion');
+        
+        // Simple semver check to prevent downgrades
+        const isNewer = (v1, v2) => {
+            if (!v1 || !v2) return false;
+            const p1 = v1.replace(/^v/, '').split('.').map(Number);
+            const p2 = v2.replace(/^v/, '').split('.').map(Number);
+            for (let i = 0; i < Math.max(p1.length, p2.length); i++) {
+                const n1 = p1[i] || 0, n2 = p2[i] || 0;
+                if (n1 > n2) return true;
+                if (n1 < n2) return false;
+            }
+            return false;
+        };
+
+        // Version regression guard
+        if (downloadedVersion && !isNewer(downloadedVersion, currentVersion)) {
+            console.log(`[Updater] Aborting update: downloaded version ${downloadedVersion} is not strictly newer than current version ${currentVersion}`);
+            globalStore.delete('updatePending');
+            globalStore.delete('downloadedVersion');
+            globalStore.delete('retryUpdateOnNextLaunch');
+            wipeUpdateCache();
+            // Continue normal startup...
+        } else {
+            const splashWindow = new BrowserWindow({
+                width: 400,
+                height: 250,
+                frame: false,
+                transparent: true,
+                alwaysOnTop: true,
+                resizable: false,
+                show: false,
+                webPreferences: {
+                    nodeIntegration: false,
+                    contextIsolation: true
+                }
+            });
+            
+            splashWindow.loadFile(path.join(__dirname, '../public/updating.html'));
+            
+            splashWindow.once('ready-to-show', () => {
+                splashWindow.show();
+                // Call silent force-restart shortly after splash renders
+                setTimeout(() => {
+                    globalStore.delete('updatePending');
+                    globalStore.delete('downloadedVersion');
+                    autoUpdater.quitAndInstall(true, true);
+                }, 500);
+            });
+            
+            return; // Abort normal app startup
+        }
+    } else if (globalStore.get('retryUpdateOnNextLaunch')) {
+        // Clean up partial downloads from a previously failed attempt
+        globalStore.delete('retryUpdateOnNextLaunch');
+        wipeUpdateCache();
+    }
+
     // Create main window
     createWindow();
+
+    // Silent update check on startup — errors are swallowed
+    checkInternetAndUpdate();
+
+    // Background update check every 3 hours
+    updaterIntervalId = setInterval(checkInternetAndUpdate, 3 * 60 * 60 * 1000);
 
     // Listen for renderer console messages to debug blank screen
     if (mainWindow) {
@@ -6270,11 +6340,144 @@ app.on('activate', () => {
 
 // Close resource cache cleanly on quit
 app.on('will-quit', () => {
+    if (updaterIntervalId) clearInterval(updaterIntervalId);
+    
+    // If closing while downloading, prepare for clean retry next time
+    if (isDownloadingUpdate) {
+        globalStore.set('retryUpdateOnNextLaunch', true);
+        wipeUpdateCache();
+    }
+    
     // Kill only the Ollama instance Orbit spawned — leave any user-started instances alone.
     const { killSpawnedOllama } = require('./ollama.cjs');
     killSpawnedOllama();
     resourceCache.closeResourceCache();
     require('./notificationsDb.cjs').closeNotificationsDb();
 });
+
+// ============================================================================
+// AUTO-UPDATER — IPC Bridge & Event Forwarding
+// autoDownload is enabled (set at top of file); updates download automatically.
+//
+// GITHUB PUBLISHING NOTE:
+// To auto-publish releases to GitHub during build, ensure the GH_TOKEN 
+// environment variable is set to a valid Personal Access Token (PAT).
+// 
+// VERSION DETECTION FLOW:
+// electron-builder automatically generates a `latest.yml` file alongside the 
+// release binaries on GitHub. When `autoUpdater.checkForUpdates()` is called, 
+// the updater fetches this `latest.yml` file from the GitHub releases page, 
+// parses the version inside, and compares it to the running app's version 
+// to determine if an update is available.
+// ============================================================================
+
+// Helper: safely send a message to the main window renderer
+function sendToRenderer(channel, payload) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(channel, payload);
+    }
+}
+
+// Wipe partial downloads to ensure clean recovery
+function wipeUpdateCache() {
+    const cacheDirs = [
+        path.join(process.env.LOCALAPPDATA || '', 'orbit-updater'),
+        path.join(process.env.LOCALAPPDATA || '', 'Orbit-updater'),
+        path.join(app.getPath('userData'), '__update__')
+    ];
+    
+    for (const dir of cacheDirs) {
+        if (!dir || dir === '\\' || dir === '/') continue;
+        try { // Cache wipe safety: individual try-catch ensures partial locks don't abort entire wipe
+            if (fs.existsSync(dir)) {
+                fs.rmSync(dir, { recursive: true, force: true });
+                console.log(`[Updater] Wiped cache directory: ${dir}`);
+            }
+        } catch (err) {
+            console.error(`[Updater] Failed to wipe cache dir ${dir}:`, err.message);
+        }
+    }
+}
+
+// Lightweight internet connectivity check before update check
+async function checkInternetAndUpdate() {
+    if (isCheckingForUpdates) return { success: false, error: 'Check already in progress' };
+    
+    isCheckingForUpdates = true;
+    try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3000);
+        // Use a known-good URL for connectivity test
+        await fetch('https://1.1.1.1', { method: 'HEAD', signal: controller.signal });
+        clearTimeout(timeoutId);
+        
+        const result = await autoUpdater.checkForUpdates();
+        return { success: true, updateInfo: result?.updateInfo ?? null };
+    } catch (err) {
+        // Silent fail on network error or timeout
+        console.log('[Updater] Skipping update check: No internet connection');
+        return { success: false, error: 'No internet connection' };
+    } finally {
+        isCheckingForUpdates = false;
+    }
+}
+
+// --- autoUpdater events → renderer ---
+
+autoUpdater.on('checking-for-update', () => {
+    sendToRenderer('updater:checking-for-update');
+});
+
+autoUpdater.on('update-available', (info) => {
+    isDownloadingUpdate = true;
+    sendToRenderer('updater:update-available', info);
+});
+
+autoUpdater.on('update-not-available', (info) => {
+    sendToRenderer('updater:update-not-available', info);
+});
+
+autoUpdater.on('download-progress', (progressObj) => {
+    sendToRenderer('updater:download-progress', progressObj);
+});
+
+autoUpdater.on('update-downloaded', (info) => {
+    isDownloadingUpdate = false;
+    globalStore.set('updatePending', true);
+    if (info && info.version) globalStore.set('downloadedVersion', info.version);
+    sendToRenderer('updater:update-downloaded', info);
+});
+
+autoUpdater.on('error', (err) => {
+    if (isDownloadingUpdate) {
+        globalStore.set('retryUpdateOnNextLaunch', true);
+        wipeUpdateCache();
+        isDownloadingUpdate = false;
+    } else {
+        console.log(`[Updater] Silent error during check: ${err.message}`);
+    }
+    sendToRenderer('updater:error', { message: err.message });
+});
+
+// --- Renderer-initiated IPC handlers ---
+
+ipcMain.handle('check-for-updates', async () => {
+    try {
+        const result = await autoUpdater.checkForUpdates();
+        return { success: true, updateInfo: result?.updateInfo ?? null };
+    } catch (err) {
+        return { success: false, error: err.message };
+    }
+});
+
+ipcMain.handle('check-internet-and-update', async () => {
+    return await checkInternetAndUpdate();
+});
+
+ipcMain.handle('quit-and-install', () => {
+    autoUpdater.quitAndInstall();
+});
+
+
 
 

@@ -207,6 +207,28 @@ window.orbit = {
     clearSession: () => ipcRenderer.invoke('clear-session')
 };
 
+/**
+ * App Updater Bridge
+ * The renderer calls these to control the update lifecycle.
+ * All progress events are forwarded from main via updater:* channels.
+ */
+window.updater = {
+    /** Ask the main process to check GitHub for a new release. */
+    checkForUpdates: ()  => ipcRenderer.invoke('check-for-updates'),
+    /** Perform a lightweight internet check before checking for updates. */
+    checkInternetAndUpdate: () => ipcRenderer.invoke('check-internet-and-update'),
+    /** Quit the app and install the downloaded update. */
+    quitAndInstall:  ()  => ipcRenderer.invoke('quit-and-install'),
+
+    // Event listeners — each returns a cleanup function
+    onChecking:        (cb) => { const s = (_e, d) => cb(d); ipcRenderer.on('updater:checking-for-update',  s); return () => ipcRenderer.removeListener('updater:checking-for-update',  s); },
+    onUpdateAvailable: (cb) => { const s = (_e, d) => cb(d); ipcRenderer.on('updater:update-available',     s); return () => ipcRenderer.removeListener('updater:update-available',     s); },
+    onUpToDate:        (cb) => { const s = (_e, d) => cb(d); ipcRenderer.on('updater:update-not-available', s); return () => ipcRenderer.removeListener('updater:update-not-available', s); },
+    onProgress:        (cb) => { const s = (_e, d) => cb(d); ipcRenderer.on('updater:download-progress',   s); return () => ipcRenderer.removeListener('updater:download-progress',   s); },
+    onDownloaded:      (cb) => { const s = (_e, d) => cb(d); ipcRenderer.on('updater:update-downloaded',   s); return () => ipcRenderer.removeListener('updater:update-downloaded',   s); },
+    onError:           (cb) => { const s = (_e, d) => cb(d); ipcRenderer.on('updater:error',               s); return () => ipcRenderer.removeListener('updater:error',               s); },
+};
+
 window.addEventListener('DOMContentLoaded', () => {
     const replaceText = (selector, text) => {
         const element = document.getElementById(selector);

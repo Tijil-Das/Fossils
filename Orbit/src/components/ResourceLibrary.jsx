@@ -775,7 +775,12 @@ export default function ResourceLibrary() {
                             <div className="flex flex-col items-center justify-center py-16 text-zinc-500 border-2 border-dashed border-zinc-800 rounded-3xl gap-3">
                                 <p className="text-sm text-zinc-400">Failed to load: {errorMsg}</p>
                                 <button
-                                    onClick={() => loadFeed(1)}
+                                    onClick={() => {
+                                        loadFeed(1);
+                                        if (window.updater?.checkInternetAndUpdate) {
+                                            window.updater.checkInternetAndUpdate();
+                                        }
+                                    }}
                                     className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-sm text-zinc-200 transition-colors"
                                 >
                                     Retry

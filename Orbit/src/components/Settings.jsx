@@ -121,6 +121,45 @@ const Settings = ({
     const [puterStatus, setPuterStatus] = useState({ isSignedIn: false, username: null });
     const [puterSignInLoading, setPuterSignInLoading] = useState(false);
 
+    // App Updater State
+    const [updateStatus, setUpdateStatus] = useState('idle'); // idle, checking, available, not-available, downloading, downloaded, error
+    const [updateInfo, setUpdateInfo] = useState(null);
+    const [updateProgress, setUpdateProgress] = useState(null);
+    const [updateError, setUpdateError] = useState(null);
+
+    useEffect(() => {
+        if (!window.updater) return;
+
+        const cleanup1 = window.updater.onChecking(() => {
+            setUpdateStatus('checking');
+            setUpdateError(null);
+        });
+        const cleanup2 = window.updater.onUpdateAvailable((info) => {
+            setUpdateStatus('available');
+            setUpdateInfo(info);
+        });
+        const cleanup3 = window.updater.onUpToDate((info) => {
+            setUpdateStatus('not-available');
+            setUpdateInfo(info);
+        });
+        const cleanup4 = window.updater.onProgress((prog) => {
+            setUpdateStatus('downloading');
+            setUpdateProgress(prog);
+        });
+        const cleanup5 = window.updater.onDownloaded((info) => {
+            setUpdateStatus('downloaded');
+            setUpdateInfo(info);
+        });
+        const cleanup6 = window.updater.onError((err) => {
+            setUpdateStatus('error');
+            setUpdateError(err.message || 'Unknown error');
+        });
+
+        return () => {
+            cleanup1(); cleanup2(); cleanup3(); cleanup4(); cleanup5(); cleanup6();
+        };
+    }, []);
+
     const [connectedPhones, setConnectedPhones] = useState([]);
 
     const loadPhones = async () => {
@@ -869,6 +908,13 @@ const Settings = ({
                         >
                             <Database size={18} className="shrink-0" />
                             Data Controls
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('app')}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left border-l-2 transition-all whitespace-nowrap ${activeTab === 'app' ? 'bg-primary/10 text-primary border-primary' : 'text-zinc-500 border-transparent hover:bg-zinc-800/50 hover:text-zinc-300'}`}
+                        >
+                            <DownloadCloud size={18} className="shrink-0" />
+                            App
                         </button>
                         {/* DEV TOOLS - SAFELY REMOVABLE */}
                         <button
@@ -2555,6 +2601,92 @@ const Settings = ({
 
                     {/* Publish Form Modal */}
 
+
+                    {activeTab === 'app' && (
+                        <div className="space-y-6">
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <div className="flex items-center gap-3 mb-6">
+                                    <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary border border-primary/20">
+                                        <DownloadCloud size={20} />
+                                    </div>
+                                    <div>
+                                        <h2 className="text-xl font-semibold">App Updates</h2>
+                                        <p className="text-sm text-zinc-400">Manage Orbit application updates</p>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-6">
+                                    <div className="flex items-center justify-between p-4 bg-zinc-800/30 rounded-xl border border-zinc-700/50">
+                                        <div className="space-y-1">
+                                            <div className="font-medium">Current Version</div>
+                                            <div className="text-sm text-zinc-400">
+                                                {window.electron ? `v${process.env.npm_package_version || '1.0.0'}` : 'Unknown'}
+                                            </div>
+                                        </div>
+                                        <div className="text-right">
+                                            {updateStatus === 'idle' || updateStatus === 'not-available' || updateStatus === 'error' ? (
+                                                <button 
+                                                    onClick={() => window.updater?.checkForUpdates()}
+                                                    className="px-4 py-2 bg-primary text-black font-medium rounded-lg hover:bg-primary/90 transition-colors flex items-center gap-2"
+                                                >
+                                                    <RefreshCw size={16} />
+                                                    Check for Updates
+                                                </button>
+                                            ) : updateStatus === 'checking' ? (
+                                                <div className="flex items-center gap-2 text-zinc-400 px-4 py-2">
+                                                    <Loader2 size={16} className="animate-spin" />
+                                                    Checking...
+                                                </div>
+                                            ) : updateStatus === 'available' ? (
+                                                <div className="flex items-center gap-2 text-zinc-400 px-4 py-2">
+                                                    <Loader2 size={16} className="animate-spin" />
+                                                    Starting download...
+                                                </div>
+                                            ) : updateStatus === 'downloading' ? (
+                                                <div className="flex flex-col items-end gap-1 px-4 py-2 min-w-[200px]">
+                                                    <div className="flex items-center gap-2 text-blue-400 text-sm font-medium w-full justify-between">
+                                                        <span>Downloading update...</span>
+                                                        <span>{Math.round(updateProgress?.percent || 0)}%</span>
+                                                    </div>
+                                                    <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                                                        <div 
+                                                            className="h-full bg-blue-500 transition-all duration-300"
+                                                            style={{ width: `${updateProgress?.percent || 0}%` }}
+                                                        />
+                                                    </div>
+                                                </div>
+                                            ) : updateStatus === 'downloaded' ? (
+                                                <div className="flex items-center gap-2 text-green-400 px-4 py-2 font-medium">
+                                                    <CheckCircle2 size={16} />
+                                                    Update ready — will apply on next launch
+                                                </div>
+                                            ) : null}
+                                        </div>
+                                    </div>
+
+                                    {updateStatus === 'not-available' && (
+                                        <div className="p-4 bg-green-500/10 border border-green-500/20 text-green-400 rounded-lg flex items-start gap-3">
+                                            <CheckCircle2 size={18} className="mt-0.5 flex-shrink-0" />
+                                            <div>
+                                                <div className="font-medium">You're up to date!</div>
+                                                <div className="text-sm opacity-80 mt-1">Orbit is running the latest version.</div>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {updateError && (
+                                        <div className="p-4 bg-red-500/10 border border-red-500/20 text-red-400 rounded-lg flex items-start gap-3">
+                                            <AlertTriangle size={18} className="mt-0.5 flex-shrink-0" />
+                                            <div>
+                                                <div className="font-medium">Update Check Failed</div>
+                                                <div className="text-sm opacity-80 mt-1">{updateError}</div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    )}
 
                     {activeTab === 'devtools' && (
                         <div className="space-y-6">
