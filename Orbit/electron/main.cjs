@@ -351,17 +351,9 @@ firebase.initializeApp({
   appId: "1:558658740990:web:e4a46af328d83ac133fbaf"
 });
 
-const messaging = firebase.messaging();
-messaging.onBackgroundMessage(payload => {
-  const notificationTitle = payload.notification.title;
-  const notificationOptions = {
-    body: payload.notification.body,
-    data: payload.data,
-    vibrate: [200, 100, 200],
-    requireInteraction: true
-  };
-  self.registration.showNotification(notificationTitle, notificationOptions);
-});
+// onBackgroundMessage intentionally omitted — FCM auto-displays the notification
+// when the payload contains a 'notification' field. Manual showNotification would cause duplicates.
+
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
