@@ -2552,7 +2552,7 @@ app.whenReady().then(async () => {
             globalStore.delete('updatePending');
             globalStore.delete('downloadedVersion');
             globalStore.delete('retryUpdateOnNextLaunch');
-            wipeUpdateCache();
+            wipeUpdateCache().catch(console.error);
             // Continue normal startup...
         } else {
             const splashWindow = new BrowserWindow({
@@ -2586,14 +2586,16 @@ app.whenReady().then(async () => {
     } else if (globalStore.get('retryUpdateOnNextLaunch')) {
         // Clean up partial downloads from a previously failed attempt
         globalStore.delete('retryUpdateOnNextLaunch');
-        wipeUpdateCache();
+        await wipeUpdateCache().catch(console.error);
     }
 
     // Create main window
     createWindow();
 
-    // Silent update check on startup — errors are swallowed
-    checkInternetAndUpdate();
+    // Silent update check on startup — delayed 15s to keep boot ultra-lightweight
+    setTimeout(() => {
+        checkInternetAndUpdate();
+    }, 15000);
 
     // Background update check every 3 hours
     updaterIntervalId = setInterval(checkInternetAndUpdate, 3 * 60 * 60 * 1000);
@@ -6345,7 +6347,7 @@ app.on('will-quit', () => {
     // If closing while downloading, prepare for clean retry next time
     if (isDownloadingUpdate) {
         globalStore.set('retryUpdateOnNextLaunch', true);
-        wipeUpdateCache();
+        wipeUpdateCache().catch(console.error);
     }
     
     // Kill only the Ollama instance Orbit spawned — leave any user-started instances alone.
@@ -6379,7 +6381,7 @@ function sendToRenderer(channel, payload) {
 }
 
 // Wipe partial downloads to ensure clean recovery
-function wipeUpdateCache() {
+async function wipeUpdateCache() {
     const cacheDirs = [
         path.join(process.env.LOCALAPPDATA || '', 'orbit-updater'),
         path.join(process.env.LOCALAPPDATA || '', 'Orbit-updater'),
@@ -6390,7 +6392,7 @@ function wipeUpdateCache() {
         if (!dir || dir === '\\' || dir === '/') continue;
         try { // Cache wipe safety: individual try-catch ensures partial locks don't abort entire wipe
             if (fs.existsSync(dir)) {
-                fs.rmSync(dir, { recursive: true, force: true });
+                await fs.promises.rm(dir, { recursive: true, force: true });
                 console.log(`[Updater] Wiped cache directory: ${dir}`);
             }
         } catch (err) {
@@ -6451,7 +6453,7 @@ autoUpdater.on('update-downloaded', (info) => {
 autoUpdater.on('error', (err) => {
     if (isDownloadingUpdate) {
         globalStore.set('retryUpdateOnNextLaunch', true);
-        wipeUpdateCache();
+        wipeUpdateCache().catch(console.error);
         isDownloadingUpdate = false;
     } else {
         console.log(`[Updater] Silent error during check: ${err.message}`);
