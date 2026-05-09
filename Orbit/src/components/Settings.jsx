@@ -336,6 +336,17 @@ const Settings = ({
                 }
                 
                 if (newSession) {
+                    // Step 1: extract the Supabase JWT and send to main process
+                    // so it can call the Worker and mint encrypted Turso tokens.
+                    // Fire-and-forget — does NOT block sign-in flow.
+                    if (newSession.access_token) {
+                        window.electron.invoke('mint-turso-tokens', { jwt: newSession.access_token })
+                            .then(res => {
+                                if (!res?.success) console.warn('[Auth] Turso token minting failed:', res?.error);
+                                else console.log('[Auth] Turso tokens minted successfully.');
+                            })
+                            .catch(err => console.warn('[Auth] mint-turso-tokens IPC error:', err));
+                    }
                     // No conflict check needed here — App.jsx's global onAuthStateChange
                     // gate (acceptSession) intercepts ALL sign-in events and handles conflict.
                     // Settings just needs to make sure Supabase has the session in storage.

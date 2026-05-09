@@ -1,6 +1,53 @@
 import { createClient } from '@supabase/supabase-js';
 
-const SUPABASE_URL = 'https://wqpkigvdbxuzpjthnkyv.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndxcGtpZ3ZkYnh1enBqdGhua3l2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQyODgxODQsImV4cCI6MjA4OTg2NDE4NH0.qXTSjSIrPrEDGJUI0JEEdf2CVxWpQN8LhEO54kuZv6g';
+/**
+ * Supabase client — credentials come from main process (Credentials.env) via IPC,
+ * never hardcoded in renderer source. Client is lazily initialised on first use.
+ */
+let _supabase = null;
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+async function _init() {
+    if (_supabase) return _supabase;
+    const cfg = await window.electron.invoke('get-supabase-config');
+    if (!cfg?.url || !cfg?.anonKey) {
+        console.error('[supabaseClient] Missing Supabase config from main process.');
+        return null;
+    }
+    _supabase = createClient(cfg.url, cfg.anonKey);
+    return _supabase;
+}
+
+/**
+ * A proxy object that behaves like a real Supabase client.
+ * Every property access on `supabase.*` returns a lazy wrapper that
+ * calls _init() first so callers need no changes at their usage sites.
+ */
+export const supabase = new Proxy({}, {
+    get(_, prop) {
+        return new Proxy(() => {}, {
+            // supabase.auth.getSession() etc — chain support
+            get(__, innerProp) {
+                return async (...args) => {
+                    const client = await _init();
+                    if (!client) return { data: null, error: new Error('Supabase not configured') };
+                    return client[prop][innerProp](...args);
+                };
+            },
+            // supabase.from('table').select() etc
+            apply(__, ___, args) {
+                let _pending = null;
+                const getClient = async () => { _pending = _pending || _init(); return _pending; };
+                return new Proxy({}, {
+                    get(___, method) {
+                        return async (...mArgs) => {
+                            const client = await getClient();
+                            if (!client) return { data: null, error: new Error('Supabase not configured') };
+                            return client[prop](...args)[method](...mArgs);
+                        };
+                    }
+                });
+            }
+        });
+    }
+});
+

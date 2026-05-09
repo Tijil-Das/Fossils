@@ -41,8 +41,8 @@ function _migrateLegacyTokens() {
 }
 
 const env = getEnv();
-let CLIENT_ID = env.GOOGLE_DRIVE_CLIENT_ID || '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com'; // Hardcoded Fallback
-let CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET || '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'; // Hardcoded Fallback
+let CLIENT_ID = env.GOOGLE_DRIVE_CLIENT_ID || '';
+let CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET || '';
 const REDIRECT_URI = 'http://localhost:10001';
 
 // Load from public/Client_ID.json as second fallback

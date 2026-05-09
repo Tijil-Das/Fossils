@@ -2,6 +2,7 @@
 const path = require('path');
 const fs   = require('fs');
 const { getEnv } = require('./env.cjs');
+const tokenManager = require('./tokenManager.cjs');
 
 const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const MAX_WIDTH  = 267;
@@ -10,7 +11,19 @@ const MAX_BYTES  = 35_840; // 35 KB
 
 const { createClient: createTursoClient } = require('@libsql/client');
 
+/**
+ * Returns a fresh Turso client for the thumbnails DB.
+ * Token is decrypted in-scope via tokenManager (safeStorage);
+ * the plaintext string never outlives this function call.
+ */
 function _getThumbnailTursoClient() {
+    const authToken = tokenManager.getDecryptedToken('thumbnails');
+    if (authToken) {
+        const url = getEnv().TURSO_THUMBNAILS_URL || process.env.TURSO_THUMBNAILS_URL || '';
+        if (!url) console.error('[ThumbnailManager] CRITICAL: TURSO_THUMBNAILS_URL is missing.');
+        return createTursoClient({ url, authToken });
+    }
+    // Fallback: read from Credentials.env directly (pre-token-architecture)
     let liveEnv = {};
     try {
         const envPath = path.join(__dirname, '../public/Credentials.env');
@@ -26,16 +39,10 @@ function _getThumbnailTursoClient() {
     } catch (e) {
         console.warn('[ThumbnailManager] Env parse warning:', e.message);
     }
-
     const url   = liveEnv.TURSO_THUMBNAILS_URL   || process.env.TURSO_THUMBNAILS_URL   || '';
     const token = liveEnv.TURSO_THUMBNAILS_TOKEN  || process.env.TURSO_THUMBNAILS_TOKEN || '';
-
-    if (!url) {
-        console.error('[ThumbnailManager] CRITICAL: TURSO_THUMBNAILS_URL is missing in Credentials.env.');
-    } else {
-        console.log(`[ThumbnailManager] Connecting to Turso: ${url}`);
-    }
-
+    if (!url) console.error('[ThumbnailManager] CRITICAL: TURSO_THUMBNAILS_URL is missing in Credentials.env.');
+    else console.log(`[ThumbnailManager] Connecting to Turso (env fallback): ${url}`);
     return createTursoClient({ url, authToken: token });
 }
 

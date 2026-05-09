@@ -158,6 +158,7 @@ const accPwd = require('./accountPassword.cjs');
 const resourceCache = require('./resourceCache.cjs');
 const { checkOllamaInstalled, checkOllamaRunning, startOllamaServe, killAndRestartOllamaServe, getInstalledModels, getOllamaGpuInfo, pullModel, chatStream } = require('./ollama.cjs');
 const { initFeedEngine } = require('./feedEngine.cjs');
+const tokenManager = require('./tokenManager.cjs');
 
 // Initialize Feed Engine
 initFeedEngine();
@@ -218,17 +219,27 @@ function getOrCreateMachineId() {
     return machineId;
 }
 
+/**
+ * Returns a fresh Turso client for the devices DB.
+ * Token is decrypted in-scope from the encrypted token file; the
+ * plaintext string lives only inside this function call.
+ */
 function getTursoDiscoveryClient() {
-    const liveEnv = getEnv();
-    const url = liveEnv.TURSO_DEVICES_DB_URL;
-    const token = liveEnv.TURSO_DEVICES_DB_TOKEN;
-
-    if (!url || !token) {
-        console.warn('[Turso] Missing devices database credentials.');
-        return null;
+    const authToken = tokenManager.getDecryptedToken('devices');
+    if (!authToken) {
+        // Fallback: try Credentials.env (pre-token-architecture compatibility)
+        const liveEnv = getEnv();
+        const url   = liveEnv.TURSO_DEVICES_DB_URL;
+        const token = liveEnv.TURSO_DEVICES_DB_TOKEN;
+        if (!url || !token) {
+            console.warn('[Turso] Missing devices DB credentials (no encrypted token and no env fallback).');
+            return null;
+        }
+        return createTursoClient({ url, authToken: token });
     }
-
-    return createTursoClient({ url, authToken: token });
+    const url = getEnv().TURSO_DEVICES_DB_URL;
+    if (!url) { console.warn('[Turso] TURSO_DEVICES_DB_URL missing.'); return null; }
+    return createTursoClient({ url, authToken });
 }
 
 // Allow renderer to set user ID and trigger registration if token is ready
@@ -688,14 +699,49 @@ const { createClient: createSupabaseClient } = require('@supabase/supabase-js');
 const { getEnv } = require('./env.cjs');
 
 const env = getEnv();
-const SUPABASE_URL = env.SUPABASE_URL || 'https://wqpkigvdbxuzpjthnkyv.supabase.co';
+const SUPABASE_URL = env.SUPABASE_URL;
 const SUPABASE_ANON_KEY = env.SUPABASE_ANON_KEY;
 const SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
-
 const supabaseMain = createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const supabaseAdmin = SUPABASE_SERVICE_ROLE_KEY 
     ? createSupabaseClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) 
     : supabaseMain; // Fallback to main if service role is missing (will fail RLS but won't crash)
+
+// Expose ONLY the anon key + URL to the renderer (never service role key)
+ipcMain.handle('get-supabase-config', () => ({
+    url: SUPABASE_URL || null,
+    anonKey: SUPABASE_ANON_KEY || null,
+}));
+
+// Renderer asks main to mint Turso tokens using the Supabase JWT it just received.
+// Guard: if valid tokens already exist on disk, skip the Worker call entirely.
+ipcMain.handle('mint-turso-tokens', async (_event, { jwt }) => {
+    try {
+        if (!jwt) return { success: false, error: 'No JWT provided' };
+        // Skip Worker if tokens are still valid — prevents redundant minting
+        // within the same 24-hr window (e.g. re-auth, re-render, reconnect).
+        if (tokenManager.tokensAreValid()) {
+            console.log('[Main] mint-turso-tokens: tokens still valid, skipping Worker call.');
+            return { success: true, skipped: true };
+        }
+        await tokenManager.mintAndStoreTokens(jwt);
+        return { success: true };
+    } catch (e) {
+        console.error('[Main] mint-turso-tokens failed:', e.message);
+        return { success: false, error: e.message };
+    }
+});
+
+// Token expiry check — called once after Supabase clients are ready (see app launch below)
+async function _checkTokensOnLaunch() {
+    try {
+        await tokenManager.checkAndRefreshOnLaunch(supabaseMain);
+    } catch (e) {
+        console.error('[Main] Token launch-check failed:', e.message);
+    }
+}
+// Fire immediately — supabaseMain is initialised above synchronously.
+_checkTokensOnLaunch();
 
 
 const isDev = process.env.NODE_ENV === 'development';
@@ -5219,15 +5265,16 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     .single();
                 const publisherName = profile?.full_name || 'A user';
 
-                const sfUrl = env.TURSO_SF_URL;
-                const sfToken = env.TURSO_SF_DB_TOKEN;
+                const sfUrl = getEnv().TURSO_SF_URL;
 
-                if (!sfUrl || !sfToken) {
-                    console.log('[Publish] No Turso SF credentials; skipping follower notifications.');
+                if (!sfUrl) {
+                    console.log('[Publish] No Turso SF URL; skipping follower notifications.');
                     progress(STEPS.notify, 'Notification relay unavailable', 'done');
                 } else {
-                    const { createClient: createTursoClient } = require('@libsql/client');
-                    const tursoSF = createTursoClient({ url: sfUrl, authToken: sfToken });
+                    // Decrypt SF token in-scope via tokenManager (encrypted 24hr token)
+                    const sfAuthToken = tokenManager.getDecryptedToken('sf')
+                        || getEnv().TURSO_SF_DB_TOKEN || '';
+                    const tursoSF = createTursoClient({ url: sfUrl, authToken: sfAuthToken });
                     
                     const countRes = await tursoSF.execute({
                         sql: 'SELECT count FROM follower_count WHERE following_id = ?',
@@ -5716,36 +5763,23 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
 // PUBLISHER FINDER : Turso DB IPC Handlers
 // ============================================
 // (Duplicate createTursoClient require removed)
+/**
+ * Returns a fresh Turso client for the main resources/publishers DB.
+ * Token decrypted in-scope; plaintext never stored.
+ */
 function getTursoClient() {
-    // Dynamically re-parse to bypass Electron 'env.cjs' cached module states
-    let liveEnv = env || {};
-    try {
-        const fs = require('fs');
-        const path = require('path');
-        const envPath = path.join(__dirname, '../public/Credentials.env');
-        if (fs.existsSync(envPath)) {
-            const content = fs.readFileSync(envPath, 'utf-8');
-            content.split(/\r?\n/).forEach(line => {
-                const trimmed = line.trim();
-                if (trimmed && !trimmed.startsWith('#')) {
-                    const eqIdx = trimmed.indexOf('=');
-                    if (eqIdx !== -1) liveEnv[trimmed.slice(0, eqIdx).trim()] = trimmed.slice(eqIdx + 1).trim();
-                }
-            });
-        }
-    } catch (e) {
-        console.warn("[Turso] Live Env Parse warning:", e);
+    const authToken = tokenManager.getDecryptedToken('main');
+    if (!authToken) {
+        // Env fallback for compatibility
+        const liveEnv = getEnv();
+        const url   = liveEnv.TURSO_DATABASE_URL || process.env.TURSO_DATABASE_URL;
+        const token = liveEnv.TURSO_AUTH_TOKEN   || process.env.TURSO_AUTH_TOKEN;
+        if (!url || !token) { console.error('[Turso] CRITICAL: TURSO_DATABASE_URL missing and no encrypted token.'); return null; }
+        return createTursoClient({ url, authToken: token });
     }
-
-    const tUrl = liveEnv.TURSO_DATABASE_URL || process.env.TURSO_DATABASE_URL;
-    const tToken = liveEnv.TURSO_AUTH_TOKEN || process.env.TURSO_AUTH_TOKEN;
-
-    if (!tUrl) console.error("[Turso] CRITICAL: TURSO_DATABASE_URL is missing or undefined in Credentials.env.");
-
-    return createTursoClient({
-        url: tUrl || "",
-        authToken: tToken || "",
-    });
+    const url = (getEnv().TURSO_DATABASE_URL || process.env.TURSO_DATABASE_URL || '');
+    if (!url) { console.error('[Turso] CRITICAL: TURSO_DATABASE_URL missing.'); return null; }
+    return createTursoClient({ url, authToken });
 }
 
 /**
@@ -5753,35 +5787,22 @@ function getTursoClient() {
  * (orbit-resource-thumbnails-storage), using the dedicated
  * TURSO_THUMBNAILS_URL / TURSO_THUMBNAILS_TOKEN keys.
  */
+/**
+ * Returns a fresh Turso client for the thumbnails DB.
+ * Token decrypted in-scope; plaintext never stored.
+ */
 function getThumbnailTursoClient() {
-    let liveEnv = env || {};
-    try {
-        const fs = require('fs');
-        const path = require('path');
-        const envPath = path.join(__dirname, '../public/Credentials.env');
-        if (fs.existsSync(envPath)) {
-            const content = fs.readFileSync(envPath, 'utf-8');
-            content.split(/\r?\n/).forEach(line => {
-                const trimmed = line.trim();
-                if (trimmed && !trimmed.startsWith('#')) {
-                    const eqIdx = trimmed.indexOf('=');
-                    if (eqIdx !== -1) liveEnv[trimmed.slice(0, eqIdx).trim()] = trimmed.slice(eqIdx + 1).trim();
-                }
-            });
-        }
-    } catch (e) {
-        console.warn("[TursoThumbs] Live Env Parse warning:", e);
+    const authToken = tokenManager.getDecryptedToken('thumbnails');
+    if (!authToken) {
+        const liveEnv = getEnv();
+        const url   = liveEnv.TURSO_THUMBNAILS_URL   || process.env.TURSO_THUMBNAILS_URL;
+        const token = liveEnv.TURSO_THUMBNAILS_TOKEN  || process.env.TURSO_THUMBNAILS_TOKEN;
+        if (!url || !token) { console.error('[TursoThumbs] CRITICAL: TURSO_THUMBNAILS_URL missing and no encrypted token.'); return null; }
+        return createTursoClient({ url, authToken: token });
     }
-
-    const tUrl   = liveEnv.TURSO_THUMBNAILS_URL   || process.env.TURSO_THUMBNAILS_URL;
-    const tToken = liveEnv.TURSO_THUMBNAILS_TOKEN  || process.env.TURSO_THUMBNAILS_TOKEN;
-
-    if (!tUrl) console.error("[TursoThumbs] CRITICAL: TURSO_THUMBNAILS_URL is missing in Credentials.env.");
-
-    return createTursoClient({
-        url:       tUrl   || "",
-        authToken: tToken || "",
-    });
+    const url = (getEnv().TURSO_THUMBNAILS_URL || process.env.TURSO_THUMBNAILS_URL || '');
+    if (!url) { console.error('[TursoThumbs] CRITICAL: TURSO_THUMBNAILS_URL missing.'); return null; }
+    return createTursoClient({ url, authToken });
 }
 
 ipcMain.handle('publisher:browse', async () => {

@@ -4,6 +4,7 @@ const fs = require('fs');
 const Database = require('better-sqlite3');
 const { createClient } = require('@libsql/client');
 const { getEnv } = require('./env.cjs');
+const tokenManager = require('./tokenManager.cjs');
 
 // ============================================
 // STATE: Main Process Memory Store
@@ -64,48 +65,50 @@ function wipeLocalSessionFeed() {
 }
 
 // ============================================
-// TURSO: Cloud DB Client
+// TURSO: Cloud DB Client — no singleton caching;
+// fresh client per call, token decrypted in-scope.
 // ============================================
-let tursoFeedClient = null;
 
 function getTursoClient() {
-    if (tursoFeedClient) return tursoFeedClient;
-
+    // Prefer encrypted token from tokenManager
+    const authToken = tokenManager.getDecryptedToken('feed');
+    if (authToken) {
+        const url = getEnv().TURSO_FEED_URL;
+        if (!url) { console.warn('[FeedEngine] TURSO_FEED_URL missing.'); return null; }
+        return createClient({ url, authToken });
+    }
+    // Fallback: Credentials.env (pre-token-architecture compatibility)
     const env = getEnv();
     const url = env.TURSO_FEED_URL;
-    const authToken = env.TURSO_FEED_DB_TOKEN;
-
-    if (!url || !authToken) {
-        console.warn('[FeedEngine] TURSO_FEED_URL or TURSO_FEED_DB_TOKEN missing from environment. Turso queries will fail.');
+    const fallbackToken = env.TURSO_FEED_DB_TOKEN;
+    if (!url || !fallbackToken) {
+        console.warn('[FeedEngine] TURSO_FEED_URL or TURSO_FEED_DB_TOKEN missing. Turso queries will fail.');
         return null;
     }
-
     try {
-        tursoFeedClient = createClient({ url, authToken });
-        return tursoFeedClient;
+        return createClient({ url, authToken: fallbackToken });
     } catch (err) {
         console.error('[FeedEngine] Failed to initialize Turso client:', err);
         return null;
     }
 }
 
-let tursoSFClient = null;
-
 function getTursoSFClient() {
-    if (tursoSFClient) return tursoSFClient;
-
+    const authToken = tokenManager.getDecryptedToken('sf');
+    if (authToken) {
+        const url = getEnv().TURSO_SF_URL;
+        if (!url) { console.warn('[FeedEngine] TURSO_SF_URL missing.'); return null; }
+        return createClient({ url, authToken });
+    }
     const env = getEnv();
     const url = env.TURSO_SF_URL;
-    const authToken = env.TURSO_SF_DB_TOKEN;
-
-    if (!url || !authToken) {
-        console.warn('[FeedEngine] TURSO_SF_URL or TURSO_SF_DB_TOKEN missing from environment. Follows queries will fail.');
+    const fallbackToken = env.TURSO_SF_DB_TOKEN;
+    if (!url || !fallbackToken) {
+        console.warn('[FeedEngine] TURSO_SF_URL or TURSO_SF_DB_TOKEN missing. Follows queries will fail.');
         return null;
     }
-
     try {
-        tursoSFClient = createClient({ url, authToken });
-        return tursoSFClient;
+        return createClient({ url, authToken: fallbackToken });
     } catch (err) {
         console.error('[FeedEngine] Failed to initialize Turso SF client:', err);
         return null;
