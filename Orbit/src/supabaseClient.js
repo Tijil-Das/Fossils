@@ -1,53 +1,25 @@
 import { createClient } from '@supabase/supabase-js';
 
 /**
- * Supabase client — credentials come from main process (Credentials.env) via IPC,
- * never hardcoded in renderer source. Client is lazily initialised on first use.
+ * Supabase renderer client.
+ *
+ * Credentials (URL + anon key) are injected at Vite build time from
+ * public/Credentials.env via vite.config.js `define` — they are never
+ * hardcoded in source. The service role key is main-process only and
+ * never crosses the IPC boundary.
+ *
+ * The anon key is public-by-design: Supabase uses Row Level Security (RLS)
+ * to protect data, not key secrecy. Keeping it out of source ensures it
+ * doesn't appear in git history.
  */
-let _supabase = null;
 
-async function _init() {
-    if (_supabase) return _supabase;
-    const cfg = await window.electron.invoke('get-supabase-config');
-    if (!cfg?.url || !cfg?.anonKey) {
-        console.error('[supabaseClient] Missing Supabase config from main process.');
-        return null;
-    }
-    _supabase = createClient(cfg.url, cfg.anonKey);
-    return _supabase;
+// eslint-disable-next-line no-undef
+const SUPABASE_URL      = typeof __ORBIT_SUPABASE_URL__      !== 'undefined' ? __ORBIT_SUPABASE_URL__      : '';
+// eslint-disable-next-line no-undef
+const SUPABASE_ANON_KEY = typeof __ORBIT_SUPABASE_ANON_KEY__ !== 'undefined' ? __ORBIT_SUPABASE_ANON_KEY__ : '';
+
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    console.error('[supabaseClient] Missing Supabase config — check public/Credentials.env contains SUPABASE_URL and SUPABASE_ANON_KEY.');
 }
 
-/**
- * A proxy object that behaves like a real Supabase client.
- * Every property access on `supabase.*` returns a lazy wrapper that
- * calls _init() first so callers need no changes at their usage sites.
- */
-export const supabase = new Proxy({}, {
-    get(_, prop) {
-        return new Proxy(() => {}, {
-            // supabase.auth.getSession() etc — chain support
-            get(__, innerProp) {
-                return async (...args) => {
-                    const client = await _init();
-                    if (!client) return { data: null, error: new Error('Supabase not configured') };
-                    return client[prop][innerProp](...args);
-                };
-            },
-            // supabase.from('table').select() etc
-            apply(__, ___, args) {
-                let _pending = null;
-                const getClient = async () => { _pending = _pending || _init(); return _pending; };
-                return new Proxy({}, {
-                    get(___, method) {
-                        return async (...mArgs) => {
-                            const client = await getClient();
-                            if (!client) return { data: null, error: new Error('Supabase not configured') };
-                            return client[prop](...args)[method](...mArgs);
-                        };
-                    }
-                });
-            }
-        });
-    }
-});
-
+export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
