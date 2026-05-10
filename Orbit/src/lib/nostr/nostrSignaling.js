@@ -67,8 +67,10 @@ export async function publishReadReceipt(senderId, shareId, originalEventId, myU
             content: encryptedContent,
         };
         const signedEvent = finalizeEvent(event, mySk);
-        await Promise.allSettled(pool.publish(RELAYS, signedEvent));
-        console.log('[Nostr] Receipt published for share:', shareId);
+        const publishes = pool.publish(RELAYS, signedEvent);
+        Promise.any(publishes)
+            .then(() => console.log('[Nostr] Receipt published for share:', shareId))
+            .catch(err => console.warn('[Nostr] Receipt publish might have failed or timed out.'));
         return true;
     } catch (err) {
         console.error('[Nostr] Publish receipt failed:', err);
@@ -97,8 +99,10 @@ export async function publishFileShare(receiverId, sharePayload, myUserId) {
             content: encryptedContent,
         };
         const signedEvent = finalizeEvent(event, mySk);
-        await Promise.allSettled(pool.publish(RELAYS, signedEvent));
-        console.log('[Nostr] File-share published to receiver:', receiverId);
+        const publishes = pool.publish(RELAYS, signedEvent);
+        Promise.any(publishes)
+            .then(() => console.log('[Nostr] File-share published to receiver:', receiverId))
+            .catch(err => console.warn('[Nostr] File-share publish might have failed or timed out.'));
         return true;
     } catch (err) {
         console.error('[Nostr] File-share publish failed:', err);
@@ -127,8 +131,10 @@ export async function publishDeviceNotification(targetUserId, targetDeviceId, pa
             content: encryptedContent,
         };
         const signedEvent = finalizeEvent(event, mySk);
-        await Promise.allSettled(pool.publish(RELAYS, signedEvent));
-        console.log(`[Nostr] Publisher notification sent to device: ${targetDeviceId.slice(0, 8)}`);
+        const publishes = pool.publish(RELAYS, signedEvent);
+        Promise.any(publishes)
+            .then(() => console.log(`[Nostr] Publisher notification sent to device: ${targetDeviceId.slice(0, 8)}`))
+            .catch(err => console.warn(`[Nostr] Publisher notification publish might have failed or timed out.`));
         return true;
     } catch (err) {
         console.error('[Nostr] publishDeviceNotification failed:', err);
@@ -159,8 +165,10 @@ export async function publishForceLogout(userId, email, targetDeviceId) {
             content: encryptedContent,
         };
         const signedEvent = finalizeEvent(event, mySk);
-        await Promise.allSettled(pool.publish(RELAYS, signedEvent));
-        console.log('[Nostr] Force-logout published to device:', targetDeviceId);
+        const publishes = pool.publish(RELAYS, signedEvent);
+        Promise.any(publishes)
+            .then(() => console.log('[Nostr] Force-logout published to device:', targetDeviceId))
+            .catch(err => console.warn('[Nostr] Force-logout publish might have failed or timed out.'));
         return true;
     } catch (err) {
         console.error('[Nostr] Force-logout publish failed:', err);
