@@ -259,6 +259,35 @@ ipcMain.on('set-current-user', async (event, userId) => {
     }
 });
 
+ipcMain.handle('get-devices-for-users', async (event, targetUserIds) => {
+    if (!targetUserIds || !Array.isArray(targetUserIds) || targetUserIds.length === 0) return {};
+    const turso = await getTursoDiscoveryClient();
+    if (!turso) return {};
+    try {
+        const placeholders = targetUserIds.map(() => '?').join(',');
+        const rs = await turso.execute({
+            sql: `SELECT user_id, device_id FROM devices WHERE user_id IN (${placeholders})`,
+            args: targetUserIds
+        });
+        
+        // Group by user_id
+        const userDevices = {};
+        for (const id of targetUserIds) userDevices[id] = [];
+        
+        for (const row of rs.rows) {
+            if (row.user_id && row.device_id) {
+                userDevices[row.user_id].push(row.device_id);
+            }
+        }
+        return userDevices;
+    } catch (e) {
+        console.error('[Turso] Failed to fetch devices for users:', e);
+        return {};
+    } finally {
+        try { await turso.close?.(); } catch (_) {}
+    }
+});
+
 ipcMain.handle('clear-session', async () => {
     console.log('[Main] Clearing session data...');
     

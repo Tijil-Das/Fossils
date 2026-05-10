@@ -82,8 +82,31 @@ export function useNostrSignals(authProfile) {
 
         const handleSendShare = async (event, { receiverIds, sharePayload }) => {
             console.log('[Nostr] P2P Sending file-share to receivers:', receiverIds);
+            
+            let allDevicesMap = {};
+            try {
+                allDevicesMap = await ipcRenderer.invoke('get-devices-for-users', receiverIds);
+            } catch (e) {
+                console.error('[Nostr] Failed to batch-fetch devices:', e);
+            }
+
             for (const receiverId of receiverIds) {
-                await publishFileShare(receiverId, sharePayload, userId);
+                try {
+                    const deviceIds = allDevicesMap[receiverId] || [];
+                    if (deviceIds.length === 0) {
+                        console.warn('[Nostr] No devices found for user:', receiverId);
+                        // Fallback to user-level share if no devices found
+                        await publishFileShare(receiverId, sharePayload, userId);
+                        continue;
+                    }
+                    console.log(`[Nostr] Found ${deviceIds.length} devices for receiver ${receiverId}. Sending to all.`);
+                    const fullPayload = { type: 'file-share', ...sharePayload };
+                    for (const targetDeviceId of deviceIds) {
+                        await publishDeviceNotification(receiverId, targetDeviceId, fullPayload, userId);
+                    }
+                } catch (e) {
+                    console.error('[Nostr] Failed to publish share for receiver:', receiverId, e);
+                }
             }
         };
         ipcRenderer.on('send-nostr-share', handleSendShare);
