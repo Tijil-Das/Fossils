@@ -169,11 +169,16 @@ export async function publishForceLogout(userId, email, targetDeviceId) {
         const myKeys = await _getMyKeys();
         if (!myKeys) throw new Error('Nostr keys unavailable');
         const mySk = hexToBytes(myKeys.privateKeyHex);
-        // Encrypt to the TARGET DEVICE'S specific public key (device-scoped derivation)
+        const myPk = myKeys.publicKeyHex;
+
+        // Tag the event with the target device's public key for specific relay routing
         const targetDevicePk = await _getDevicePubkey(userId, targetDeviceId);
 
         const payload = JSON.stringify({ type: 'force-logout', email, timestamp: Date.now() });
-        const encryptedContent = await nip04.encrypt(mySk, targetDevicePk, payload);
+        
+        // ENCRYPT against the USER's public key (myPk) because the receiver (which is just another device of the SAME user)
+        // only has the user's private key (mySk) loaded in memory for decryption.
+        const encryptedContent = await nip04.encrypt(mySk, myPk, payload);
         const event = {
             kind: 15,
             created_at: Math.floor(Date.now() / 1000),
