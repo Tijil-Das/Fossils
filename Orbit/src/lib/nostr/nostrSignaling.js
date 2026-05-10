@@ -28,9 +28,8 @@ async function _getMyKeys() {
  * @returns {Promise<string>} publicKeyHex
  */
 async function _getUserPubkey(userId) {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session?.access_token) throw new Error('[Nostr] No active session');
-    return window.electron.invoke('get-nostr-pubkey-for-user', { jwt: session.access_token, userId, deviceId: null });
+    if (!userId) throw new Error('[Nostr] No user ID provided for pubkey lookup');
+    return window.electron.invoke('get-local-nostr-pubkey', { userId });
 }
 
 /**
@@ -40,9 +39,8 @@ async function _getUserPubkey(userId) {
  * @returns {Promise<string>} publicKeyHex
  */
 async function _getDevicePubkey(userId, deviceId) {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session?.access_token) throw new Error('[Nostr] No active session');
-    return window.electron.invoke('get-nostr-pubkey-for-user', { jwt: session.access_token, userId, deviceId });
+    if (!userId || !deviceId) throw new Error('[Nostr] Missing params for device pubkey lookup');
+    return window.electron.invoke('get-local-nostr-pubkey', { userId, deviceId });
 }
 
 // ── Exports ───────────────────────────────────────────────────────────────────
@@ -128,14 +126,14 @@ export async function publishDeviceNotification(targetUserId, targetDeviceId, pa
         if (!myKeys) throw new Error('Nostr keys unavailable');
         const mySk = hexToBytes(myKeys.privateKeyHex);
         
-        // As requested: Bypass CF Worker entirely. The Turso device ID IS the target.
-        const targetPk = targetDeviceId;
+        // Sender MUST encrypt using the true mathematical device public key
+        const targetDevicePk = await _getDevicePubkey(targetUserId, targetDeviceId);
 
-        const encryptedContent = await nip04.encrypt(mySk, targetPk, JSON.stringify(payload));
+        const encryptedContent = await nip04.encrypt(mySk, targetDevicePk, JSON.stringify(payload));
         const event = {
             kind: 4,
             created_at: Math.floor(Date.now() / 1000),
-            tags: [['p', targetPk]],
+            tags: [['p', targetDevicePk]],
             content: encryptedContent,
         };
         const signedEvent = finalizeEvent(event, mySk);
@@ -204,15 +202,18 @@ export function listenForNotifications(userId, deviceId, onNotification, onEose)
         since = Math.floor(new Date(lastSync).getTime() / 1000);
     }
 
-    // Fetch both keys from main before opening sockets
+    // Fetch all required keys locally
     Promise.all([
         _getMyKeys(),
-        Promise.resolve(deviceId),
-    ]).then(([myKeys, myDevicePk]) => {
+        deviceId ? window.electron.invoke('get-local-nostr-keys', { userId, deviceId }).catch(() => null) : Promise.resolve(null)
+    ]).then(([myKeys, myDeviceKeys]) => {
         if (cleanedUp || !myKeys) return;
 
         const mySkBytes = hexToBytes(myKeys.privateKeyHex);
         const myPk      = myKeys.publicKeyHex;
+        
+        const myDeviceSk = myDeviceKeys ? hexToBytes(myDeviceKeys.privateKeyHex) : null;
+        const myDevicePk = myDeviceKeys ? myDeviceKeys.publicKeyHex : null;
 
         const pFilter = myDevicePk ? [myPk, myDevicePk] : [myPk];
 
@@ -239,16 +240,9 @@ export function listenForNotifications(userId, deviceId, onNotification, onEose)
                         // Determine which key to decrypt with
                         const pTags           = event.tags.filter(t => t[0] === 'p').map(t => t[1]);
                         const isDeviceTargeted = myDevicePk && pTags.includes(myDevicePk);
-                        let decryptSk = mySkBytes;
-
-                        if (isDeviceTargeted) {
-                            // Re-fetch device private key — it is NOT stored in the myKeys object.
-                            // The Worker must return it via a separate call, or we rely on user key.
-                            // For now, attempt decryption with user key (device-targeted messages
-                            // use device pubkey for routing but user sk may work if server derives
-                            // device keys as a sub-derivation of user key).
-                            decryptSk = mySkBytes;
-                        }
+                        
+                        // Because we restored local key generation, we actually have the device private key now!
+                        const decryptSk = isDeviceTargeted && myDeviceSk ? myDeviceSk : mySkBytes;
 
                         const senderPk  = event.pubkey;
                         const decrypted = await nip04.decrypt(decryptSk, senderPk, event.content);
