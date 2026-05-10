@@ -267,8 +267,8 @@ export function listenForNotifications(userId, deviceId, onNotification, onEose)
                             onEose();
                         }
                     }
-                } catch {
-                    // Ignore parse / decryption failures (wrong key for unrelated events)
+                } catch (err) {
+                    console.error('[Nostr] Parse/decrypt failed for event:', msg[2]?.id, err);
                 }
             };
 
