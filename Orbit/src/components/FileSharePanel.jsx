@@ -98,6 +98,20 @@ export default function FileSharePanel({ authProfile, recipientIds, onClose }) {
 
     } catch (err) {
       console.error('[FileSharePanel] share error:', err);
+      
+      // If the Drive client is missing tokens or the refresh token failed
+      if (err.message && (
+          err.message.includes('No access, refresh token') || 
+          err.message.includes('refresh handler') || 
+          err.message.includes('No API key') || 
+          err.message.includes('Drive session expired')
+      )) {
+        setShareState('idle');
+        setShareError('Drive access required. Please authorize Google Drive in the popup window, then click Share again.');
+        await connectGoogleDriveCore();
+        return;
+      }
+
       setShareState('error');
       setShareError(err.message || 'Something went wrong.');
     }

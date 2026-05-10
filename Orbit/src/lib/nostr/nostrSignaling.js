@@ -135,6 +135,8 @@ export async function publishDeviceNotification(targetUserId, targetDeviceId, pa
         const targetDevicePk = await _getDevicePubkey(targetUserId, targetDeviceId);
 
         // ENCRYPT against the USER's public key (because the receiver only has the user's private key to decrypt!)
+        console.log(`[DIAGNOSTICS] Sender side -> Encrypting for targetUserId: ${targetUserId}`);
+        console.log(`[DIAGNOSTICS] Sender side -> mySk length: ${mySk.length}, targetUserPk: ${targetUserPk}`);
         const encryptedContent = await nip04.encrypt(mySk, targetUserPk, JSON.stringify(payload));
         const event = {
             kind: 4,
@@ -143,6 +145,7 @@ export async function publishDeviceNotification(targetUserId, targetDeviceId, pa
             tags: [['p', targetUserPk], ['p', targetDevicePk]],
             content: encryptedContent,
         };
+        console.log(`[DIAGNOSTICS] Sender side -> Event created. pubkey will be derived from mySk. targetUserPk: ${targetUserPk}, targetDevicePk: ${targetDevicePk}`);
         const signedEvent = finalizeEvent(event, mySk);
         const publishes = pool.publish(RELAYS, signedEvent);
         Promise.any(publishes)
@@ -249,6 +252,9 @@ export function listenForNotifications(userId, deviceId, onNotification, onEose)
                         const decryptSk = mySkBytes;
 
                         const senderPk  = event.pubkey;
+                        console.log(`[DIAGNOSTICS] Receiver side -> Decrypting event from senderPk: ${senderPk}`);
+                        console.log(`[DIAGNOSTICS] Receiver side -> mySk length: ${decryptSk.length}, myPk: ${myPk}`);
+                        console.log(`[DIAGNOSTICS] Receiver side -> Target tags on event:`, pTags);
                         const decrypted = await nip04.decrypt(decryptSk, senderPk, event.content);
                         console.log('[Nostr] Decrypted payload successfully! Raw string:', decrypted);
                         
