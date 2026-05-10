@@ -272,7 +272,7 @@ export function listenForNotifications(userId, deviceId, onNotification, onEose)
                         }
                     }
                 } catch (err) {
-                    console.error('[Nostr] Parse/decrypt failed for event:', msg[2]?.id, err);
+                    console.error('[Nostr] Parse/decrypt failed for event:', e.data ? JSON.parse(e.data)[2]?.id : 'unknown', err);
                 }
             };
 
