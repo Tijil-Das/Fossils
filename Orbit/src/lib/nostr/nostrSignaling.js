@@ -243,8 +243,12 @@ export function listenForNotifications(userId, deviceId, onNotification, onEose)
                         }
 
                         const senderPk  = event.pubkey;
+                        console.log('[Nostr] Attempting to decrypt event:', event.id, 'from pubkey:', senderPk);
                         const decrypted = await nip04.decrypt(decryptSk, senderPk, event.content);
+                        console.log('[Nostr] Decrypted payload successfully! Raw string:', decrypted);
+                        
                         const data      = JSON.parse(decrypted);
+                        console.log('[Nostr] Parsed JSON type:', data.type);
 
                         if (data.type === 'read-receipt' && data.shareId) {
                             console.log('[Nostr] Read-receipt received for:', data.shareId);
