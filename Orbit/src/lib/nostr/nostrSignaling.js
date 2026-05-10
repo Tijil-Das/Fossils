@@ -89,7 +89,7 @@ export async function publishFileShare(receiverId, sharePayload, myUserId) {
         const mySk = hexToBytes(myKeys.privateKeyHex);
         
         // Skip Worker request entirely if sending to oneself (Cross-Device Share)
-        const receiverPk = (receiverId === userId) 
+        const receiverPk = (receiverId === myUserId) 
             ? myKeys.publicKeyHex 
             : await _getUserPubkey(receiverId);
 
