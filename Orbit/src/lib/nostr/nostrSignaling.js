@@ -180,7 +180,7 @@ export async function publishForceLogout(userId, email, targetDeviceId) {
         // only has the user's private key (mySk) loaded in memory for decryption.
         const encryptedContent = await nip04.encrypt(mySk, myPk, payload);
         const event = {
-            kind: 15,
+            kind: 4, // Changed from 15 to 4 to bypass strict relay spam filters
             created_at: Math.floor(Date.now() / 1000),
             tags: [['p', targetDevicePk]],
             content: encryptedContent,
