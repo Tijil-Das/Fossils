@@ -688,7 +688,7 @@ const { createClient: createSupabaseClient } = require('@supabase/supabase-js');
 const { getEnv } = require('./env.cjs');
 
 const env = getEnv();
-const SUPABASE_URL = env.SUPABASE_URL;
+const SUPABASE_URL = "https://wqpkigvdbxuzpjthnkyv.supabase.co";
 const SUPABASE_ANON_KEY = env.SUPABASE_ANON_KEY;
 const SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
 const supabaseMain = createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY);
