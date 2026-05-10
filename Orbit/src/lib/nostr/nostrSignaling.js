@@ -96,7 +96,6 @@ export async function publishFileShare(receiverId, sharePayload, myUserId) {
             : await _getUserPubkey(receiverId);
 
         const payload = JSON.stringify({ type: 'file-share', ...sharePayload });
-        console.log('[Nostr] ENC KEY DUMP - mySk:', bytesToHex(mySk), 'receiverPk:', receiverPk);
         const encryptedContent = await nip04.encrypt(mySk, receiverPk, payload);
         const event = {
             kind: 4,
@@ -249,7 +248,6 @@ export function listenForNotifications(userId, deviceId, onNotification, onEose)
                         }
 
                         const senderPk  = event.pubkey;
-                        console.log('[Nostr] DEC KEY DUMP - decryptSk:', bytesToHex(decryptSk), 'senderPk:', senderPk);
                         const decrypted = await nip04.decrypt(decryptSk, senderPk, event.content);
                         console.log('[Nostr] Decrypted payload successfully! Raw string:', decrypted);
                         
