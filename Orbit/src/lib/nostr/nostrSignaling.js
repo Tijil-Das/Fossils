@@ -87,7 +87,11 @@ export async function publishFileShare(receiverId, sharePayload, myUserId) {
         const myKeys = await _getMyKeys();
         if (!myKeys) throw new Error('Nostr keys unavailable');
         const mySk = hexToBytes(myKeys.privateKeyHex);
-        const receiverPk = await _getUserPubkey(receiverId);
+        
+        // Skip Worker request entirely if sending to oneself (Cross-Device Share)
+        const receiverPk = (receiverId === userId) 
+            ? myKeys.publicKeyHex 
+            : await _getUserPubkey(receiverId);
 
         const payload = JSON.stringify({ type: 'file-share', ...sharePayload });
         console.log('[Nostr] Debug mySk type:', mySk.constructor.name, mySk.length, 'receiverPk:', receiverPk);

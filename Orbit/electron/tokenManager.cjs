@@ -22,6 +22,7 @@
 
 const fs   = require('fs');
 const path = require('path');
+const { getPublicKey } = require('nostr-tools');
 
 const WORKER_URL    = 'https://orbit-token-minter.mttd01081992.workers.dev';
 const TOKEN_FILE    = 'orbit-tokens.enc.json';
@@ -112,7 +113,7 @@ async function mintAndStoreTokens(jwt) {
     }
     const encryptedNostr = {
         privateKeyHex: ss.encryptString(body.nostr.privateKeyHex).toString('base64'),
-        publicKeyHex:  ss.encryptString(body.nostr.publicKeyHex).toString('base64'),
+        publicKeyHex:  ss.encryptString(getPublicKey(Buffer.from(body.nostr.privateKeyHex, 'hex'))).toString('base64'),
     };
 
     const expiresAt = new Date(Date.now() + TOKEN_TTL_MS).toISOString();
