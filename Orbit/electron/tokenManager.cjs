@@ -22,7 +22,6 @@
 
 const fs   = require('fs');
 const path = require('path');
-const { getPublicKey } = require('nostr-tools');
 
 const WORKER_URL    = 'https://orbit-token-minter.mttd01081992.workers.dev';
 const TOKEN_FILE    = 'orbit-tokens.enc.json';
@@ -111,6 +110,7 @@ async function mintAndStoreTokens(jwt) {
     if (!body.nostr?.privateKeyHex || !body.nostr?.publicKeyHex) {
         throw new Error('[TokenManager] Worker response is missing nostr keys.');
     }
+    const { getPublicKey } = await import('nostr-tools');
     const encryptedNostr = {
         privateKeyHex: ss.encryptString(body.nostr.privateKeyHex).toString('base64'),
         publicKeyHex:  ss.encryptString(getPublicKey(Buffer.from(body.nostr.privateKeyHex, 'hex'))).toString('base64'),
