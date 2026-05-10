@@ -2,7 +2,6 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import wasm from 'vite-plugin-wasm';
 import topLevelAwait from 'vite-plugin-top-level-await';
-import { loadEnv } from 'vite';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -29,12 +28,10 @@ function parseCredentialsEnv(root) {
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
   const creds = parseCredentialsEnv(process.cwd());
   return {
     define: {
-      '__ORBIT_NOSTR_SALT__':      JSON.stringify(env.ORBIT_NOSTR_SALT || 'orbit_nostr_salt_v1'),
-      '__ORBIT_SUPABASE_URL__':    JSON.stringify(creds.SUPABASE_URL    || ''),
+      '__ORBIT_SUPABASE_URL__':      JSON.stringify(creds.SUPABASE_URL    || ''),
       '__ORBIT_SUPABASE_ANON_KEY__': JSON.stringify(creds.SUPABASE_ANON_KEY || ''),
     },
     plugins: [

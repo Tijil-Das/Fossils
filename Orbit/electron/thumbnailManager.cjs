@@ -1,6 +1,4 @@
 'use strict';
-const path = require('path');
-const fs   = require('fs');
 const { getEnv } = require('./env.cjs');
 const tokenManager = require('./tokenManager.cjs');
 
@@ -16,34 +14,11 @@ const { createClient: createTursoClient } = require('@libsql/client');
  * Token is decrypted in-scope via tokenManager (safeStorage);
  * the plaintext string never outlives this function call.
  */
-function _getThumbnailTursoClient() {
-    const authToken = tokenManager.getDecryptedToken('thumbnails');
-    if (authToken) {
-        const url = getEnv().TURSO_THUMBNAILS_URL || process.env.TURSO_THUMBNAILS_URL || '';
-        if (!url) console.error('[ThumbnailManager] CRITICAL: TURSO_THUMBNAILS_URL is missing.');
-        return createTursoClient({ url, authToken });
-    }
-    // Fallback: read from Credentials.env directly (pre-token-architecture)
-    let liveEnv = {};
-    try {
-        const envPath = path.join(__dirname, '../public/Credentials.env');
-        if (fs.existsSync(envPath)) {
-            fs.readFileSync(envPath, 'utf-8').split(/\r?\n/).forEach(line => {
-                const trimmed = line.trim();
-                if (trimmed && !trimmed.startsWith('#')) {
-                    const eqIdx = trimmed.indexOf('=');
-                    if (eqIdx !== -1) liveEnv[trimmed.slice(0, eqIdx).trim()] = trimmed.slice(eqIdx + 1).trim();
-                }
-            });
-        }
-    } catch (e) {
-        console.warn('[ThumbnailManager] Env parse warning:', e.message);
-    }
-    const url   = liveEnv.TURSO_THUMBNAILS_URL   || process.env.TURSO_THUMBNAILS_URL   || '';
-    const token = liveEnv.TURSO_THUMBNAILS_TOKEN  || process.env.TURSO_THUMBNAILS_TOKEN || '';
-    if (!url) console.error('[ThumbnailManager] CRITICAL: TURSO_THUMBNAILS_URL is missing in Credentials.env.');
-    else console.log(`[ThumbnailManager] Connecting to Turso (env fallback): ${url}`);
-    return createTursoClient({ url, authToken: token });
+async function _getThumbnailTursoClient() {
+    const authToken = await tokenManager.waitForToken('thumbnails');
+    const url = getEnv().TURSO_THUMBNAILS_URL || process.env.TURSO_THUMBNAILS_URL || '';
+    if (!url) console.error('[ThumbnailManager] CRITICAL: TURSO_THUMBNAILS_URL is missing.');
+    return createTursoClient({ url, authToken });
 }
 
 /**
@@ -107,7 +82,7 @@ async function uploadThumbnail(filePath, thumbnailIndex) {
     // to avoid any serialisation ambiguity in the libsql HTTP client.
     const blobArg = new Uint8Array(webpBuffer.buffer, webpBuffer.byteOffset, webpBuffer.byteLength);
 
-    const turso = _getThumbnailTursoClient();
+    const turso = await _getThumbnailTursoClient();
     try {
         // Auto-create table if it doesn't exist yet
         await _ensureTable(turso);
@@ -140,7 +115,7 @@ async function uploadThumbnail(filePath, thumbnailIndex) {
 async function deleteThumbnail(thumbnailIndex) {
     if (thumbnailIndex == null) return;
     console.log(`[ThumbnailManager] Deleting thumbnail_index=${thumbnailIndex} from Turso...`);
-    const turso = _getThumbnailTursoClient();
+    const turso = await _getThumbnailTursoClient();
     try {
         await _ensureTable(turso);
         const result = await turso.execute({

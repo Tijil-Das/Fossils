@@ -210,6 +210,23 @@ function MainAppContent() {
   const [showConflictModal, setShowConflictModal] = useState(false);
   const [resolvingConflict, setResolvingConflict] = useState(false);
 
+  // --- Token Fetch Status ---
+  const [tokenStatus, setTokenStatus] = useState({ status: 'ready', error: null });
+
+  useEffect(() => {
+    const { ipcRenderer } = window.require('electron');
+    const handleStatus = (e, payload) => setTokenStatus(payload);
+    ipcRenderer.on('token-status', handleStatus);
+    return () => ipcRenderer.removeListener('token-status', handleStatus);
+  }, []);
+
+  const handleRetryMinting = async () => {
+    if (!authSession?.access_token) return;
+    setTokenStatus({ status: 'refreshing', error: null });
+    const { ipcRenderer } = window.require('electron');
+    await ipcRenderer.invoke('mint-turso-tokens', { jwt: authSession.access_token });
+  };
+
   // Refs — never cause re-renders, safe to read in callbacks/effects
   const currentEmailRef = useRef(null);           // live email for force-logout check
   const conflictResolvingRef = useRef(false);     // true while user is resolving a conflict
@@ -590,6 +607,37 @@ function MainAppContent() {
         <Suspense fallback={null}>
           <MiniPlayer onExpand={() => setShowFullPlayer(true)} />
         </Suspense>
+
+        {/* Token Status Overlay */}
+        {tokenStatus.status !== 'ready' && (
+          <div className="fixed bottom-6 right-6 z-[9998] max-w-sm w-full bg-[#18181b] border border-zinc-800 rounded-2xl p-4 shadow-2xl flex flex-col gap-3">
+            <div className="flex items-center gap-3">
+              {tokenStatus.status === 'refreshing' ? (
+                <div className="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin shrink-0"></div>
+              ) : (
+                <div className="w-5 h-5 text-red-500 shrink-0">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                </div>
+              )}
+              <div className="flex-1">
+                <p className="text-sm font-medium text-white">
+                  {tokenStatus.status === 'refreshing' ? 'Synchronizing Secure Keys...' : 'Security Synchronization Failed'}
+                </p>
+                {tokenStatus.status === 'failed' && (
+                  <p className="text-xs text-zinc-400 mt-1">{tokenStatus.error || 'Failed to securely mint database tokens.'}</p>
+                )}
+              </div>
+            </div>
+            {tokenStatus.status === 'failed' && authSession?.access_token && (
+              <button 
+                onClick={handleRetryMinting}
+                className="w-full py-2 bg-white text-black text-sm font-medium rounded-lg hover:bg-zinc-200 transition-colors"
+              >
+                Retry Authentication
+              </button>
+            )}
+          </div>
+        )}
 
         {/* React-level: Force Logout Overlay (shown on the OLD device) */}
         {forceLogoutReason && (

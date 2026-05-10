@@ -224,19 +224,8 @@ function getOrCreateMachineId() {
  * Token is decrypted in-scope from the encrypted token file; the
  * plaintext string lives only inside this function call.
  */
-function getTursoDiscoveryClient() {
-    const authToken = tokenManager.getDecryptedToken('devices');
-    if (!authToken) {
-        // Fallback: try Credentials.env (pre-token-architecture compatibility)
-        const liveEnv = getEnv();
-        const url   = liveEnv.TURSO_DEVICES_DB_URL;
-        const token = liveEnv.TURSO_DEVICES_DB_TOKEN;
-        if (!url || !token) {
-            console.warn('[Turso] Missing devices DB credentials (no encrypted token and no env fallback).');
-            return null;
-        }
-        return createTursoClient({ url, authToken: token });
-    }
+async function getTursoDiscoveryClient() {
+    const authToken = await tokenManager.waitForToken('devices');
     const url = getEnv().TURSO_DEVICES_DB_URL;
     if (!url) { console.warn('[Turso] TURSO_DEVICES_DB_URL missing.'); return null; }
     return createTursoClient({ url, authToken });
@@ -252,7 +241,7 @@ ipcMain.on('set-current-user', async (event, userId) => {
             // Upsert Device ID into Turso
             let machineId = getOrCreateMachineId();
             
-            const turso = getTursoDiscoveryClient();
+            const turso = await getTursoDiscoveryClient();
             if (turso) {
                 try {
                     await turso.execute({
@@ -276,7 +265,7 @@ ipcMain.handle('clear-session', async () => {
     // Cleanup Turso Discovery Record
     if (currentUserId) {
         const machineId = getOrCreateMachineId();
-        const turso = getTursoDiscoveryClient();
+        const turso = await getTursoDiscoveryClient();
         if (turso) {
             try {
                 await turso.execute({
@@ -617,7 +606,7 @@ ipcMain.handle('send-to-phone', async (event, { accountName }) => {
 ipcMain.handle('get-user-devices', async (event, userId) => {
     if (!userId) return { success: false, devices: [] };
     
-    const turso = getTursoDiscoveryClient();
+    const turso = await getTursoDiscoveryClient();
     if (!turso) return { success: false, devices: [] };
     
     try {
@@ -638,7 +627,7 @@ ipcMain.handle('get-user-devices', async (event, userId) => {
 ipcMain.handle('check-device-conflict', async (event, userId) => {
     if (!userId) return { hasConflict: false };
     
-    const turso = getTursoDiscoveryClient();
+    const turso = await getTursoDiscoveryClient();
     if (!turso) return { hasConflict: false }; // Fail open if no DB
     
     try {
@@ -666,7 +655,7 @@ ipcMain.handle('check-device-conflict', async (event, userId) => {
 ipcMain.handle('resolve-device-conflict', async (event, userId) => {
     if (!userId) return { success: false };
     
-    const turso = getTursoDiscoveryClient();
+    const turso = await getTursoDiscoveryClient();
     if (!turso) return { success: false };
     
     try {
@@ -724,19 +713,71 @@ ipcMain.handle('mint-turso-tokens', async (_event, { jwt }) => {
             console.log('[Main] mint-turso-tokens: tokens still valid, skipping Worker call.');
             return { success: true, skipped: true };
         }
+        if (typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('token-status', { status: 'refreshing' });
+        }
         await tokenManager.mintAndStoreTokens(jwt);
+        if (typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('token-status', { status: 'ready' });
+        }
         return { success: true };
     } catch (e) {
+        if (typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('token-status', { status: 'failed', error: e.message });
+        }
         console.error('[Main] mint-turso-tokens failed:', e.message);
         return { success: false, error: e.message };
     }
 });
 
+// Return current user's Nostr keys decrypted in-scope.
+// Renderer calls this; result is consumed immediately and never stored in state.
+ipcMain.handle('get-nostr-keys', async () => {
+    return tokenManager.getDecryptedNostrKeys(); // { privateKeyHex, publicKeyHex } | null
+});
+
+// Derive another user's (or device's) Nostr public key server-side.
+// The Worker uses its secret salt — nothing is in the binary.
+// Results are cached in-process (per app session) since they are deterministic.
+const _nostrPubkeyCache = new Map();
+ipcMain.handle('get-nostr-pubkey-for-user', async (_event, userId, deviceId = null) => {
+    const cacheKey = deviceId ? `${userId}:device:${deviceId}` : userId;
+    if (_nostrPubkeyCache.has(cacheKey)) return _nostrPubkeyCache.get(cacheKey);
+
+    const { data: { session } } = await supabaseMain.auth.getSession();
+    if (!session?.access_token) throw new Error('[Main] No active session for Nostr pubkey lookup');
+
+    const params = new URLSearchParams({ userId });
+    if (deviceId) params.set('deviceId', deviceId);
+
+    const resp = await fetch(`${tokenManager.WORKER_URL}?${params}`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+    });
+    if (!resp.ok) {
+        const body = await resp.text();
+        throw new Error(`[Main] Worker pubkey lookup failed ${resp.status}: ${body}`);
+    }
+    const { publicKeyHex } = await resp.json();
+    _nostrPubkeyCache.set(cacheKey, publicKeyHex);
+    return publicKeyHex;
+});
+
 // Token expiry check — called once after Supabase clients are ready (see app launch below)
 async function _checkTokensOnLaunch() {
     try {
+        const needsRefresh = !tokenManager.tokensAreValid();
+        if (needsRefresh && typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('token-status', { status: 'refreshing' });
+        }
         await tokenManager.checkAndRefreshOnLaunch(supabaseMain);
+        if (needsRefresh && typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('token-status', { status: 'ready' });
+        }
     } catch (e) {
+        if (typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('token-status', { status: 'failed', error: e.message });
+        }
         console.error('[Main] Token launch-check failed:', e.message);
     }
 }
@@ -5710,7 +5751,7 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
 
         // ── Phase 3: Turso Batch Fetch ────────────────────────────────────────
         // One single query fetches all missing thumbnails — no Worker overhead.
-        const turso = getThumbnailTursoClient();
+        const turso = await getThumbnailTursoClient();
         const ph3   = missingUuids.map(() => '?').join(',');
 
         let tursoRows;
@@ -5767,16 +5808,8 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
  * Returns a fresh Turso client for the main resources/publishers DB.
  * Token decrypted in-scope; plaintext never stored.
  */
-function getTursoClient() {
-    const authToken = tokenManager.getDecryptedToken('main');
-    if (!authToken) {
-        // Env fallback for compatibility
-        const liveEnv = getEnv();
-        const url   = liveEnv.TURSO_DATABASE_URL || process.env.TURSO_DATABASE_URL;
-        const token = liveEnv.TURSO_AUTH_TOKEN   || process.env.TURSO_AUTH_TOKEN;
-        if (!url || !token) { console.error('[Turso] CRITICAL: TURSO_DATABASE_URL missing and no encrypted token.'); return null; }
-        return createTursoClient({ url, authToken: token });
-    }
+async function getTursoClient() {
+    const authToken = await tokenManager.waitForToken('main');
     const url = (getEnv().TURSO_DATABASE_URL || process.env.TURSO_DATABASE_URL || '');
     if (!url) { console.error('[Turso] CRITICAL: TURSO_DATABASE_URL missing.'); return null; }
     return createTursoClient({ url, authToken });
@@ -5791,15 +5824,8 @@ function getTursoClient() {
  * Returns a fresh Turso client for the thumbnails DB.
  * Token decrypted in-scope; plaintext never stored.
  */
-function getThumbnailTursoClient() {
-    const authToken = tokenManager.getDecryptedToken('thumbnails');
-    if (!authToken) {
-        const liveEnv = getEnv();
-        const url   = liveEnv.TURSO_THUMBNAILS_URL   || process.env.TURSO_THUMBNAILS_URL;
-        const token = liveEnv.TURSO_THUMBNAILS_TOKEN  || process.env.TURSO_THUMBNAILS_TOKEN;
-        if (!url || !token) { console.error('[TursoThumbs] CRITICAL: TURSO_THUMBNAILS_URL missing and no encrypted token.'); return null; }
-        return createTursoClient({ url, authToken: token });
-    }
+async function getThumbnailTursoClient() {
+    const authToken = await tokenManager.waitForToken('thumbnails');
     const url = (getEnv().TURSO_THUMBNAILS_URL || process.env.TURSO_THUMBNAILS_URL || '');
     if (!url) { console.error('[TursoThumbs] CRITICAL: TURSO_THUMBNAILS_URL missing.'); return null; }
     return createTursoClient({ url, authToken });
@@ -5807,7 +5833,7 @@ function getThumbnailTursoClient() {
 
 ipcMain.handle('publisher:browse', async () => {
     try {
-        const client = getTursoClient();
+        const client = await getTursoClient();
         const res = await client.execute({
             sql: "SELECT publisher_id, full_name, email, short_code FROM publishers ORDER BY publisher_id ASC LIMIT 50",
             args: []
@@ -6078,7 +6104,7 @@ ipcMain.handle('publisher:search', async (event, payload) => {
 
     if (!rawQuery || rawQuery.trim() === '') return [];
 
-    const client = getTursoClient();
+    const client = await getTursoClient();
     const q = rawQuery.trim();
 
     // Mode resolution: manual pill → regex sniff → default Name
@@ -6150,7 +6176,7 @@ ipcMain.handle('publisher:search', async (event, payload) => {
 
 ipcMain.handle('user:browse', async () => {
     try {
-        const client = getTursoClient();
+        const client = await getTursoClient();
         const res = await client.execute({
             sql: "SELECT id, full_name, email, short_code FROM profiles ORDER BY id ASC LIMIT 50",
             args: []
@@ -6169,7 +6195,7 @@ ipcMain.handle('user:search', async (event, payload) => {
 
     if (!rawQuery || rawQuery.trim() === '') return [];
 
-    const client = getTursoClient();
+    const client = await getTursoClient();
     const q = rawQuery.trim();
 
     // Mode resolution: manual pill → regex sniff → default Name

@@ -69,50 +69,18 @@ function wipeLocalSessionFeed() {
 // fresh client per call, token decrypted in-scope.
 // ============================================
 
-function getTursoClient() {
-    // Prefer encrypted token from tokenManager
-    const authToken = tokenManager.getDecryptedToken('feed');
-    if (authToken) {
-        const url = getEnv().TURSO_FEED_URL;
-        if (!url) { console.warn('[FeedEngine] TURSO_FEED_URL missing.'); return null; }
-        return createClient({ url, authToken });
-    }
-    // Fallback: Credentials.env (pre-token-architecture compatibility)
-    const env = getEnv();
-    const url = env.TURSO_FEED_URL;
-    const fallbackToken = env.TURSO_FEED_DB_TOKEN;
-    if (!url || !fallbackToken) {
-        console.warn('[FeedEngine] TURSO_FEED_URL or TURSO_FEED_DB_TOKEN missing. Turso queries will fail.');
-        return null;
-    }
-    try {
-        return createClient({ url, authToken: fallbackToken });
-    } catch (err) {
-        console.error('[FeedEngine] Failed to initialize Turso client:', err);
-        return null;
-    }
+async function getTursoClient() {
+    const authToken = await tokenManager.waitForToken('feed');
+    const url = getEnv().TURSO_FEED_URL;
+    if (!url) { console.warn('[FeedEngine] TURSO_FEED_URL missing.'); return null; }
+    return createClient({ url, authToken });
 }
 
-function getTursoSFClient() {
-    const authToken = tokenManager.getDecryptedToken('sf');
-    if (authToken) {
-        const url = getEnv().TURSO_SF_URL;
-        if (!url) { console.warn('[FeedEngine] TURSO_SF_URL missing.'); return null; }
-        return createClient({ url, authToken });
-    }
-    const env = getEnv();
-    const url = env.TURSO_SF_URL;
-    const fallbackToken = env.TURSO_SF_DB_TOKEN;
-    if (!url || !fallbackToken) {
-        console.warn('[FeedEngine] TURSO_SF_URL or TURSO_SF_DB_TOKEN missing. Follows queries will fail.');
-        return null;
-    }
-    try {
-        return createClient({ url, authToken: fallbackToken });
-    } catch (err) {
-        console.error('[FeedEngine] Failed to initialize Turso SF client:', err);
-        return null;
-    }
+async function getTursoSFClient() {
+    const authToken = await tokenManager.waitForToken('sf');
+    const url = getEnv().TURSO_SF_URL;
+    if (!url) { console.warn('[FeedEngine] TURSO_SF_URL missing.'); return null; }
+    return createClient({ url, authToken });
 }
 
 // ============================================
@@ -124,7 +92,7 @@ function initFeedEngine() {
     ipcMain.handle('feed:fetch-page', async (event, { userId, page = 1, cursor = null }) => {
         try {
             console.log(`[FeedEngine] feed:fetch-page requested. Page: ${page}, Cursor:`, cursor);
-            const turso = getTursoClient();
+            const turso = await getTursoClient();
             
             if (!turso) {
                 return { success: false, error: 'Turso client not configured' };
@@ -429,7 +397,7 @@ function initFeedEngine() {
 
     ipcMain.handle('feed:sync-interests', async (event, payload) => {
         try {
-            const turso = getTursoClient();
+            const turso = await getTursoClient();
             if (!turso) return { success: false, error: 'Turso client not configured' };
             
             const { userId, tagWeights = {}, pubAffinity = {}, categories = {}, resourceUpdates = {} } = payload;
@@ -513,7 +481,7 @@ function initFeedEngine() {
 
     ipcMain.handle('social:sync-batch', async (event, { followerId, actions = {} }) => {
         try {
-            const tursoSF = getTursoSFClient();
+            const tursoSF = await getTursoSFClient();
             if (!tursoSF) return { success: false, error: 'Turso SF client not configured' };
 
             const queries = [];
@@ -544,7 +512,7 @@ function initFeedEngine() {
 
     ipcMain.handle('feed:get-raw-profile', async (event, { userId }) => {
         try {
-            const turso = getTursoClient();
+            const turso = await getTursoClient();
             if (!turso) return { success: false, error: 'Turso client not configured' };
 
             const res = await turso.execute({

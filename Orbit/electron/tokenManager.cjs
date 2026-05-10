@@ -3,20 +3,21 @@
 /**
  * tokenManager.cjs
  *
- * Owns the full lifecycle of Turso auth tokens:
- *   1. Call the Cloudflare Worker with the Supabase JWT → receive 5 tokens
- *   2. Encrypt each token with Electron safeStorage (Windows DPAPI)
+ * Owns the full lifecycle of Turso auth tokens AND Nostr identity keys:
+ *   1. Call the Cloudflare Worker with the Supabase JWT
+ *      → receive 5 Turso tokens + { nostr: { privateKeyHex, publicKeyHex } }
+ *   2. Encrypt each value with Electron safeStorage (Windows DPAPI)
  *   3. Persist encrypted blobs + 24-hr expiry timestamp to disk
  *   4. On every DB call: decrypt the relevant token in-scope → create client
  *      → query → token goes out of scope immediately
- *   5. On app launch: check expiry → re-hit Worker if expired
+ *   5. Nostr keys: decrypted in-scope only via getDecryptedNostrKeys()
+ *   6. On app launch: check expiry → re-hit Worker if expired
  *
- * Token keys (used throughout the codebase):
- *   'devices'    → TURSO_DEVICES_DB  (device registry / P2P discovery)
- *   'feed'       → TURSO_FEED_DB     (resource feed)
- *   'sf'         → TURSO_SF_DB       (social follows)
- *   'thumbnails' → TURSO_THUMBS_DB   (thumbnail blobs)
- *   'main'       → TURSO_MAIN_DB     (publishers / resources)
+ * DB token keys:
+ *   'devices' | 'feed' | 'sf' | 'thumbnails' | 'main'
+ *
+ * No secrets are baked into the binary — all key material is derived
+ * server-side by the Worker using a secret salt stored in Cloudflare.
  */
 
 const fs   = require('fs');
@@ -87,24 +88,33 @@ async function mintAndStoreTokens(jwt) {
         throw new Error(`[TokenManager] Worker responded ${resp.status}: ${text}`);
     }
 
-    // Expected response: { devices, feed, sf, thumbnails, main }
+    // Expected response: { devices, feed, sf, thumbnails, main, nostr: { privateKeyHex, publicKeyHex } }
     const body = await resp.json();
 
     const ss = _safeStorage();
     const encrypted = {};
 
+    // Encrypt the 5 Turso DB tokens
     for (const key of DB_KEYS) {
         if (!body[key]) {
             throw new Error(`[TokenManager] Worker response is missing token for key: "${key}"`);
         }
-        // Encrypt → store as base64 string (safe to put in JSON)
         encrypted[key] = ss.encryptString(body[key]).toString('base64');
     }
 
-    const expiresAt = new Date(Date.now() + TOKEN_TTL_MS).toISOString();
-    _writeFile({ expiresAt, tokens: encrypted });
+    // Encrypt the Nostr identity keys (derived server-side — no salt in binary)
+    if (!body.nostr?.privateKeyHex || !body.nostr?.publicKeyHex) {
+        throw new Error('[TokenManager] Worker response is missing nostr keys.');
+    }
+    const encryptedNostr = {
+        privateKeyHex: ss.encryptString(body.nostr.privateKeyHex).toString('base64'),
+        publicKeyHex:  ss.encryptString(body.nostr.publicKeyHex).toString('base64'),
+    };
 
-    console.log(`[TokenManager] ✓ All 5 tokens minted and encrypted. Expire at: ${expiresAt}`);
+    const expiresAt = new Date(Date.now() + TOKEN_TTL_MS).toISOString();
+    _writeFile({ expiresAt, tokens: encrypted, nostr: encryptedNostr });
+
+    console.log(`[TokenManager] ✓ All 5 Turso tokens + Nostr keys minted and encrypted. Expire at: ${expiresAt}`);
 }
 
 /**
@@ -131,12 +141,63 @@ function getDecryptedToken(key) {
 }
 
 /**
+ * Decrypt the Nostr identity keys for the current user.
+ * Returns { privateKeyHex, publicKeyHex } in-scope only — never store the result.
+ *
+ * @returns {{ privateKeyHex: string, publicKeyHex: string } | null}
+ */
+function getDecryptedNostrKeys() {
+    const file = _readFile();
+    if (!file?.nostr?.privateKeyHex || !file?.nostr?.publicKeyHex) {
+        console.warn('[TokenManager] No encrypted Nostr keys found in token file.');
+        return null;
+    }
+    try {
+        const ss = _safeStorage();
+        return {
+            privateKeyHex: ss.decryptString(Buffer.from(file.nostr.privateKeyHex, 'base64')),
+            publicKeyHex:  ss.decryptString(Buffer.from(file.nostr.publicKeyHex,  'base64')),
+        };
+    } catch (e) {
+        console.error('[TokenManager] Failed to decrypt Nostr keys:', e.message);
+        return null;
+    }
+}
+
+/**
  * Returns true if the token file exists and none of the tokens are expired.
  */
 function tokensAreValid() {
     const file = _readFile();
     if (!file?.expiresAt || !file?.tokens) return false;
     return Date.now() < new Date(file.expiresAt).getTime();
+}
+
+/**
+ * Waits for a token to become available, polling every 200ms.
+ * Covers the 1-2 second gap between first sign-in and Worker minting completing,
+ * as well as the background refresh on app launch if tokens are expired.
+ * Throws a hard error after timeoutMs if valid tokens are still unavailable.
+ * Never falls back to Credentials.env or any plain-text source.
+ *
+ * @param {'devices'|'feed'|'sf'|'thumbnails'|'main'} key
+ * @param {number} [timeoutMs=10000]
+ * @returns {Promise<string>} Decrypted token string
+ */
+async function waitForToken(key, timeoutMs = 10000) {
+    const interval = 200;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        if (tokensAreValid()) {
+            const token = getDecryptedToken(key);
+            if (token) return token;
+        }
+        await new Promise(r => setTimeout(r, interval));
+    }
+    throw new Error(
+        `[TokenManager] Token for "${key}" unavailable or expired after ${timeoutMs}ms. ` +
+        `Sign in first so the Worker can mint tokens.`
+    );
 }
 
 /**
@@ -181,8 +242,11 @@ async function checkAndRefreshOnLaunch(supabaseClient) {
 }
 
 module.exports = {
+    WORKER_URL,
     mintAndStoreTokens,
     getDecryptedToken,
+    getDecryptedNostrKeys,
+    waitForToken,
     tokensAreValid,
     checkAndRefreshOnLaunch,
 };
