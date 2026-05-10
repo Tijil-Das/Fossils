@@ -766,33 +766,30 @@ ipcMain.handle('get-nostr-keys', async () => {
     return tokenManager.getDecryptedNostrKeys(); // { privateKeyHex, publicKeyHex } | null
 });
 
-// Returns the true mathematical keys directly derived from the master salt locally.
-ipcMain.handle('get-local-nostr-keys', async (_event, { userId, deviceId = null }) => {
-    if (!userId) throw new Error("userId required for key derivation");
-    const salt = getEnv().ORBIT_NOSTR_SALT;
-    if (!salt) throw new Error("ORBIT_NOSTR_SALT is missing in Credentials.env");
-    
-    const hashInput = deviceId 
-        ? `${userId}:device:${deviceId}${salt}`
-        : `${userId}${salt}`;
-        
-    const privateKeyHex = crypto.createHash('sha256').update(hashInput).digest('hex');
-    const { getPublicKey } = require('nostr-tools');
-    const publicKeyHex = Buffer.from(getPublicKey(Buffer.from(privateKeyHex, 'hex'))).toString('hex');
-    return { privateKeyHex, publicKeyHex };
-});
+// Derive another user's (or device's) Nostr public key server-side.
+// The Worker uses its secret salt — nothing is in the binary.
+// Results are cached in-process (per app session) since they are deterministic.
+const _nostrPubkeyCache = new Map();
+ipcMain.handle('get-nostr-pubkey-for-user', async (_event, { jwt, userId, deviceId = null }) => {
+    const cacheKey = deviceId ? `${userId}:device:${deviceId}` : userId;
+    if (_nostrPubkeyCache.has(cacheKey)) return _nostrPubkeyCache.get(cacheKey);
 
-// Alias for easy public key fetching without returning the private key
-ipcMain.handle('get-local-nostr-pubkey', async (_event, { userId, deviceId = null }) => {
-    if (!userId) return null;
-    const salt = getEnv().ORBIT_NOSTR_SALT;
-    if (!salt) return null;
-    const hashInput = deviceId 
-        ? `${userId}:device:${deviceId}${salt}`
-        : `${userId}${salt}`;
-    const privateKeyHex = crypto.createHash('sha256').update(hashInput).digest('hex');
-    const { getPublicKey } = require('nostr-tools');
-    return Buffer.from(getPublicKey(Buffer.from(privateKeyHex, 'hex'))).toString('hex');
+    if (!jwt) throw new Error('[Main] No active session (jwt) for Nostr pubkey lookup');
+
+    const params = new URLSearchParams({ userId });
+    if (deviceId) params.set('deviceId', deviceId);
+
+    const resp = await fetch(`${tokenManager.WORKER_URL}?${params}`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${jwt}` },
+    });
+    if (!resp.ok) {
+        const body = await resp.text();
+        throw new Error(`[Main] Worker pubkey lookup failed ${resp.status}: ${body}`);
+    }
+    const { publicKeyHex } = await resp.json();
+    _nostrPubkeyCache.set(cacheKey, publicKeyHex);
+    return publicKeyHex;
 });
 
 // Token expiry check — called once after Supabase clients are ready (see app launch below)

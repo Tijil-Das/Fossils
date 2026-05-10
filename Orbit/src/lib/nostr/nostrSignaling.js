@@ -28,8 +28,9 @@ async function _getMyKeys() {
  * @returns {Promise<string>} publicKeyHex
  */
 async function _getUserPubkey(userId) {
-    if (!userId) throw new Error('[Nostr] No user ID provided for pubkey lookup');
-    return window.electron.invoke('get-local-nostr-pubkey', { userId });
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error('[Nostr] No active session');
+    return window.electron.invoke('get-nostr-pubkey-for-user', { jwt: session.access_token, userId, deviceId: null });
 }
 
 /**
@@ -39,8 +40,9 @@ async function _getUserPubkey(userId) {
  * @returns {Promise<string>} publicKeyHex
  */
 async function _getDevicePubkey(userId, deviceId) {
-    if (!userId || !deviceId) throw new Error('[Nostr] Missing params for device pubkey lookup');
-    return window.electron.invoke('get-local-nostr-pubkey', { userId, deviceId });
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error('[Nostr] No active session');
+    return window.electron.invoke('get-nostr-pubkey-for-user', { jwt: session.access_token, userId, deviceId });
 }
 
 // ── Exports ───────────────────────────────────────────────────────────────────
@@ -126,14 +128,19 @@ export async function publishDeviceNotification(targetUserId, targetDeviceId, pa
         if (!myKeys) throw new Error('Nostr keys unavailable');
         const mySk = hexToBytes(myKeys.privateKeyHex);
         
-        // Sender MUST encrypt using the true mathematical device public key
+        // Fetch BOTH keys: User key for crypto math, Device key for relay routing
+        const targetUserPk = (targetUserId === senderUserId) 
+            ? myKeys.publicKeyHex 
+            : await _getUserPubkey(targetUserId);
         const targetDevicePk = await _getDevicePubkey(targetUserId, targetDeviceId);
 
-        const encryptedContent = await nip04.encrypt(mySk, targetDevicePk, JSON.stringify(payload));
+        // ENCRYPT against the USER's public key (because the receiver only has the user's private key to decrypt!)
+        const encryptedContent = await nip04.encrypt(mySk, targetUserPk, JSON.stringify(payload));
         const event = {
             kind: 4,
             created_at: Math.floor(Date.now() / 1000),
-            tags: [['p', targetDevicePk]],
+            // Tag BOTH keys: User key for NIP-04 standard, Device key for targeted listening
+            tags: [['p', targetUserPk], ['p', targetDevicePk]],
             content: encryptedContent,
         };
         const signedEvent = finalizeEvent(event, mySk);
@@ -202,18 +209,15 @@ export function listenForNotifications(userId, deviceId, onNotification, onEose)
         since = Math.floor(new Date(lastSync).getTime() / 1000);
     }
 
-    // Fetch all required keys locally
+    // Fetch both keys from main before opening sockets
     Promise.all([
         _getMyKeys(),
-        deviceId ? window.electron.invoke('get-local-nostr-keys', { userId, deviceId }).catch(() => null) : Promise.resolve(null)
-    ]).then(([myKeys, myDeviceKeys]) => {
+        deviceId ? _getDevicePubkey(userId, deviceId).catch(() => null) : Promise.resolve(null),
+    ]).then(([myKeys, myDevicePk]) => {
         if (cleanedUp || !myKeys) return;
 
         const mySkBytes = hexToBytes(myKeys.privateKeyHex);
         const myPk      = myKeys.publicKeyHex;
-        
-        const myDeviceSk = myDeviceKeys ? hexToBytes(myDeviceKeys.privateKeyHex) : null;
-        const myDevicePk = myDeviceKeys ? myDeviceKeys.publicKeyHex : null;
 
         const pFilter = myDevicePk ? [myPk, myDevicePk] : [myPk];
 
@@ -241,8 +245,8 @@ export function listenForNotifications(userId, deviceId, onNotification, onEose)
                         const pTags           = event.tags.filter(t => t[0] === 'p').map(t => t[1]);
                         const isDeviceTargeted = myDevicePk && pTags.includes(myDevicePk);
                         
-                        // Because we restored local key generation, we actually have the device private key now!
-                        const decryptSk = isDeviceTargeted && myDeviceSk ? myDeviceSk : mySkBytes;
+                        // Receiver always decrypts using User's private key because messages are encrypted to User's public key
+                        const decryptSk = mySkBytes;
 
                         const senderPk  = event.pubkey;
                         const decrypted = await nip04.decrypt(decryptSk, senderPk, event.content);
