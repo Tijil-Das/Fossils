@@ -116,8 +116,13 @@ async function mintAndStoreTokens(jwt) {
         publicKeyHex:  ss.encryptString(getPublicKey(Buffer.from(body.nostr.privateKeyHex, 'hex'))).toString('base64'),
     };
 
+    let encryptedSalt = null;
+    if (body.salt) {
+        encryptedSalt = ss.encryptString(body.salt).toString('base64');
+    }
+
     const expiresAt = new Date(Date.now() + TOKEN_TTL_MS).toISOString();
-    _writeFile({ expiresAt, tokens: encrypted, nostr: encryptedNostr });
+    _writeFile({ expiresAt, tokens: encrypted, nostr: encryptedNostr, salt: encryptedSalt });
 
     console.log(`[TokenManager] ✓ All 5 Turso tokens + Nostr keys minted and encrypted. Expire at: ${expiresAt}`);
 }
@@ -165,6 +170,21 @@ function getDecryptedNostrKeys() {
         };
     } catch (e) {
         console.error('[TokenManager] Failed to decrypt Nostr keys:', e.message);
+        return null;
+    }
+}
+
+/**
+ * Returns the decrypted ORBIT_NOSTR_SALT securely.
+ * @returns {string | null}
+ */
+function getDecryptedNostrSalt() {
+    const file = _readFile();
+    if (!file?.salt) return null;
+    try {
+        return _safeStorage().decryptString(Buffer.from(file.salt, 'base64'));
+    } catch (e) {
+        console.error('[TokenManager] Failed to decrypt Nostr salt:', e.message);
         return null;
     }
 }
@@ -249,6 +269,7 @@ module.exports = {
     mintAndStoreTokens,
     getDecryptedToken,
     getDecryptedNostrKeys,
+    getDecryptedNostrSalt,
     waitForToken,
     tokensAreValid,
     checkAndRefreshOnLaunch,

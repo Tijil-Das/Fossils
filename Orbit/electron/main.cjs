@@ -766,28 +766,37 @@ ipcMain.handle('get-nostr-keys', async () => {
     return tokenManager.getDecryptedNostrKeys(); // { privateKeyHex, publicKeyHex } | null
 });
 
-// Derive another user's (or device's) Nostr public key server-side.
-// The Worker uses its secret salt — nothing is in the binary.
-// Results are cached in-process (per app session) since they are deterministic.
+// Derive another user's (or device's) Nostr public key purely locally.
+// We get the secret salt from orbit-tokens.enc.json (minted on login).
 const _nostrPubkeyCache = new Map();
 ipcMain.handle('get-nostr-pubkey-for-user', async (_event, { jwt, userId, deviceId = null }) => {
     const cacheKey = deviceId ? `${userId}:device:${deviceId}` : userId;
     if (_nostrPubkeyCache.has(cacheKey)) return _nostrPubkeyCache.get(cacheKey);
 
-    if (!jwt) throw new Error('[Main] No active session (jwt) for Nostr pubkey lookup');
-
-    const params = new URLSearchParams({ userId });
-    if (deviceId) params.set('deviceId', deviceId);
-
-    const resp = await fetch(`${tokenManager.WORKER_URL}?${params}`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${jwt}` },
-    });
-    if (!resp.ok) {
-        const body = await resp.text();
-        throw new Error(`[Main] Worker pubkey lookup failed ${resp.status}: ${body}`);
+    const salt = tokenManager.getDecryptedNostrSalt();
+    if (!salt) {
+        throw new Error('[Main] Nostr salt not available. Please log out and log back in to sync the salt.');
     }
-    const { publicKeyHex } = await resp.json();
+
+    const derivationString = deviceId 
+        ? `${userId}:device:${deviceId}:${salt}:0`
+        : `${userId}:${salt}:0`;
+
+    const crypto = require('crypto');
+    const hash = crypto.createHash('sha256').update(derivationString).digest();
+    
+    // SECP256K1_N = FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+    const SECP256K1_N = BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141');
+    let scalar = BigInt('0x' + hash.toString('hex'));
+    scalar = ((scalar % (SECP256K1_N - 1n)) + 1n);
+
+    // Convert scalar to 32-byte array for nostr-tools
+    const skBytes = Uint8Array.from(Buffer.from(scalar.toString(16).padStart(64, '0'), 'hex'));
+    
+    // Dynamically import nostr-tools to get the public key
+    const { getPublicKey } = await import('nostr-tools');
+    const publicKeyHex = getPublicKey(skBytes);
+
     _nostrPubkeyCache.set(cacheKey, publicKeyHex);
     return publicKeyHex;
 });
