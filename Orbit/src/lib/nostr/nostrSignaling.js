@@ -127,13 +127,15 @@ export async function publishDeviceNotification(targetUserId, targetDeviceId, pa
         const myKeys = await _getMyKeys();
         if (!myKeys) throw new Error('Nostr keys unavailable');
         const mySk = hexToBytes(myKeys.privateKeyHex);
-        const targetDevicePk = await _getDevicePubkey(targetUserId, targetDeviceId);
+        
+        // As requested: Bypass CF Worker entirely. The Turso device ID IS the target.
+        const targetPk = targetDeviceId;
 
-        const encryptedContent = await nip04.encrypt(mySk, targetDevicePk, JSON.stringify(payload));
+        const encryptedContent = await nip04.encrypt(mySk, targetPk, JSON.stringify(payload));
         const event = {
             kind: 4,
             created_at: Math.floor(Date.now() / 1000),
-            tags: [['p', targetDevicePk]],
+            tags: [['p', targetPk]],
             content: encryptedContent,
         };
         const signedEvent = finalizeEvent(event, mySk);
@@ -205,7 +207,7 @@ export function listenForNotifications(userId, deviceId, onNotification, onEose)
     // Fetch both keys from main before opening sockets
     Promise.all([
         _getMyKeys(),
-        deviceId ? _getDevicePubkey(userId, deviceId).catch(() => null) : Promise.resolve(null),
+        Promise.resolve(deviceId),
     ]).then(([myKeys, myDevicePk]) => {
         if (cleanedUp || !myKeys) return;
 
