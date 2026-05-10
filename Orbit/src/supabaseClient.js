@@ -14,7 +14,7 @@ import { createClient } from '@supabase/supabase-js';
  */
 
 // eslint-disable-next-line no-undef
-const SUPABASE_URL      = typeof __ORBIT_SUPABASE_URL__      !== 'undefined' ? __ORBIT_SUPABASE_URL__      : '';
+const SUPABASE_URL      = 'https://wqpkigvdbxuzpjthnkyv.supabase.co';
 // eslint-disable-next-line no-undef
 const SUPABASE_ANON_KEY = typeof __ORBIT_SUPABASE_ANON_KEY__ !== 'undefined' ? __ORBIT_SUPABASE_ANON_KEY__ : '';
 
