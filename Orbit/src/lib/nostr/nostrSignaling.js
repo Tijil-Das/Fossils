@@ -1,5 +1,5 @@
 import { SimplePool, getPublicKey, nip04, finalizeEvent } from 'nostr-tools';
-import { hexToBytes } from '@noble/hashes/utils';
+import { hexToBytes } from '@noble/hashes/utils.js';
 
 const RELAYS = [
     'wss://relay.damus.io',
@@ -11,6 +11,8 @@ const RELAYS = [
 const pool = new SimplePool();
 
 // ── Key helpers (all IPC — no salt in binary) ─────────────────────────────────
+
+import { supabase } from '../../supabaseClient.js';
 
 /**
  * Get the current user's Nostr keypair from main (decrypted in-scope from safeStorage).
@@ -26,7 +28,9 @@ async function _getMyKeys() {
  * @returns {Promise<string>} publicKeyHex
  */
 async function _getUserPubkey(userId) {
-    return window.electron.invoke('get-nostr-pubkey-for-user', userId, null);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error('[Nostr] No active session');
+    return window.electron.invoke('get-nostr-pubkey-for-user', { jwt: session.access_token, userId, deviceId: null });
 }
 
 /**
@@ -36,7 +40,9 @@ async function _getUserPubkey(userId) {
  * @returns {Promise<string>} publicKeyHex
  */
 async function _getDevicePubkey(userId, deviceId) {
-    return window.electron.invoke('get-nostr-pubkey-for-user', userId, deviceId);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error('[Nostr] No active session');
+    return window.electron.invoke('get-nostr-pubkey-for-user', { jwt: session.access_token, userId, deviceId });
 }
 
 // ── Exports ───────────────────────────────────────────────────────────────────
@@ -82,6 +88,7 @@ export async function publishFileShare(receiverId, sharePayload, myUserId) {
         const receiverPk = await _getUserPubkey(receiverId);
 
         const payload = JSON.stringify({ type: 'file-share', ...sharePayload });
+        console.log('[Nostr] Debug mySk type:', mySk.constructor.name, mySk.length, 'receiverPk:', receiverPk);
         const encryptedContent = await nip04.encrypt(mySk, receiverPk, payload);
         const event = {
             kind: 4,

@@ -273,6 +273,14 @@ function MainAppContent() {
     try {
       const userId = session.user?.id;
       if (userId && !conflictResolvingRef.current) {
+        // Ensure Turso tokens are minted and valid BEFORE querying the devices DB
+        try {
+          console.log('[DEBUG-App] Sending JWT to main process:', session.access_token);
+          await window.electron.invoke('mint-turso-tokens', { jwt: session.access_token });
+        } catch (mintErr) {
+          console.warn('[App] Initial token minting failed:', mintErr);
+        }
+
         const conflictCheck = await window.electron.invoke('check-device-conflict', userId);
         if (conflictCheck.hasConflict) {
           console.warn('[App] Device conflict detected — holding session for user confirmation.');

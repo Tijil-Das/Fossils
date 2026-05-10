@@ -74,13 +74,17 @@ function _safeStorage() {
  */
 async function mintAndStoreTokens(jwt) {
     console.log('[TokenManager] Calling Worker to mint Turso tokens...');
+    console.log('[DEBUG-TokenManager] JWT value is:', jwt);
+    
+    const headers = {
+        'Authorization': `Bearer ${jwt}`,
+        'Content-Type': 'application/json',
+    };
+    console.log('[DEBUG-TokenManager] Request headers:', headers);
 
     const resp = await fetch(WORKER_URL, {
         method: 'POST',
-        headers: {
-            'Authorization': `Bearer ${jwt}`,
-            'Content-Type': 'application/json',
-        },
+        headers: headers,
     });
 
     if (!resp.ok) {
@@ -169,7 +173,7 @@ function getDecryptedNostrKeys() {
  */
 function tokensAreValid() {
     const file = _readFile();
-    if (!file?.expiresAt || !file?.tokens) return false;
+    if (!file?.expiresAt || !file?.tokens || !file?.nostr) return false;
     return Date.now() < new Date(file.expiresAt).getTime();
 }
 
@@ -218,10 +222,8 @@ async function checkAndRefreshOnLaunch(supabaseClient) {
         return;
     }
 
-    const expiresAt = new Date(file.expiresAt).getTime();
-    const remaining = Math.round((expiresAt - Date.now()) / 1000 / 60);
-
-    if (Date.now() < expiresAt) {
+    if (tokensAreValid()) {
+        const remaining = Math.round((new Date(file.expiresAt).getTime() - Date.now()) / 1000 / 60);
         console.log(`[TokenManager] Tokens valid — ${remaining} min remaining. Skipping refresh.`);
         return;
     }

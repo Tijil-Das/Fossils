@@ -340,6 +340,7 @@ const Settings = ({
                     // so it can call the Worker and mint encrypted Turso tokens.
                     // Fire-and-forget — does NOT block sign-in flow.
                     if (newSession.access_token) {
+                        console.log('[DEBUG-Settings] Sending JWT to main process:', newSession.access_token);
                         window.electron.invoke('mint-turso-tokens', { jwt: newSession.access_token })
                             .then(res => {
                                 if (!res?.success) console.warn('[Auth] Turso token minting failed:', res?.error);

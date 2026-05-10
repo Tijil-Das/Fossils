@@ -536,6 +536,14 @@ async function logout(accountName) {
     return true;
 }
 
+function saveTokens(accountName, tokens) {
+    const acct = accountName || _getAccount();
+    const client = getOAuthClient(acct);
+    client.setCredentials(tokens);
+    _getStore(acct).set('tokens', tokens);
+    return true;
+}
+
 /**
  * Returns accounts (from knownAccounts) that have Google tokens stored,
  * with their email for cross-account detection UI.
@@ -586,5 +594,5 @@ module.exports = {
     getOAuthClient,
     authenticateUser, cancelAuthentication,
     getUserProfile, logout,
-    listLinkedAccounts, copyTokensToCurrentAccount,
+    listLinkedAccounts, copyTokensToCurrentAccount, saveTokens,
 };

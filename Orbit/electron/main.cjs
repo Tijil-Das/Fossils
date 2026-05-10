@@ -706,6 +706,7 @@ ipcMain.handle('get-supabase-config', () => ({
 // Guard: if valid tokens already exist on disk, skip the Worker call entirely.
 ipcMain.handle('mint-turso-tokens', async (_event, { jwt }) => {
     try {
+        console.log('[DEBUG-Main] Received JWT in mint-turso-tokens:', jwt);
         if (!jwt) return { success: false, error: 'No JWT provided' };
         // Skip Worker if tokens are still valid — prevents redundant minting
         // within the same 24-hr window (e.g. re-auth, re-render, reconnect).
@@ -740,19 +741,18 @@ ipcMain.handle('get-nostr-keys', async () => {
 // The Worker uses its secret salt — nothing is in the binary.
 // Results are cached in-process (per app session) since they are deterministic.
 const _nostrPubkeyCache = new Map();
-ipcMain.handle('get-nostr-pubkey-for-user', async (_event, userId, deviceId = null) => {
+ipcMain.handle('get-nostr-pubkey-for-user', async (_event, { jwt, userId, deviceId = null }) => {
     const cacheKey = deviceId ? `${userId}:device:${deviceId}` : userId;
     if (_nostrPubkeyCache.has(cacheKey)) return _nostrPubkeyCache.get(cacheKey);
 
-    const { data: { session } } = await supabaseMain.auth.getSession();
-    if (!session?.access_token) throw new Error('[Main] No active session for Nostr pubkey lookup');
+    if (!jwt) throw new Error('[Main] No active session (jwt) for Nostr pubkey lookup');
 
     const params = new URLSearchParams({ userId });
     if (deviceId) params.set('deviceId', deviceId);
 
     const resp = await fetch(`${tokenManager.WORKER_URL}?${params}`, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${session.access_token}` },
+        headers: { Authorization: `Bearer ${jwt}` },
     });
     if (!resp.ok) {
         const body = await resp.text();
@@ -2111,6 +2111,10 @@ app.whenReady().then(async () => {
                             }).toString(), {
                                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
                             });
+                            
+                            // Save tokens locally so getDriveClient() works!
+                            googleAuth.saveTokens(getAccount(), tokenResponse.data);
+                            
                             resolve({ success: true, tokenData: tokenResponse.data });
                         } catch (err) {
                             reject(new Error("Failed to exchange token: " + (err.response?.data?.error_description || err.message)));
@@ -2136,7 +2140,7 @@ app.whenReady().then(async () => {
                     `client_id=${clientId}&` +
                     `redirect_uri=${encodeURIComponent(dynamicRedirectUri)}&` +
                     `response_type=code&` +
-                    `scope=${encodeURIComponent('https://www.googleapis.com/auth/drive.file')}&` +
+                    `scope=${encodeURIComponent('https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata')}&` +
                     `access_type=offline&` +
                     `prompt=consent` +
                     (userEmail ? `&login_hint=${encodeURIComponent(userEmail)}` : '');
@@ -5918,12 +5922,13 @@ ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderNa
             const fileBuffer = await fs.promises.readFile(filePath);
             const mimeType   = 'application/octet-stream';
             const boundary   = '-------orbit_boundary_' + Date.now();
+            const firstDelimiter = `--${boundary}\r\n`;
             const delimiter      = `\r\n--${boundary}\r\n`;
             const closeDelimiter = `\r\n--${boundary}--`;
 
             const metadataBody = JSON.stringify({ name: fileName, parents: [folderId] });
             const multipartBody = Buffer.concat([
-                Buffer.from(delimiter +
+                Buffer.from(firstDelimiter +
                     'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
                     metadataBody + delimiter +
                     `Content-Type: ${mimeType}\r\n\r\n`),
@@ -5941,6 +5946,7 @@ ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderNa
                     },
                     maxContentLength: Infinity,
                     maxBodyLength: Infinity,
+                    timeout: 0
                 }
             );
 
@@ -6001,8 +6007,12 @@ ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderNa
         return { success: true, docId: shareId, uploadedFiles };
 
     } catch (err) {
-        console.error('[share-file] Error:', err);
-        return { success: false, error: err.message };
+        let errorMsg = err.message;
+        if (err.response && err.response.data) {
+            errorMsg += ' - ' + JSON.stringify(err.response.data);
+        }
+        console.error('[share-file] Error:', err.message, err.response?.data || '');
+        return { success: false, error: errorMsg };
     }
 });
 
