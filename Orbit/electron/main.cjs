@@ -795,10 +795,12 @@ ipcMain.handle('get-nostr-pubkey-for-user', async (_event, { jwt, userId, device
     
     // Dynamically import nostr-tools to get the public key
     const { getPublicKey } = await import('nostr-tools');
+    const privateKeyHex = Buffer.from(skBytes).toString('hex');
     const publicKeyHex = getPublicKey(skBytes);
 
-    _nostrPubkeyCache.set(cacheKey, publicKeyHex);
-    return publicKeyHex;
+    const keys = { privateKeyHex, publicKeyHex };
+    _nostrPubkeyCache.set(cacheKey, keys);
+    return keys;
 });
 
 // Token expiry check — called once after Supabase clients are ready (see app launch below)

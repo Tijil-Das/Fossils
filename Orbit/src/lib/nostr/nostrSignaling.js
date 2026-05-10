@@ -34,15 +34,23 @@ async function _getUserPubkey(userId) {
 }
 
 /**
- * Get the Nostr public key for a specific device (derived server-side by the Worker).
+ * Get the Nostr keypair for a specific device (derived locally using the stored salt).
  * @param {string} userId
  * @param {string} deviceId
- * @returns {Promise<string>} publicKeyHex
+ * @returns {Promise<{ privateKeyHex: string, publicKeyHex: string }>}
  */
-async function _getDevicePubkey(userId, deviceId) {
+async function _getDeviceKeys(userId, deviceId) {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session?.access_token) throw new Error('[Nostr] No active session');
     return window.electron.invoke('get-nostr-pubkey-for-user', { jwt: session.access_token, userId, deviceId });
+}
+
+/**
+ * Convenience: just the public key for a target device (used when sending).
+ */
+async function _getDevicePubkey(userId, deviceId) {
+    const keys = await _getDeviceKeys(userId, deviceId);
+    return keys.publicKeyHex;
 }
 
 // ── Exports ───────────────────────────────────────────────────────────────────
@@ -169,18 +177,17 @@ export async function publishForceLogout(userId, email, targetDeviceId) {
         const myKeys = await _getMyKeys();
         if (!myKeys) throw new Error('Nostr keys unavailable');
         const mySk = hexToBytes(myKeys.privateKeyHex);
-        const myPk = myKeys.publicKeyHex;
 
-        // Tag the event with the target device's public key for specific relay routing
+        // Derive the target device's specific public key (only that device can decrypt)
         const targetDevicePk = await _getDevicePubkey(userId, targetDeviceId);
 
         const payload = JSON.stringify({ type: 'force-logout', email, timestamp: Date.now() });
         
-        // ENCRYPT against the USER's public key (myPk) because the receiver (which is just another device of the SAME user)
-        // only has the user's private key (mySk) loaded in memory for decryption.
-        const encryptedContent = await nip04.encrypt(mySk, myPk, payload);
+        // Encrypt to the TARGET DEVICE'S specific public key.
+        // The receiver will use its own device SK to decrypt.
+        const encryptedContent = await nip04.encrypt(mySk, targetDevicePk, payload);
         const event = {
-            kind: 4, // Changed from 15 to 4 to bypass strict relay spam filters
+            kind: 4,
             created_at: Math.floor(Date.now() / 1000),
             tags: [['p', targetDevicePk]],
             content: encryptedContent,
@@ -217,15 +224,17 @@ export function listenForNotifications(userId, deviceId, onNotification, onEose)
         since = Math.floor(new Date(lastSync).getTime() / 1000);
     }
 
-    // Fetch both keys from main before opening sockets
+    // Fetch user keys + this device's keypair before opening sockets
     Promise.all([
         _getMyKeys(),
-        deviceId ? _getDevicePubkey(userId, deviceId).catch(() => null) : Promise.resolve(null),
-    ]).then(([myKeys, myDevicePk]) => {
+        deviceId ? _getDeviceKeys(userId, deviceId).catch(() => null) : Promise.resolve(null),
+    ]).then(([myKeys, myDeviceKeys]) => {
         if (cleanedUp || !myKeys) return;
 
-        const mySkBytes = hexToBytes(myKeys.privateKeyHex);
-        const myPk      = myKeys.publicKeyHex;
+        const mySkBytes    = hexToBytes(myKeys.privateKeyHex);
+        const myPk         = myKeys.publicKeyHex;
+        const myDevicePk   = myDeviceKeys?.publicKeyHex ?? null;
+        const myDeviceSkBytes = myDeviceKeys?.privateKeyHex ? hexToBytes(myDeviceKeys.privateKeyHex) : null;
 
         const pFilter = myDevicePk ? [myPk, myDevicePk] : [myPk];
 
@@ -249,12 +258,12 @@ export function listenForNotifications(userId, deviceId, onNotification, onEose)
 
                         console.log(`[Nostr] Event received from ${url}:`, event.id);
 
-                        // Determine which key to decrypt with
-                        const pTags           = event.tags.filter(t => t[0] === 'p').map(t => t[1]);
-                        const isDeviceTargeted = myDevicePk && pTags.includes(myDevicePk);
-                        
-                        // Receiver always decrypts using User's private key because messages are encrypted to User's public key
-                        const decryptSk = mySkBytes;
+                        // Determine which key to decrypt with based on the 'p' tag
+                        const pTags             = event.tags.filter(t => t[0] === 'p').map(t => t[1]);
+                        const isDeviceTargeted  = myDevicePk && pTags.includes(myDevicePk);
+                        // Device-targeted events (e.g. force-logout) are encrypted to the device key
+                        // All other events are encrypted to the user key
+                        const decryptSk = isDeviceTargeted && myDeviceSkBytes ? myDeviceSkBytes : mySkBytes;
 
                         const senderPk  = event.pubkey;
                         console.log(`[DIAGNOSTICS] Receiver side -> Decrypting event from senderPk: ${senderPk}`);
