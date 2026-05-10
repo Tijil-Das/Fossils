@@ -56,7 +56,9 @@ export async function publishReadReceipt(senderId, shareId, originalEventId, myU
         const myKeys = await _getMyKeys();
         if (!myKeys) throw new Error('Nostr keys unavailable');
         const mySk = hexToBytes(myKeys.privateKeyHex);
-        const senderPk = await _getUserPubkey(senderId);
+        const senderPk = (senderId === myUserId)
+            ? myKeys.publicKeyHex
+            : await _getUserPubkey(senderId);
 
         const payload = JSON.stringify({ type: 'read-receipt', shareId });
         const encryptedContent = await nip04.encrypt(mySk, senderPk, payload);
