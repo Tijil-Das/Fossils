@@ -213,6 +213,10 @@ function MainAppContent() {
   // --- Token Fetch Status ---
   const [tokenStatus, setTokenStatus] = useState({ status: 'ready', error: null });
 
+  // --- DP Sync Status ---
+  const [syncPendingStatus, setSyncPendingStatus] = useState(false);
+  const [syncPendingText, setSyncPendingText] = useState('Profile Sync Pending');
+
   useEffect(() => {
     const { ipcRenderer } = window.require('electron');
     const handleStatus = (e, payload) => setTokenStatus(payload);
@@ -245,6 +249,30 @@ function MainAppContent() {
   
   // Start global background listener for Nostr Read Receipts
   useNostrSignals(authProfile);
+
+  // Global Sync Transmission Listener
+  useEffect(() => {
+      const handleProfileChange = async (event) => {
+          const { gaiaId, email, lastKnownHash } = event.detail;
+          const { transmitProfileUpdate } = await import('./services/syncService.js');
+          
+          const success = await transmitProfileUpdate(gaiaId, lastKnownHash);
+          if (success) {
+              setSyncPendingStatus(false);
+              setSyncPendingText('Profile Sync Pending');
+              try {
+                  await window.require('electron').ipcRenderer.invoke('mark-account-transmitted', gaiaId);
+              } catch (err) {
+                  console.error('[Sync] Failed to mark local account as transmitted:', err);
+              }
+          } else {
+              setSyncPendingText('Sync Failed - Retrying...');
+          }
+      };
+
+      window.addEventListener('onProfileChangeDetected', handleProfileChange);
+      return () => window.removeEventListener('onProfileChangeDetected', handleProfileChange);
+  }, []);
 
   const [isConnectingDrive, setIsConnectingDrive] = useState(false);
 
@@ -294,6 +322,46 @@ function MainAppContent() {
         // No conflict: register this device in Turso
         window.require('electron').ipcRenderer.send('set-current-user', userId);
       }
+
+      if (session?.user) {
+        const gaiaId = session.user.user_metadata?.sub;
+        const email = session.user.email;
+        let lastKnownHash = null;
+        const avatarUrl = session.user.user_metadata?.avatar_url;
+        if (avatarUrl) {
+            const match = avatarUrl.match(/\/a[-]?\/([a-zA-Z0-9_-]+)/);
+            if (match && match[1]) lastKnownHash = match[1];
+        }
+        if (gaiaId && email) {
+            try {
+                const res = await window.require('electron').ipcRenderer.invoke('get-google-account', gaiaId);
+                const existingAccount = res.success ? res.account : null;
+                
+                let isChanged = false;
+                if (!existingAccount) {
+                    console.log(`[Sync] Initial login detected for ${email}. No prior hash.`);
+                    isChanged = true;
+                } else if (existingAccount.last_known_hash !== lastKnownHash) {
+                    console.log(`[Sync] DP Change Detected for ${email}! Old hash: ${existingAccount.last_known_hash}, New hash: ${lastKnownHash}`);
+                    isChanged = true;
+                } else {
+                    console.log(`[Sync] No change detected for ${email}.`);
+                }
+                
+                if (isChanged) {
+                    setSyncPendingStatus(true);
+                    window.dispatchEvent(new CustomEvent('onProfileChangeDetected', {
+                        detail: { gaiaId, email, lastKnownHash }
+                    }));
+                }
+            } catch (err) {
+                console.error('[Sync] Error checking for DP changes:', err);
+            }
+
+            window.require('electron').ipcRenderer.invoke('save-google-account', { email, gaiaId, lastKnownHash }).catch(console.error);
+        }
+      }
+
       // Accept the session into React state
       if (session?.user) setResolvedUserId(session.user);
       setAuthSession(session);
@@ -644,6 +712,22 @@ function MainAppContent() {
                 Retry Authentication
               </button>
             )}
+          </div>
+        )}
+
+        {/* Sync Status Overlay */}
+        {syncPendingStatus && (
+          <div className="fixed bottom-6 left-6 z-[9998] max-w-sm w-full bg-[#18181b] border border-blue-500/50 rounded-2xl p-4 shadow-2xl flex items-center gap-3">
+            <div className="w-5 h-5 text-blue-500 shrink-0">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>
+            </div>
+            <div className="flex-1">
+              <p className="text-sm font-medium text-white">{syncPendingText}</p>
+              <p className="text-xs text-zinc-400 mt-1">Changes detected in your Google Profile.</p>
+            </div>
+            <button onClick={() => setSyncPendingStatus(false)} className="text-zinc-500 hover:text-white transition-colors">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
           </div>
         )}
 

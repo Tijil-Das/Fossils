@@ -709,6 +709,66 @@ ipcMain.handle('resolve-device-conflict', async (event, userId) => {
     }
 });
 
+ipcMain.handle('resolve-device-conflict', async (event, userId) => {
+    if (!userId) return { success: false };
+    
+    const turso = await getTursoDiscoveryClient();
+    if (!turso) return { success: false };
+    
+    try {
+        const machineId = getOrCreateMachineId();
+        // Delete all old instances of this user on any device
+        await turso.execute({
+            sql: `DELETE FROM devices WHERE user_id = ?`,
+            args: [userId]
+        });
+        
+        await turso.execute({
+            sql: `INSERT OR REPLACE INTO devices (user_id, device_id) VALUES (?, ?)`,
+            args: [userId, machineId]
+        });
+        console.log(`[Main] Conflict resolved: Device ${machineId} registered for user ${userId}.`);
+        return { success: true };
+    } catch (err) {
+        console.error('[Main] Failed to resolve device conflict:', err.message);
+        return { success: false };
+    } finally {
+        try { await turso.close?.(); } catch (_) {}
+    }
+});
+
+ipcMain.handle('save-google-account', (event, { email, gaiaId, lastKnownHash }) => {
+    try {
+        const { upsertAccount } = require('./accountsDb.cjs');
+        upsertAccount({ email, gaiaId, lastKnownHash });
+        return { success: true };
+    } catch (e) {
+        console.error('[Main] Failed to save Google account:', e.message);
+        return { success: false, error: e.message };
+    }
+});
+
+ipcMain.handle('get-google-account', (event, gaiaId) => {
+    try {
+        const { getAccount } = require('./accountsDb.cjs');
+        const account = getAccount(gaiaId);
+        return { success: true, account };
+    } catch (e) {
+        console.error('[Main] Failed to get Google account:', e.message);
+        return { success: false, error: e.message };
+    }
+});
+
+ipcMain.handle('mark-account-transmitted', (event, gaiaId) => {
+    try {
+        const { markAccountTransmitted } = require('./accountsDb.cjs');
+        markAccountTransmitted(gaiaId);
+        return { success: true };
+    } catch (e) {
+        console.error('[Main] Failed to mark account transmitted:', e.message);
+        return { success: false, error: e.message };
+    }
+});
 // ============================================
 // SUPABASE CLIENT (Main Process)
 // Using Admin client (service_role) to bypass RLS for resource publishing.
@@ -6450,6 +6510,7 @@ app.on('will-quit', () => {
     killSpawnedOllama();
     resourceCache.closeResourceCache();
     require('./notificationsDb.cjs').closeNotificationsDb();
+    require('./accountsDb.cjs').closeAccountsDb();
 });
 
 // ============================================================================
