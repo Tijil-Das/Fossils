@@ -226,23 +226,7 @@ const Settings = ({
     const [showUserFinder, setShowUserFinder] = useState(false);
     const [shareRecipients, setShareRecipients] = useState(null); // null = picker step, array = panel step
 
-    const [localAccountData, setLocalAccountData] = useState(null);
-    const [avatarError, setAvatarError] = useState(false);
-    
-    useEffect(() => {
-        const gaiaId = authSession?.user?.user_metadata?.sub;
-        if (gaiaId) {
-            window.require('electron').ipcRenderer.invoke('get-google-account', gaiaId)
-                .then(res => {
-                    if (res.success && res.account) {
-                        setLocalAccountData(res.account);
-                    }
-                }).catch(console.error);
-        } else {
-            setLocalAccountData(null);
-        }
-        setAvatarError(false);
-    }, [authSession?.user?.user_metadata?.sub]);
+
     // Orbit Profile Edit State
     const [isEditingOrbitName, setIsEditingOrbitName] = useState(false);
     const [editedOrbitName, setEditedOrbitName] = useState('');
@@ -1276,20 +1260,19 @@ const Settings = ({
                                     <div className="flex items-center justify-between mt-2 p-4 bg-black/40 border border-zinc-700/50 rounded-xl">
                                         <div className="flex items-center gap-4">
                                             <div className="flex flex-col items-center justify-center">
-                                                <div className="w-12 h-12 mb-2 rounded-full overflow-hidden border-2 border-zinc-600 bg-zinc-800 flex items-center justify-center font-bold text-lg text-white uppercase">
-                                                    {(localAccountData?.last_known_hash && !avatarError) ? (
+                                                <div className="w-12 h-12 mb-2 rounded-full overflow-hidden border-2 border-zinc-600 bg-zinc-800 flex items-center justify-center">
+                                                    {(authProfile?.avatar_url || authSession?.user?.user_metadata?.avatar_url || authSession?.user?.user_metadata?.picture) ? (
                                                         <img
-                                                            src={`https://lh3.googleusercontent.com/a/${localAccountData.last_known_hash}=s128-c`}
+                                                            src={authProfile?.avatar_url || authSession?.user?.user_metadata?.avatar_url || authSession?.user?.user_metadata?.picture}
                                                             alt="User avatar"
                                                             className="w-full h-full object-cover"
                                                             referrerPolicy="no-referrer"
                                                             crossOrigin="anonymous"
-                                                            onError={() => setAvatarError(true)}
                                                         />
-                                                    ) : authStatus !== 'done' && !localAccountData ? (
+                                                    ) : authStatus !== 'done' ? (
                                                         <span className="spinner" />
                                                     ) : (
-                                                        localAccountData?.email ? localAccountData.email.charAt(0) : <User size={24} className="text-zinc-400" />
+                                                        <User size={24} className="text-zinc-400" />
                                                     )}
                                                 </div>
                                                 {isEditingOrbitName && (
@@ -1355,16 +1338,9 @@ const Settings = ({
                                                     )}
                                                 </div>
                                                 {!isEditingOrbitName && (
-                                                    <div className="flex flex-col">
-                                                        <p className="text-zinc-400 text-sm mt-1">
-                                                            {localAccountData?.email || authProfile?.email || authSession.user.email}
-                                                        </p>
-                                                        {localAccountData?.last_updated && (
-                                                            <p className="text-zinc-500 text-[11px] mt-0.5">
-                                                                Last Synced: {new Date(localAccountData.last_updated).toLocaleString()}
-                                                            </p>
-                                                        )}
-                                                    </div>
+                                                    <p className="text-zinc-400 text-sm mt-1">
+                                                        {authProfile?.email || authSession.user.email}
+                                                    </p>
                                                 )}
                                             </div>
                                         </div>
