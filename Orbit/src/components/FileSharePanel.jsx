@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { connectGoogleDriveCore } from '../utils/driveAuth';
 import { supabase } from '../supabaseClient';
+import { CustomAuth } from '../utils/CustomAuth';
 
 /**
  * FileSharePanel
@@ -63,22 +64,28 @@ export default function FileSharePanel({ authProfile, recipientIds, onClose }) {
     setShareError(null);
 
     try {
-      // Ensure Drive is connected
-      const { data: { session } } = await supabase.auth.getSession();
-      const uid = session?.user?.id;
-      if (uid) {
-        const { data: tokenRow } = await supabase
-          .from('publisher_tokens')
-          .select('user_id')
-          .eq('user_id', uid)
-          .maybeSingle();
+      // Guard: reject expired or missing session before any DB call
+      const session = await CustomAuth.getValidSession();
+      if (!session) {
+        setShareState('idle');
+        setShareError('Session expired. Please sign in to Orbit again to share files.');
+        return;
+      }
 
-        if (!tokenRow) {
-          await connectGoogleDriveCore();
-          setShareState('idle');
-          setShareError('Drive not connected. Please click Share again after authorising.');
-          return;
-        }
+      const uid = session.user.id;
+      const db  = supabase.setAuth(session.access_token);
+
+      const { data: tokenRow } = await db
+        .from('publisher_tokens')
+        .select('user_id')
+        .eq('user_id', uid)
+        .maybeSingle();
+
+      if (!tokenRow) {
+        await connectGoogleDriveCore();
+        setShareState('idle');
+        setShareError('Drive not connected. Please click Share again after authorising.');
+        return;
       }
 
       const result = await window.electron.shareFile({

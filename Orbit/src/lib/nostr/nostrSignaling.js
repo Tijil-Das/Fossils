@@ -13,6 +13,7 @@ const pool = new SimplePool();
 // ── Key helpers (all IPC — no salt in binary) ─────────────────────────────────
 
 import { supabase } from '../../supabaseClient.js';
+import { CustomAuth } from '../../utils/CustomAuth.js';
 
 /**
  * Get the current user's Nostr keypair from main (decrypted in-scope from safeStorage).
@@ -28,7 +29,7 @@ async function _getMyKeys() {
  * @returns {Promise<string>} publicKeyHex
  */
 async function _getUserPubkey(userId) {
-    const { data: { session } } = await supabase.auth.getSession();
+    const { data: { session } } = await CustomAuth.getSession();
     if (!session?.access_token) throw new Error('[Nostr] No active session');
     return window.electron.invoke('get-nostr-pubkey-for-user', { jwt: session.access_token, userId, deviceId: null });
 }
@@ -40,7 +41,7 @@ async function _getUserPubkey(userId) {
  * @returns {Promise<{ privateKeyHex: string, publicKeyHex: string }>}
  */
 async function _getDeviceKeys(userId, deviceId) {
-    const { data: { session } } = await supabase.auth.getSession();
+    const { data: { session } } = await CustomAuth.getSession();
     if (!session?.access_token) throw new Error('[Nostr] No active session');
     return window.electron.invoke('get-nostr-pubkey-for-user', { jwt: session.access_token, userId, deviceId });
 }

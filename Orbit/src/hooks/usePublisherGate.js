@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { supabase } from '../supabaseClient';
+import { CustomAuth } from '../utils/CustomAuth';
 import { connectGoogleDriveCore } from '../utils/driveAuth';
 
 /**
@@ -34,18 +35,19 @@ export function usePublisherGate() {
     setGateError(null);
 
     try {
-      // 1. Ensure user is signed in
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !session?.user?.id) {
-        setGateError('Please sign in to your Orbit account to publish resources.');
+      // 1. Guard: reject expired or missing session before any DB call
+      const session = await CustomAuth.getValidSession();
+      if (!session) {
+        setGateError('Session expired. Please sign in to your Orbit account again.');
         setGateState('idle');
         return;
       }
       setAuthSession(session);
       const uid = session.user.id;
+      const db  = supabase.setAuth(session.access_token);
 
       // 2. Fetch full profile row (we need publisher_approval)
-      const { data: profile } = await supabase
+      const { data: profile } = await db
         .from('profiles')
         .select('*')
         .eq('id', uid)
@@ -53,7 +55,7 @@ export function usePublisherGate() {
       setAuthProfile(profile);
 
       // 3. Check Drive tokens
-      const { data: tokenData } = await supabase
+      const { data: tokenData } = await db
         .from('publisher_tokens')
         .select('user_id')
         .eq('user_id', uid)
@@ -76,7 +78,7 @@ export function usePublisherGate() {
       }
 
       // 5. Check publisher_profile row
-      const { data: pubProfile } = await supabase
+      const { data: pubProfile } = await db
         .from('publisher_profile')
         .select('publisher_id')
         .eq('publisher_id', uid)
@@ -104,18 +106,24 @@ export function usePublisherGate() {
     setGateError(null);
 
     try {
-      const { error } = await supabase
+      // Guard: authSession.access_token must still be valid
+      const session = await CustomAuth.getValidSession();
+      if (!session) {
+        setGateError('Session expired. Please sign in again.');
+        return;
+      }
+      const db = supabase.setAuth(session.access_token);
+
+      const { error } = await db
         .from('profiles')
         .update({ publisher_approval: '1' })
         .eq('id', uid);
 
       if (error) throw error;
 
-      // Reflect locally
       setAuthProfile(prev => prev ? { ...prev, publisher_approval: '1' } : prev);
 
-      // Check if publisher_profile already exists (edge case)
-      const { data: pubProfile } = await supabase
+      const { data: pubProfile } = await db
         .from('publisher_profile')
         .select('publisher_id')
         .eq('publisher_id', uid)
@@ -138,15 +146,19 @@ export function usePublisherGate() {
     setGateError(null);
 
     try {
+      // Guard: authSession.access_token must still be valid
+      const session = await CustomAuth.getValidSession();
+      if (!session) {
+        setGateError('Session expired. Please sign in again.');
+        return;
+      }
+      const db = supabase.setAuth(session.access_token);
+
       // 1. Upsert publisher_profile
-      const { error: upsertError } = await supabase
+      const { error: upsertError } = await db
         .from('publisher_profile')
         .upsert(
-          {
-            publisher_id: uid,
-            description:  description || null,
-            region:       region || null,
-          },
+          { publisher_id: uid, description: description || null, region: region || null },
           { onConflict: 'publisher_id' }
         );
 
@@ -155,7 +167,7 @@ export function usePublisherGate() {
       // 2. Update full_name in profiles if name changed
       const currentName = authProfile?.full_name;
       if (publisherName && publisherName.trim() !== currentName) {
-        const { error: nameError } = await supabase
+        const { error: nameError } = await db
           .from('profiles')
           .update({ full_name: publisherName.trim() })
           .eq('id', uid);
@@ -164,7 +176,6 @@ export function usePublisherGate() {
         setAuthProfile(prev => prev ? { ...prev, full_name: publisherName.trim() } : prev);
       }
 
-      // All done → open PublishModal
       setGateState('ready');
     } catch (err) {
       console.error('[usePublisherGate] completeForm error:', err);

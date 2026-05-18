@@ -760,6 +760,33 @@ ipcMain.handle('mint-turso-tokens', async (_event, { jwt }) => {
     }
 });
 
+// ── Custom Google OAuth Login (Orbit sovereign auth system) ──────────────────
+// Handles the full flow: local HTTP server → Google consent → token exchange
+// → CF Worker validation → { jwt, email, name } returned to renderer.
+// client_secret stays in the main process only.
+ipcMain.handle('orbit:google-login', async () => {
+    try {
+        const { loginWithGoogle } = require('./orbitAuth.cjs');
+        const session = await loginWithGoogle();
+        return { success: true, session };
+    } catch (e) {
+        const msg = e?.message || String(e);
+        if (msg === 'CANCELLED' || msg === 'CANCELLED_PREVIOUS') {
+            return { success: false, cancelled: true };
+        }
+        console.error('[Main] orbit:google-login failed:', msg);
+        return { success: false, error: msg };
+    }
+});
+
+ipcMain.handle('orbit:cancel-login', () => {
+    try {
+        const { cancelLogin } = require('./orbitAuth.cjs');
+        cancelLogin();
+    } catch (_) {}
+    return { success: true };
+});
+
 // Return current user's Nostr keys decrypted in-scope.
 // Renderer calls this; result is consumed immediately and never stored in state.
 ipcMain.handle('get-nostr-keys', async () => {

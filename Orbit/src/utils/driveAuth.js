@@ -1,4 +1,5 @@
 import { supabase } from '../supabaseClient';
+import { CustomAuth } from './CustomAuth';
 
 // Drive Auth Utility
 
@@ -10,7 +11,7 @@ import { supabase } from '../supabaseClient';
 export async function connectGoogleDriveCore() {
   try {
     // 1. Ensure user is logged in natively
-    const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+    const { data: { session }, error: sessionError } = await CustomAuth.getSession();
     
     if (sessionError || !session) {
       throw new Error("You must be logged into Orbit to publish resources.");

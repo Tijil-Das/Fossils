@@ -6,7 +6,9 @@ import UserFinder from './UserFinder';
 import FileSharePanel from './FileSharePanel';
 import QRCode from 'qrcode';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
-import { supabase } from '../supabaseClient';import {
+import { supabase } from '../supabaseClient';
+import { CustomAuth } from '../utils/CustomAuth';
+import {
     getUserProfile, setUserProfile as saveUserProfile,
 
     resetAllData,
@@ -259,7 +261,15 @@ const Settings = ({
 
         setIsSavingOrbitName(true);
         try {
-            const { error: profileError } = await supabase
+            // Guard: reject expired or missing session before any DB call
+            const session = await CustomAuth.getValidSession();
+            if (!session) {
+                showStatus("Session expired. Please sign in again.");
+                return;
+            }
+            const db = supabase.setAuth(session.access_token);
+
+            const { error: profileError } = await db
                 .from('profiles')
                 .upsert({ 
                     id: userId, 
@@ -283,19 +293,8 @@ const Settings = ({
 
     async function handleGoogleLogin() {
         setAuthStatus('connecting');
-
-        await window.electron.startAuthServer();
-
-        const { data, error } = await supabase.auth.signInWithOAuth({
-            provider: 'google',
-            options: {
-                redirectTo: 'http://127.0.0.1:54321/callback',
-                skipBrowserRedirect: true,
-            }
-        });
-
+        const { data, error } = await CustomAuth.signInWithGoogle();
         if (error) { setAuthStatus('idle'); return; }
-        if (data?.url) window.electron.openExternal(data.url);
     }
 
     function handleCancel() {
@@ -1350,7 +1349,7 @@ const Settings = ({
                                                 setAuthStatus('idle');
                                                 // Clear ghost device from Turso BEFORE signing out
                                                 try { await window.electron.invoke('clear-session'); } catch (_) {}
-                                                await supabase.auth.signOut();
+                                                await CustomAuth.signOut();
                                                 setAuthSession(null);
                                             }}
                                             className="px-4 py-2 border border-zinc-700 hover:bg-zinc-800 text-white rounded-full transition-colors text-sm font-medium"

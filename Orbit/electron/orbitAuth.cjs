@@ -1,0 +1,292 @@
+'use strict';
+
+/**
+ * orbitAuth.cjs
+ *
+ * Handles the full Orbit custom Google OAuth login flow entirely inside
+ * the Electron main process (where secrets are safe):
+ *
+ *   1. Spin up a temporary HTTP server on a random OS-assigned port
+ *   2. Open the system browser with Google's OAuth consent screen
+ *   3. Receive the ?code= redirect callback
+ *   4. Exchange the code for { id_token, access_token, refresh_token }
+ *      via a direct POST to Google's token endpoint
+ *   5. Forward those tokens to the Cloudflare Worker, which validates
+ *      the Google token and returns { jwt, email, name }
+ *   6. Close the server and resolve the result to the renderer
+ *
+ * SECURITY: client_secret never touches the renderer process.
+ */
+
+const http = require('http');
+const url = require('url');
+const { shell } = require('electron');
+const { getEnv } = require('./env.cjs');
+
+// ── Success HTML shown in system browser after login ──────────────────────────
+const SUCCESS_HTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Orbit – Signed In!</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    height: 100vh;
+    background: radial-gradient(circle at 30% 30%, #1b2230 0%, #0f1117 60%);
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .card {
+    background: #151922;
+    padding: 48px 56px;
+    border-radius: 24px;
+    text-align: center;
+    box-shadow: 0 40px 100px rgba(0,0,0,0.6);
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  .icon { font-size: 56px; margin-bottom: 20px; }
+  h1 { font-size: 28px; font-weight: 700; margin-bottom: 12px; }
+  p { color: #a0a8b8; font-size: 16px; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">✅</div>
+    <h1>You're signed in!</h1>
+    <p>You can close this window and return to Orbit.</p>
+  </div>
+</body>
+</html>`;
+
+// ── Error HTML ────────────────────────────────────────────────────────────────
+const ERROR_HTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Orbit – Sign-in Failed</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    height: 100vh;
+    background: #0f1117;
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .card {
+    background: #151922;
+    padding: 40px 48px;
+    border-radius: 20px;
+    text-align: center;
+    max-width: 400px;
+    border: 1px solid rgba(239,68,68,0.3);
+  }
+  .icon { font-size: 48px; margin-bottom: 16px; color: #ef4444; }
+  h1 { font-size: 22px; font-weight: 600; margin-bottom: 10px; }
+  p { color: #a0a8b8; font-size: 14px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">✖</div>
+    <h1>Sign-in Failed</h1>
+    <p>Something went wrong. Please close this window and try again in Orbit.</p>
+  </div>
+</body>
+</html>`;
+
+// ── In-flight guard ───────────────────────────────────────────────────────────
+let _server = null;
+let _rejectCurrent = null;
+let _attemptId = 0;
+
+/**
+ * loginWithGoogle()
+ *
+ * Returns a Promise that resolves with:
+ *   { jwt, email, name, expiresAt }
+ * or rejects with an Error on any failure.
+ */
+async function loginWithGoogle() {
+    const env = getEnv();
+    const CLIENT_ID     = env.GOOGLE_DRIVE_CLIENT_ID     || '';
+    const CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET  || '';
+    const CF_WORKER_URL = env.ORBIT_AUTH_CF_WORKER_URL    || '';
+
+    if (!CLIENT_ID || !CLIENT_SECRET) {
+        throw new Error('[OrbitAuth] Missing GOOGLE_DRIVE_CLIENT_ID or GOOGLE_DRIVE_CLIENT_SECRET in Credentials.env');
+    }
+    if (!CF_WORKER_URL) {
+        throw new Error('[OrbitAuth] Missing ORBIT_AUTH_CF_WORKER_URL in Credentials.env');
+    }
+
+    // Cancel any in-flight attempt
+    if (_server) {
+        try { _server.close(); } catch (_) {}
+        _server = null;
+    }
+    if (_rejectCurrent) {
+        _rejectCurrent(new Error('CANCELLED_PREVIOUS'));
+        _rejectCurrent = null;
+    }
+
+    const myAttemptId = ++_attemptId;
+
+    return new Promise((resolve, reject) => {
+        _rejectCurrent = reject;
+
+        const localServer = http.createServer(async (req, res) => {
+            try {
+                const port = localServer.address()?.port;
+                if (!port) { res.writeHead(503); res.end(); return; }
+
+                const redirectUri = `http://127.0.0.1:${port}`;
+                const parsedUrl   = new url.URL(req.url, redirectUri);
+                const code        = parsedUrl.searchParams.get('code');
+                const oauthError  = parsedUrl.searchParams.get('error');
+
+                // Ignore favicon and other noise
+                if (!code && !oauthError) {
+                    res.writeHead(404); res.end(); return;
+                }
+
+                // ── Close server immediately ──────────────────────────────────
+                if (_server) { _server.close(); _server = null; }
+                _rejectCurrent = null;
+
+                if (oauthError) {
+                    res.writeHead(400, { 'Content-Type': 'text/html' });
+                    res.end(ERROR_HTML);
+                    reject(new Error(`[OrbitAuth] Google OAuth error: ${oauthError}`));
+                    return;
+                }
+
+                // ── Step 4: Exchange code for tokens ──────────────────────────
+                console.log('[OrbitAuth] Exchanging code for tokens...');
+                const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        code,
+                        client_id:     CLIENT_ID,
+                        client_secret: CLIENT_SECRET,
+                        redirect_uri:  redirectUri,
+                        grant_type:    'authorization_code',
+                    }),
+                });
+
+                if (!tokenRes.ok) {
+                    const errText = await tokenRes.text();
+                    res.writeHead(500, { 'Content-Type': 'text/html' });
+                    res.end(ERROR_HTML);
+                    reject(new Error(`[OrbitAuth] Token exchange failed: ${errText}`));
+                    return;
+                }
+
+                const { id_token, access_token, refresh_token } = await tokenRes.json();
+
+                if (!id_token) {
+                    res.writeHead(500, { 'Content-Type': 'text/html' });
+                    res.end(ERROR_HTML);
+                    reject(new Error('[OrbitAuth] No id_token in token response'));
+                    return;
+                }
+
+                // ── Step 5: Send to Cloudflare Worker ─────────────────────────
+                console.log('[OrbitAuth] Sending tokens to CF Worker...');
+                const workerRes = await fetch(CF_WORKER_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id_token, access_token, refresh_token }),
+                });
+
+                if (!workerRes.ok) {
+                    const errText = await workerRes.text();
+                    res.writeHead(500, { 'Content-Type': 'text/html' });
+                    res.end(ERROR_HTML);
+                    reject(new Error(`[OrbitAuth] CF Worker rejected tokens: ${errText}`));
+                    return;
+                }
+
+                const workerData = await workerRes.json();
+                const { jwt, email, name } = workerData;
+
+                if (!jwt || !email) {
+                    res.writeHead(500, { 'Content-Type': 'text/html' });
+                    res.end(ERROR_HTML);
+                    reject(new Error('[OrbitAuth] CF Worker returned incomplete session data'));
+                    return;
+                }
+
+                // ── Success ───────────────────────────────────────────────────
+                res.writeHead(200, { 'Content-Type': 'text/html' });
+                res.end(SUCCESS_HTML);
+
+                console.log(`[OrbitAuth] Login successful for: ${email}`);
+                resolve({ jwt, email, name: name || email.split('@')[0], expiresAt: Date.now() + 3600 * 1000 });
+
+            } catch (err) {
+                console.error('[OrbitAuth] Unexpected error in OAuth callback:', err);
+                try {
+                    res.writeHead(500, { 'Content-Type': 'text/html' });
+                    res.end(ERROR_HTML);
+                } catch (_) {}
+                if (_server) { _server.close(); _server = null; }
+                _rejectCurrent = null;
+                reject(err);
+            }
+        });
+
+        _server = localServer;
+
+        localServer.on('error', (err) => {
+            console.error('[OrbitAuth] Server error:', err);
+            _rejectCurrent = null;
+            reject(err);
+        });
+
+        // ── Step 1 & 2: Start server on random port, open browser ────────────
+        localServer.listen(0, '127.0.0.1', () => {
+            const port        = localServer.address().port;
+            const redirectUri = `http://127.0.0.1:${port}`;
+
+            const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+            authUrl.searchParams.set('client_id',     CLIENT_ID);
+            authUrl.searchParams.set('redirect_uri',  redirectUri);
+            authUrl.searchParams.set('response_type', 'code');
+            authUrl.searchParams.set('scope',         'openid email profile');
+            authUrl.searchParams.set('access_type',   'offline');
+            authUrl.searchParams.set('prompt',        'consent');
+
+            console.log(`[OrbitAuth] Opening browser for OAuth on port ${port}`);
+            shell.openExternal(authUrl.toString());
+        });
+
+        // ── 2-minute timeout ──────────────────────────────────────────────────
+        setTimeout(() => {
+            if (_attemptId !== myAttemptId) return;
+            if (_server) {
+                _server.close();
+                _server = null;
+                if (_rejectCurrent) {
+                    _rejectCurrent(new Error('[OrbitAuth] Login timed out after 2 minutes'));
+                    _rejectCurrent = null;
+                }
+            }
+        }, 120_000);
+    });
+}
+
+/**
+ * cancelLogin()
+ * Called if the user closes the login dialog in the app.
+ */
+function cancelLogin() {
+    if (_server) { try { _server.close(); } catch (_) {} _server = null; }
+    if (_rejectCurrent) { _rejectCurrent(new Error('CANCELLED')); _rejectCurrent = null; }
+}
+
+module.exports = { loginWithGoogle, cancelLogin };

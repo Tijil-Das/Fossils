@@ -1,4 +1,5 @@
 import { supabase } from '../supabaseClient';
+import { CustomAuth } from './CustomAuth';
 
 // A singleton module to cache the deeply verified user ID
 // Specifically to be used by the Resource Library so we don't query 
@@ -28,7 +29,8 @@ export async function getResolvedUserId() {
     return _cachedUserId;
   }
 
-  const { data: { user }, error } = await supabase.auth.getUser();
+  const { data: { session }, error } = await CustomAuth.getSession();
+  const user = session?.user;
   if (error || !user) throw new Error('User not authenticated');
 
   // If the account changed, bust the cache
@@ -48,7 +50,7 @@ export function getSessionId() {
 }
 
 // Global auth listener to clean up cache on sign out or account swap
-supabase.auth.onAuthStateChange((event) => {
+CustomAuth.onAuthStateChange((event) => {
   if (event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
     _cachedUserId = null;
     _cachedUserEmail = null;

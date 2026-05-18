@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Upload, X, ImageIcon, CheckCircle2, AlertCircle } from 'lucide-react';
 import { supabase } from '../supabaseClient';
+import { CustomAuth } from '../utils/CustomAuth';
 import { connectGoogleDrive } from '../utils/driveAuth';
 import TaxonomyPicker from './TaxonomyPicker';
 
@@ -90,7 +91,7 @@ export default function PublishModal({ isOpen, onClose }) {
 
         async function performPreFlight() {
             try {
-                const { data: { session } } = await supabase.auth.getSession();
+                const { data: { session } } = await CustomAuth.getSession();
                 if (!mounted) return;
 
                 if (!session?.user?.id) {

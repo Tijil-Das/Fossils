@@ -20,6 +20,7 @@ import { useFileShareNotifications } from './hooks/useFileShareNotifications';
 import { useNostrSignals } from './hooks/useNostrSignals';
 import { AgentContext } from './lib/agent/AgentContext';
 import { initOrbitAPI } from './lib/agent/OrbitAPI';
+import { CustomAuth } from './utils/CustomAuth';
 
 // Lazy load all view components
 const Dashboard = lazy(() => import('./components/Dashboard'));
@@ -314,12 +315,12 @@ function MainAppContent() {
     let mounted = true;
 
     // Initial fetch: pick up an existing stored session on app start
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    CustomAuth.getSession().then(({ data: { session } }) => {
       if (mounted && session) acceptSession(session);
     });
 
     // Supabase auth watcher: catches ALL sign-in paths (OAuth, magic link, etc.)
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+    const { data: { subscription } } = CustomAuth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
       if (session) {
         if (event === 'SIGNED_IN') {
@@ -348,7 +349,7 @@ function MainAppContent() {
         console.warn('[App] Received FORCE_LOGOUT signal. Terminating session.');
         setForceLogoutReason('You have been logged out because this account signed in on another device.');
         try { await window.electron.invoke('clear-session'); } catch (_) {}
-        await supabase.auth.signOut();
+        await CustomAuth.signOut();
       }
     };
     window.addEventListener('nostr-force-logout', onForceLogout);
@@ -369,7 +370,16 @@ function MainAppContent() {
 
       // Fetch profile ONLY ONCE per auth session id
       const fetchProfile = async () => {
-        const { data: profile, error } = await supabase
+        // Guard: reject expired or missing session before any DB call
+        const session = await CustomAuth.getValidSession();
+        if (!session) {
+          // getValidSession() already fired SIGNED_OUT — app will show login screen
+          setAuthStatus('idle');
+          return;
+        }
+        const db = supabase.setAuth(session.access_token);
+
+        const { data: profile, error } = await db
           .from('profiles')
           .select('*')
           .eq('id', authSession.user.id)
@@ -384,7 +394,7 @@ function MainAppContent() {
             email: authSession.user.email
           };
 
-          const { data: createdProfile } = await supabase
+          const { data: createdProfile } = await db
             .from('profiles')
             .upsert(newProfile)
             .select()
@@ -720,7 +730,7 @@ function MainAppContent() {
                         </button>
                         <button
                             onClick={async () => {
-                                await supabase.auth.signOut();
+                                await CustomAuth.signOut();
                                 setShowConflictModal(false);
                                 setPendingSession(null);
                                 setAuthStatus('idle');
