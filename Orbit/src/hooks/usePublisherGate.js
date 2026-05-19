@@ -14,7 +14,7 @@ import { connectGoogleDriveCore } from '../utils/driveAuth';
  *  2. Drive must be authorised (tokens in publisher_tokens table).
  *     → If not: triggers Drive OAuth flow and resets to idle.
  *       User must click Publish again after auth completes.
- *  3. profiles.publisher_approval must be '1'.
+ *  3. profiles.publisher_approval must be true (boolean).
  *     → If not: shows PublisherNoteModal.
  *  4. A row must exist in publisher_profile for this user.
  *     → If not: shows PublisherDetailsForm.
@@ -49,7 +49,7 @@ export function usePublisherGate() {
       // 2. Fetch full profile row (we need publisher_approval)
       const { data: profile } = await db
         .from('profiles')
-        .select('*')
+        .select('id, full_name, email, publisher_approval')
         .eq('id', uid)
         .maybeSingle();
       setAuthProfile(profile);
@@ -72,7 +72,7 @@ export function usePublisherGate() {
       }
 
       // 4. Check publisher_approval
-      if (!profile || profile.publisher_approval !== '1') {
+      if (!profile || profile.publisher_approval !== true) {
         setGateState('publisher-note');
         return;
       }
@@ -116,12 +116,12 @@ export function usePublisherGate() {
 
       const { error } = await db
         .from('profiles')
-        .update({ publisher_approval: '1' })
+        .update({ publisher_approval: true })
         .eq('id', uid);
 
       if (error) throw error;
 
-      setAuthProfile(prev => prev ? { ...prev, publisher_approval: '1' } : prev);
+      setAuthProfile(prev => prev ? { ...prev, publisher_approval: true } : prev);
 
       const { data: pubProfile } = await db
         .from('publisher_profile')

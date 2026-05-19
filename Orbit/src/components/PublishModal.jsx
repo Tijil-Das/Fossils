@@ -91,18 +91,20 @@ export default function PublishModal({ isOpen, onClose }) {
 
         async function performPreFlight() {
             try {
-                const { data: { session } } = await CustomAuth.getSession();
+                // Guard: reject expired or missing session before any DB call
+                const session = await CustomAuth.getValidSession();
                 if (!mounted) return;
 
-                if (!session?.user?.id) {
-                    showMsg('Please sign in to Orbit to publish resources.');
+                if (!session) {
+                    showMsg('Session expired. Please sign in to Orbit to publish resources.');
                     setIsChecking(false);
                     return;
                 }
 
                 setAuthSession(session);
+                const db = supabase.setAuth(session.access_token);
 
-                const { data: tokenData } = await supabase
+                const { data: tokenData } = await db
                     .from('publisher_tokens')
                     .select('drive_access_token, drive_refresh_token, token_expiry')
                     .eq('user_id', session.user.id)

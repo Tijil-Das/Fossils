@@ -1,0 +1,185 @@
+'use strict';
+
+/**
+ * vaultManager.cjs
+ *
+ * Central token access layer for the entire Electron main process.
+ * All credential reads MUST go through this module.
+ *
+ * Internally uses:
+ *   orbitAuth.cjs  → getTokens(), refreshTokens()
+ *   tokenManager   → waitForToken(), getDecryptedToken()
+ *
+ * Rules enforced here:
+ *   - Vault reference (tokens object) is zeroed immediately after extraction
+ *   - No getter ever returns the full token object — only the specific field
+ *   - If vault returns null → refreshTokens() is called → null returned to caller
+ */
+
+const { getTokens, refreshTokens } = require('./orbitAuth.cjs');
+
+// ── Internal state ────────────────────────────────────────────────────────────
+let _lastWarmup    = 0;       // timestamp of last warmup() call
+let _cacheValid    = true;    // set false by invalidateCache() to force disk reload
+
+/**
+ * _read(extractor)
+ * Loads the vault once, runs extractor(tokens) to pull one value,
+ * zeros the reference, then returns the value.
+ * Calls refreshTokens() and returns null if the vault is empty or decryption fails.
+ *
+ * @param {(tokens: object) => any} extractor
+ * @returns {any | null}
+ */
+function _read(extractor) {
+    let tokens = null;
+    try {
+        tokens = getTokens();
+        if (!tokens) {
+            refreshTokens();
+            return null;
+        }
+        const value = extractor(tokens);
+        return value ?? null;
+    } catch (e) {
+        console.error('[VaultManager] Decryption error — clearing vault and requesting re-login:', e.message);
+        refreshTokens();
+        return null;
+    } finally {
+        tokens = null; // zero vault reference — always runs regardless of throw
+    }
+}
+
+// ── Public API ────────────────────────────────────────────────────────────────
+
+/**
+ * getSupabaseAnonKey()
+ * @returns {string | null}
+ */
+function getSupabaseAnonKey() {
+    return _read(t => t.supabase_anon_key);
+}
+
+/**
+ * getTursoConfig(dbName)
+ * Returns the { url, token } pair for the requested Turso database.
+ *
+ * @param {'users'|'devices'|'thumbnails'|'feed'|'followers'} dbName
+ * @returns {{ url: string, token: string } | null}
+ */
+function getTursoConfig(dbName) {
+    const KEY_MAP = {
+        users:      'turso_users',
+        devices:    'turso_devices',
+        thumbnails: 'turso_thumbnails',
+        feed:       'turso_feed',
+        followers:  'turso_followers',
+    };
+    const key = KEY_MAP[dbName];
+    if (!key) {
+        console.error(`[VaultManager] Unknown dbName: "${dbName}". Valid: users|devices|thumbnails|feed|followers`);
+        return null;
+    }
+    return _read(t => {
+        const entry = t[key];
+        if (!entry?.url) return null;
+        return { url: entry.url, token: entry.token || '' };
+    });
+}
+
+/**
+ * getNostr()
+ * @returns {{ privateKeyHex: string, publicKeyHex: string, salt: string } | null}
+ */
+function getNostr() {
+    return _read(t => {
+        if (!t.nostr?.privateKeyHex) return null;
+        return {
+            privateKeyHex: t.nostr.privateKeyHex,
+            publicKeyHex:  t.nostr.publicKeyHex  || '',
+            salt:          t.nostr_salt           || '',
+        };
+    });
+}
+
+/**
+ * getJWT()
+ * @returns {string | null}
+ */
+function getJWT() {
+    return _read(t => t.jwt || null);
+}
+
+/**
+ * isSessionValid()
+ * Returns true if a JWT exists in the vault and has not passed its expiresAt.
+ * @returns {boolean}
+ */
+function isSessionValid() {
+    let tokens = getTokens();
+    if (!tokens?.jwt) { tokens = null; return false; }
+    const valid = tokens.expiresAt ? tokens.expiresAt > Date.now() : true;
+    tokens = null;
+    return valid;
+}
+
+/**
+ * warmup()
+ * Called once from main.cjs before any window opens.
+ * Validates the stored session and fires refreshTokens() if it's stale.
+ * Debounced to 60s — safe to call from multiple IPC handlers on boot.
+ * Non-fatal — app boots even if no session exists (user must sign in).
+ */
+function warmup() {
+    const now = Date.now();
+    if (now - _lastWarmup < 60_000) {
+        console.log('[VaultManager] warmup() skipped — ran less than 60s ago.');
+        return;
+    }
+    _lastWarmup = now;
+
+    let tokens = null;
+    try {
+        tokens = getTokens();
+        if (!tokens) {
+            console.log('[VaultManager] No stored session on boot — user will need to sign in.');
+            return;
+        }
+        const expired = tokens.expiresAt && tokens.expiresAt <= Date.now();
+        if (expired) {
+            console.warn('[VaultManager] Stored session is expired on boot — clearing vault.');
+            refreshTokens();
+        } else {
+            console.log('[VaultManager] Stored session validated on boot.');
+        }
+    } catch (e) {
+        console.error('[VaultManager] warmup() error:', e.message);
+        refreshTokens();
+    } finally {
+        tokens = null;
+    }
+}
+
+/**
+ * invalidateCache()
+ * Called by orbitAuth.cjs (via resetReloginFlag) after a successful re-login.
+ * Forces the next _read() call to reload fresh tokens from disk.
+ * (Currently _read() always reads from disk via getTokens(), but this hook
+ *  is here for future in-memory caching without breaking the API contract.)
+ */
+function invalidateCache() {
+    _cacheValid = false;
+    // Reset immediately so the next _read() picks up fresh tokens
+    setImmediate(() => { _cacheValid = true; });
+    console.log('[VaultManager] Cache invalidated — next read will reload from disk.');
+}
+
+module.exports = {
+    getSupabaseAnonKey,
+    getTursoConfig,
+    getNostr,
+    getJWT,
+    isSessionValid,
+    warmup,
+    invalidateCache,
+};

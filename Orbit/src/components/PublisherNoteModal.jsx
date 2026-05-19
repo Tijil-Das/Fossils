@@ -5,7 +5,7 @@ import { Rocket, BookOpen, X } from 'lucide-react';
  * PublisherNoteModal
  *
  * Shown when the user has a valid Drive token but has not yet
- * acknowledged the publisher note (profiles.publisher_approval === '0').
+ * acknowledged the publisher note (profiles.publisher_approval === false).
  *
  * Props:
  *   isOpen        boolean

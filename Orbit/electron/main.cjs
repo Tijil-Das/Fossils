@@ -159,6 +159,7 @@ const resourceCache = require('./resourceCache.cjs');
 const { checkOllamaInstalled, checkOllamaRunning, startOllamaServe, killAndRestartOllamaServe, getInstalledModels, getOllamaGpuInfo, pullModel, chatStream } = require('./ollama.cjs');
 const { initFeedEngine } = require('./feedEngine.cjs');
 const tokenManager = require('./tokenManager.cjs');
+const vaultManager = require('./vaultManager.cjs');
 
 // Initialize Feed Engine
 initFeedEngine();
@@ -226,9 +227,9 @@ function getOrCreateMachineId() {
  */
 async function getTursoDiscoveryClient() {
     const authToken = await tokenManager.waitForToken('devices');
-    const url = getEnv().TURSO_DEVICES_DB_URL;
-    if (!url) { console.warn('[Turso] TURSO_DEVICES_DB_URL missing.'); return null; }
-    return createTursoClient({ url, authToken });
+    const cfg = vaultManager.getTursoConfig('devices');
+    if (!cfg?.url) { console.warn('[Turso] turso_devices config missing from vault.'); return null; }
+    return createTursoClient({ url: cfg.url, authToken });
 }
 
 // Allow renderer to set user ID and trigger registration if token is ready
@@ -766,8 +767,9 @@ ipcMain.handle('mint-turso-tokens', async (_event, { jwt }) => {
 // client_secret stays in the main process only.
 ipcMain.handle('orbit:google-login', async () => {
     try {
-        const { loginWithGoogle } = require('./orbitAuth.cjs');
+        const { loginWithGoogle, resetReloginFlag } = require('./orbitAuth.cjs');
         const session = await loginWithGoogle();
+        resetReloginFlag(); // clear the session-expired flag on successful re-login
         return { success: true, session };
     } catch (e) {
         const msg = e?.message || String(e);
@@ -783,6 +785,17 @@ ipcMain.handle('orbit:cancel-login', () => {
     try {
         const { cancelLogin } = require('./orbitAuth.cjs');
         cancelLogin();
+    } catch (_) {}
+    return { success: true };
+});
+
+// Renderer signals that the user acknowledged session expiry and wants to re-login.
+// This is a no-op in the main process beyond calling refreshTokens() which is
+// already idempotent — the real re-login happens via orbit:google-login.
+ipcMain.handle('orbit:request-relogin', () => {
+    try {
+        const { refreshTokens } = require('./orbitAuth.cjs');
+        refreshTokens();
     } catch (_) {}
     return { success: true };
 });
@@ -1760,6 +1773,9 @@ ipcMain.handle('system:getCapability', async () => {
 
 
 app.whenReady().then(async () => {
+    // Validate stored session before any window opens
+    vaultManager.warmup();
+
     // Initialize global resource cache (shared across all accounts)
     resourceCache.initResourceCache(app);
 
@@ -1915,8 +1931,11 @@ app.whenReady().then(async () => {
         };
 
         const env = getEnv();
-        const OAUTH_CLIENT_ID = env.GOOGLE_DRIVE_CLIENT_ID || '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com';
-        const OAUTH_CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET || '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';
+        const OAUTH_CLIENT_ID     = env.GOOGLE_DRIVE_CLIENT_ID     || '';
+        const OAUTH_CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET || '';
+        if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET) {
+            console.error('[Download] Missing GOOGLE_DRIVE_CLIENT_ID or GOOGLE_DRIVE_CLIENT_SECRET in Credentials.env');
+        }
 
         // -- Resolve file extension (may be updated once we know mimeType from response) --
         const MIME_EXT = {
@@ -5160,8 +5179,11 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     const { getOrCreateFolder } = require('./drive.cjs');
 
     const env = getEnv();
-    const OAUTH_CLIENT_ID = env.GOOGLE_DRIVE_CLIENT_ID || '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com';
-    const OAUTH_CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET || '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';
+    const OAUTH_CLIENT_ID     = env.GOOGLE_DRIVE_CLIENT_ID     || '';
+    const OAUTH_CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET || '';
+    if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET) {
+        return { success: false, error: 'Missing Google Drive credentials in Credentials.env.' };
+    }
     const MAX_RETRIES = 3;
 
     // --- Validate credentials ---
@@ -5377,15 +5399,14 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     .single();
                 const publisherName = profile?.full_name || 'A user';
 
-                const sfUrl = getEnv().TURSO_SF_URL;
+                const sfCfg = vaultManager.getTursoConfig('followers');
+                const sfUrl = sfCfg?.url || '';
 
                 if (!sfUrl) {
-                    console.log('[Publish] No Turso SF URL; skipping follower notifications.');
+                    console.log('[Publish] No Turso SF URL in vault; skipping follower notifications.');
                     progress(STEPS.notify, 'Notification relay unavailable', 'done');
                 } else {
-                    // Decrypt SF token in-scope via tokenManager (encrypted 24hr token)
-                    const sfAuthToken = tokenManager.getDecryptedToken('sf')
-                        || getEnv().TURSO_SF_DB_TOKEN || '';
+                    const sfAuthToken = tokenManager.getDecryptedToken('sf') || '';
                     const tursoSF = createTursoClient({ url: sfUrl, authToken: sfAuthToken });
                     
                     const countRes = await tursoSF.execute({
@@ -5523,12 +5544,16 @@ ipcMain.handle('d1-query', async (event, payload) => {
 // ============================================
 ipcMain.handle('log-resource-event', async (event, { resourceId, eventType }) => {
     try {
-        const { data: { user } } = await supabaseMain.auth.getUser();
-        if (!user) return { success: false, error: 'Unauthorized' };
+        // Decode user ID from vault JWT — supabase.auth is not available under custom auth
+        const jwt = vaultManager.getJWT();
+        if (!jwt) return { success: false, error: 'Unauthorized' };
+        const payload = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
+        const userId = payload.sub;
+        if (!userId) return { success: false, error: 'Unauthorized: missing sub in JWT' };
 
         const { error } = await supabaseAdmin
             .from('resource_events')
-            .insert({ user_id: user.id, resource_id: resourceId, event_type: eventType });
+            .insert({ user_id: userId, resource_id: resourceId, event_type: eventType });
         if (error) throw new Error(error.message);
         return { success: true };
     } catch (err) {
@@ -5563,9 +5588,12 @@ ipcMain.handle('get-publisher-photos', async (event, { publisherIds }) => {
     try {
         const env = getEnv();
         const SUPABASE_URL = env.SUPABASE_URL;
-        // Service role key is required to access auth.users admin API
         const SERVICE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
-        const ANON_KEY    = env.SUPABASE_ANON_KEY;
+        const ANON_KEY = vaultManager.getSupabaseAnonKey();
+        if (!ANON_KEY) {
+            console.error('[PublisherPhotos] supabase_anon_key missing from vault — session may be expired.');
+            return { success: false, error: 'Session expired. Please sign in again.' };
+        }
         if (!SUPABASE_URL) throw new Error('Missing SUPABASE_URL');
 
         // Phase 2a: fetch display names from public profiles table (RLS public read)
@@ -5589,11 +5617,11 @@ ipcMain.handle('get-publisher-photos', async (event, { publisherIds }) => {
 
         // Phase 2b: for each publisher resolve name + Google photo URL.
         // Name priority:  profiles.full_name → auth user_metadata.full_name / name
-        // Photo priority: profiles.avatar_url → auth user_metadata.avatar_url → picture
+        // Photo priority: auth user_metadata.avatar_url → picture (profiles has no avatar_url column)
         for (const pid of toFetch) {
             const profile = profileMap.get(pid);
             let name     = profile?.full_name || null;
-            let photoUrl = profile?.avatar_url || null;
+            let photoUrl = null; // profiles has no avatar_url column — resolved from user_metadata below
 
             // If name or photo is missing, call the Supabase auth admin API.
             // This is where Google OAuth stores user_metadata (name, picture).
@@ -5881,9 +5909,9 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
  */
 async function getTursoClient() {
     const authToken = await tokenManager.waitForToken('main');
-    const url = (getEnv().TURSO_DATABASE_URL || process.env.TURSO_DATABASE_URL || '');
-    if (!url) { console.error('[Turso] CRITICAL: TURSO_DATABASE_URL missing.'); return null; }
-    return createTursoClient({ url, authToken });
+    const cfg = vaultManager.getTursoConfig('users');
+    if (!cfg?.url) { console.error('[Turso] CRITICAL: turso_users config missing from vault.'); return null; }
+    return createTursoClient({ url: cfg.url, authToken });
 }
 
 /**
@@ -5897,9 +5925,9 @@ async function getTursoClient() {
  */
 async function getThumbnailTursoClient() {
     const authToken = await tokenManager.waitForToken('thumbnails');
-    const url = (getEnv().TURSO_THUMBNAILS_URL || process.env.TURSO_THUMBNAILS_URL || '');
-    if (!url) { console.error('[TursoThumbs] CRITICAL: TURSO_THUMBNAILS_URL missing.'); return null; }
-    return createTursoClient({ url, authToken });
+    const cfg = vaultManager.getTursoConfig('thumbnails');
+    if (!cfg?.url) { console.error('[TursoThumbs] CRITICAL: turso_thumbnails config missing from vault.'); return null; }
+    return createTursoClient({ url: cfg.url, authToken });
 }
 
 ipcMain.handle('publisher:browse', async () => {

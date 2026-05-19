@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Loader2, MapPin, User, Info } from 'lucide-react';
 import { supabase } from '../supabaseClient';
+import { CustomAuth } from '../utils/CustomAuth';
 
 export default function PublisherInfoPanel({ publisherId, publisherName, onClose }) {
     const [loading, setLoading] = useState(true);
@@ -12,7 +13,15 @@ export default function PublisherInfoPanel({ publisherId, publisherName, onClose
         async function fetchProfile() {
             setLoading(true);
             try {
-                const { data, error } = await supabase
+                // Guard: reject expired or missing session before DB call
+                const session = await CustomAuth.getValidSession();
+                if (!session) {
+                    if (isMounted) setError('Session expired. Please sign in again.');
+                    return;
+                }
+                const db = supabase.setAuth(session.access_token);
+
+                const { data, error } = await db
                     .from('publisher_profile')
                     .select('description, region')
                     .eq('publisher_id', publisherId)

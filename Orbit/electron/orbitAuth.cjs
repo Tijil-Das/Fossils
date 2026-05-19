@@ -4,24 +4,21 @@
  * orbitAuth.cjs
  *
  * Handles the full Orbit custom Google OAuth login flow entirely inside
- * the Electron main process (where secrets are safe):
+ * the Electron main process (where secrets are safe).
  *
- *   1. Spin up a temporary HTTP server on a random OS-assigned port
- *   2. Open the system browser with Google's OAuth consent screen
- *   3. Receive the ?code= redirect callback
- *   4. Exchange the code for { id_token, access_token, refresh_token }
- *      via a direct POST to Google's token endpoint
- *   5. Forward those tokens to the Cloudflare Worker, which validates
- *      the Google token and returns { jwt, email, name }
- *   6. Close the server and resolve the result to the renderer
- *
- * SECURITY: client_secret never touches the renderer process.
+ * SECURITY:
+ *   - client_secret never touches the renderer process.
+ *   - All CF Worker tokens (DB URLs, Turso tokens, etc.) are saved to the
+ *     encrypted vault via tokenVault.cjs and never sent over IPC.
+ *   - Only the renderer-safe session subset { jwt, email, name, expiresAt }
+ *     is resolved back to the renderer.
  */
 
-const http = require('http');
-const url = require('url');
-const { shell } = require('electron');
+const http       = require('http');
+const url        = require('url');
+const { shell }  = require('electron');
 const { getEnv } = require('./env.cjs');
+const { saveTokens, loadTokens, clearTokens } = require('./tokenVault.cjs');
 
 // ── Success HTML shown in system browser after login ──────────────────────────
 const SUCCESS_HTML = `<!DOCTYPE html>
@@ -221,12 +218,27 @@ async function loginWithGoogle() {
                     return;
                 }
 
+                // ── Save ALL tokens to encrypted vault (main process only) ─────
+                // Turso URLs/tokens, Supabase anon key, Nostr salt, etc. are all
+                // encrypted on disk and never cross the IPC boundary to the renderer.
+                saveTokens({
+                    ...workerData,
+                    expiresAt: Date.now() + 3600 * 1000,
+                });
+
                 // ── Success ───────────────────────────────────────────────────
                 res.writeHead(200, { 'Content-Type': 'text/html' });
                 res.end(SUCCESS_HTML);
 
                 console.log(`[OrbitAuth] Login successful for: ${email}`);
-                resolve({ jwt, email, name: name || email.split('@')[0], expiresAt: Date.now() + 3600 * 1000 });
+
+                // Only the renderer-safe subset crosses the IPC boundary.
+                resolve({
+                    jwt,
+                    email,
+                    name:      name || email.split('@')[0],
+                    expiresAt: Date.now() + 3600 * 1000,
+                });
 
             } catch (err) {
                 console.error('[OrbitAuth] Unexpected error in OAuth callback:', err);
@@ -289,4 +301,69 @@ function cancelLogin() {
     if (_rejectCurrent) { _rejectCurrent(new Error('CANCELLED')); _rejectCurrent = null; }
 }
 
-module.exports = { loginWithGoogle, cancelLogin };
+/**
+ * getTokens()
+ * The ONLY way other main-process files access stored credentials.
+ * Returns the full decrypted token object, or null if not logged in.
+ */
+function getTokens() {
+    return loadTokens();
+}
+
+/**
+ * logout()
+ * Wipes the encrypted vault. Called on sign-out.
+ */
+function logout() {
+    clearTokens();
+}
+
+// ── Session expiry flag ───────────────────────────────────────────────────────
+let _needsRelogin = false;
+
+/**
+ * refreshTokens()
+ *
+ * Called when any DB/API call returns a 401 or getTokens() returns null.
+ *
+ * Since our CF Worker does not yet have a /refresh endpoint, the safest
+ * recovery path is:
+ *   1. Wipe the vault (clearTokens)
+ *   2. Set the needsRelogin flag
+ *   3. Fire orbit:session-expired to the renderer so the login screen shows
+ *
+ * The renderer listens for this event and redirects to the sign-in UI.
+ */
+function refreshTokens() {
+    if (_needsRelogin) return; // already triggered — avoid duplicate signals
+    console.warn('[OrbitAuth] Session expired or unauthorized — clearing vault and requesting re-login.');
+    clearTokens();
+    _needsRelogin = true;
+
+    // Broadcast to all renderer windows
+    try {
+        const { BrowserWindow } = require('electron');
+        for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) {
+                win.webContents.send('orbit:session-expired');
+            }
+        }
+    } catch (e) {
+        console.error('[OrbitAuth] Failed to send orbit:session-expired to renderer:', e.message);
+    }
+}
+
+/**
+ * resetReloginFlag()
+ * Called after a successful re-login so refreshTokens() can fire again if needed.
+ * Also invalidates the vaultManager cache so next read picks up fresh tokens.
+ */
+function resetReloginFlag() {
+    _needsRelogin = false;
+    try {
+        const { invalidateCache } = require('./vaultManager.cjs');
+        invalidateCache();
+    } catch (_) {}
+}
+
+module.exports = { loginWithGoogle, cancelLogin, getTokens, logout, refreshTokens, resetReloginFlag };

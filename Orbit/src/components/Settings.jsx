@@ -1260,9 +1260,9 @@ const Settings = ({
                                         <div className="flex items-center gap-4">
                                             <div className="flex flex-col items-center justify-center">
                                                 <div className="w-12 h-12 mb-2 rounded-full overflow-hidden border-2 border-zinc-600 bg-zinc-800 flex items-center justify-center">
-                                                    {(authProfile?.avatar_url || authSession?.user?.user_metadata?.avatar_url || authSession?.user?.user_metadata?.picture) ? (
+                                                    {(authSession?.user?.user_metadata?.avatar_url || authSession?.user?.user_metadata?.picture) ? (
                                                         <img
-                                                            src={authProfile?.avatar_url || authSession?.user?.user_metadata?.avatar_url || authSession?.user?.user_metadata?.picture}
+                                                            src={authSession?.user?.user_metadata?.avatar_url ?? authSession?.user?.user_metadata?.picture ?? null}
                                                             alt="User avatar"
                                                             className="w-full h-full object-cover"
                                                             referrerPolicy="no-referrer"

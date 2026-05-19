@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const Database = require('better-sqlite3');
 const { createClient } = require('@libsql/client');
-const { getEnv } = require('./env.cjs');
+const vaultManager = require('./vaultManager.cjs');
 const tokenManager = require('./tokenManager.cjs');
 
 // ============================================
@@ -71,16 +71,22 @@ function wipeLocalSessionFeed() {
 
 async function getTursoClient() {
     const authToken = await tokenManager.waitForToken('feed');
-    const url = getEnv().TURSO_FEED_URL;
-    if (!url) { console.warn('[FeedEngine] TURSO_FEED_URL missing.'); return null; }
-    return createClient({ url, authToken });
+    const cfg = vaultManager.getTursoConfig('feed');
+    if (!cfg?.url) {
+        console.error('[FeedEngine] turso_feed config missing from vault — triggering re-login.');
+        return null;
+    }
+    return createClient({ url: cfg.url, authToken });
 }
 
 async function getTursoSFClient() {
     const authToken = await tokenManager.waitForToken('sf');
-    const url = getEnv().TURSO_SF_URL;
-    if (!url) { console.warn('[FeedEngine] TURSO_SF_URL missing.'); return null; }
-    return createClient({ url, authToken });
+    const cfg = vaultManager.getTursoConfig('followers');
+    if (!cfg?.url) {
+        console.error('[FeedEngine] turso_followers config missing from vault — triggering re-login.');
+        return null;
+    }
+    return createClient({ url: cfg.url, authToken });
 }
 
 // ============================================

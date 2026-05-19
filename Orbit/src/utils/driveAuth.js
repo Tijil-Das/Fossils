@@ -10,13 +10,13 @@ import { CustomAuth } from './CustomAuth';
  */
 export async function connectGoogleDriveCore() {
   try {
-    // 1. Ensure user is logged in natively
-    const { data: { session }, error: sessionError } = await CustomAuth.getSession();
-    
-    if (sessionError || !session) {
+    // 1. Ensure user is logged in and session is valid
+    const session = await CustomAuth.getValidSession();
+
+    if (!session) {
       throw new Error("You must be logged into Orbit to publish resources.");
     }
-    
+
     const userEmail = session.user.email;
 
     // Trigger the global UI spinner in App.jsx
@@ -35,8 +35,9 @@ export async function connectGoogleDriveCore() {
     const expiresAt = new Date();
     expiresAt.setSeconds(expiresAt.getSeconds() + (expires_in || 3600));
 
-    // 3. Upsert tokens directly into Supabase
-    const { error: upsertError } = await supabase
+    // 3. Upsert tokens directly into Supabase with authenticated client
+    const db = supabase.setAuth(session.access_token);
+    const { error: upsertError } = await db
       .from('publisher_tokens')
       .upsert(
         {

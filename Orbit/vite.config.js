@@ -31,8 +31,8 @@ export default defineConfig(({ mode }) => {
   const creds = parseCredentialsEnv(process.cwd());
   return {
     define: {
-      '__ORBIT_SUPABASE_URL__':      JSON.stringify(creds.SUPABASE_URL    || ''),
-      '__ORBIT_SUPABASE_ANON_KEY__': JSON.stringify(creds.SUPABASE_ANON_KEY || ''),
+      '__ORBIT_SUPABASE_URL__': JSON.stringify(creds.SUPABASE_URL || ''),
+      // SUPABASE_ANON_KEY removed — now delivered by CF Worker at login → tokenVault (main process only)
     },
     plugins: [
     react(),

@@ -1,5 +1,5 @@
 'use strict';
-const { getEnv } = require('./env.cjs');
+const vaultManager = require('./vaultManager.cjs');
 const tokenManager = require('./tokenManager.cjs');
 
 const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
@@ -16,9 +16,12 @@ const { createClient: createTursoClient } = require('@libsql/client');
  */
 async function _getThumbnailTursoClient() {
     const authToken = await tokenManager.waitForToken('thumbnails');
-    const url = getEnv().TURSO_THUMBNAILS_URL || process.env.TURSO_THUMBNAILS_URL || '';
-    if (!url) console.error('[ThumbnailManager] CRITICAL: TURSO_THUMBNAILS_URL is missing.');
-    return createTursoClient({ url, authToken });
+    const cfg = vaultManager.getTursoConfig('thumbnails');
+    if (!cfg?.url) {
+        console.error('[ThumbnailManager] CRITICAL: turso_thumbnails config missing from vault.');
+        return createTursoClient({ url: '', authToken }); // will fail fast on execute()
+    }
+    return createTursoClient({ url: cfg.url, authToken });
 }
 
 /**

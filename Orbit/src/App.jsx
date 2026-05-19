@@ -354,10 +354,20 @@ function MainAppContent() {
     };
     window.addEventListener('nostr-force-logout', onForceLogout);
 
+    // Main process session-expired signal — vault was cleared due to 401 or token expiry.
+    // Clear local session state immediately so the login screen shows.
+    const { ipcRenderer: _ipc } = window.require('electron');
+    const onSessionExpired = async () => {
+      console.warn('[App] orbit:session-expired received — clearing local session.');
+      await CustomAuth.signOut(); // fires SIGNED_OUT → auth state resets → login screen shows
+    };
+    _ipc.on('orbit:session-expired', onSessionExpired);
+
     return () => {
       mounted = false;
       subscription.unsubscribe();
       window.removeEventListener('nostr-force-logout', onForceLogout);
+      _ipc.removeListener('orbit:session-expired', onSessionExpired);
     };
   }, []); // intentionally empty — refs handle all live values
 

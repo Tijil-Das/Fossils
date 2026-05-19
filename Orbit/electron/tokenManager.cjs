@@ -74,17 +74,13 @@ function _safeStorage() {
  */
 async function mintAndStoreTokens(jwt) {
     console.log('[TokenManager] Calling Worker to mint Turso tokens...');
-    console.log('[DEBUG-TokenManager] JWT value is:', jwt);
-    
-    const headers = {
-        'Authorization': `Bearer ${jwt}`,
-        'Content-Type': 'application/json',
-    };
-    console.log('[DEBUG-TokenManager] Request headers:', headers);
 
     const resp = await fetch(WORKER_URL, {
         method: 'POST',
-        headers: headers,
+        headers: {
+            'Authorization': `Bearer ${jwt}`,
+            'Content-Type': 'application/json',
+        },
     });
 
     if (!resp.ok) {
@@ -229,13 +225,10 @@ async function waitForToken(key, timeoutMs = 10000) {
  * Called once on every app launch.
  *
  * If the token file is missing → do nothing (tokens are minted after sign-in).
- * If the token file is expired → fetch a fresh Supabase session from the
- * main-process Supabase client and re-hit the Worker.
- *
- * @param {import('@supabase/supabase-js').SupabaseClient} supabaseClient
- *   The main-process supabaseMain client (already authenticated via stored session).
+ * If the token file is expired → reads the stored JWT from tokenVault via
+ * orbitAuth.getTokens() and re-mints Turso tokens from the Worker.
  */
-async function checkAndRefreshOnLaunch(supabaseClient) {
+async function checkAndRefreshOnLaunch() {
     const file = _readFile();
 
     if (!file?.expiresAt) {
@@ -249,15 +242,18 @@ async function checkAndRefreshOnLaunch(supabaseClient) {
         return;
     }
 
-    console.log('[TokenManager] Tokens expired. Attempting silent refresh via stored Supabase session...');
+    console.log('[TokenManager] Tokens expired. Attempting silent refresh via stored session...');
 
     try {
-        const { data: { session }, error } = await supabaseClient.auth.getSession();
-        if (error || !session?.access_token) {
-            console.warn('[TokenManager] No active Supabase session. Tokens will refresh after next sign-in.');
+        const { getTokens } = require('./orbitAuth.cjs');
+        let stored = getTokens();
+        const jwt = stored?.jwt;
+        stored = null; // zero vault reference immediately
+        if (!jwt) {
+            console.warn('[TokenManager] No stored JWT in vault. Tokens will refresh after next sign-in.');
             return;
         }
-        await mintAndStoreTokens(session.access_token);
+        await mintAndStoreTokens(jwt);
     } catch (e) {
         console.error('[TokenManager] Silent token refresh failed:', e.message);
         // Non-fatal: app continues, DB calls will warn about missing tokens.
