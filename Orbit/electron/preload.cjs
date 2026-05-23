@@ -204,7 +204,30 @@ window.orbitPuter = {
 
 window.orbit = {
     getDeviceId: () => ipcRenderer.invoke('get-device-id'),
-    clearSession: () => ipcRenderer.invoke('clear-session')
+    clearSession: () => ipcRenderer.invoke('clear-session'),
+
+    /**
+     * Profile picture management — per-account, per-user local cache.
+     *
+     * dp.load(userId, size, accountName)
+     *   Local-first. Reads from disk; hits Turso only on first load per account.
+     *
+     * dp.pickFile()
+     *   Opens native file picker (jpg/jpeg). Returns { canceled, width, height, sizeBytes, base64Preview }.
+     *
+     * dp.upload(userId, imageBase64, accountName)
+     *   Internet check → compress → Turso upload → local cache write.
+     *   Returns { success, dataUrl?, reason?, error? }.
+     *
+     * dp.clear(userId, accountName)
+     *   Deletes the local cache file. Call on sign-out to prevent cross-user leaks.
+     */
+    dp: {
+        load:     (userId, size, accountName)        => ipcRenderer.invoke('dp:load',     { userId, size, accountName }),
+        pickFile: ()                                  => ipcRenderer.invoke('dp:pick-file'),
+        upload:   (userId, imageBase64, accountName)  => ipcRenderer.invoke('dp:upload',   { userId, imageBase64, accountName }),
+        clear:    (userId, accountName)               => ipcRenderer.invoke('dp:clear',    { userId, accountName }),
+    },
 };
 
 /**

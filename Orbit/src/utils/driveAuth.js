@@ -1,5 +1,6 @@
 import { supabase } from '../supabaseClient';
 import { CustomAuth } from './CustomAuth';
+import { useUIStore } from './uiStore';
 
 // Drive Auth Utility
 
@@ -53,6 +54,8 @@ export async function connectGoogleDriveCore() {
     if (upsertError) {
       throw new Error("Database Error: " + upsertError.message);
     }
+
+    useUIStore.getState().setHasDriveTokens(true);
 
     return true;
 

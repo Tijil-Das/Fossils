@@ -6,7 +6,9 @@ export const useUIStore = create((set, get) => ({
     isClearingCache: false,
     cacheStatus: 'idle', // idle, clearing, success, error
     settingsNavigation: null, // { tab: string, expandAccount: string | null }
+    hasDriveTokens: null, // null = unknown, true/false = known
 
+    setHasDriveTokens: (val) => set({ hasDriveTokens: val }),
     setSettingsNavigation: (nav) => set({ settingsNavigation: nav }),
 
     fetchCacheSize: async () => {

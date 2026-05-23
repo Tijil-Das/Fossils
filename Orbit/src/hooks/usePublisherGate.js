@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import { supabase } from '../supabaseClient';
 import { CustomAuth } from '../utils/CustomAuth';
 import { connectGoogleDriveCore } from '../utils/driveAuth';
+import { useUIStore } from '../utils/uiStore';
 
 /**
  * usePublisherGate
@@ -46,22 +47,25 @@ export function usePublisherGate() {
       const uid = session.user.id;
       const db  = supabase.setAuth(session.access_token);
 
-      // 2. Fetch full profile row (we need publisher_approval)
-      const { data: profile } = await db
+      // 2. Consolidated Fetch: profile, tokens, and publisher profile
+      const { data, error } = await db
         .from('profiles')
-        .select('id, full_name, email, publisher_approval')
+        .select(`
+          id, full_name, email, publisher_approval,
+          publisher_tokens ( user_id ),
+          publisher_profile ( publisher_id )
+        `)
         .eq('id', uid)
         .maybeSingle();
-      setAuthProfile(profile);
+
+      if (error) throw error;
+      setAuthProfile(data);
 
       // 3. Check Drive tokens
-      const { data: tokenData } = await db
-        .from('publisher_tokens')
-        .select('user_id')
-        .eq('user_id', uid)
-        .maybeSingle();
+      const hasDriveToken = data?.publisher_tokens?.length > 0;
+      useUIStore.getState().setHasDriveTokens(hasDriveToken);
 
-      if (!tokenData) {
+      if (!hasDriveToken) {
         // Reset gate so no modal shows behind the drive auth spinner
         setGateState('idle');
         // connectGoogleDriveCore dispatches 'orbit-drive-auth-started/finished'
@@ -72,19 +76,15 @@ export function usePublisherGate() {
       }
 
       // 4. Check publisher_approval
-      if (!profile || profile.publisher_approval !== true) {
+      if (!data || data.publisher_approval !== true) {
         setGateState('publisher-note');
         return;
       }
 
       // 5. Check publisher_profile row
-      const { data: pubProfile } = await db
-        .from('publisher_profile')
-        .select('publisher_id')
-        .eq('publisher_id', uid)
-        .maybeSingle();
+      const hasPublisherProfile = !!data?.publisher_profile;
 
-      if (!pubProfile) {
+      if (!hasPublisherProfile) {
         setGateState('publisher-form');
         return;
       }

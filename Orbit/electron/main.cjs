@@ -732,6 +732,83 @@ ipcMain.handle('get-supabase-config', () => ({
     anonKey: SUPABASE_ANON_KEY || null,
 }));
 
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ── Profile Picture IPC ── (dp:load / dp:pick-file / dp:upload / dp:clear)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// dp:load  — local-first (disk → Turso on miss). Per-account, per-user isolation.
+ipcMain.handle('dp:load', async (_event, { userId, size, accountName }) => {
+    try {
+        const { fetchAndCacheAccountDp } = require('./profilePictureManager.cjs');
+        const dataUrl = await fetchAndCacheAccountDp({ userId, size, accountName });
+        return { success: true, dataUrl: dataUrl ?? null };
+    } catch (err) {
+        console.error('[Main] dp:load error:', err.message);
+        return { success: false, dataUrl: null, error: err.message };
+    }
+});
+
+// dp:pick-file  — native file picker (jpg/jpeg only), returns metadata + base64 preview
+ipcMain.handle('dp:pick-file', async () => {
+    try {
+        const { dialog }  = require('electron');
+        const sharp       = require('sharp');
+        const result = await dialog.showOpenDialog(
+            typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+            {
+                title:      'Select Profile Picture',
+                filters:    [{ name: 'JPEG Images', extensions: ['jpg', 'jpeg'] }],
+                properties: ['openFile'],
+            }
+        );
+        if (result.canceled || !result.filePaths.length) return { canceled: true };
+
+        const filePath = result.filePaths[0];
+        const stat     = require('fs').statSync(filePath);
+        const meta     = await sharp(filePath).metadata();
+        const fileData = require('fs').readFileSync(filePath);
+
+        return {
+            canceled:      false,
+            width:         meta.width  ?? 0,
+            height:        meta.height ?? 0,
+            sizeBytes:     stat.size,
+            base64Preview: `data:image/jpeg;base64,${fileData.toString('base64')}`,
+        };
+    } catch (err) {
+        console.error('[Main] dp:pick-file error:', err.message);
+        return { canceled: false, error: err.message };
+    }
+});
+
+// dp:upload  — internet check → compress → Turso → local cache (atomic)
+ipcMain.handle('dp:upload', async (_event, { userId, imageBase64, accountName }) => {
+    try {
+        const { processAndUploadDp } = require('./profilePictureManager.cjs');
+        const dataUrl = await processAndUploadDp({ userId, imageBase64, accountName });
+        return { success: true, dataUrl };
+    } catch (err) {
+        if (err.message === 'NO_INTERNET') {
+            return { success: false, reason: 'NO_INTERNET' };
+        }
+        console.error('[Main] dp:upload error:', err.message);
+        return { success: false, reason: 'ERROR', error: err.message };
+    }
+});
+
+// dp:clear  — delete local DP cache for this user+account (call on sign-out)
+ipcMain.handle('dp:clear', async (_event, { userId, accountName }) => {
+    try {
+        const { clearLocalDp } = require('./profilePictureManager.cjs');
+        clearLocalDp(userId, accountName);
+        return { success: true };
+    } catch (err) {
+        console.error('[Main] dp:clear error:', err.message);
+        return { success: false, error: err.message };
+    }
+});
+
 // Renderer asks main to mint Turso tokens using the Supabase JWT it just received.
 // Guard: if valid tokens already exist on disk, skip the Worker call entirely.
 ipcMain.handle('mint-turso-tokens', async (_event, { jwt }) => {
@@ -5187,24 +5264,41 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     const MAX_RETRIES = 3;
 
     // --- Validate credentials ---
-    if (!publisherTokens?.access_token) {
+    let actualTokens = publisherTokens;
+    if (!actualTokens?.access_token) {
+        const { data: dbTokens } = await supabaseAdmin
+            .from('publisher_tokens')
+            .select('drive_access_token, drive_refresh_token, token_expiry')
+            .eq('user_id', publisherId)
+            .maybeSingle();
+            
+        if (dbTokens) {
+            actualTokens = {
+                access_token: dbTokens.drive_access_token,
+                refresh_token: dbTokens.drive_refresh_token,
+                token_expiry: dbTokens.token_expiry
+            };
+        }
+    }
+
+    if (!actualTokens?.access_token) {
         return { success: false, error: 'No publisher credentials. Please reconnect Google Drive in Publish settings.' };
     }
 
     // --- 1. Setup oAuth client with auto-refresh ---
     const oAuth = new google.auth.OAuth2(OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET);
     
-    // Map publisherTokens to OAuth2 credentials. 
+    // Map actualTokens to OAuth2 credentials. 
     // expiry_date expects a number (ms timestamp).
     let expiryDate = null;
-    if (publisherTokens.token_expiry) {
-        const d = new Date(publisherTokens.token_expiry);
+    if (actualTokens.token_expiry) {
+        const d = new Date(actualTokens.token_expiry);
         if (!isNaN(d.getTime())) expiryDate = d.getTime();
     }
 
     oAuth.setCredentials({ 
-        access_token: publisherTokens.access_token, 
-        refresh_token: publisherTokens.refresh_token, 
+        access_token: actualTokens.access_token, 
+        refresh_token: actualTokens.refresh_token, 
         expiry_date: expiryDate 
     });
 
@@ -5228,7 +5322,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     });
 
     // Trigger an explicit refresh check now to catch auth issues early
-    let access_token = publisherTokens.access_token;
+    let access_token = actualTokens.access_token;
     try {
         const tokenRes = await oAuth.getAccessToken();
         if (tokenRes && tokenRes.token) {

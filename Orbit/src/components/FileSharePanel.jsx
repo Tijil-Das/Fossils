@@ -6,6 +6,7 @@ import {
 import { connectGoogleDriveCore } from '../utils/driveAuth';
 import { supabase } from '../supabaseClient';
 import { CustomAuth } from '../utils/CustomAuth';
+import { useUIStore } from '../utils/uiStore';
 
 /**
  * FileSharePanel
@@ -75,13 +76,9 @@ export default function FileSharePanel({ authProfile, recipientIds, onClose }) {
       const uid = session.user.id;
       const db  = supabase.setAuth(session.access_token);
 
-      const { data: tokenRow } = await db
-        .from('publisher_tokens')
-        .select('user_id')
-        .eq('user_id', uid)
-        .maybeSingle();
+      const hasDriveToken = useUIStore.getState().hasDriveTokens;
 
-      if (!tokenRow) {
+      if (!hasDriveToken) {
         await connectGoogleDriveCore();
         setShareState('idle');
         setShareError('Drive not connected. Please click Share again after authorising.');

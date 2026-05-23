@@ -64,7 +64,7 @@ function getSupabaseAnonKey() {
  * getTursoConfig(dbName)
  * Returns the { url, token } pair for the requested Turso database.
  *
- * @param {'users'|'devices'|'thumbnails'|'feed'|'followers'} dbName
+ * @param {'users'|'devices'|'thumbnails'|'feed'|'followers'|'dp'} dbName
  * @returns {{ url: string, token: string } | null}
  */
 function getTursoConfig(dbName) {
@@ -74,10 +74,11 @@ function getTursoConfig(dbName) {
         thumbnails: 'turso_thumbnails',
         feed:       'turso_feed',
         followers:  'turso_followers',
+        dp:         'turso_dp',
     };
     const key = KEY_MAP[dbName];
     if (!key) {
-        console.error(`[VaultManager] Unknown dbName: "${dbName}". Valid: users|devices|thumbnails|feed|followers`);
+        console.error(`[VaultManager] Unknown dbName: "${dbName}". Valid: users|devices|thumbnails|feed|followers|dp`);
         return null;
     }
     return _read(t => {

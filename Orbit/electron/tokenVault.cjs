@@ -14,6 +14,7 @@
  *   turso_feed:       { url, token },
  *   turso_followers:  { url, token },
  *   turso_devices:    { url, token },
+ *   turso_dp:         { url, token },
  * }
  *
  * Exports ONLY: saveTokens, loadTokens, clearTokens

@@ -32,6 +32,8 @@ import PriorityOrderEditor from './PriorityOrderEditor';
 import { connectGoogleDrive } from '../utils/driveAuth';
 import TaxonomyPicker from './TaxonomyPicker';
 import { useOllamaSetup } from '../hooks/useOllamaSetup.js';
+import { useOwnAccountDp } from '../hooks/useOwnAccountDp.js';
+import DpEditorPanel from './DpEditorPanel';
 
 import ModelPicker from './ai/ModelPicker';
 
@@ -233,6 +235,28 @@ const Settings = ({
     const [isEditingOrbitName, setIsEditingOrbitName] = useState(false);
     const [editedOrbitName, setEditedOrbitName] = useState('');
     const [isSavingOrbitName, setIsSavingOrbitName] = useState(false);
+
+    // ── Orbit Account DP (48 px = the w-12 h-12 circle in the account card)
+    const ACCOUNT_CARD_DP_SIZE = 48;
+    const localAccountName = getCurrentAccount() || 'default';  // local Orbit workspace name
+    const orbitAccountName = authProfile?.full_name
+        || authSession?.user?.user_metadata?.full_name
+        || authSession?.user?.user_metadata?.name
+        || '';
+    const dpHook = useOwnAccountDp({
+        userId:      authSession?.user?.id ?? null,
+        userName:    orbitAccountName,
+        size:        ACCOUNT_CARD_DP_SIZE,
+        accountName: localAccountName,
+    });
+    const { type: dpType, src: dpSrc, svg: dpSvg, loading: dpLoading, refetch: refetchDp } = dpHook;
+
+    // DP Editor panel
+    const [isDpEditorOpen, setIsDpEditorOpen] = useState(false);
+    const handleDpChanged = () => {
+        // Local cache already updated by the upload — re-read from disk
+        refetchDp();
+    };
 
     const handleSaveOrbitName = async () => {
         if (!navigator.onLine) {
@@ -1259,26 +1283,34 @@ const Settings = ({
                                     <div className="flex items-center justify-between mt-2 p-4 bg-black/40 border border-zinc-700/50 rounded-xl">
                                         <div className="flex items-center gap-4">
                                             <div className="flex flex-col items-center justify-center">
-                                                <div className="w-12 h-12 mb-2 rounded-full overflow-hidden border-2 border-zinc-600 bg-zinc-800 flex items-center justify-center">
-                                                    {(authSession?.user?.user_metadata?.avatar_url || authSession?.user?.user_metadata?.picture) ? (
-                                                        <img
-                                                            src={authSession?.user?.user_metadata?.avatar_url ?? authSession?.user?.user_metadata?.picture ?? null}
-                                                            alt="User avatar"
-                                                            className="w-full h-full object-cover"
-                                                            referrerPolicy="no-referrer"
-                                                            crossOrigin="anonymous"
-                                                        />
-                                                    ) : authStatus !== 'done' ? (
+                                                {/* DP circle — clickable to open editor */}
+                                                <div
+                                                    className="relative w-12 h-12 mb-2 rounded-full overflow-hidden border-2 border-zinc-600 bg-zinc-800 flex items-center justify-center cursor-pointer group"
+                                                    onClick={() => authSession && setIsDpEditorOpen(true)}
+                                                    title="Change profile picture"
+                                                >
+                                                    {dpLoading ? (
                                                         <span className="spinner" />
+                                                    ) : dpType === 'image' ? (
+                                                        <img
+                                                            src={dpSrc}
+                                                            alt="Profile picture"
+                                                            className="w-full h-full object-cover"
+                                                        />
                                                     ) : (
-                                                        <User size={24} className="text-zinc-400" />
+                                                        <div
+                                                            dangerouslySetInnerHTML={{ __html: dpSvg }}
+                                                            className="w-full h-full"
+                                                        />
                                                     )}
+                                                    {/* Hover overlay */}
+                                                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-full">
+                                                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+                                                    </div>
                                                 </div>
                                                 {isEditingOrbitName && (
                                                     <p className="text-[10px] text-zinc-400 text-center leading-tight animate-in fade-in zoom-in duration-200">
-                                                        Change your picture<br />
-                                                        via your <button onClick={() => window.electron?.openExternal('https://myaccount.google.com/personal-info')} className="text-blue-500 hover:underline">Google</button><br />
-                                                        <button onClick={() => window.electron?.openExternal('https://myaccount.google.com/personal-info')} className="text-blue-500 hover:underline">Account</button>
+                                                        Click picture<br />to change it
                                                     </p>
                                                 )}
                                             </div>
@@ -1347,6 +1379,11 @@ const Settings = ({
                                             onClick={async () => {
                                                 setAuthProfile(null);
                                                 setAuthStatus('idle');
+                                                // Clear local DP cache for this user+account (prevents cross-user leaks)
+                                                try {
+                                                    const uid = authSession?.user?.id;
+                                                    if (uid) await window.orbit.dp.clear(uid, localAccountName);
+                                                } catch (_) {}
                                                 // Clear ghost device from Turso BEFORE signing out
                                                 try { await window.electron.invoke('clear-session'); } catch (_) {}
                                                 await CustomAuth.signOut();
@@ -4036,9 +4073,6 @@ const AbandonedDataScanner = ({ showStatus }) => {
                                         </div>
                                         <div className="truncate">
                                             <div className="text-zinc-300 truncate">{item.name}</div>
-                                            <div className="text-xs text-zinc-500">{item.type} • {item.account}</div>
-                                        </div>
-                                    </div>
                                     <div className="text-zinc-500 font-mono text-xs whitespace-nowrap ml-4">
                                         {(item.size / 1024).toFixed(1)} KB
                                     </div>
@@ -4048,6 +4082,15 @@ const AbandonedDataScanner = ({ showStatus }) => {
                     )}
                 </div>
             )}
+            {/* ── DP Editor modal ─────────────────────────────────────────── */}
+            <DpEditorPanel
+                isOpen={isDpEditorOpen}
+                onClose={() => setIsDpEditorOpen(false)}
+                authSession={authSession}
+                accountName={localAccountName}
+                currentDpState={{ type: dpType, src: dpSrc, svg: dpSvg }}
+                onDpChanged={handleDpChanged}
+            />
         </div>
     );
 };

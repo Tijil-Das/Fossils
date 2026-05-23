@@ -3,6 +3,7 @@ import { Upload, X, ImageIcon, CheckCircle2, AlertCircle } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { CustomAuth } from '../utils/CustomAuth';
 import { connectGoogleDrive } from '../utils/driveAuth';
+import { useUIStore } from '../utils/uiStore';
 import TaxonomyPicker from './TaxonomyPicker';
 
 const THUMBNAIL_MAX_WIDTH  = 267;
@@ -102,22 +103,12 @@ export default function PublishModal({ isOpen, onClose }) {
                 }
 
                 setAuthSession(session);
-                const db = supabase.setAuth(session.access_token);
-
-                const { data: tokenData } = await db
-                    .from('publisher_tokens')
-                    .select('drive_access_token, drive_refresh_token, token_expiry')
-                    .eq('user_id', session.user.id)
-                    .maybeSingle();
+                
+                const hasDriveTokens = useUIStore.getState().hasDriveTokens;
 
                 if (!mounted) return;
 
-                if (tokenData) {
-                    setPublisherTokens({
-                        access_token:  tokenData.drive_access_token,
-                        refresh_token: tokenData.drive_refresh_token,
-                        token_expiry:  tokenData.token_expiry,
-                    });
+                if (hasDriveTokens) {
                     setIsChecking(false);
                 } else {
                     showMsg('Please authorise Google Drive to publish.');
