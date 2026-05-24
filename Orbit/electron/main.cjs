@@ -2021,10 +2021,10 @@ app.whenReady().then(async () => {
         };
 
         const env = getEnv();
-        const OAUTH_CLIENT_ID     = env.GOOGLE_DRIVE_CLIENT_ID     || '';
-        const OAUTH_CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET || '';
+        const OAUTH_CLIENT_ID     = env.GOOGLE_CLIENT_ID     || '';
+        const OAUTH_CLIENT_SECRET = env.GOOGLE_CLIENT_SECRET || '';
         if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET) {
-            console.error('[Download] Missing GOOGLE_DRIVE_CLIENT_ID or GOOGLE_DRIVE_CLIENT_SECRET in Credentials.env');
+            console.error('[Download] Missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET in Credentials.env');
         }
 
         // -- Resolve file extension (may be updated once we know mimeType from response) --
@@ -5269,10 +5269,10 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     const { getOrCreateFolder } = require('./drive.cjs');
 
     const env = getEnv();
-    const OAUTH_CLIENT_ID     = env.GOOGLE_DRIVE_CLIENT_ID     || '';
-    const OAUTH_CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET || '';
+    const OAUTH_CLIENT_ID     = env.GOOGLE_CLIENT_ID     || '';
+    const OAUTH_CLIENT_SECRET = env.GOOGLE_CLIENT_SECRET || '';
     if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET) {
-        return { success: false, error: 'Missing Google Drive credentials in Credentials.env.' };
+        return { success: false, error: 'Missing Google credentials (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) in Credentials.env.' };
     }
     const MAX_RETRIES = GEMINI_MAX_RETRIES; // Drive token refresh retries (same limit as API call retries)
 

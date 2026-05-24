@@ -111,11 +111,11 @@ async function loginWithGoogle() {
     const env = getEnv();
     const CF_WORKER_URL = env.ORBIT_AUTH_CF_WORKER_URL || '';
 
-    if (!env.GOOGLE_DRIVE_CLIENT_ID) {
-        throw new Error('[OrbitAuth] Missing GOOGLE_DRIVE_CLIENT_ID in Credentials.env');
+    if (!env.GOOGLE_CLIENT_ID) {
+        throw new Error('[OrbitAuth] Missing GOOGLE_CLIENT_ID in Credentials.env');
     }
-    if (!env.GOOGLE_DRIVE_CLIENT_SECRET) {
-        throw new Error('[OrbitAuth] Missing GOOGLE_DRIVE_CLIENT_SECRET in Credentials.env');
+    if (!env.GOOGLE_CLIENT_SECRET) {
+        throw new Error('[OrbitAuth] Missing GOOGLE_CLIENT_SECRET in Credentials.env');
     }
     if (!CF_WORKER_URL) {
         throw new Error('[OrbitAuth] Missing ORBIT_AUTH_CF_WORKER_URL in Credentials.env');
@@ -169,8 +169,8 @@ async function loginWithGoogle() {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         code,
-                        client_id:     getEnv().GOOGLE_DRIVE_CLIENT_ID,
-                        client_secret: getEnv().GOOGLE_DRIVE_CLIENT_SECRET, // read inline, never stored
+                        client_id:     getEnv().GOOGLE_CLIENT_ID,
+                        client_secret: getEnv().GOOGLE_CLIENT_SECRET, // read inline, never stored
                         redirect_uri:  redirectUri,
                         grant_type:    'authorization_code',
                     }),
@@ -267,7 +267,7 @@ async function loginWithGoogle() {
             const redirectUri = `http://127.0.0.1:${port}`;
 
             const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-            authUrl.searchParams.set('client_id',     getEnv().GOOGLE_DRIVE_CLIENT_ID);
+            authUrl.searchParams.set('client_id',     getEnv().GOOGLE_CLIENT_ID);
             authUrl.searchParams.set('redirect_uri',  redirectUri);
             authUrl.searchParams.set('response_type', 'code');
             authUrl.searchParams.set('scope',         'openid email profile');
