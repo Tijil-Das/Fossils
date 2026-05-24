@@ -1895,7 +1895,7 @@ app.whenReady().then(async () => {
                     const match = text.match(/confirm=([0-9A-Za-z_-]+)/);
                     if (match) {
                         const confirmToken = match[1];
-                        console.log(`[orbit-stream] Bypassing virus scan with token: ${confirmToken}`);
+                        console.log('[orbit-stream] Bypassing Google virus scan...');
                         const cookies = pubRes.headers['set-cookie'] || [];
                         pubRes = await axios.get(`${publicUrl}&confirm=${confirmToken}`, {
                             responseType: 'stream',
@@ -2069,7 +2069,7 @@ app.whenReady().then(async () => {
                     const match = text.match(/confirm=([0-9A-Za-z_-]+)/);
                     if (match) {
                         const confirmToken = match[1];
-                        console.log(`[Download] Bypassing virus scan with token: ${confirmToken}`);
+                        console.log('[Download] Bypassing Google virus scan...');
                         const cookies = pubRes.headers['set-cookie'] || [];
                         pubRes = await axios.get(`${publicUrl}&confirm=${confirmToken}`, {
                             responseType: 'stream',
@@ -4788,7 +4788,7 @@ ipcMain.handle('google-login', async () => {
         // CANCELLED / CANCELLED_PREVIOUS / timeout are expected control-flow — not real errors
         const isExpected = msg === 'CANCELLED' || msg === 'CANCELLED_PREVIOUS'
             || msg.includes('Timeout waiting') || msg.includes('Google OAuth Error');
-        if (!isExpected) console.error('Login Error:', error);
+        if (!isExpected) console.error('Login Error:', error.message || error);
         else console.log('Login ended:', msg);
         return { success: false, error: error.message };
     }
@@ -4799,7 +4799,7 @@ ipcMain.handle('google-login-cancel', async () => {
         cancelAuthentication();
         return { success: true };
     } catch (error) {
-        console.error('Login Cancel Error:', error);
+        console.error('Login Cancel Error:', error.message || error);
         return { success: false, error: error.message };
     }
 });
@@ -4818,7 +4818,7 @@ ipcMain.handle('get-google-user', async () => {
         const result = await getUserProfile();
         return { success: true, ...result };
     } catch (error) {
-        console.error('Get User Error:', error);
+        console.error('Get User Error:', error.message || error);
         return { success: false, error: error.message };
     }
 });
@@ -4830,7 +4830,7 @@ ipcMain.handle('get-backups', async () => {
         const backups = await listOrbitBackups(accountId);
         return { success: true, backups };
     } catch (error) {
-        console.error('List Backups Error:', error);
+        console.error('List Backups Error:', error.message || error);
         return { success: false, error: error.message };
     }
 });
@@ -4868,7 +4868,7 @@ ipcMain.handle('create-backup', async (event, { name, description }) => {
         }
         return { success: result.success, result };
     } catch (error) {
-        console.error('Backup Error:', error);
+        console.error('Backup Error:', error.message || error);
         return { success: false, error: error.message };
     }
 });
@@ -4928,7 +4928,7 @@ ipcMain.handle('restore-backup', async (event, { fileId }) => {
             throw new Error(result.error);
         }
     } catch (error) {
-        console.error('Restore Error:', error);
+        console.error('Restore Error:', error.message || error);
         return { success: false, error: error.message };
     }
 });
@@ -4968,7 +4968,7 @@ ipcMain.handle('delete-backup', async (event, { fileId }) => {
         const result = await deleteBackup(fileId);
         return result;
     } catch (error) {
-        console.error('Delete Backup Error:', error);
+        console.error('Delete Backup Error:', error.message || error);
         return { success: false, error: error.message };
     }
 });
@@ -4978,7 +4978,7 @@ ipcMain.handle('get-data-size', async () => {
         const { getDataSize } = require('./backupManager.cjs');
         return getDataSize();
     } catch (error) {
-        console.error('Get Data Size Error:', error);
+        console.error('Get Data Size Error:', error.message || error);
         return "Unknown";
     }
 });
@@ -4993,7 +4993,7 @@ ipcMain.handle('get-pending-session', async () => {
         const session = getPendingSession();
         return { success: true, session };
     } catch (error) {
-        console.error('Get Pending Session Error:', error);
+        console.error('Get Pending Session Error:', error.message || error);
         return { success: false, error: error.message };
     }
 });
@@ -5031,7 +5031,7 @@ ipcMain.handle('resume-session', async (event, { sessionId }) => {
 
         return { success: result.success };
     } catch (error) {
-        console.error('Resume Session Error:', error);
+        console.error('Resume Session Error:', error.message || error);
         return { success: false, error: error.message };
     }
 });
@@ -5042,7 +5042,7 @@ ipcMain.handle('force-cancel-session', async (event, { sessionId }) => {
         const success = forceCancelSession(sessionId);
         return { success };
     } catch (error) {
-        console.error('Force Cancel Session Error:', error);
+        console.error('Force Cancel Session Error:', error.message || error);
         return { success: false, error: error.message };
     }
 });
@@ -5292,7 +5292,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                 .eq('user_id', publisherId);
             console.log('[Publish] Supabase tokens updated.');
         } catch (err) {
-            console.error('[Publish] Failed to sync refreshed tokens to Supabase:', err);
+            console.error('[Publish] Failed to sync refreshed tokens to Supabase:', err.message || err);
         }
     });
 

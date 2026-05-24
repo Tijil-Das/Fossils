@@ -333,7 +333,7 @@ const Settings = ({
         if (!window.electron?.onAuthCallback) return;
 
         window.electron.onAuthCallback(async (queryString) => {
-            console.log('Received auth callback:', queryString);
+            console.log('[Settings] Received auth callback URL parameters.');
             setAuthStatus('fetching');
 
             const params = new URLSearchParams(queryString);

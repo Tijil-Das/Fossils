@@ -291,7 +291,7 @@ async function loginWithGoogle() {
                 });
 
             } catch (err) {
-                console.error('[OrbitAuth] Unexpected error in OAuth callback:', err);
+                console.error('[OrbitAuth] Unexpected error in OAuth callback:', err.message || err);
                 try {
                     res.writeHead(500, { 'Content-Type': 'text/html' });
                     res.end(ERROR_HTML);
@@ -305,7 +305,7 @@ async function loginWithGoogle() {
         _server = localServer;
 
         localServer.on('error', (err) => {
-            console.error('[OrbitAuth] Server error:', err);
+            console.error('[OrbitAuth] Server error:', err.message || err);
             _rejectCurrent = null;
             reject(err);
         });
