@@ -725,24 +725,24 @@ ipcMain.handle('resolve-device-conflict', async (event, userId) => {
 
 // ============================================
 // SUPABASE CLIENT (Main Process)
-// Using Admin client (service_role) to bypass RLS for resource publishing.
+// Using user-scoped JWT authentication for RLS-compliant database operations.
 // ============================================
 const { createClient: createSupabaseClient } = require('@supabase/supabase-js');
 const { getEnv } = require('./env.cjs');
 
 const env = getEnv();
-const SUPABASE_URL = "https://wqpkigvdbxuzpjthnkyv.supabase.co";
-const SUPABASE_ANON_KEY = env.SUPABASE_ANON_KEY || 'dummy-anon-key';
-const SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
-const supabaseMain = createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-const supabaseAdmin = SUPABASE_SERVICE_ROLE_KEY 
-    ? createSupabaseClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) 
-    : supabaseMain; // Fallback to main if service role is missing (will fail RLS but won't crash)
+const SUPABASE_URL = env.SUPABASE_URL ? env.SUPABASE_URL.replace(/\/$/, '') : null;
+const SUPABASE_ANON_KEY = vaultManager.getSupabaseAnonKey();
 
-// Expose ONLY the anon key + URL to the renderer (never service role key)
+// Global unauthenticated client (used for token checks)
+const supabaseMain = (SUPABASE_URL && SUPABASE_ANON_KEY) 
+    ? createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY) 
+    : null;
+
+// Expose ONLY the anon key + URL to the renderer
 ipcMain.handle('get-supabase-config', () => ({
-    url: SUPABASE_URL || null,
-    anonKey: SUPABASE_ANON_KEY || null,
+    url: SUPABASE_URL,
+    anonKey: SUPABASE_ANON_KEY,
 }));
 
 
@@ -5276,10 +5276,18 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     }
     const MAX_RETRIES = GEMINI_MAX_RETRIES; // Drive token refresh retries (same limit as API call retries)
 
+    // --- Authenticated Supabase Client ---
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+        return { success: false, error: 'Supabase URL or Anon Key is missing. Check your credentials.' };
+    }
+    const userSupabase = createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        global: { headers: { Authorization: `Bearer ${accessToken}` } }
+    });
+
     // --- Validate credentials ---
     let actualTokens = publisherTokens;
     if (!actualTokens?.access_token) {
-        const { data: dbTokens } = await supabaseAdmin
+        const { data: dbTokens } = await userSupabase
             .from('publisher_tokens')
             .select('drive_access_token, drive_refresh_token, token_expiry')
             .eq('user_id', publisherId)
@@ -5319,7 +5327,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     oAuth.on('tokens', async (tokens) => {
         console.log('[Publish] Google tokens refreshed automatically. Syncing to Supabase...');
         try {
-            await supabaseAdmin
+            await userSupabase
                 .from('publisher_tokens')
                 .update({
                     drive_access_token: tokens.access_token,
@@ -5450,7 +5458,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             // â”€â”€ Step: Supabase INSERT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             progress(STEPS.dbInsert, 'Registering resourceâ€¦', 'active');
 
-            const { data: resourceData, error: insertError } = await supabaseAdmin
+            const { data: resourceData, error: insertError } = await userSupabase
                 .from('resources')
                 .insert({
                     publisher_id: publisherId,
@@ -5488,7 +5496,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     progress(STEPS.thumbUpload, 'Thumbnail uploaded ✓', 'done');
                 } catch (thumbError) {
                     console.error('[Publish] Thumbnail upload failed, rolling back...', thumbError);
-                    await supabaseAdmin.from('resources').delete().eq('id', uuid);
+                    await userSupabase.from('resources').delete().eq('id', uuid);
                     throw new Error(`Thumbnail upload failed: ${thumbError.message}`);
                 }
             }
@@ -5499,7 +5507,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
 
             // ── Step: Publisher Notification (Nostr) ──────────────────────────────────
             try {
-                const { data: profile } = await supabaseAdmin
+                const { data: profile } = await userSupabase
                     .from('profiles')
                     .select('full_name')
                     .eq('id', publisherId)
@@ -5658,7 +5666,13 @@ ipcMain.handle('log-resource-event', async (event, { resourceId, eventType }) =>
         const userId = payload.sub;
         if (!userId) return { success: false, error: 'Unauthorized: missing sub in JWT' };
 
-        const { error } = await supabaseAdmin
+        if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return { success: false, error: 'Supabase config missing' };
+        
+        const userSupabase = createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+            global: { headers: { Authorization: `Bearer ${jwt}` } }
+        });
+
+        const { error } = await userSupabase
             .from('resource_events')
             .insert({ user_id: userId, resource_id: resourceId, event_type: eventType });
         if (error) throw new Error(error.message);
