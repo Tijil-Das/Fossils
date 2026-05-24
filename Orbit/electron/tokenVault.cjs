@@ -8,7 +8,8 @@
  *
  * Stored shape:
  * {
- *   jwt, email, name, supabase_anon_key, nostr_salt,
+ *   jwt, email, name, supabase_anon_key, supabase_url, nostr_salt,
+ *   google_refresh_token,              ← stored to enable silent rehydration
  *   turso_thumbnails: { url, token },
  *   turso_users:      { url, token },
  *   turso_feed:       { url, token },

@@ -16,7 +16,7 @@
  *   - If vault returns null → refreshTokens() is called → null returned to caller
  */
 
-const { getTokens, refreshTokens } = require('./orbitAuth.cjs');
+const { getTokens, refreshTokens, rehydrateFromWorker } = require('./orbitAuth.cjs');
 const { WARMUP_DEBOUNCE_MS } = require('./values.cjs');
 
 // ── Internal state ────────────────────────────────────────────────────────────
@@ -184,6 +184,85 @@ function invalidateCache() {
     console.log('[VaultManager] Cache invalidated — next read will reload from disk.');
 }
 
+/**
+ * withCredentialRetry(fn)
+ *
+ * Wraps any async function that uses vault credentials.
+ * If fn() throws OR returns a value with a truthy .credentialError flag,
+ * we attempt ONE silent rehydration from the CF Worker (new Turso tokens,
+ * Supabase key, etc.) and retry fn() with the fresh vault.
+ * Only if that also fails do we fall through to full re-login.
+ *
+ * Usage in main.cjs IPC handlers:
+ *
+ *   const result = await withCredentialRetry(async () => {
+ *     const cfg = getTursoConfig('users');         // reads from vault
+ *     const client = createClient(cfg);
+ *     return await client.execute('SELECT ...');
+ *   });
+ *
+ * If fn() wants to signal a credential error without throwing, it can return
+ *   { credentialError: true, ...otherFields }
+ * and withCredentialRetry will treat it identically to a thrown 401.
+ *
+ * @param {() => Promise<any>} fn  — the operation to run (and retry once)
+ * @returns {Promise<any>}
+ */
+let _rehydrating = false; // prevent concurrent rehydration storms
+
+async function withCredentialRetry(fn) {
+    // ── First attempt ────────────────────────────────────────────────────────
+    let result;
+    try {
+        result = await fn();
+        if (!result?.credentialError) return result;
+        console.warn('[VaultManager] withCredentialRetry: fn() returned credentialError on first attempt.');
+    } catch (firstErr) {
+        console.warn('[VaultManager] withCredentialRetry: fn() threw on first attempt:', firstErr.message);
+    }
+
+    // ── One silent rehydration attempt ───────────────────────────────────────
+    if (_rehydrating) {
+        // Another concurrent call is already rehydrating — just fail fast
+        // to avoid hammering the CF Worker with duplicate requests.
+        console.warn('[VaultManager] withCredentialRetry: rehydration already in progress, failing fast.');
+        refreshTokens();
+        return null;
+    }
+
+    _rehydrating = true;
+    try {
+        console.log('[VaultManager] withCredentialRetry: attempting silent credential rehydration...');
+        await rehydrateFromWorker();
+        invalidateCache();
+    } catch (rehydrateErr) {
+        console.error('[VaultManager] withCredentialRetry: rehydration failed:', rehydrateErr.message);
+        // Rehydration failed (e.g. refresh token revoked) — force full re-login
+        refreshTokens();
+        _rehydrating = false;
+        return null;
+    } finally {
+        _rehydrating = false;
+    }
+
+    // ── Retry fn() with freshly rehydrated credentials ────────────────────
+    try {
+        const retryResult = await fn();
+        if (!retryResult?.credentialError) {
+            console.log('[VaultManager] withCredentialRetry: retry succeeded after rehydration.');
+            return retryResult;
+        }
+        // Still failing after fresh credentials — must be a real auth problem
+        console.error('[VaultManager] withCredentialRetry: retry still returned credentialError — forcing re-login.');
+        refreshTokens();
+        return null;
+    } catch (retryErr) {
+        console.error('[VaultManager] withCredentialRetry: retry threw after rehydration:', retryErr.message);
+        refreshTokens();
+        return null;
+    }
+}
+
 module.exports = {
     getSupabaseAnonKey,
     getSupabaseUrl,
@@ -193,4 +272,5 @@ module.exports = {
     isSessionValid,
     warmup,
     invalidateCache,
+    withCredentialRetry,
 };

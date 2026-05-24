@@ -268,8 +268,11 @@ async function loginWithGoogle() {
                 // ── Save ALL tokens to encrypted vault (main process only) ─────
                 // Turso URLs/tokens, Supabase anon key, Nostr salt, etc. are all
                 // encrypted on disk and never cross the IPC boundary to the renderer.
+                // google_refresh_token is saved so rehydrateFromWorker() can silently
+                // re-fetch all CF Worker credentials later without user interaction.
                 saveTokens({
                     ...workerData,
+                    google_refresh_token: refresh_token || null,
                     expiresAt: Date.now() + 3600 * 1000,
                 });
 
@@ -369,17 +372,109 @@ function logout() {
 let _needsRelogin = false;
 
 /**
+ * rehydrateFromWorker()
+ *
+ * Silently refreshes ALL CF Worker credentials (Turso tokens, Supabase URL/key,
+ * Nostr, JWT) without requiring user interaction.
+ *
+ * Flow:
+ *   1. Load the stored google_refresh_token from the vault.
+ *   2. Exchange it with Google to get a fresh id_token + access_token.
+ *   3. POST to CF Worker — receive a complete fresh credential payload.
+ *   4. Overwrite the vault with the new payload (preserving google_refresh_token).
+ *
+ * Called automatically by vaultManager.withCredentialRetry() on first 401.
+ * Throws if the refresh token is missing, expired, or the CF Worker rejects.
+ *
+ * @returns {Promise<void>}
+ */
+async function rehydrateFromWorker() {
+    console.log('[OrbitAuth] rehydrateFromWorker() — silently refreshing CF Worker credentials...');
+
+    const env = getEnv();
+    const CF_WORKER_URL = env.ORBIT_AUTH_CF_WORKER_URL || '';
+    if (!CF_WORKER_URL) throw new Error('[OrbitAuth] rehydrateFromWorker: missing ORBIT_AUTH_CF_WORKER_URL');
+
+    // ── 1. Load stored Google refresh token ──────────────────────────────────
+    const stored = loadTokens();
+    const storedRefreshToken = stored?.google_refresh_token || null;
+    if (!storedRefreshToken) {
+        throw new Error('[OrbitAuth] rehydrateFromWorker: no google_refresh_token in vault — full re-login required');
+    }
+
+    // ── 2. Resolve app secrets ────────────────────────────────────────────────
+    const googleSecret = _getSecretWithFallback('google_client_secret', 'GOOGLE_CLIENT_SECRET');
+    const workerSecret = _getSecretWithFallback('orbit_worker_secret',  'ORBIT_WORKER_SECRET');
+    if (!googleSecret || !workerSecret) {
+        throw new Error('[OrbitAuth] rehydrateFromWorker: required secrets missing from DPAPI vault');
+    }
+
+    // ── 3. Exchange refresh_token → fresh id_token + access_token ────────────
+    const googleRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+            client_id:     env.GOOGLE_CLIENT_ID,
+            client_secret: googleSecret,
+            refresh_token: storedRefreshToken,
+            grant_type:    'refresh_token',
+        }).toString(),
+    });
+
+    if (!googleRes.ok) {
+        const errText = await googleRes.text();
+        throw new Error(`[OrbitAuth] rehydrateFromWorker: Google token refresh failed: ${errText}`);
+    }
+
+    const { id_token, access_token } = await googleRes.json();
+    if (!id_token) throw new Error('[OrbitAuth] rehydrateFromWorker: Google did not return id_token');
+
+    // ── 4. POST fresh tokens to CF Worker ────────────────────────────────────
+    const workerRes = await fetch(CF_WORKER_URL, {
+        method: 'POST',
+        headers: {
+            'Content-Type':  'application/json',
+            'Authorization': `Bearer ${workerSecret}`,
+        },
+        body: JSON.stringify({
+            id_token,
+            access_token,
+            refresh_token: storedRefreshToken, // keep sending so Worker can store it
+        }),
+    });
+
+    if (!workerRes.ok) {
+        const errText = await workerRes.text();
+        throw new Error(`[OrbitAuth] rehydrateFromWorker: CF Worker rejected request: ${errText}`);
+    }
+
+    const freshData = await workerRes.json();
+    if (!freshData.jwt || !freshData.email) {
+        throw new Error('[OrbitAuth] rehydrateFromWorker: CF Worker returned incomplete payload');
+    }
+
+    // ── 5. Overwrite vault — preserve google_refresh_token ───────────────────
+    // A refresh_token grant does not always return a new refresh_token, so we
+    // keep the stored one unless the CF Worker explicitly provides a newer one.
+    saveTokens({
+        ...freshData,
+        google_refresh_token: storedRefreshToken,
+        expiresAt: Date.now() + 3600 * 1000,
+    });
+
+    console.log('[OrbitAuth] rehydrateFromWorker() complete — vault replenished with fresh credentials.');
+}
+
+/**
  * refreshTokens()
  *
- * Called when any DB/API call returns a 401 or getTokens() returns null.
+ * Called when any DB/API call returns a 401 or getTokens() returns null
+ * AND rehydrateFromWorker() has already been tried and failed.
  *
- * Since our CF Worker does not yet have a /refresh endpoint, the safest
- * recovery path is:
+ * Recovery path:
  *   1. Wipe the vault (clearTokens)
  *   2. Set the needsRelogin flag
  *   3. Fire orbit:session-expired to the renderer so the login screen shows
- *
- * The renderer listens for this event and redirects to the sign-in UI.
  */
 function refreshTokens() {
     if (_needsRelogin) return; // already triggered — avoid duplicate signals
@@ -413,4 +508,4 @@ function resetReloginFlag() {
     } catch (_) {}
 }
 
-module.exports = { loginWithGoogle, cancelLogin, getTokens, logout, refreshTokens, resetReloginFlag };
+module.exports = { loginWithGoogle, cancelLogin, getTokens, logout, refreshTokens, resetReloginFlag, rehydrateFromWorker };
