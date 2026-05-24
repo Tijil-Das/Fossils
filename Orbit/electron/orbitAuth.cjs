@@ -102,6 +102,37 @@ let _rejectCurrent = null;
 let _attemptId = 0;
 
 /**
+ * Retrieves a secret from the DPAPI vault, or falls back to process.env.
+ * If loaded from process.env, it automatically persists it to the DPAPI vault
+ * and then immediately deletes it from process.env so the plaintext does not
+ * linger in the process environment after the vault write completes.
+ */
+function _getSecretWithFallback(key, envName) {
+    const val = loadSecret(key);
+    if (val) return val;
+
+    const envVal = process.env[envName];
+    if (envVal) {
+        // Take a local copy before deletion so we can still return the value.
+        const secretCopy = String(envVal);
+        try {
+            const { saveSecret } = require('./secretVault.cjs');
+            saveSecret(key, secretCopy);
+            console.log(`[OrbitAuth] Dynamically saved secret "${key}" from process.env to DPAPI vault.`);
+        } catch (e) {
+            console.warn(`[OrbitAuth] Failed to automatically save secret "${key}" to DPAPI vault:`, e.message);
+        } finally {
+            // Zero the env var regardless of save success or failure —
+            // the value is either safely in the vault or this session must use
+            // the in-memory copy only. Either way it must not stay in process.env.
+            delete process.env[envName];
+        }
+        return secretCopy;
+    }
+    return null;
+}
+
+/**
  * loginWithGoogle()
  *
  * Returns a Promise that resolves with:
@@ -115,15 +146,20 @@ async function loginWithGoogle() {
     if (!env.GOOGLE_CLIENT_ID) {
         throw new Error('[OrbitAuth] Missing GOOGLE_CLIENT_ID in Credentials.env');
     }
-    if (!hasSecret('google_client_secret') || !hasSecret('orbit_worker_secret')) {
+
+    const googleSecret = _getSecretWithFallback('google_client_secret', 'GOOGLE_CLIENT_SECRET');
+    const workerSecret = _getSecretWithFallback('orbit_worker_secret', 'ORBIT_WORKER_SECRET');
+
+    if (!googleSecret || !workerSecret) {
         throw new Error(
-            '[OrbitAuth] Required secrets not found in DPAPI vault.\n' +
-            'Run once to set them up:\n' +
+            '[OrbitAuth] Required secrets not found in DPAPI vault or process.env.\n' +
+            'Please run the setup script or set them as environment variables:\n' +
             '  $env:GOOGLE_CLIENT_SECRET=\'your_google_secret\'\n' +
             '  $env:ORBIT_WORKER_SECRET=\'your_worker_secret\'\n' +
             '  npx electron electron/setupSecrets.cjs'
         );
     }
+
     if (!CF_WORKER_URL) {
         throw new Error('[OrbitAuth] Missing ORBIT_AUTH_CF_WORKER_URL in Credentials.env');
     }
@@ -177,12 +213,11 @@ async function loginWithGoogle() {
                     body: JSON.stringify({
                         code,
                         client_id:     getEnv().GOOGLE_CLIENT_ID,
-                        client_secret: loadSecret('google_client_secret'), // DPAPI-decrypted inline, never stored
+                        client_secret: googleSecret, // Loaded with fallback, decrypted inline
                         redirect_uri:  redirectUri,
                         grant_type:    'authorization_code',
                     }),
                 });
-                // loadSecret value is not reachable after JSON.stringify serialises it
 
                 if (!tokenRes.ok) {
                     const errText = await tokenRes.text();
@@ -207,7 +242,7 @@ async function loginWithGoogle() {
                     method: 'POST',
                     headers: { 
                         'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${loadSecret('orbit_worker_secret')}`
+                        'Authorization': `Bearer ${workerSecret}`
                     },
                     body: JSON.stringify({ id_token, access_token, refresh_token }),
                 });

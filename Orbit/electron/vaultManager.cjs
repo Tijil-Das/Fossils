@@ -186,6 +186,7 @@ function invalidateCache() {
 
 module.exports = {
     getSupabaseAnonKey,
+    getSupabaseUrl,
     getTursoConfig,
     getNostr,
     getJWT,
