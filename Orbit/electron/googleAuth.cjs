@@ -42,13 +42,13 @@ function _migrateLegacyTokens() {
 
 const env = getEnv();
 let CLIENT_ID = env.GOOGLE_CLIENT_ID || '';
-let CLIENT_SECRET = env.GOOGLE_CLIENT_SECRET || '';
+let CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''; // never in any file — OS env var only
 const REDIRECT_URI = 'http://localhost:10001';
 
 // Load from public/Client_ID.json as second fallback
 try {
     const configPath = path.join(__dirname, '../public/Client_ID.json');
-    if (fs.existsSync(configPath) && (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET)) {
+    if (fs.existsSync(configPath) && (!env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET)) {
         const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
         if (config.installed) {
             CLIENT_ID = config.installed.client_id || CLIENT_ID;

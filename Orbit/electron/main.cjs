@@ -2021,8 +2021,8 @@ app.whenReady().then(async () => {
         };
 
         const env = getEnv();
-        const OAUTH_CLIENT_ID     = env.GOOGLE_CLIENT_ID     || '';
-        const OAUTH_CLIENT_SECRET = env.GOOGLE_CLIENT_SECRET || '';
+        const OAUTH_CLIENT_ID     = env.GOOGLE_CLIENT_ID              || '';
+        const OAUTH_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET   || ''; // OS env var only
         if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET) {
             console.error('[Download] Missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET in Credentials.env');
         }
@@ -5269,8 +5269,8 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     const { getOrCreateFolder } = require('./drive.cjs');
 
     const env = getEnv();
-    const OAUTH_CLIENT_ID     = env.GOOGLE_CLIENT_ID     || '';
-    const OAUTH_CLIENT_SECRET = env.GOOGLE_CLIENT_SECRET || '';
+    const OAUTH_CLIENT_ID     = env.GOOGLE_CLIENT_ID              || '';
+    const OAUTH_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET   || ''; // OS env var only
     if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET) {
         return { success: false, error: 'Missing Google credentials (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) in Credentials.env.' };
     }

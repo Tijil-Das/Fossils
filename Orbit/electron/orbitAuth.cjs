@@ -114,8 +114,8 @@ async function loginWithGoogle() {
     if (!env.GOOGLE_CLIENT_ID) {
         throw new Error('[OrbitAuth] Missing GOOGLE_CLIENT_ID in Credentials.env');
     }
-    if (!env.GOOGLE_CLIENT_SECRET) {
-        throw new Error('[OrbitAuth] Missing GOOGLE_CLIENT_SECRET in Credentials.env');
+    if (!process.env.GOOGLE_CLIENT_SECRET) {
+        throw new Error('[OrbitAuth] Missing GOOGLE_CLIENT_SECRET OS environment variable. Set it before running Orbit.');
     }
     if (!CF_WORKER_URL) {
         throw new Error('[OrbitAuth] Missing ORBIT_AUTH_CF_WORKER_URL in Credentials.env');
@@ -170,7 +170,7 @@ async function loginWithGoogle() {
                     body: JSON.stringify({
                         code,
                         client_id:     getEnv().GOOGLE_CLIENT_ID,
-                        client_secret: getEnv().GOOGLE_CLIENT_SECRET, // read inline, never stored
+                        client_secret: process.env.GOOGLE_CLIENT_SECRET, // never stored, read from OS env only
                         redirect_uri:  redirectUri,
                         grant_type:    'authorization_code',
                     }),
