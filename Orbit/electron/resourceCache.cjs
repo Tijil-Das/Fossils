@@ -28,6 +28,7 @@ const {
     THUMB_VAULT_CAP,
     USER_DP_VAULT_CAP,
     USER_NAME_CACHE_MAX,
+    RESOURCES_CACHE_CAP,
 } = require('./values.cjs');
 
 let _db  = null;
@@ -52,6 +53,10 @@ function initResourceCache(appInstance) {
     // Log current local thumbnail vault size.
     const { count: thumbCount } = getDb().prepare(`SELECT COUNT(*) as count FROM local_thumbnails`).get();
     console.log(`[ResourceCache] Local thumbnail vault: ${thumbCount} / ${THUMB_VAULT_CAP} entries.`);
+
+    // Log resources metadata cache size.
+    const { count: resCount } = getDb().prepare(`SELECT COUNT(*) as count FROM resources`).get();
+    console.log(`[ResourceCache] Resources metadata cache: ${resCount} / ${RESOURCES_CACHE_CAP} entries.`);
 
     // Log DP cache size.
     const { count: dpCount } = getDb().prepare(`SELECT COUNT(*) as count FROM user_dp_cache`).get();
@@ -221,6 +226,24 @@ function saveResources(resources) {
 
     insertMany(resources);
     console.log(`[ResourceCache] Saved ${resources.length} resource(s).`);
+    _pruneResourcesCache();
+}
+
+/**
+ * LRU eviction for resources table: delete the oldest cached_at rows when over cap.
+ * Called automatically after every saveResources() batch to enforce the hard cap.
+ * @private
+ */
+function _pruneResourcesCache() {
+    const db = getDb();
+    const { count } = db.prepare(`SELECT COUNT(*) as count FROM resources`).get();
+    if (count <= RESOURCES_CACHE_CAP) return;
+    const toDelete = count - RESOURCES_CACHE_CAP;
+    const { changes } = db.prepare(
+        `DELETE FROM resources
+         WHERE id IN (SELECT id FROM resources ORDER BY cached_at ASC LIMIT ?)`
+    ).run(toDelete);
+    if (changes) console.log(`[ResourceCache] LRU pruned ${changes} resource row(s). Cap: ${RESOURCES_CACHE_CAP}.`);
 }
 
 // ── Local Thumbnail Vault API ─────────────────────────────────────────────────

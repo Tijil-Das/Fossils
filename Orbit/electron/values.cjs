@@ -19,11 +19,14 @@
  * │   THUMBNAIL_INITIAL_QUALITY          │    85    │ thumbnailManager.cjs      │
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ LOCAL THUMBNAIL VAULT                │          │                           │
- * │   THUMB_VAULT_CAP                    │  14 000  │ resourceCache, main.cjs   │
+ * │   THUMB_VAULT_CAP                    │  15 000  │ resourceCache, main.cjs   │
  * │   THUMB_PRUNE_TRIGGER                │   100    │ main.cjs                  │
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
+ * │ RESOURCES METADATA CACHE             │          │                           │
+ * │   RESOURCES_CACHE_CAP                │  30 000  │ resourceCache.cjs         │
+ * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ USER DP CACHE                        │          │                           │
- * │   USER_DP_VAULT_CAP                  │  10 000  │ resourceCache.cjs         │
+ * │   USER_DP_VAULT_CAP                  │  12 000  │ resourceCache.cjs         │
  * │   USER_DP_TTL_DAYS                   │  5 days  │ userDpFetcher.cjs         │
  * │   USER_DP_MAX_SIZE                   │  150 px  │ userDpFetcher.cjs         │
  * │   USER_DP_WEBP_QUALITY               │    85    │ userDpFetcher.cjs         │
@@ -39,7 +42,7 @@
  * │   PUBLISHER_PHOTO_QUALITY            │    90    │ resourceCache.cjs         │
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ USER NAME CACHE                      │          │                           │
- * │   USER_NAME_CACHE_MAX                │  5 000   │ userNameFetcher.cjs       │
+ * │   USER_NAME_CACHE_MAX                │  80 000  │ userNameFetcher.cjs       │
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ ACTIVE LEARNER                       │          │                           │
  * │   ACTIVE_LEARNER_MAX_SAMPLES         │    50    │ activeLearner.cjs         │
@@ -110,7 +113,7 @@ const THUMBNAIL_INITIAL_QUALITY = 85;
  * When the count exceeds this cap, the Silent Reaper evicts the least-frequently-used rows.
  * Lower = less disk use, more Turso re-fetches. Higher = faster serve, more disk use.
  */
-const THUMB_VAULT_CAP = 14_000;
+const THUMB_VAULT_CAP = 15_000;
 
 /**
  * How many new thumbnail inserts must accumulate before the Silent Reaper runs a prune.
@@ -126,7 +129,7 @@ const THUMB_PRUNE_TRIGGER = 100;
  * One row per user: their 150 px circular WebP + fetch timestamp + null-flag.
  * When exceeded, the oldest rows (by fetched_at) are evicted (LRU policy).
  */
-const USER_DP_VAULT_CAP = 10_000;
+const USER_DP_VAULT_CAP = 12_000;
 
 /**
  * Number of days a cached user DP is considered fresh.
@@ -191,14 +194,29 @@ const PUBLISHER_PHOTO_SIZE = 32;
  */
 const PUBLISHER_PHOTO_QUALITY = 90;
 
+// ── Resources Metadata Cache (resourceCache.cjs) ─────────────────────────────
+
+/**
+ * Maximum rows in the resources table (resource-cache.db).
+ * Each row holds the full metadata for one feed resource (title, description, category,
+ * tags, drive_id, publisher_id, thumbnail_index, created_at, cached_at).
+ * When this cap is exceeded after a saveResources() call, the oldest rows by cached_at
+ * are evicted (LRU policy) to keep disk usage strictly bounded.
+ * Raising this allows more resources to be served from disk without a D1 round-trip;
+ * lowering it reduces disk use but increases D1 refetches on older feed pages.
+ */
+const RESOURCES_CACHE_CAP = 30_000;
+
 // ── User Name Cache (userNameFetcher.cjs) ────────────────────────────────────
 
 /**
  * Maximum rows in the user_name_cache table (resource-cache.db).
  * Each row stores one user's resolved display name from Supabase public.profiles.
  * Eviction is LRU (oldest fetched_at deleted first).
+ * At ~57 bytes per row, 80,000 entries consume ~4.5 MB — a negligible footprint
+ * that lets the app serve names for all active platform users without network hits.
  */
-const USER_NAME_CACHE_MAX = 5_000;
+const USER_NAME_CACHE_MAX = 80_000;
 
 // ── Active Learner (activeLearner.cjs) ───────────────────────────────────────
 
@@ -542,6 +560,8 @@ module.exports = {
     // Publisher photos
     PUBLISHER_PHOTO_SIZE,
     PUBLISHER_PHOTO_QUALITY,
+    // Resources metadata cache
+    RESOURCES_CACHE_CAP,
     // User name cache
     USER_NAME_CACHE_MAX,
     // Active learner
