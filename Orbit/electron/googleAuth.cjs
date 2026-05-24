@@ -41,24 +41,10 @@ function _migrateLegacyTokens() {
 }
 
 const env = getEnv();
-let CLIENT_ID = env.GOOGLE_CLIENT_ID || '';
-let CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''; // never in any file — OS env var only
-const REDIRECT_URI = 'http://localhost:10001';
+const CLIENT_ID = env.GOOGLE_CLIENT_ID || '';
+// GOOGLE_CLIENT_SECRET is NOT used here — Drive auth uses PKCE (no secret needed).
+// GOOGLE_CLIENT_SECRET is only used in orbitAuth.cjs for Orbit login token exchange.
 
-// Load from public/Client_ID.json as second fallback
-try {
-    const configPath = path.join(__dirname, '../public/Client_ID.json');
-    if (fs.existsSync(configPath) && (!env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET)) {
-        const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-        if (config.installed) {
-            CLIENT_ID = config.installed.client_id || CLIENT_ID;
-            CLIENT_SECRET = config.installed.client_secret || CLIENT_SECRET;
-            console.log('[GoogleAuth] Loaded credentials from Client_ID.json (Credentials.env was missing some)');
-        }
-    }
-} catch (e) {
-    console.error('[GoogleAuth] Failed to load Client_ID.json', e);
-}
 
 
 function getErrorHtml() {
@@ -338,18 +324,20 @@ document.getElementById("returnBtn").addEventListener("click", function(e) {
 function getOAuthClient(accountName) {
     const acct = accountName || _getAccount();
     if (_clients[acct]) return _clients[acct];
+    // No client_secret — PKCE flow doesn't need it for the initial exchange.
+    // The OAuth2 client is kept for token refresh (uses refresh_token) and API calls.
     const client = new google.auth.OAuth2(
-        CLIENT_ID, CLIENT_SECRET, REDIRECT_URI
+        CLIENT_ID, undefined, undefined
     );
     const savedTokens = _getStore(acct).get('tokens');
     if (savedTokens) client.setCredentials(savedTokens);
-    
+
     // Save tokens any time they refresh to avoid losing the session
     client.on('tokens', (tokens) => {
         const currentParams = _getStore(acct).get('tokens') || {};
         _getStore(acct).set('tokens', { ...currentParams, ...tokens });
     });
-    
+
     _clients[acct] = client;
     return client;
 }
@@ -371,32 +359,50 @@ function extractEmailFromToken(client) {
     return null;
 }
 
+// ── PKCE helpers ─────────────────────────────────────────────────────────────
+
+/**
+ * Generates a cryptographically random code_verifier (64 bytes → base64url).
+ * Lives in memory only — never stored, zeroed after token exchange.
+ */
+function _generateCodeVerifier() {
+    const crypto = require('crypto');
+    return crypto.randomBytes(64).toString('base64url');
+}
+
+/**
+ * Derives the code_challenge from the verifier using S256 method.
+ * SHA-256(verifier) → base64url encoded.
+ */
+function _deriveCodeChallenge(verifier) {
+    const crypto = require('crypto');
+    return crypto.createHash('sha256').update(verifier).digest('base64url');
+}
+
 let server = null;
 let currentRejectDialog = null;
-let _authAttemptId = 0; // Monotonic counter to scope timeouts to the right attempt
+let _authAttemptId = 0;
 
 function authenticateUser() {
     const acct = _getAccount();
     return new Promise((resolve, reject) => {
         // Cancel any in-flight auth
-        if (server) {
-            server.close();
-            server = null;
-        }
+        if (server) { server.close(); server = null; }
         if (currentRejectDialog) {
-            currentRejectDialog(new Error("CANCELLED_PREVIOUS"));
+            currentRejectDialog(new Error('CANCELLED_PREVIOUS'));
             currentRejectDialog = null;
         }
 
         currentRejectDialog = reject;
         const client = getOAuthClient(acct);
-
-        // Snapshot the attempt ID so the timeout only acts on THIS attempt
         const myAttemptId = ++_authAttemptId;
+
+        // ── PKCE: generate verifier + challenge (memory-only) ─────────────────
+        let codeVerifier = _generateCodeVerifier();
+        const codeChallenge = _deriveCodeChallenge(codeVerifier);
 
         const localServer = http.createServer(async (req, res) => {
             try {
-                // Use local reference - the module-level `server` may already be null
                 const port = localServer.address()?.port;
                 if (!port) { res.writeHead(503); res.end(); return; }
 
@@ -406,16 +412,41 @@ function authenticateUser() {
                 const error = parsedUrl.searchParams.get('error');
 
                 if (code) {
-                    const { tokens } = await client.getToken({ code, redirect_uri: dynamicRedirectUri });
+                    // ── PKCE token exchange: code_verifier replaces client_secret ─
+                    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        body: new URLSearchParams({
+                            code,
+                            client_id:     CLIENT_ID,
+                            code_verifier: codeVerifier, // inline — never stored to disk
+                            redirect_uri:  dynamicRedirectUri,
+                            grant_type:    'authorization_code',
+                        }).toString(),
+                    });
 
+                    // Zero the verifier immediately after use
+                    codeVerifier = null;
+
+                    if (!tokenRes.ok) {
+                        const errText = await tokenRes.text();
+                        res.writeHead(500, { 'Content-Type': 'text/html' });
+                        res.end(getGenericErrorHtml());
+                        if (server) { server.close(); server = null; }
+                        currentRejectDialog = null;
+                        reject(new Error(`[GoogleAuth] Token exchange failed: ${errText}`));
+                        return;
+                    }
+
+                    const tokens = await tokenRes.json();
                     const scopes = tokens.scope || '';
+
                     if (!scopes.includes('https://www.googleapis.com/auth/drive.file')) {
                         res.writeHead(403, { 'Content-Type': 'text/html' });
                         res.end(getErrorHtml());
-
                         if (server) { server.close(); server = null; }
                         currentRejectDialog = null;
-                        reject(new Error(`Google OAuth Error: Drive scope not granted`));
+                        reject(new Error('Google OAuth Error: Drive scope not granted'));
                         return;
                     }
 
@@ -428,26 +459,23 @@ function authenticateUser() {
                     if (server) { server.close(); server = null; }
                     currentRejectDialog = null;
                     resolve(tokens);
+
                 } else if (error) {
+                    codeVerifier = null; // zero on error too
                     res.writeHead(400, { 'Content-Type': 'text/html' });
                     res.end(getGenericErrorHtml());
-
                     if (server) { server.close(); server = null; }
                     currentRejectDialog = null;
                     reject(new Error(`Google OAuth Error: ${error}`));
                 } else {
-                    // Ignore other requests (like /favicon.ico) without closing server
-                    res.writeHead(404);
-                    res.end();
+                    res.writeHead(404); res.end();
                 }
             } catch (e) {
+                codeVerifier = null; // zero on exception
                 try {
                     res.writeHead(500, { 'Content-Type': 'text/html' });
                     res.end(getGenericErrorHtml());
-                } catch (resErr) {
-                    // Ignore if headers already sent
-                }
-
+                } catch (_) {}
                 if (server) { server.close(); server = null; }
                 currentRejectDialog = null;
                 reject(e);
@@ -455,8 +483,8 @@ function authenticateUser() {
         });
 
         server = localServer;
-
         localServer.on('error', (e) => {
+            codeVerifier = null;
             currentRejectDialog = null;
             reject(e);
         });
@@ -465,32 +493,37 @@ function authenticateUser() {
             const port = localServer.address().port;
             const dynamicRedirectUri = `http://127.0.0.1:${port}`;
 
-            const authUrl = client.generateAuthUrl({
-                access_type: 'offline',
-                prompt: 'consent', // Force consent screen to fix permission loops
-                scope: [
+            // ── Build auth URL with PKCE challenge ────────────────────────────
+            const authParams = new URLSearchParams({
+                client_id:             CLIENT_ID,
+                redirect_uri:          dynamicRedirectUri,
+                response_type:         'code',
+                access_type:           'offline',
+                prompt:                'consent',
+                scope:                 [
                     'https://www.googleapis.com/auth/drive.file',
                     'https://www.googleapis.com/auth/drive.appdata',
                     'https://www.googleapis.com/auth/userinfo.email',
-                ],
-                redirect_uri: dynamicRedirectUri
+                ].join(' '),
+                code_challenge:        codeChallenge,
+                code_challenge_method: 'S256',
             });
-            shell.openExternal(authUrl);
+            shell.openExternal(`https://accounts.google.com/o/oauth2/v2/auth?${authParams.toString()}`);
         });
 
-        // Timeout backup (2 minutes) — scoped to THIS attempt only via myAttemptId
+        // 2-minute timeout — scoped to this attempt only
         setTimeout(() => {
-            // Only act if no new attempt has started since this one
             if (_authAttemptId !== myAttemptId) return;
             if (server) {
+                codeVerifier = null;
                 server.close();
                 server = null;
                 if (currentRejectDialog) {
-                    currentRejectDialog(new Error("Timeout waiting for Google Auth"));
+                    currentRejectDialog(new Error('Timeout waiting for Google Auth'));
                     currentRejectDialog = null;
                 }
             }
-        }, 120000);
+        }, 120_000);
     });
 }
 
