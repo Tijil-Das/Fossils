@@ -37,9 +37,14 @@ const fs   = require('fs');
 const path = require('path');
 const { createClient: createTursoClient } = require('@libsql/client');
 const sharp = require('sharp');
+const {
+    OWN_DP_MAX_SIZE,
+    OWN_DP_WEBP_QUALITY,
+    OWN_DP_MAX_BYTES,
+} = require('./values.cjs');
 
-const MAX_SIZE    = 150;
-const MAX_QUALITY = 85;
+const MAX_SIZE    = OWN_DP_MAX_SIZE;
+const MAX_QUALITY = OWN_DP_WEBP_QUALITY;
 
 // ── Path helpers ──────────────────────────────────────────────────────────────
 
@@ -275,8 +280,8 @@ async function processAndUploadDp({ userId, imageBase64, accountName }) {
         .webp({ quality, effort: 6 })
         .toBuffer();
 
-    // Reduce quality until under 100 KB (rarely triggers at 150 px)
-    while (webpBuf.length > 100_000 && quality > 30) {
+    // Reduce quality until under OWN_DP_MAX_BYTES (rarely triggers at 150 px)
+    while (webpBuf.length > OWN_DP_MAX_BYTES && quality > 30) {
         quality -= 10;
         webpBuf = await sharp(inputBuf)
             .resize(MAX_SIZE, MAX_SIZE, { fit: 'cover', position: 'centre' })

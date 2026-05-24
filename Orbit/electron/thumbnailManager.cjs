@@ -1,11 +1,14 @@
 'use strict';
 const vaultManager = require('./vaultManager.cjs');
 const tokenManager = require('./tokenManager.cjs');
+const {
+    THUMBNAIL_MAX_WIDTH,
+    THUMBNAIL_MAX_HEIGHT,
+    THUMBNAIL_MAX_BYTES,
+    THUMBNAIL_INITIAL_QUALITY,
+} = require('./values.cjs');
 
 const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
-const MAX_WIDTH  = 267;
-const MAX_HEIGHT = 160;
-const MAX_BYTES  = 35_840; // 35 KB
 
 const { createClient: createTursoClient } = require('@libsql/client');
 
@@ -58,22 +61,22 @@ async function uploadThumbnail(filePath, thumbnailIndex) {
     // 2. Validate / resize dimensions
     let image = sharp(filePath);
     const meta = await image.metadata();
-    if (meta.width > MAX_WIDTH || meta.height > MAX_HEIGHT) {
-        image = image.resize({ width: MAX_WIDTH, height: MAX_HEIGHT, fit: 'inside' });
+    if (meta.width > THUMBNAIL_MAX_WIDTH || meta.height > THUMBNAIL_MAX_HEIGHT) {
+        image = image.resize({ width: THUMBNAIL_MAX_WIDTH, height: THUMBNAIL_MAX_HEIGHT, fit: 'inside' });
     }
 
-    // 3. Compress to WebP under 35 KB
-    let quality = 85;
+    // 3. Compress to WebP under THUMBNAIL_MAX_BYTES
+    let quality = THUMBNAIL_INITIAL_QUALITY;
     let webpBuffer;
     while (quality >= 10) {
         webpBuffer = await image.clone().webp({ quality }).toBuffer();
-        if (webpBuffer.length < MAX_BYTES) break;
+        if (webpBuffer.length < THUMBNAIL_MAX_BYTES) break;
         quality -= 10;
     }
 
-    if (!webpBuffer || webpBuffer.length >= MAX_BYTES) {
+    if (!webpBuffer || webpBuffer.length >= THUMBNAIL_MAX_BYTES) {
         throw new Error(
-            `Failed to compress image below 35 KB (final: ${webpBuffer?.length ?? 'unknown'} bytes). Try a simpler image.`
+            `Failed to compress image below ${Math.round(THUMBNAIL_MAX_BYTES / 1024)} KB (final: ${webpBuffer?.length ?? 'unknown'} bytes). Try a simpler image.`
         );
     }
 

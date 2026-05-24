@@ -7,6 +7,7 @@ const { app } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { TRANSFER_MAX_RETRIES } = require('./values.cjs');
 
 // Base temp directory for all backup operations
 const BACKUP_TEMP_DIR = path.join(app.getPath('userData'), 'Backup Temp');
@@ -202,7 +203,7 @@ async function cleanupSession(sessionId) {
     const sleep = (ms) => new Promise(res => setTimeout(res, ms));
 
     // Retry logic with increasing async delays (no busy-wait!)
-    const maxRetries = 5;
+    const maxRetries = TRANSFER_MAX_RETRIES;
     const retryDelays = [100, 500, 1000, 2000, 5000];
 
     for (let i = 0; i < maxRetries; i++) {

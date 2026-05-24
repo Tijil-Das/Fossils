@@ -5,6 +5,12 @@ const Database = require('better-sqlite3');
 const { createClient } = require('@libsql/client');
 const vaultManager = require('./vaultManager.cjs');
 const tokenManager = require('./tokenManager.cjs');
+const {
+    SESSION_FEED_MAX_ROWS,
+    USER_INTERESTS_MAX_TAGS,
+    FEED_INTEREST_SNAPSHOT_TAGS,
+    FEED_FRESHNESS_DAYS,
+} = require('./values.cjs');
 
 // ============================================
 // STATE: Main Process Memory Store
@@ -45,7 +51,11 @@ function initLocalSessionDb() {
                 views INTEGER,
                 created_at DATETIME,
                 final_score REAL
-            )
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_sf_final_score  ON session_feed(final_score ASC);
+            CREATE INDEX IF NOT EXISTS idx_sf_created_at   ON session_feed(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_sf_publisher_id ON session_feed(publisher_id);
         `);
 
         console.log('[FeedEngine] Local SQLite session_feed.db initialized.');
@@ -143,8 +153,8 @@ function initFeedEngine() {
                     }
                 }
                 
-                // Keep top 20 tags to drive the pre-filter in the next query
-                currentSessionProfile.topTags = currentSessionProfile.topTags.slice(0, 20);
+                // Keep top FEED_INTEREST_SNAPSHOT_TAGS tags to drive the pre-filter in the next query
+                currentSessionProfile.topTags = currentSessionProfile.topTags.slice(0, FEED_INTEREST_SNAPSHOT_TAGS);
             }
 
             // 2. Format Keyset Cursor
@@ -242,7 +252,7 @@ function initFeedEngine() {
                         LEFT JOIN mem_categories cat_prefs ON r.category = cat_prefs.cat
                         LEFT JOIN mem_follows f ON r.publisher_id = f.pub_id
                         LEFT JOIN trending_cache tc ON r.id = tc.resource_id
-                        WHERE r.created_at >= date('now', '-90 days')
+                        WHERE r.created_at >= date('now', '-' || ? || ' days')
                     ) scored_results
                     WHERE (
                         ? IS NULL 
@@ -257,7 +267,8 @@ function initFeedEngine() {
                     ...tagArgs,
                     ...pubArgs,
                     ...catArgs,
-                    lastScore, lastScore, lastScore, lastTimestamp
+                    lastScore, lastScore, lastScore, lastTimestamp,
+                    FEED_FRESHNESS_DAYS
                 ];
             }
 
@@ -288,7 +299,7 @@ function initFeedEngine() {
                         WHERE r.id NOT IN (
                             SELECT resource_id FROM resource_tags WHERE tag IN (${tagPlaceholders})
                         )
-                        AND r.created_at >= date('now', '-90 days')
+                        AND r.created_at >= date('now', '-' || ? || ' days')
                     ) scored_results
                     WHERE (
                         ? IS NULL 
@@ -301,6 +312,7 @@ function initFeedEngine() {
                 
                 const fillArgs = [
                     ...topTags,
+                    FEED_FRESHNESS_DAYS,
                     lastScore, lastScore, lastScore, lastTimestamp,
                     fillLimit
                 ];
@@ -343,8 +355,8 @@ function initFeedEngine() {
                 
                 // Smart Local Janitor
                 const countRow = sessionDb.prepare(`SELECT COUNT(*) as count FROM session_feed`).get();
-                if (countRow.count > 500) {
-                    const excess = countRow.count - 500;
+                if (countRow.count > SESSION_FEED_MAX_ROWS) {
+                    const excess = countRow.count - SESSION_FEED_MAX_ROWS;
                     sessionDb.prepare(`
                         DELETE FROM session_feed 
                         WHERE id IN (
@@ -353,7 +365,7 @@ function initFeedEngine() {
                             LIMIT ?
                         )
                     `).run(excess);
-                    console.log(`[FeedEngine] Smart Local Janitor: Evicted ${excess} low-score items to cap at 500.`);
+                    console.log(`[FeedEngine] Smart Local Janitor: Evicted ${excess} low-score items to cap at ${SESSION_FEED_MAX_ROWS}.`);
                 }
             }
 
@@ -465,7 +477,7 @@ function initFeedEngine() {
                 await turso.batch(queries);
             }
 
-            // 5. Cleanup: Enforce 50-tag limit per user
+            // 5. Cleanup: Enforce USER_INTERESTS_MAX_TAGS-tag limit per user
             await turso.execute({
                 sql: `DELETE FROM user_interests 
                       WHERE user_id = ? 
@@ -473,7 +485,7 @@ function initFeedEngine() {
                           SELECT tag FROM user_interests 
                           WHERE user_id = ? 
                           ORDER BY weight DESC 
-                          LIMIT 50
+                          LIMIT ${USER_INTERESTS_MAX_TAGS}
                       )`,
                 args: [userId, userId]
             });

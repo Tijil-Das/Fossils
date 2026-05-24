@@ -1,0 +1,214 @@
+/**
+ * values.js — Frontend constants mirror for the Orbit renderer process.
+ *
+ * Contains the subset of constants from electron/values.cjs that are
+ * needed by React components, hooks, and utility functions.
+ * Keep in sync with electron/values.cjs for any shared constant.
+ */
+
+// ── Profile Sync (syncService.js) ───────────────────────────────────────────
+
+/**
+ * Maximum retries for sending a profile update broadcast to the middleman server.
+ */
+export const SYNC_MAX_RETRIES = 3;
+
+/**
+ * Delay (ms) to wait before retrying a failed sync broadcast request (30 seconds).
+ */
+export const SYNC_RETRY_DELAY_MS = 30000;
+
+// ── Undo/Redo (useUndoRedo.js) ────────────────────────────────────────────────
+
+/**
+ * Operation-based undo stack limit for standard note editing operations.
+ */
+export const UNDO_STACK_LIMIT = 50;
+
+/**
+ * Threshold delay (ms) inside typing merge logic where subsequent characters are grouped.
+ */
+export const TYPING_MERGE_THRESHOLD = 800;
+
+// ── Basic Undo/Redo (useBasicUndoRedo_V2.js & useBasicUndoRedo.js) ───────────
+
+/**
+ * Maximum state snapshots retained by the basic undo/redo V2 hook history stack.
+ */
+export const BASIC_UNDO_LIMIT = 70;
+
+/**
+ * Delay threshold (ms) for batching inputs in the basic undo/redo V2 hook.
+ */
+export const BASIC_UNDO_BATCH_THRESHOLD_MS = 800;
+
+// ── Memory Manager (MemoryManager.js) ────────────────────────────────────────
+
+/**
+ * Maximum memory snapshots history items kept for leak detection growth rate analysis.
+ */
+export const MEMORY_HISTORY_LIMIT = 100;
+
+/**
+ * Delay interval (ms) between successive cache health audits (10 minutes).
+ */
+export const MEMORY_HEALTH_CHECK_INTERVAL_MS = 600000;
+
+/**
+ * Percentage threshold of jsHeapSizeLimit that flags a memory 'warning' state.
+ */
+export const MEMORY_THRESHOLD_WARNING = 0.60;
+
+/**
+ * Percentage threshold of jsHeapSizeLimit that flags a memory 'critical' state.
+ */
+export const MEMORY_THRESHOLD_CRITICAL = 0.75;
+
+/**
+ * Percentage threshold of jsHeapSizeLimit that flags a memory 'emergency' state.
+ */
+export const MEMORY_THRESHOLD_EMERGENCY = 0.85;
+
+/**
+ * Session duration threshold (hours) that triggers emergency mode if heap is unmeasurable.
+ */
+export const MEMORY_HOURS_EMERGENCY = 40;
+
+/**
+ * Session duration threshold (hours) that triggers critical mode if heap is unmeasurable.
+ */
+export const MEMORY_HOURS_CRITICAL = 24;
+
+/**
+ * Session duration threshold (hours) that triggers warning mode if heap is unmeasurable.
+ */
+export const MEMORY_HOURS_WARNING = 8;
+
+/**
+ * Target cache fill ratio (0-1) to evict down to during warning pressure (70%).
+ */
+export const MEMORY_RELIEF_WARNING_FILL = 0.7;
+
+/**
+ * Target cache fill ratio (0-1) to evict down to during critical pressure (50%).
+ */
+export const MEMORY_RELIEF_CRITICAL_FILL = 0.5;
+
+/**
+ * Target cache fill ratio (0-1) to evict down to during emergency pressure (10%).
+ */
+export const MEMORY_RELIEF_EMERGENCY_FILL = 0.1;
+
+/**
+ * Periodic interval (ms) for triggering standard cache memory checks (5 minutes).
+ */
+export const MEMORY_CLEANUP_INTERVAL_MS = 300000;
+
+/**
+ * Periodic interval (ms) for generational cleanup checks (30 minutes).
+ */
+export const MEMORY_GENERATIONAL_INTERVAL_MS = 1800000;
+
+/**
+ * Session age threshold (hours) for stage 1 generational cache pruning.
+ */
+export const MEMORY_GEN_LIMIT_1_HOURS = 2;
+
+/**
+ * Session age threshold (hours) for stage 2 generational cache pruning.
+ */
+export const MEMORY_GEN_LIMIT_2_HOURS = 8;
+
+/**
+ * Session age threshold (hours) for stage 3 generational cache pruning.
+ */
+export const MEMORY_GEN_LIMIT_3_HOURS = 24;
+
+/**
+ * Session age threshold (hours) for stage 4 generational cache pruning.
+ */
+export const MEMORY_GEN_LIMIT_4_HOURS = 40;
+
+/**
+ * Cache fill ratio target for stage 1 generational cleanup (80%).
+ */
+export const MEMORY_GEN_RATIO_1 = 0.8;
+
+/**
+ * Cache fill ratio target for stage 2 generational cleanup (70%).
+ */
+export const MEMORY_GEN_RATIO_2 = 0.7;
+
+/**
+ * Cache fill ratio target for stage 3 generational cleanup (60%).
+ */
+export const MEMORY_GEN_RATIO_3 = 0.6;
+
+/**
+ * Cache fill ratio target for stage 4 generational cleanup (50%).
+ */
+export const MEMORY_GEN_RATIO_4 = 0.5;
+
+/**
+ * Consistent heap growth rate threshold (bytes/minute) indicating a memory leak (5MB/min).
+ */
+export const MEMORY_LEAK_GROWTH_THRESHOLD = 5 * 1024 * 1024;
+
+/**
+ * Force cleanup target fill ratio triggered during leak detection warning relief (25%).
+ */
+export const MEMORY_FORCE_CLEANUP_FILL = 0.25;
+
+// ── Resource Library (ResourceLibrary.jsx) ───────────────────────────────────
+
+/**
+ * Number of resources loaded per page in home feed queries.
+ */
+export const RESOURCE_LIBRARY_PAGE_SIZE = 50;
+
+/**
+ * Max width boundary (px) of a resource card in the library feed grid.
+ */
+export const RESOURCE_CARD_MAX_WIDTH = 285;
+
+/**
+ * Min width boundary (px) of a resource card in the library feed grid.
+ */
+export const RESOURCE_CARD_MIN_WIDTH = 220;
+
+/**
+ * Minimum margin gap spacing (px) in the library card grid.
+ */
+export const RESOURCE_GRID_MIN_GAP = 16;
+
+/**
+ * Maximum margin gap spacing (px) in the library card grid.
+ */
+export const RESOURCE_GRID_MAX_GAP = 48;
+
+// ── Shared Dimensions (Mirrored from values.cjs) ────────────────────────────
+
+/**
+ * Maximum width (px) for resource thumbnail images uploaded to Turso.
+ */
+export const THUMBNAIL_MAX_WIDTH = 267;
+
+/**
+ * Maximum height (px) for resource thumbnail images uploaded to Turso.
+ */
+export const THUMBNAIL_MAX_HEIGHT = 160;
+
+/**
+ * Font size ratio for avatar initials: fontSize = size × AVATAR_FONT_RATIO.
+ */
+export const AVATAR_FONT_RATIO = 0.35;
+
+/**
+ * Maximum size (px) for a circular user DP image.
+ */
+export const USER_DP_MAX_SIZE = 150;
+
+/**
+ * Size (px) of the circular WebP used for publisher account photos in resource cards.
+ */
+export const PUBLISHER_PHOTO_SIZE = 32;

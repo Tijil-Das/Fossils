@@ -1,3 +1,5 @@
+import { AVATAR_FONT_RATIO } from './values.js';
+
 export function generateAvatarSVG(name, size = 40) {
     if (typeof name !== 'string' || !name.trim()) {
         name = '';
@@ -20,8 +22,8 @@ export function generateAvatarSVG(name, size = 40) {
         }
     }
 
-    // Scale font size proportionally. 14px font for 40px size -> 35% of size
-    const fontSize = Math.floor(size * 0.35);
+    // Scale font size proportionally using AVATAR_FONT_RATIO from values.js
+    const fontSize = Math.floor(size * AVATAR_FONT_RATIO);
     const center = size / 2;
 
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">

@@ -29,6 +29,9 @@ function _initSchema() {
             last_known_hash TEXT,
             last_updated    TEXT NOT NULL
         );
+
+        CREATE INDEX IF NOT EXISTS idx_aa_email        ON associated_accounts(email);
+        CREATE INDEX IF NOT EXISTS idx_aa_last_updated ON associated_accounts(last_updated DESC);
     `);
     try {
         _db.exec(`ALTER TABLE associated_accounts ADD COLUMN last_transmitted TEXT;`);

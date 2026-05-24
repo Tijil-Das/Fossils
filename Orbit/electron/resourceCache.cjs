@@ -10,14 +10,25 @@
  *     thumbnails table: id INTEGER (thumbnail_index), data BLOB
  *
  *   Local SQLite (this file):
- *     resources      table: UUID id, metadata, thumbnail_index  (NO blob here)
- *     local_thumbnails table: id TEXT (UUID), blob BLOB, u INTEGER (usage score)
- *       — Hard-capped at 14,000 rows via LRU/LFU Silent Reaper
- *     publisher_account_photo table: publisher photos
- *     downloads table: download records
+ *     resources         table: UUID id, metadata, thumbnail_index  (NO blob here)
+ *     local_thumbnails  table: id TEXT (UUID), blob BLOB, u INTEGER (usage score)
+ *                         — Hard-capped at THUMB_VAULT_CAP rows via LFU Silent Reaper
+ *     user_dp_cache     table: user_id TEXT PK, blob BLOB, fetched_at INTEGER, is_null INTEGER
+ *                         — Hard-capped at USER_DP_VAULT_CAP rows via LRU eviction
+ *     user_name_cache   table: user_id TEXT PK, name TEXT, source TEXT, fetched_at INTEGER
+ *                         — Hard-capped at USER_NAME_CACHE_MAX rows via LRU eviction
+ *     downloads         table: download records
+ *
+ * NOTE: publisher_account_photo table has been removed. Publisher DPs are now
+ * served by userDpFetcher.cjs using the user_dp_cache table above.
  */
 
 const path = require('path');
+const {
+    THUMB_VAULT_CAP,
+    USER_DP_VAULT_CAP,
+    USER_NAME_CACHE_MAX,
+} = require('./values.cjs');
 
 let _db  = null;
 let _app = null;
@@ -38,16 +49,13 @@ function initResourceCache(appInstance) {
     ).run();
     if (thumbChanges) console.log(`[ResourceCache] Evicted ${thumbChanges} stale row(s) with null thumbnail_index.`);
 
-    // Evict publisher rows where photo_blob is NULL — these are from failed fetches
-    // and should be retried on next app start rather than permanently skipped.
-    const { changes: photoChanges } = getDb().prepare(
-        `DELETE FROM publisher_account_photo WHERE photo_blob IS NULL`
-    ).run();
-    if (photoChanges) console.log(`[ResourceCache] Cleared ${photoChanges} pending publisher photo row(s) for retry.`);
-
     // Log current local thumbnail vault size.
-    const { count } = getDb().prepare(`SELECT COUNT(*) as count FROM local_thumbnails`).get();
-    console.log(`[ResourceCache] Local thumbnail vault: ${count} / 14000 entries.`);
+    const { count: thumbCount } = getDb().prepare(`SELECT COUNT(*) as count FROM local_thumbnails`).get();
+    console.log(`[ResourceCache] Local thumbnail vault: ${thumbCount} / ${THUMB_VAULT_CAP} entries.`);
+
+    // Log DP cache size.
+    const { count: dpCount } = getDb().prepare(`SELECT COUNT(*) as count FROM user_dp_cache`).get();
+    console.log(`[ResourceCache] User DP cache: ${dpCount} / ${USER_DP_VAULT_CAP} entries.`);
 }
 
 
@@ -83,7 +91,7 @@ function getDb() {
         );
         CREATE INDEX IF NOT EXISTS idx_rc_cached_at ON resources(cached_at);
 
-        -- Dedicated LRU thumbnail vault (max 14,000 rows)
+        -- Dedicated LFU thumbnail vault (max THUMB_VAULT_CAP rows)
         -- id  = resource UUID (TEXT)
         -- blob = raw WebP bytes
         -- u   = usage score (incremented on every serve; lowest evicted first)
@@ -95,12 +103,26 @@ function getDb() {
         -- idx_lt_u lets ORDER BY u ASC for eviction scan run on the B-tree directly
         CREATE INDEX IF NOT EXISTS idx_lt_u ON local_thumbnails(u);
 
-        CREATE TABLE IF NOT EXISTS publisher_account_photo (
-            publisher_id    TEXT    PRIMARY KEY,
-            publisher_name  TEXT,                 -- display name from Supabase profiles
-            photo_blob      BLOB,                 -- 32×32 WebP; NULL=pending
-            fetched_at      INTEGER
+        -- User DP cache: one row per user, 150px circular WebP
+        -- LRU-pruned to USER_DP_VAULT_CAP rows.
+        -- is_null = 1 means Turso confirmed no image for this user (still tracked with TTL).
+        CREATE TABLE IF NOT EXISTS user_dp_cache (
+            user_id      TEXT    PRIMARY KEY,
+            blob         BLOB,                       -- 150x150 WebP; NULL when is_null=1
+            fetched_at   INTEGER NOT NULL,            -- unix epoch of last cloud fetch
+            is_null      INTEGER NOT NULL DEFAULT 0  -- 1 = Turso has no image for this user
         );
+        CREATE INDEX IF NOT EXISTS idx_udc_fetched_at ON user_dp_cache(fetched_at);
+
+        -- User name cache: display names resolved from turso/supabase
+        -- LRU-pruned to USER_NAME_CACHE_MAX rows.
+        CREATE TABLE IF NOT EXISTS user_name_cache (
+            user_id      TEXT    PRIMARY KEY,
+            name         TEXT,                       -- NULL if unresolvable
+            source       TEXT,                       -- 'turso_publishers' | 'turso_profiles' | 'supabase'
+            fetched_at   INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_unc_fetched_at ON user_name_cache(fetched_at ASC);
 
         CREATE TABLE IF NOT EXISTS downloads (
             id              TEXT    PRIMARY KEY,   -- resource UUID
@@ -118,9 +140,10 @@ function getDb() {
     // Migration guards
     try { _db.exec(`ALTER TABLE resources ADD COLUMN thumbnail_index INTEGER`); } catch (_) {}
     try { _db.exec(`ALTER TABLE resources ADD COLUMN created_at TEXT`); } catch (_) {}
-    try { _db.exec(`ALTER TABLE publisher_account_photo ADD COLUMN publisher_name TEXT`); } catch (_) {}
     // Drop old thumbnail_blob column data (column may still exist on old DBs — zero it out to free space)
     try { _db.exec(`UPDATE resources SET thumbnail_blob = NULL WHERE thumbnail_blob IS NOT NULL`); } catch (_) {}
+    // Drop legacy publisher_account_photo table if it exists from an older build
+    try { _db.exec(`DROP TABLE IF EXISTS publisher_account_photo`); } catch (_) {}
 
     console.log('[ResourceCache] Opened:', dbPath);
     return _db;
@@ -203,7 +226,7 @@ function saveResources(resources) {
 // ── Local Thumbnail Vault API ─────────────────────────────────────────────────
 
 /**
- * Saves a thumbnail blob to the local LRU vault.
+ * Saves a thumbnail blob to the local LFU vault.
  * Always inserts with usage score 1 (or resets it on re-insert).
  * @param {string} id - Resource UUID
  * @param {Buffer} blobBuffer - Raw WebP bytes
@@ -288,10 +311,10 @@ function bumpUsageScores(ids) {
  * Prunes the local thumbnail vault to at most `cap` rows.
  * Deletes the rows with the lowest usage scores (LFU eviction).
  * Called by the Silent Reaper in main.cjs.
- * @param {number} [cap=14000]
+ * @param {number} [cap] — defaults to THUMB_VAULT_CAP from values.cjs
  * @returns {number} Number of rows deleted
  */
-function pruneLocalThumbs(cap = 14_000) {
+function pruneLocalThumbs(cap = THUMB_VAULT_CAP) {
     const db = getDb();
     const { count } = db.prepare(`SELECT COUNT(*) as count FROM local_thumbnails`).get();
     if (count <= cap) return 0;
@@ -318,122 +341,185 @@ function evictResources(ids) {
     console.log(`[ResourceCache] Evicted ${changes} stale resource(s).`);
 }
 
-// ── Publisher Account Photo ───────────────────────────────────────────────────
+// ── User DP Cache API ─────────────────────────────────────────────────────────
 
 /**
- * Returns the subset of publisher_ids not yet present in publisher_account_photo.
- * Call this after saveResources() to learn which publishers need a photo fetch.
- * @param {string[]} publisherIds
- * @returns {string[]}
+ * Returns the cached DP row for a user, or null if not in cache.
+ * @param {string} userId
+ * @returns {{ blob: Buffer|null, fetched_at: number, is_null: number }|null}
  */
-function getNewPublisherIds(publisherIds) {
-    if (!publisherIds || publisherIds.length === 0) return [];
+function getUserDpRow(userId) {
+    if (!userId) return null;
+    return getDb().prepare(
+        `SELECT blob, fetched_at, is_null FROM user_dp_cache WHERE user_id = ?`
+    ).get(userId);
+}
+
+/**
+ * Batch version of getUserDpRow. Returns a Map<userId, row>.
+ * @param {string[]} userIds
+ * @returns {Map<string, object>}
+ */
+function getUserDpRows(userIds) {
+    if (!userIds || userIds.length === 0) return new Map();
     const db = getDb();
-    const ph = publisherIds.map(() => '?').join(',');
-    const known = new Set(
-        db.prepare(`SELECT publisher_id FROM publisher_account_photo WHERE publisher_id IN (${ph})`)
-          .all(...publisherIds)
-          .map(r => r.publisher_id)
-    );
-    return publisherIds.filter(id => !known.has(id));
+    const ph = userIds.map(() => '?').join(',');
+    const rows = db.prepare(
+        `SELECT user_id, blob, fetched_at, is_null FROM user_dp_cache WHERE user_id IN (${ph})`
+    ).all(...userIds);
+    const map = new Map();
+    for (const r of rows) map.set(r.user_id, r);
+    return map;
 }
 
 /**
- * Fetches a Google profile photo from `photoUrl`, resizes it to 32×32 WebP,
- * and stores it in publisher_account_photo for the given publisherId.
- *
- * @param {string} publisherId
- * @param {string|null} photoUrl   - Direct URL to the Google profile photo (null = no photo)
- * @param {string|null} name       - Publisher display name
- * @returns {Promise<boolean>}
+ * Upserts a real DP blob for a user. Triggers LRU pruning if over cap.
+ * @param {string} userId
+ * @param {Buffer} blob - 150x150 WebP
  */
-async function savePublisherPhoto(publisherId, photoUrl, name) {
-    if (!publisherId) return false;
-
-    // No photo URL — record the publisher with null blob so we don't retry
-    if (!photoUrl) {
-        getDb().prepare(`
-            INSERT OR REPLACE INTO publisher_account_photo (publisher_id, publisher_name, photo_blob, fetched_at)
-            VALUES (?, ?, NULL, unixepoch())
-        `).run(publisherId, name || null);
-        return false;
-    }
-
-    try {
-        const sharp = require('sharp');
-        const response = await fetch(photoUrl, { signal: AbortSignal.timeout(10000) });
-        if (!response.ok) throw new Error(`HTTP ${response.status} fetching ${photoUrl}`);
-        const arrayBuffer = await response.arrayBuffer();
-        const inputBuffer = Buffer.from(arrayBuffer);
-
-        const webpBuffer = await sharp(inputBuffer)
-            .resize(32, 32, { fit: 'cover', position: 'centre' })
-            .webp({ quality: 90 })
-            .toBuffer();
-
-        getDb().prepare(`
-            INSERT INTO publisher_account_photo (publisher_id, publisher_name, photo_blob, fetched_at)
-            VALUES (?, ?, ?, unixepoch())
-            ON CONFLICT(publisher_id) DO UPDATE SET
-                publisher_name = excluded.publisher_name,
-                photo_blob     = excluded.photo_blob,
-                fetched_at     = unixepoch()
-        `).run(publisherId, name || null, webpBuffer);
-
-        console.log(`[PublisherPhoto] Saved ${name || publisherId} (${webpBuffer.length}B).`);
-        return true;
-    } catch (err) {
-        console.warn(`[PublisherPhoto] Failed for ${publisherId}: ${err.message}`);
-        getDb().prepare(`
-            INSERT OR IGNORE INTO publisher_account_photo (publisher_id, publisher_name, photo_blob, fetched_at)
-            VALUES (?, ?, NULL, unixepoch())
-        `).run(publisherId, name || null);
-        return false;
-    }
+function saveUserDp(userId, blob) {
+    if (!userId || !blob) return;
+    const now = Math.floor(Date.now() / 1000);
+    getDb().prepare(`
+        INSERT INTO user_dp_cache (user_id, blob, fetched_at, is_null)
+        VALUES (?, ?, ?, 0)
+        ON CONFLICT(user_id) DO UPDATE SET
+            blob       = excluded.blob,
+            fetched_at = excluded.fetched_at,
+            is_null    = 0
+    `).run(userId, blob, now);
+    _pruneUserDpCache();
 }
 
 /**
- * Returns the raw 32x32 WebP blob for a publisher, or null if not yet fetched.
- * @param {string} publisherId
- * @returns {Buffer|null}
+ * Marks a user's DP as null (Turso has no image for this user).
+ * Still tracks fetched_at so the TTL applies and retries happen after 5 days.
+ * @param {string} userId
  */
-function getPublisherPhoto(publisherId) {
-    if (!publisherId) return null;
-    const row = getDb().prepare(
-        `SELECT photo_blob FROM publisher_account_photo WHERE publisher_id = ?`
-    ).get(publisherId);
-    return row?.photo_blob ?? null;
+function saveUserDpNull(userId) {
+    if (!userId) return;
+    const now = Math.floor(Date.now() / 1000);
+    getDb().prepare(`
+        INSERT INTO user_dp_cache (user_id, blob, fetched_at, is_null)
+        VALUES (?, NULL, ?, 1)
+        ON CONFLICT(user_id) DO UPDATE SET
+            blob       = NULL,
+            fetched_at = excluded.fetched_at,
+            is_null    = 1
+    `).run(userId, now);
+    _pruneUserDpCache();
 }
 
 /**
- * Returns { name, dataUrl } for a publisher from local cache, or null if unknown.
- * @param {string} publisherId
- * @returns {{ name: string|null, dataUrl: string|null }|null}
+ * LRU eviction for user_dp_cache: delete oldest fetched_at rows when over cap.
+ * @private
  */
-function getPublisherInfo(publisherId) {
-    if (!publisherId) return null;
-    const row = getDb().prepare(
-        `SELECT publisher_name, photo_blob FROM publisher_account_photo WHERE publisher_id = ?`
-    ).get(publisherId);
-    if (!row) return null;
-    return {
-        name:    row.publisher_name ?? null,
-        dataUrl: row.photo_blob
-            ? `data:image/webp;base64,${row.photo_blob.toString('base64')}`
-            : null,
-    };
+function _pruneUserDpCache() {
+    const db = getDb();
+    const { count } = db.prepare(`SELECT COUNT(*) as count FROM user_dp_cache`).get();
+    if (count <= USER_DP_VAULT_CAP) return;
+    const toDelete = count - USER_DP_VAULT_CAP;
+    const { changes } = db.prepare(
+        `DELETE FROM user_dp_cache
+         WHERE user_id IN (SELECT user_id FROM user_dp_cache ORDER BY fetched_at ASC LIMIT ?)`
+    ).run(toDelete);
+    if (changes) console.log(`[UserDpCache] LRU pruned ${changes} row(s). Cap: ${USER_DP_VAULT_CAP}.`);
+}
+
+// ── User Name Cache API ───────────────────────────────────────────────────────
+
+/**
+ * Returns the cached name for a user, or null if not in cache.
+ * @param {string} userId
+ * @returns {{ name: string|null, source: string }|null}
+ */
+function getUserNameRow(userId) {
+    if (!userId) return null;
+    return getDb().prepare(
+        `SELECT name, source FROM user_name_cache WHERE user_id = ?`
+    ).get(userId);
 }
 
 /**
- * Returns the publisher photo as a data URL suitable for IPC transfer, or null.
- * @param {string} publisherId
- * @returns {string|null}
+ * Batch version of getUserNameRow. Returns a Map<userId, { name, source }>.
+ * @param {string[]} userIds
+ * @returns {Map<string, object>}
  */
-function getPublisherPhotoAsDataUrl(publisherId) {
-    const blob = getPublisherPhoto(publisherId);
-    if (!blob) return null;
-    return `data:image/webp;base64,${blob.toString('base64')}`;
+function getUserNameRows(userIds) {
+    if (!userIds || userIds.length === 0) return new Map();
+    const db = getDb();
+    const ph = userIds.map(() => '?').join(',');
+    const rows = db.prepare(
+        `SELECT user_id, name, source FROM user_name_cache WHERE user_id IN (${ph})`
+    ).all(...userIds);
+    const map = new Map();
+    for (const r of rows) map.set(r.user_id, r);
+    return map;
 }
+
+/**
+ * Upserts a resolved name for a user into the name cache.
+ * @param {string} userId
+ * @param {string|null} name
+ * @param {string} source - 'turso_publishers' | 'turso_profiles' | 'supabase'
+ */
+function saveUserName(userId, name, source) {
+    if (!userId) return;
+    const now = Math.floor(Date.now() / 1000);
+    getDb().prepare(`
+        INSERT INTO user_name_cache (user_id, name, source, fetched_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            name       = excluded.name,
+            source     = excluded.source,
+            fetched_at = excluded.fetched_at
+    `).run(userId, name || null, source || null, now);
+    _pruneUserNameCache();
+}
+
+/**
+ * Batch upsert for user names.
+ * @param {Array<{ userId: string, name: string|null, source: string }>} entries
+ */
+function saveUserNames(entries) {
+    if (!entries || entries.length === 0) return;
+    const now = Math.floor(Date.now() / 1000);
+    const db = getDb();
+    const stmt = db.prepare(`
+        INSERT INTO user_name_cache (user_id, name, source, fetched_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            name       = excluded.name,
+            source     = excluded.source,
+            fetched_at = excluded.fetched_at
+    `);
+    const insertMany = db.transaction(list => {
+        for (const { userId, name, source } of list) {
+            if (!userId) continue;
+            stmt.run(userId, name || null, source || null, now);
+        }
+    });
+    insertMany(entries);
+    _pruneUserNameCache();
+}
+
+/**
+ * LRU eviction for user_name_cache: delete oldest fetched_at rows when over cap.
+ * @private
+ */
+function _pruneUserNameCache() {
+    const db = getDb();
+    const { count } = db.prepare(`SELECT COUNT(*) as count FROM user_name_cache`).get();
+    if (count <= USER_NAME_CACHE_MAX) return;
+    const toDelete = count - USER_NAME_CACHE_MAX;
+    const { changes } = db.prepare(
+        `DELETE FROM user_name_cache
+         WHERE user_id IN (SELECT user_id FROM user_name_cache ORDER BY fetched_at ASC LIMIT ?)`
+    ).run(toDelete);
+    if (changes) console.log(`[UserNameCache] LRU pruned ${changes} row(s). Cap: ${USER_NAME_CACHE_MAX}.`);
+}
+
+// ── Close ─────────────────────────────────────────────────────────────────────
 
 function closeResourceCache() {
     if (_db) {
@@ -513,12 +599,16 @@ module.exports = {
     clearSentinels,    // no-op, kept for compat
     evictResources,
     closeResourceCache,
-    // Publisher account photos
-    getNewPublisherIds,
-    savePublisherPhoto,
-    getPublisherPhoto,
-    getPublisherInfo,
-    getPublisherPhotoAsDataUrl,
+    // User DP cache
+    getUserDpRow,
+    getUserDpRows,
+    saveUserDp,
+    saveUserDpNull,
+    // User name cache
+    getUserNameRow,
+    getUserNameRows,
+    saveUserName,
+    saveUserNames,
     // Downloads
     saveDownload,
     getAllDownloads,

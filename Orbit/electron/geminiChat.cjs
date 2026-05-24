@@ -14,6 +14,12 @@ const {
     buildExponentialBackoff,
 } = require('./universalContext.cjs');
 const { runAgentLoop } = require('./agent/AgentLoop.cjs');
+const {
+    GEMINI_MAX_RETRIES,
+    API_VALIDATION_TIMEOUT_MS,
+    API_VALIDATION_PROBE_TIMEOUT_MS,
+    API_MODEL_FETCH_TIMEOUT_MS
+} = require('./values.cjs');
 const TITLE_INSTRUCTION = '\n\n---\nBased on this conversation, generate a concise 4-5 word title. At the very end of your response append ONLY this JSON on its own line, with no extra text after it: {"chat_title": "..."}';
 // ── Per-account config store (lazy) ──────────────────────────────────────────
 let _getAccount = () => 'Account 1';
@@ -517,7 +523,7 @@ function setupGeminiChat() {
             try {
                 const res = await fetch(`${providerCfg.baseURL}/models`, {
                     headers: { 'Authorization': `Bearer ${apiKey}` },
-                    signal: AbortSignal.timeout(8000),
+                    signal: AbortSignal.timeout(API_MODEL_FETCH_TIMEOUT_MS),
                 });
                 if (!res.ok) {
                     console.error(`[DEBUG] API fetch failed for ${providerCfg.id}: ${res.status} ${res.statusText}`);
@@ -645,7 +651,7 @@ function setupGeminiChat() {
                     try {
                         const r = await fetch(
                             `${GEMINI_API_BASE}/models/${model.id}:generateContent?key=${geminiKey}`,
-                            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: '.' }] }], generationConfig: { maxOutputTokens: 1, temperature: 0 } }), signal: AbortSignal.timeout(12000) }
+                            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: '.' }] }], generationConfig: { maxOutputTokens: 1, temperature: 0 } }), signal: AbortSignal.timeout(API_VALIDATION_PROBE_TIMEOUT_MS) }
                         );
                         if (r.ok) return { ...model, available: true, provider: 'gemini', providerName: 'Gemini' };
                         const raw = await r.text(); let errJson = {};
@@ -697,7 +703,7 @@ function setupGeminiChat() {
                                 'x-api-key': apiKey,
                                 'anthropic-version': '2023-06-01',
                             },
-                            signal: AbortSignal.timeout(8000),
+                            signal: AbortSignal.timeout(API_MODEL_FETCH_TIMEOUT_MS),
                         });
                         if (!res.ok) break;
                         const data = await res.json();
@@ -760,7 +766,7 @@ function setupGeminiChat() {
         try {
             if (provider === 'gemini') {
                 // Cheapest Gemini call: list models
-                const res = await fetch(`${GEMINI_API_BASE}/models?key=${trimmed}&pageSize=1`, { signal: AbortSignal.timeout(10000) });
+                const res = await fetch(`${GEMINI_API_BASE}/models?key=${trimmed}&pageSize=1`, { signal: AbortSignal.timeout(API_VALIDATION_TIMEOUT_MS) });
                 if (res.ok) return { valid: true, status: 'connected', friendly: 'Connected \u2014 key is valid!' };
                 const raw = await res.text(); let errJson = {};
                 try { errJson = JSON.parse(raw); } catch (_) { }
@@ -785,7 +791,7 @@ function setupGeminiChat() {
                         max_tokens: 1,
                         messages: [{ role: 'user', content: 'Hi' }],
                     }),
-                    signal: AbortSignal.timeout(12000),
+                    signal: AbortSignal.timeout(API_VALIDATION_PROBE_TIMEOUT_MS),
                 });
                 if (res.ok || res.status === 400) return { valid: true, status: 'connected', friendly: 'Connected \u2014 key is valid!' };
                 const raw = await res.text(); let errJson = {};
@@ -808,7 +814,7 @@ function setupGeminiChat() {
                         max_tokens: 1,
                         messages: [{ role: 'user', content: 'Hi' }],
                     }),
-                    signal: AbortSignal.timeout(12000),
+                    signal: AbortSignal.timeout(API_VALIDATION_PROBE_TIMEOUT_MS),
                 });
                 
                 // HTTP 400 "Bad Request", HTTP 404 "Not Found", or HTTP 422 "Unprocessable Entity" usually means the payload/model was bad, but the key auth SUCCEEDED
@@ -821,7 +827,7 @@ function setupGeminiChat() {
                 // OpenAI-compatible standard fallback: GET /models is free and returns 401 on bad key
                 const res = await fetch(`${providerCfg.baseURL}/models`, {
                     headers: { 'Authorization': `Bearer ${trimmed}` },
-                    signal: AbortSignal.timeout(10000),
+                    signal: AbortSignal.timeout(API_VALIDATION_TIMEOUT_MS),
                 });
                 if (res.ok) return { valid: true, status: 'connected', friendly: `Connected \u2014 ${providerCfg.name} key is valid!` };
                 const raw = await res.text(); let errJson = {};
@@ -1327,7 +1333,7 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
             let realTokenCount = 0;
 
             // 3) Retry loop: handles 429 rate-limit and context-overflow 400s
-            const MAX_RETRIES = 3;
+            const MAX_RETRIES = GEMINI_MAX_RETRIES;
             let currentHistoryMessages = historyMessages;
             for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
                 activeAbortController = new AbortController();

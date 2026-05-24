@@ -1,12 +1,10 @@
 import { useState, useCallback, useRef } from 'react';
+import { BASIC_UNDO_LIMIT, BASIC_UNDO_BATCH_THRESHOLD_MS } from '../utils/values.js';
 
 /**
- * Enhanced Undo/Redo hook with:
- * 1. 800ms batching for character inputs.
- * 2. 70-track history limit.
- * 3. Duplicate state guard (prevents "empty" steps).
+ * Enhanced Undo/Redo hook with batching and history limit.
  */
-export const useBasicUndoRedo_V2 = (maxHistory = 70, batchThreshold = 800) => {
+export const useBasicUndoRedo_V2 = (maxHistory = BASIC_UNDO_LIMIT, batchThreshold = BASIC_UNDO_BATCH_THRESHOLD_MS) => {
     const [undoStack, setUndoStack] = useState([]);
     const [redoStack, setRedoStack] = useState([]);
     const lastActionTime = useRef(0);

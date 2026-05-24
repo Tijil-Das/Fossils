@@ -2,6 +2,7 @@
 const { getAvailableTools } = require('./AgentRegistry.cjs');
 const { executeAgentAction } = require('./AgentHandlers.cjs');
 const { callLLMProvider } = require('./ProviderIntegrationStubs.cjs');
+const { AGENT_MAX_LOOPS } = require('../values.cjs');
 
 /**
  * The core recursive Agent Loop.
@@ -156,7 +157,7 @@ When the task is done, reply with a one-line confirmation of what happened.`,
   const tools = getAvailableTools();
 
   let loopCount = 0;
-  const MAX_LOOPS = 15;
+  const MAX_LOOPS = AGENT_MAX_LOOPS;
 
   while (!isTaskComplete && loopCount < MAX_LOOPS) {
     loopCount++;
@@ -224,7 +225,7 @@ When the task is done, reply with a one-line confirmation of what happened.`,
   }
 
   if (loopCount >= MAX_LOOPS) {
-    onStreamToken('\n\n[Agent Halted]: Reached maximum allowed autonomous steps (15).');
+    onStreamToken(`\n\n[Agent Halted]: Reached maximum allowed autonomous steps (${AGENT_MAX_LOOPS}).`);
   }
 }
 

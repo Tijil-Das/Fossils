@@ -15,13 +15,18 @@
 
 const path = require('path');
 const fs   = require('fs');
+const {
+    ACTIVE_LEARNER_MAX_SAMPLES,
+    ACTIVE_LEARNER_WRITE_DEBOUNCE_MS,
+    ACTIVE_LEARNER_FALLBACK_BUDGET,
+} = require('./values.cjs');
 
 // ── Internal minimal safe default ─────────────────────────────────────────────
 // Used only when the learner store is completely empty and no model data exists.
 // Intentionally conservative: 4000 tokens ≈ ~3 pages of text.
-const ABSOLUTE_FALLBACK_BUDGET = 4000;
-const MAX_SAMPLES = 50;
-const WRITE_DEBOUNCE_MS = 5000;
+const ABSOLUTE_FALLBACK_BUDGET = ACTIVE_LEARNER_FALLBACK_BUDGET;
+const MAX_SAMPLES              = ACTIVE_LEARNER_MAX_SAMPLES;
+const WRITE_DEBOUNCE_MS        = ACTIVE_LEARNER_WRITE_DEBOUNCE_MS;
 
 // ── Storage ───────────────────────────────────────────────────────────────────
 /** @type {{ [modelId: string]: ModelStats }} */

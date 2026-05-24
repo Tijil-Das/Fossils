@@ -15,6 +15,17 @@
 'use strict';
 
 const activeLearner = require('./activeLearner.cjs');
+const {
+    CONTEXT_LOW_CONFIDENCE_MULTIPLIER,
+    CONTEXT_SUMMARIZE_SPLIT_RATIO,
+    CONTEXT_SUMMARIZE_TEXT_LIMIT,
+    CONTEXT_SUMMARIZE_MAX_TOKENS,
+    CONTEXT_SUMMARIZE_TEMPERATURE,
+    CONTEXT_SUMMARIZE_TIMEOUT_MS,
+    RETRY_BUFFER_MS,
+    BACKOFF_BASE_DELAY_MS,
+    BACKOFF_MAX_DELAY_MS
+} = require('./values.cjs');
 
 // ── History conversion ────────────────────────────────────────────────────────
 
@@ -78,7 +89,7 @@ function injectContext({ modelId, history, newUserParts = [], format = 'openai',
     const { safeInputBudget, charsPerToken, confidence } = activeLearner.getEffectiveLimit(modelId);
 
     // Apply extra safety margin for low-confidence budgets
-    const safetyMultiplier = (confidence === 'unknown' || confidence === 'estimated') ? 0.85 : 1.0;
+    const safetyMultiplier = (confidence === 'unknown' || confidence === 'estimated') ? CONTEXT_LOW_CONFIDENCE_MULTIPLIER : 1.0;
     const effectiveBudget = Math.floor(safeInputBudget * safetyMultiplier);
 
     // Estimate new message size
@@ -148,7 +159,7 @@ async function summarizeAndTrim({ modelId, apiKey, providerCfg, history, budget,
 
     // --- Determine split point ---
     // Keep the most-recent verbatim portion that fits in ~40% of budget
-    const verbatimBudget = Math.floor(budget * 0.40);
+    const verbatimBudget = Math.floor(budget * CONTEXT_SUMMARIZE_SPLIT_RATIO);
     const { charsPerToken } = activeLearner.getEffectiveLimit(modelId);
 
     const verbatimHistory = [];
@@ -170,7 +181,7 @@ async function summarizeAndTrim({ modelId, apiKey, providerCfg, history, budget,
     // --- Build summary prompt ---
     const transcript = oldHistory.map(m => {
         const role = m.role === 'user' ? 'User' : 'Assistant';
-        const text = (m.parts || []).find(p => p.text)?.text?.slice(0, 2000) || '[attachment]';
+        const text = (m.parts || []).find(p => p.text)?.text?.slice(0, CONTEXT_SUMMARIZE_TEXT_LIMIT) || '[attachment]';
         return `${role}: ${text}`;
     }).join('\n\n');
 
@@ -186,9 +197,9 @@ async function summarizeAndTrim({ modelId, apiKey, providerCfg, history, budget,
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     contents: [{ role: 'user', parts: [{ text: summaryPrompt }] }],
-                    generationConfig: { temperature: 0.1, maxOutputTokens: 300 },
+                    generationConfig: { temperature: CONTEXT_SUMMARIZE_TEMPERATURE, maxOutputTokens: CONTEXT_SUMMARIZE_MAX_TOKENS },
                 }),
-                signal: AbortSignal.timeout(20000),
+                signal: AbortSignal.timeout(CONTEXT_SUMMARIZE_TIMEOUT_MS),
             });
             if (!res.ok) {
                 const errText = await res.text().catch(() => `HTTP ${res.status}`);
@@ -209,9 +220,9 @@ async function summarizeAndTrim({ modelId, apiKey, providerCfg, history, budget,
                 body: JSON.stringify({
                     model: modelId,
                     messages: [{ role: 'user', content: summaryPrompt }],
-                    max_tokens: 300,
+                    max_tokens: CONTEXT_SUMMARIZE_MAX_TOKENS,
                 }),
-                signal: AbortSignal.timeout(20000),
+                signal: AbortSignal.timeout(CONTEXT_SUMMARIZE_TIMEOUT_MS),
             });
             if (!res.ok) {
                 const errText = await res.text().catch(() => `HTTP ${res.status}`);
@@ -236,11 +247,11 @@ async function summarizeAndTrim({ modelId, apiKey, providerCfg, history, budget,
                 body: JSON.stringify({
                     model: modelId,
                     messages: [{ role: 'user', content: summaryPrompt }],
-                    max_tokens: 300,
-                    temperature: 0.1,
+                    max_tokens: CONTEXT_SUMMARIZE_MAX_TOKENS,
+                    temperature: CONTEXT_SUMMARIZE_TEMPERATURE,
                     stream: false,
                 }),
-                signal: AbortSignal.timeout(20000),
+                signal: AbortSignal.timeout(CONTEXT_SUMMARIZE_TIMEOUT_MS),
             });
             if (!res.ok) {
                 const errText = await res.text().catch(() => `HTTP ${res.status}`);
@@ -331,7 +342,7 @@ function parseRetryAfterMs(res, errJson) {
     if (headerSecs && !isNaN(Number(headerSecs))) return Number(headerSecs) * 1000;
     const msg = errJson?.error?.message || errJson?.message || '';
     const m = msg.match(/try again in ([\d.]+)s/i);
-    if (m) return Math.ceil(parseFloat(m[1])) * 1000 + 500;
+    if (m) return Math.ceil(parseFloat(m[1])) * 1000 + RETRY_BUFFER_MS;
     return null; // Let caller use exponential backoff
 }
 
@@ -361,7 +372,7 @@ function parseUniversalRateLimitHeaders(res) {
  * @returns {number} milliseconds to wait
  */
 function buildExponentialBackoff(attempt) {
-    return Math.min(1000 * Math.pow(2, attempt), 30000);
+    return Math.min(BACKOFF_BASE_DELAY_MS * Math.pow(2, attempt), BACKOFF_MAX_DELAY_MS);
 }
 
 // ── Auto-title generation removed in favor of lazy in-prompt JSON schema ──────

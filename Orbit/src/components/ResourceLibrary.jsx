@@ -11,6 +11,15 @@ import { Search } from 'lucide-react';
 import ProfileDebugPanel from './ProfileDebugPanel';
 import ResourceViewer from './ResourceViewer';
 import PublisherFinder from './PublisherFinder';
+import {
+    RESOURCE_LIBRARY_PAGE_SIZE,
+    RESOURCE_CARD_MAX_WIDTH,
+    RESOURCE_CARD_MIN_WIDTH,
+    RESOURCE_GRID_MIN_GAP,
+    RESOURCE_GRID_MAX_GAP,
+    THUMBNAIL_MAX_WIDTH,
+    THUMBNAIL_MAX_HEIGHT
+} from '../utils/values.js';
 
 const { ipcRenderer } = window.require('electron');
 
@@ -29,17 +38,17 @@ const STATES = {
 // Grid Layout Hook
 // ─────────────────────────────────────────────────────────────────────────────
 function useGridLayout(containerRef) {
-    const [layout, setLayout] = useState({ cols: 4, thumbW: 267, thumbH: 160, gap: 24 });
+    const [layout, setLayout] = useState({ cols: 4, thumbW: THUMBNAIL_MAX_WIDTH, thumbH: THUMBNAIL_MAX_HEIGHT, gap: (RESOURCE_GRID_MIN_GAP + RESOURCE_GRID_MAX_GAP) / 2 });
 
     useEffect(() => {
         if (!containerRef.current) return;
 
-        const THUMB_MAX = 285, THUMB_MIN = 220;
-        const GAP_MIN = 16, GAP_MAX = 48;
-        const ASPECT = 160 / 267;
+        const THUMB_MAX = RESOURCE_CARD_MAX_WIDTH, THUMB_MIN = RESOURCE_CARD_MIN_WIDTH;
+        const GAP_MIN = RESOURCE_GRID_MIN_GAP, GAP_MAX = RESOURCE_GRID_MAX_GAP;
+        const ASPECT = THUMBNAIL_MAX_HEIGHT / THUMBNAIL_MAX_WIDTH;
 
         function compute(totalWidth) {
-            if (!totalWidth) return { cols: 4, thumbW: 267, thumbH: 160, gap: 24 };
+            if (!totalWidth) return { cols: 4, thumbW: THUMBNAIL_MAX_WIDTH, thumbH: THUMBNAIL_MAX_HEIGHT, gap: (RESOURCE_GRID_MIN_GAP + RESOURCE_GRID_MAX_GAP) / 2 };
 
             let cols = 1;
             for (let c = 8; c >= 1; c--) {
@@ -427,8 +436,8 @@ export default function ResourceLibrary() {
 
             // Fetch from local SQLite session layer
             const localResult = await window.electron.invoke('feed:get-local-results', { 
-                limit: 50, 
-                offset: (page - 1) * 50 
+                limit: RESOURCE_LIBRARY_PAGE_SIZE, 
+                offset: (page - 1) * RESOURCE_LIBRARY_PAGE_SIZE 
             });
             if (!localResult.success) throw new Error(localResult.error || 'Local DB read failed');
 

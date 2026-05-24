@@ -1,5 +1,11 @@
 const dns2 = require('dns2');
 const dgram = require('dgram');
+const {
+    DNS_UPSTREAM_TIMEOUT_MS,
+    DNS_PORT_MIN,
+    DNS_PORT_MAX,
+    DNS_STANDARD_PORT
+} = require('./values.cjs');
 
 const INTERNAL_SAFELIST = [
     'connectivity.check.ipv6.microsoft.com',
@@ -20,8 +26,8 @@ class FocusDnsServer {
         this.upstreams = upstreamDnsList.length > 0 ? upstreamDnsList : ['8.8.8.8', '1.1.1.1'];
 
         // Fallback port range
-        this.portMin = 5353;
-        this.portMax = 5356;
+        this.portMin = DNS_PORT_MIN;
+        this.portMax = DNS_PORT_MAX;
 
         this.server = null;
         this.activePort = null;
@@ -127,7 +133,7 @@ class FocusDnsServer {
         for (const upstream of this.upstreams) {
             try {
                 // UDPClient returns a resolve function: (name, type, class) => Promise<Packet>
-                const resolve = dns2.UDPClient({ dns: upstream, timeout: 2000 });
+                const resolve = dns2.UDPClient({ dns: upstream, timeout: DNS_UPSTREAM_TIMEOUT_MS });
                 const result = await resolve(name, typeStr);
                 if (result && result.answers && result.answers.length > 0) {
                     retrievedAnswers = result.answers;
@@ -157,7 +163,7 @@ class FocusDnsServer {
         // Priority: Port 53 (Standard DNS). Required for Windows system-wide DNS.
         // Then 5353-5356 (User requested high port fallback, but this won't work for system DNS without proxy).
         // We will try 53 first.
-        const ports = [53];
+        const ports = [DNS_STANDARD_PORT];
         for (let p = this.portMin; p <= this.portMax; p++) {
             ports.push(p);
         }
@@ -191,7 +197,7 @@ class FocusDnsServer {
                 // Continue to next port
             }
         }
-        throw new Error(`Could not bind DNS server to any port (Tried 53, ${this.portMin}-${this.portMax})`);
+        throw new Error(`Could not bind DNS server to any port (Tried ${DNS_STANDARD_PORT}, ${this.portMin}-${this.portMax})`);
     }
 
     async start() {

@@ -5,6 +5,11 @@
  * (Groq, Mistral, OpenRouter) with tool/function calling.
  */
 
+const {
+  AGENT_LLM_MAX_TOKENS,
+  AGENT_LLM_TIMEOUT_MS
+} = require('../values.cjs');
+
 /**
  * @param {Array} conversationHistory  - Array of { role, content, tool_calls?, tool_call_id? } messages
  * @param {Array} tools                - OpenAI-format tool schema array
@@ -77,7 +82,7 @@ async function callGemini(conversationHistory, tools, onStreamToken, apiKey, mod
   const body = {
     contents,
     tools: [{ functionDeclarations }],
-    generationConfig: { maxOutputTokens: 1024 },
+    generationConfig: { maxOutputTokens: AGENT_LLM_MAX_TOKENS },
     ...(systemInstruction ? { systemInstruction } : {}),
   };
 
@@ -87,7 +92,7 @@ async function callGemini(conversationHistory, tools, onStreamToken, apiKey, mod
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(AGENT_LLM_TIMEOUT_MS),
     }
   );
 
@@ -164,10 +169,10 @@ async function callOpenAICompatible(conversationHistory, tools, onStreamToken, a
       messages,
       tools,
       tool_choice: 'auto',
-      max_tokens: 1024,
+      max_tokens: AGENT_LLM_MAX_TOKENS,
       stream: false, // non-streaming for tool calling — streaming with tools is messy
     }),
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(AGENT_LLM_TIMEOUT_MS),
   });
 
   if (!res.ok) {

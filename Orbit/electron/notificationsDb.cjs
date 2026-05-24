@@ -20,6 +20,7 @@
 
 const path = require('path');
 const fs   = require('fs');
+const { NOTIFICATIONS_LIST_LIMIT } = require('./values.cjs');
 
 let _db = null;
 
@@ -171,7 +172,7 @@ function getNotification(id) {
  * @param {number}  [opts.limit]           — max rows (default 200)
  * @returns {object[]}
  */
-function listNotifications({ dismissedOnly = false, undismissedOnly = false, includeDeleted = false, limit = 200 } = {}) {
+function listNotifications({ dismissedOnly = false, undismissedOnly = false, includeDeleted = false, limit = NOTIFICATIONS_LIST_LIMIT } = {}) {
     let where = includeDeleted ? '' : 'WHERE deleted = 0';
     if (dismissedOnly)   where += (where ? ' AND' : 'WHERE') + ' dismissed = 1';
     if (undismissedOnly) where += (where ? ' AND' : 'WHERE') + ' dismissed = 0';

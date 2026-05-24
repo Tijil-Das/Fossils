@@ -22,10 +22,14 @@
 
 const fs   = require('fs');
 const path = require('path');
+const {
+    TOKEN_TTL_MS,
+    TOKEN_WAIT_TIMEOUT_MS,
+    TOKEN_POLL_INTERVAL_MS,
+} = require('./values.cjs');
 
 const WORKER_URL    = 'https://orbit-token-minter.mttd01081992.workers.dev';
 const TOKEN_FILE    = 'orbit-tokens.enc.json';
-const TOKEN_TTL_MS  = 24 * 60 * 60 * 1000; // 24 hours
 const DB_KEYS       = ['devices', 'feed', 'sf', 'thumbnails', 'main'];
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -205,8 +209,8 @@ function tokensAreValid() {
  * @param {number} [timeoutMs=10000]
  * @returns {Promise<string>} Decrypted token string
  */
-async function waitForToken(key, timeoutMs = 10000) {
-    const interval = 200;
+async function waitForToken(key, timeoutMs = TOKEN_WAIT_TIMEOUT_MS) {
+    const interval = TOKEN_POLL_INTERVAL_MS;
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
         if (tokensAreValid()) {

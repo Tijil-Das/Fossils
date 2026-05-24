@@ -160,6 +160,19 @@ const { checkOllamaInstalled, checkOllamaRunning, startOllamaServe, killAndResta
 const { initFeedEngine } = require('./feedEngine.cjs');
 const tokenManager = require('./tokenManager.cjs');
 const vaultManager = require('./vaultManager.cjs');
+const { 
+    THUMB_VAULT_CAP, 
+    THUMB_PRUNE_TRIGGER, 
+    GEMINI_MAX_RETRIES,
+    D1_QUERY_TIMEOUT_MS,
+    D1_PARAMETER_LIMIT,
+    D1_BATCH_CHUNK_SIZE,
+    FEED_FALLBACK_DISCOVERY_LIMIT,
+    PUBLISHER_LIST_LIMIT,
+    SHORT_CODE_SUGGESTION_LIMIT
+} = require('./values.cjs');
+const { fetchUserDp, fetchUserDpBatch } = require('./userDpFetcher.cjs');
+const { fetchUserName, fetchUserNameBatch } = require('./userNameFetcher.cjs');
 
 // Initialize Feed Engine
 initFeedEngine();
@@ -5261,7 +5274,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET) {
         return { success: false, error: 'Missing Google Drive credentials in Credentials.env.' };
     }
-    const MAX_RETRIES = 3;
+    const MAX_RETRIES = GEMINI_MAX_RETRIES; // Drive token refresh retries (same limit as API call retries)
 
     // --- Validate credentials ---
     let actualTokens = publisherTokens;
@@ -5659,99 +5672,40 @@ ipcMain.handle('log-resource-event', async (event, { resourceId, eventType }) =>
 // ============================================================================
 // ============================================================================
 // PUBLISHER ACCOUNT PHOTOS
+// Now delegated to userDpFetcher — uses user_dp_cache (resource-cache.db)
+// with 5-day TTL, 10,000-row LRU cap, avatar SVG fallback via userNameFetcher.
 // ============================================================================
 ipcMain.handle('get-publisher-photos', async (event, { publisherIds }) => {
     if (!publisherIds || publisherIds.length === 0) return { success: true, photos: {} };
 
-    const result = {};
-    const toFetch = [];
-
-    // Phase 1: serve from local SQLite cache (publisher_account_photo table)
-    for (const pid of publisherIds) {
-        const info = resourceCache.getPublisherInfo(pid);
-        if (info !== null) {
-            result[pid] = info;
-        } else {
-            toFetch.push(pid);
-        }
-    }
-
-    if (toFetch.length === 0) return { success: true, photos: result };
-
-    console.log('[PublisherPhotos] Fetching ' + toFetch.length + ' unknown publisher(s) from Supabase...');
     try {
-        const env = getEnv();
-        const SUPABASE_URL = env.SUPABASE_URL;
-        const SERVICE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
-        const ANON_KEY = vaultManager.getSupabaseAnonKey();
-        if (!ANON_KEY) {
-            console.error('[PublisherPhotos] supabase_anon_key missing from vault — session may be expired.');
-            return { success: false, error: 'Session expired. Please sign in again.' };
+        // Build batch requests at PUBLISHER_PHOTO_SIZE (32 px) for card display.
+        // userDpFetcher handles local cache, Turso fallback, and avatar SVG.
+        const { PUBLISHER_PHOTO_SIZE } = require('./values.cjs');
+        const requests = publisherIds.map(pid => ({
+            userId:   pid,
+            size:     PUBLISHER_PHOTO_SIZE,
+            userName: null, // will be resolved by userNameFetcher if needed
+        }));
+
+        const dpMap = await fetchUserDpBatch(requests);
+
+        // Resolve names for all publishers (local cache first)
+        const nameMap = await fetchUserNameBatch(publisherIds);
+
+        const photos = {};
+        for (const pid of publisherIds) {
+            photos[pid] = {
+                name:    nameMap.get(pid) || null,
+                dataUrl: dpMap.get(pid)   || null,
+            };
         }
-        if (!SUPABASE_URL) throw new Error('Missing SUPABASE_URL');
 
-        // Phase 2a: fetch display names from public profiles table (RLS public read)
-        // UUIDs must NOT be quoted in PostgREST in.() filter
-        const idList = toFetch.join(',');
-        const profilesUrl = SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/profiles?select=id,full_name&id=in.(' + idList + ')';
-        console.log('[PublisherPhotos] Profiles URL:', profilesUrl);
-        const profileRes = await fetch(profilesUrl, {
-                headers: {
-                    'apikey': ANON_KEY || SERVICE_KEY,
-                    'Authorization': 'Bearer ' + (ANON_KEY || SERVICE_KEY),
-                },
-                signal: AbortSignal.timeout(10000)
-            }
-        );
-        const profilesRaw = await profileRes.text();
-        console.log('[PublisherPhotos] Profiles response', profileRes.status, ':', profilesRaw.slice(0, 300));
-        let profiles = [];
-        try { profiles = JSON.parse(profilesRaw); } catch(_) {}
-        const profileMap = new Map((Array.isArray(profiles) ? profiles : []).map(p => [p.id, p]));
-
-        // Phase 2b: for each publisher resolve name + Google photo URL.
-        // Name priority:  profiles.full_name → auth user_metadata.full_name / name
-        // Photo priority: auth user_metadata.avatar_url → picture (profiles has no avatar_url column)
-        for (const pid of toFetch) {
-            const profile = profileMap.get(pid);
-            let name     = profile?.full_name || null;
-            let photoUrl = null; // profiles has no avatar_url column — resolved from user_metadata below
-
-            // If name or photo is missing, call the Supabase auth admin API.
-            // This is where Google OAuth stores user_metadata (name, picture).
-            if ((!name || !photoUrl) && SERVICE_KEY) {
-                try {
-                    const adminRes = await fetch(
-                        SUPABASE_URL.replace(/\/$/, '') + '/auth/v1/admin/users/' + pid,
-                        {
-                            headers: {
-                                'apikey': SERVICE_KEY,
-                                'Authorization': 'Bearer ' + SERVICE_KEY,
-                            },
-                            signal: AbortSignal.timeout(8000)
-                        }
-                    );
-                    if (adminRes.ok) {
-                        const user = await adminRes.json();
-                        const meta = user.user_metadata || {};
-                        // Google OAuth puts the display name in full_name or name
-                        if (!name) name = meta.full_name || meta.name || null;
-                        // Google OAuth puts the photo in avatar_url or picture
-                        if (!photoUrl) photoUrl = meta.avatar_url || meta.picture || null;
-                    }
-                } catch (adminErr) {
-                    // non-fatal
-                }
-            }
-
-            await resourceCache.savePublisherPhoto(pid, photoUrl, name);
-            result[pid] = { name, dataUrl: resourceCache.getPublisherPhotoAsDataUrl(pid) };
-        }
+        return { success: true, photos };
     } catch (err) {
-        console.warn('[PublisherPhotos] Fetch failed (non-fatal):', err.message);
+        console.warn('[PublisherPhotos] Batch fetch failed (non-fatal):', err.message);
+        return { success: true, photos: {} };
     }
-
-    return { success: true, photos: result };
 });
 
 // RESOURCE LIBRARY FEED â€” Sovereign Pipeline
@@ -5796,7 +5750,7 @@ ipcMain.handle('get-home-feed', async (event, { userId }) => {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ sql, params }),
-                signal: AbortSignal.timeout(12000)
+                signal: AbortSignal.timeout(D1_QUERY_TIMEOUT_MS)
             });
             if (!res.ok) throw new Error(`D1 HTTP error: ${res.statusText}`);
             const data = await res.json();
@@ -5813,8 +5767,8 @@ ipcMain.handle('get-home-feed', async (event, { userId }) => {
 
         // â”€â”€ Fallback: chronological discovery feed when user has no personalised feed
         if (orderedUuids.length === 0) {
-            console.log('[Get Home Feed] No precomputed feed â€” falling back to chronological discovery feed.');
-            const fallback = await d1Query(`SELECT id FROM "orbit-resources" ORDER BY created_at DESC LIMIT 200`);
+            console.log('[Get Home Feed] No precomputed feed — falling back to chronological discovery feed.');
+            const fallback = await d1Query(`SELECT id FROM "orbit-resources" ORDER BY created_at DESC LIMIT ${FEED_FALLBACK_DISCOVERY_LIMIT}`);
             orderedUuids = fallback.map(r => r.id);
         }
 
@@ -5823,12 +5777,12 @@ ipcMain.handle('get-home-feed', async (event, { userId }) => {
         }
 
         // â”€â”€ Step 1b: Validate feed UUIDs against D1 â€” evict stale local rows â”€â”€â”€â”€â”€
-        // Chunked into â‰¤100-param batches to respect D1's parameter limit.
+        // Chunked into batches to respect D1's parameter limit.
         {
             let liveIdSet = new Set();
             let validationOk = true;
             try {
-                const chunks = chunkArray(orderedUuids, 90);
+                const chunks = chunkArray(orderedUuids, D1_BATCH_CHUNK_SIZE);
                 for (const chunk of chunks) {
                     const placeholders = chunk.map(() => '?').join(',');
                     const rows = await d1Query(
@@ -5863,10 +5817,10 @@ ipcMain.handle('get-home-feed', async (event, { userId }) => {
 
         // ——— Step 3: Batch-fetch missing resource metadata from D1 —————————————————
         // thumbnail_index is stored in orbit-resources (written during publish).
-        // Chunked into â‰¤90-param batches to respect D1's parameter limit.
+        // Chunked into batches to respect D1's parameter limit.
         if (missingIds.length > 0) {
             const allNewResources = [];
-            const chunks = chunkArray(missingIds, 90);
+            const chunks = chunkArray(missingIds, D1_BATCH_CHUNK_SIZE);
             for (const chunk of chunks) {
                 const placeholders = chunk.map(() => '?').join(',');
                 const rows = await d1Query(
@@ -5907,8 +5861,7 @@ ipcMain.handle('get-home-feed', async (event, { userId }) => {
 
 // ── Silent Reaper state (module-level RAM counter, never persisted) ──────────
 let _thumbInsertCount = 0;     // new inserts since last prune
-const THUMB_CAP      = 14_000; // hard ceiling for local_thumbnails rows
-const PRUNE_TRIGGER  = 100;    // prune every N new inserts
+// THUMB_VAULT_CAP and THUMB_PRUNE_TRIGGER imported from values.cjs above
 
 ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
     console.log(`\n[Thumbnails] ==== get-resource-thumbnails ====`);
@@ -5976,12 +5929,12 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
             newInserts++;
         }
 
-        // Silent Reaper: trigger a batch prune every PRUNE_TRIGGER new inserts.
+        // Silent Reaper: trigger a batch prune every THUMB_PRUNE_TRIGGER new inserts.
         // setImmediate ensures it runs after the IPC reply is sent (non-blocking).
         _thumbInsertCount += newInserts;
-        if (_thumbInsertCount >= PRUNE_TRIGGER) {
+        if (_thumbInsertCount >= THUMB_PRUNE_TRIGGER) {
             _thumbInsertCount = 0;
-            setImmediate(() => resourceCache.pruneLocalThumbs(THUMB_CAP));
+            setImmediate(() => resourceCache.pruneLocalThumbs(THUMB_VAULT_CAP));
         }
 
         console.log(`[Thumbnails] ==== Done: ${newInserts} from Turso, ${Object.keys(thumbnails).length} total ====`);
@@ -6028,7 +5981,7 @@ ipcMain.handle('publisher:browse', async () => {
     try {
         const client = await getTursoClient();
         const res = await client.execute({
-            sql: "SELECT publisher_id, full_name, email, short_code FROM publishers ORDER BY publisher_id ASC LIMIT 50",
+            sql: `SELECT publisher_id, full_name, email, short_code FROM publishers ORDER BY publisher_id ASC LIMIT ${PUBLISHER_LIST_LIMIT}`,
             args: []
         });
         return res.rows;
@@ -6324,17 +6277,17 @@ ipcMain.handle('publisher:search', async (event, payload) => {
                           SELECT * FROM (
                               SELECT publisher_id, full_name, email, short_code
                               FROM publishers WHERE short_code >= ?
-                              ORDER BY short_code ASC LIMIT 6
+                              ORDER BY short_code ASC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
                           )
                           UNION ALL
                           SELECT * FROM (
                               SELECT publisher_id, full_name, email, short_code
                               FROM publishers WHERE short_code < ?
-                              ORDER BY short_code DESC LIMIT 6
+                              ORDER BY short_code DESC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
                           )
                       )
                       ORDER BY ABS(CAST(short_code AS INTEGER) - CAST(? AS INTEGER)) ASC
-                      LIMIT 6`,
+                      LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}`,
                 args: [q, q, q]
             });
             
@@ -6355,7 +6308,7 @@ ipcMain.handle('publisher:search', async (event, payload) => {
                   FROM publishers_fts
                   WHERE publishers_fts MATCH ?
                   ORDER BY rank
-                  LIMIT 6`,
+                  LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}`,
             args: [matchArg]
         });
 
@@ -6377,7 +6330,7 @@ ipcMain.handle('user:browse', async () => {
     try {
         const client = await getTursoClient();
         const res = await client.execute({
-            sql: "SELECT id, full_name, email, short_code FROM profiles ORDER BY id ASC LIMIT 50",
+            sql: `SELECT id, full_name, email, short_code FROM profiles ORDER BY id ASC LIMIT ${PUBLISHER_LIST_LIMIT}`,
             args: []
         });
         return res.rows;
@@ -6415,17 +6368,17 @@ ipcMain.handle('user:search', async (event, payload) => {
                           SELECT * FROM (
                               SELECT id, full_name, email, short_code
                               FROM profiles WHERE short_code >= ?
-                              ORDER BY short_code ASC LIMIT 6
+                              ORDER BY short_code ASC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
                           )
                           UNION ALL
                           SELECT * FROM (
                               SELECT id, full_name, email, short_code
                               FROM profiles WHERE short_code < ?
-                              ORDER BY short_code DESC LIMIT 6
+                              ORDER BY short_code DESC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
                           )
                       )
                       ORDER BY ABS(CAST(short_code AS INTEGER) - CAST(? AS INTEGER)) ASC
-                      LIMIT 6`,
+                      LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}`,
                 args: [q, q, q]
             });
             
@@ -6446,7 +6399,7 @@ ipcMain.handle('user:search', async (event, payload) => {
                   FROM profiles_fts
                   WHERE profiles_fts MATCH ?
                   ORDER BY rank
-                  LIMIT 6`,
+                  LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}`,
             args: [matchArg]
         });
 

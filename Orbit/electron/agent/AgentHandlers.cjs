@@ -1,5 +1,6 @@
 /* eslint-env node */
 const { ipcMain } = require('electron');
+const { AGENT_RENDERER_REPLY_TIMEOUT_MS } = require('../values.cjs');
 
 /**
  * Executes an agent tool via the React renderer's window.__orbit API
@@ -97,7 +98,7 @@ function sendToRendererWithReply(mainWindow, sendEvent, payload, replyEvent) {
     const timeout = setTimeout(() => {
       ipcMain.removeAllListeners(replyEvent);
       reject(new Error(`Timeout waiting for React to reply to ${sendEvent}`));
-    }, 10000);
+    }, AGENT_RENDERER_REPLY_TIMEOUT_MS);
 
     ipcMain.once(replyEvent, (_event, response) => {
       clearTimeout(timeout);

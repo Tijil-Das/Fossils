@@ -17,6 +17,7 @@
  */
 
 const { getTokens, refreshTokens } = require('./orbitAuth.cjs');
+const { WARMUP_DEBOUNCE_MS } = require('./values.cjs');
 
 // ── Internal state ────────────────────────────────────────────────────────────
 let _lastWarmup    = 0;       // timestamp of last warmup() call
@@ -133,7 +134,7 @@ function isSessionValid() {
  */
 function warmup() {
     const now = Date.now();
-    if (now - _lastWarmup < 60_000) {
+    if (now - _lastWarmup < WARMUP_DEBOUNCE_MS) {
         console.log('[VaultManager] warmup() skipped — ran less than 60s ago.');
         return;
     }

@@ -1,8 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-
-// Configuration
-const UNDO_STACK_LIMIT = 50;
-const TYPING_MERGE_THRESHOLD = 800; // ms
+import { UNDO_STACK_LIMIT, TYPING_MERGE_THRESHOLD } from '../utils/values.js';
 
 /**
  * useUndoRedo Hook

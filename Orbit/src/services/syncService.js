@@ -1,4 +1,6 @@
-export async function transmitProfileUpdate(gaiaId, newHash, retries = 3) {
+import { SYNC_MAX_RETRIES, SYNC_RETRY_DELAY_MS } from '../utils/values.js';
+
+export async function transmitProfileUpdate(gaiaId, newHash, retries = SYNC_MAX_RETRIES) {
     const DENO_ENDPOINT = 'https://orbit-middleman.deno.dev/api/sync-profile'; // Placeholder
     const DENO_API_KEY = 'orbit_placeholder_key'; // Placeholder
 
@@ -27,7 +29,7 @@ export async function transmitProfileUpdate(gaiaId, newHash, retries = 3) {
         }
 
         if (attempt < retries) {
-            await new Promise(res => setTimeout(res, 30000)); // 30 seconds wait
+            await new Promise(res => setTimeout(res, SYNC_RETRY_DELAY_MS));
         }
     }
     

@@ -7,7 +7,11 @@ const Store = require('electron-store');
 
 const store = new Store({ name: 'google-auth' });
 const MANIFEST_FILENAME = 'Backup_Details.json';
-const CHUNK_SIZE = 8 * 1024 * 1024; // 8MB chunks
+const {
+    DRIVE_UPLOAD_CHUNK_SIZE,
+    DRIVE_DOWNLOAD_WRITE_BUFFER_SIZE,
+    DRIVE_PROGRESS_THROTTLE_MS
+} = require('./values.cjs');
 const FOLDER_NAMES = {
     ROOT:      'Orbit',
     BACKUP:    'Backup',
@@ -215,7 +219,7 @@ async function queryUploadStatus(sessionUri, fileSize) {
  * @returns {Promise<{completed: boolean, fileId?: string}>}
  */
 async function uploadChunk(sessionUri, filePath, startByte, totalSize, abortSignal) {
-    const endByte = Math.min(startByte + CHUNK_SIZE - 1, totalSize - 1);
+    const endByte = Math.min(startByte + DRIVE_UPLOAD_CHUNK_SIZE - 1, totalSize - 1);
     const chunkSize = endByte - startByte + 1;
 
     // Bug fix: Check abort BEFORE opening file to avoid leaking a file handle
@@ -398,15 +402,15 @@ async function resumableDownloadFromDrive(session, onProgress, abortSignal) {
         }
     );
 
-    // Append to existing file with MAXIMUM buffer size (4MB for fastest disk writes)
+    // Append to existing file with buffer size
     const dest = fs.createWriteStream(destPath, {
         flags: 'a',
-        highWaterMark: 4 * 1024 * 1024 // 4MB buffer - optimal for large file streaming
+        highWaterMark: DRIVE_DOWNLOAD_WRITE_BUFFER_SIZE
     });
 
-    // Minimal progress updates (2x/second) to reduce IPC overhead
+    // Minimal progress updates to reduce IPC overhead
     let lastProgressTime = 0;
-    const PROGRESS_THROTTLE_MS = 500;
+    const PROGRESS_THROTTLE_MS = DRIVE_PROGRESS_THROTTLE_MS;
 
     return new Promise((resolve, reject) => {
         let settled = false;

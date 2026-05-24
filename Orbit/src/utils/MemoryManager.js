@@ -16,6 +16,31 @@
  */
 
 import { LRUCache } from './LRUCache.js';
+import {
+    MEMORY_HISTORY_LIMIT,
+    MEMORY_HEALTH_CHECK_INTERVAL_MS,
+    MEMORY_THRESHOLD_WARNING,
+    MEMORY_THRESHOLD_CRITICAL,
+    MEMORY_THRESHOLD_EMERGENCY,
+    MEMORY_HOURS_EMERGENCY,
+    MEMORY_HOURS_CRITICAL,
+    MEMORY_HOURS_WARNING,
+    MEMORY_RELIEF_WARNING_FILL,
+    MEMORY_RELIEF_CRITICAL_FILL,
+    MEMORY_RELIEF_EMERGENCY_FILL,
+    MEMORY_CLEANUP_INTERVAL_MS,
+    MEMORY_GENERATIONAL_INTERVAL_MS,
+    MEMORY_GEN_LIMIT_1_HOURS,
+    MEMORY_GEN_LIMIT_2_HOURS,
+    MEMORY_GEN_LIMIT_3_HOURS,
+    MEMORY_GEN_LIMIT_4_HOURS,
+    MEMORY_GEN_RATIO_1,
+    MEMORY_GEN_RATIO_2,
+    MEMORY_GEN_RATIO_3,
+    MEMORY_GEN_RATIO_4,
+    MEMORY_LEAK_GROWTH_THRESHOLD,
+    MEMORY_FORCE_CLEANUP_FILL
+} from './values.js';
 
 export class MemoryManager {
     constructor(options = {}) {
@@ -28,9 +53,9 @@ export class MemoryManager {
         // Adaptive memory thresholds (percentage of heap limit)
         const heapLimit = this.getHeapLimit();
         this.thresholds = {
-            warning: heapLimit * 0.6,   // 60% - start light cleanup
-            critical: heapLimit * 0.75,  // 75% - moderate cleanup
-            emergency: heapLimit * 0.85  // 85% - aggressive cleanup
+            warning: heapLimit * MEMORY_THRESHOLD_WARNING,
+            critical: heapLimit * MEMORY_THRESHOLD_CRITICAL,
+            emergency: heapLimit * MEMORY_THRESHOLD_EMERGENCY
         };
 
         // Cleanup state
@@ -45,12 +70,12 @@ export class MemoryManager {
 
         // Memory leak detection
         this.memoryHistory = [];
-        this.maxHistorySize = 100; // Keep last 100 samples
+        this.maxHistorySize = MEMORY_HISTORY_LIMIT;
         this.leakDetectionEnabled = options.leakDetection !== false;
 
         // Cache health tracking
         this.cacheHealthChecks = new Map();
-        this.healthCheckInterval = options.healthCheckInterval || 600000; // 10 minutes
+        this.healthCheckInterval = options.healthCheckInterval || MEMORY_HEALTH_CHECK_INTERVAL_MS;
     }
 
     /**
@@ -135,9 +160,9 @@ export class MemoryManager {
             const hours = sessionDuration / 3600000;
 
             // Assume pressure increases with time if we can't measure it
-            if (hours > 40) return 'emergency';
-            if (hours > 24) return 'critical';
-            if (hours > 8) return 'warning';
+            if (hours > MEMORY_HOURS_EMERGENCY) return 'emergency';
+            if (hours > MEMORY_HOURS_CRITICAL) return 'critical';
+            if (hours > MEMORY_HOURS_WARNING) return 'warning';
 
             return 'normal';
         }
@@ -168,13 +193,13 @@ export class MemoryManager {
         let targetPercent;
         switch (level) {
             case 'warning':
-                targetPercent = 0.7; // Reduce caches to 70%
+                targetPercent = MEMORY_RELIEF_WARNING_FILL;
                 break;
             case 'critical':
-                targetPercent = 0.5; // Reduce caches to 50%
+                targetPercent = MEMORY_RELIEF_CRITICAL_FILL;
                 break;
             case 'emergency':
-                targetPercent = 0.1; // Reduce caches to 10% (Aggressive)
+                targetPercent = MEMORY_RELIEF_EMERGENCY_FILL;
                 break;
         }
 
@@ -222,7 +247,7 @@ export class MemoryManager {
      * Start periodic memory cleanup for long sessions
      * @param {number} intervalMs - Cleanup check interval (default 5 minutes)
      */
-    startSessionCleanup(intervalMs = 300000) {
+    startSessionCleanup(intervalMs = MEMORY_CLEANUP_INTERVAL_MS) {
         if (this.cleanupIntervalId) {
             clearInterval(this.cleanupIntervalId);
         }
@@ -241,7 +266,7 @@ export class MemoryManager {
         // Generational cleanup (more aggressive over time)
         this.generationalIntervalId = setInterval(() => {
             this.runGenerationalCleanup();
-        }, 1800000); // 30 minutes
+        }, MEMORY_GENERATIONAL_INTERVAL_MS);
 
         // Cache health validation
         setInterval(() => {
@@ -257,16 +282,16 @@ export class MemoryManager {
         const hours = sessionDuration / 3600000;
 
         let targetPercent;
-        if (hours < 2) {
-            return; // No cleanup for first 2 hours
-        } else if (hours < 8) {
-            targetPercent = 0.8; // 80% after 2-8 hours
-        } else if (hours < 24) {
-            targetPercent = 0.7; // 70% after 8-24 hours
-        } else if (hours < 40) {
-            targetPercent = 0.6; // 60% after 24-40 hours
+        if (hours < MEMORY_GEN_LIMIT_1_HOURS) {
+            return; // No cleanup
+        } else if (hours < MEMORY_GEN_LIMIT_2_HOURS) {
+            targetPercent = MEMORY_GEN_RATIO_1;
+        } else if (hours < MEMORY_GEN_LIMIT_3_HOURS) {
+            targetPercent = MEMORY_GEN_RATIO_2;
+        } else if (hours < MEMORY_GEN_LIMIT_4_HOURS) {
+            targetPercent = MEMORY_GEN_RATIO_3;
         } else {
-            targetPercent = 0.5; // 50% after 40+ hours
+            targetPercent = MEMORY_GEN_RATIO_4;
         }
 
         console.log(`[MemoryManager] Generational cleanup: ${hours.toFixed(1)}h session, target ${(targetPercent * 100).toFixed(0)}%`);
@@ -337,8 +362,8 @@ export class MemoryManager {
         const memoryDelta = newest.usedHeap - oldest.usedHeap;
         const growthRate = (memoryDelta / timeDelta) * 1000 * 60; // Bytes per minute
 
-        // Threshold: If growing > 5MB/minute consistently, potential leak
-        const leakThreshold = 5 * 1024 * 1024; // 5MB/min
+        // Threshold indicating leak
+        const leakThreshold = MEMORY_LEAK_GROWTH_THRESHOLD;
 
         if (growthRate > leakThreshold) {
             const result = {
@@ -408,7 +433,7 @@ export class MemoryManager {
      * Force aggressive cleanup (for manual trigger)
      */
     forceAggressiveCleanup() {
-        this.runCleanup(0.25);
+        this.runCleanup(MEMORY_FORCE_CLEANUP_FILL);
         // Clear any additional non-essential data
         if (window.gc) window.gc();
     }

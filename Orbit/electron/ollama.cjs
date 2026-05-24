@@ -2,6 +2,13 @@ const { exec, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const {
+  OLLAMA_NUM_GPU,
+  OLLAMA_GPU_RELEASE_DELAY_MS,
+  OLLAMA_RUNNING_TIMEOUT_MS,
+  OLLAMA_PS_TIMEOUT_MS,
+  OLLAMA_TAGS_TIMEOUT_MS
+} = require('./values.cjs');
 
 const LOCAL_OLLAMA_EXE = path.join(os.homedir(), '.ollama', 'bin', 'ollama.exe');
 
@@ -31,7 +38,7 @@ function checkOllamaInstalled() {
 async function checkOllamaRunning() {
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2000);
+    const timeout = setTimeout(() => controller.abort(), OLLAMA_RUNNING_TIMEOUT_MS);
     const response = await fetch('http://localhost:11434', { signal: controller.signal });
     clearTimeout(timeout);
     return response.ok;
@@ -159,7 +166,7 @@ async function buildGpuEnv() {
 
     // ── Ollama GPU layer offloading ───────────────────────────────────────────
     // 999 = "use every layer available" across any backend (GPU/Vulkan/CPU fallback)
-    OLLAMA_NUM_GPU: '999',
+    OLLAMA_NUM_GPU: OLLAMA_NUM_GPU,
     // Don't reserve headroom — give inference the maximum possible VRAM
     OLLAMA_GPU_OVERHEAD: '0',
 
@@ -192,11 +199,11 @@ async function killAndRestartOllamaServe() {
       : 'pkill -f "ollama serve"';
 
     exec(killCmd, () => {
-      // Give the OS 800 ms to fully release GPU resources before we respawn
+      // Give the OS delay to fully release GPU resources before we respawn
       setTimeout(() => {
         startOllamaServe();
         resolve({ restarted: true });
-      }, 800);
+      }, OLLAMA_GPU_RELEASE_DELAY_MS);
     });
   });
 }
@@ -211,7 +218,7 @@ async function killAndRestartOllamaServe() {
 async function getOllamaGpuInfo() {
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3000);
+    const timeout = setTimeout(() => controller.abort(), OLLAMA_PS_TIMEOUT_MS);
     const response = await fetch('http://localhost:11434/api/ps', { signal: controller.signal });
     clearTimeout(timeout);
     if (!response.ok) return { gpu: false, device: 'cpu', vramUsed: 0 };
@@ -237,7 +244,7 @@ async function getOllamaGpuInfo() {
 async function getInstalledModels() {
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
+    const timeout = setTimeout(() => controller.abort(), OLLAMA_TAGS_TIMEOUT_MS);
     const response = await fetch('http://localhost:11434/api/tags', { signal: controller.signal });
     clearTimeout(timeout);
     
