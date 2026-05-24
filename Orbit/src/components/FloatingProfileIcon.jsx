@@ -5,10 +5,12 @@ import { useUIStore } from '../utils/uiStore';
 import NotificationPanel from './NotificationPanel';
 
 const FloatingProfileIcon = memo(({ setCurrentView }) => {
-    const [profilePic, setProfilePic] = useState(null);
-    const [imgVersion] = useState(() => Date.now());
     const { setSettingsNavigation } = useUIStore();
     
+    // Profile pic state
+    const [profilePic, setProfilePic] = useState(null);
+    const [imgVersion] = useState(() => Date.now());
+
     // Notification states
     const [isHovered, setIsHovered] = useState(false);
     const [unreadCount, setUnreadCount] = useState(0);
@@ -110,7 +112,7 @@ const FloatingProfileIcon = memo(({ setCurrentView }) => {
                     {/* Profile Picture (always visible, left aligned) */}
                     <button
                         onClick={handleProfileClick}
-                        className="w-12 h-12 flex-shrink-0 flex items-center justify-center hover:opacity-80 transition-opacity outline-none rounded-full overflow-hidden"
+                        className="w-12 h-12 flex-shrink-0 flex items-center justify-center hover:opacity-80 transition-opacity outline-none rounded-full overflow-hidden bg-zinc-800"
                         title="Settings"
                     >
                         {profilePic ? (

@@ -158,7 +158,7 @@ const accPwd = require('./accountPassword.cjs');
 const resourceCache = require('./resourceCache.cjs');
 const { checkOllamaInstalled, checkOllamaRunning, startOllamaServe, killAndRestartOllamaServe, getInstalledModels, getOllamaGpuInfo, pullModel, chatStream } = require('./ollama.cjs');
 const { initFeedEngine } = require('./feedEngine.cjs');
-const tokenManager = require('./tokenManager.cjs');
+
 const vaultManager = require('./vaultManager.cjs');
 const { 
     THUMB_VAULT_CAP, 
@@ -239,10 +239,9 @@ function getOrCreateMachineId() {
  * plaintext string lives only inside this function call.
  */
 async function getTursoDiscoveryClient() {
-    const authToken = await tokenManager.waitForToken('devices');
     const cfg = vaultManager.getTursoConfig('devices');
     if (!cfg?.url) { console.warn('[Turso] turso_devices config missing from vault.'); return null; }
-    return createTursoClient({ url: cfg.url, authToken });
+    return createTursoClient({ url: cfg.url, authToken: cfg.token || '' });
 }
 
 // Allow renderer to set user ID and trigger registration if token is ready
@@ -819,34 +818,6 @@ ipcMain.handle('dp:clear', async (_event, { userId, accountName }) => {
     }
 });
 
-// Renderer asks main to mint Turso tokens using the Supabase JWT it just received.
-// Guard: if valid tokens already exist on disk, skip the Worker call entirely.
-ipcMain.handle('mint-turso-tokens', async (_event, { jwt }) => {
-    try {
-        console.log('[DEBUG-Main] Received JWT in mint-turso-tokens:', jwt);
-        if (!jwt) return { success: false, error: 'No JWT provided' };
-        // Skip Worker if tokens are still valid — prevents redundant minting
-        // within the same 24-hr window (e.g. re-auth, re-render, reconnect).
-        if (tokenManager.tokensAreValid()) {
-            console.log('[Main] mint-turso-tokens: tokens still valid, skipping Worker call.');
-            return { success: true, skipped: true };
-        }
-        if (typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('token-status', { status: 'refreshing' });
-        }
-        await tokenManager.mintAndStoreTokens(jwt);
-        if (typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('token-status', { status: 'ready' });
-        }
-        return { success: true };
-    } catch (e) {
-        if (typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('token-status', { status: 'failed', error: e.message });
-        }
-        console.error('[Main] mint-turso-tokens failed:', e.message);
-        return { success: false, error: e.message };
-    }
-});
 
 // ── Custom Google OAuth Login (Orbit sovereign auth system) ──────────────────
 // Handles the full flow: local HTTP server → Google consent → token exchange
@@ -890,7 +861,9 @@ ipcMain.handle('orbit:request-relogin', () => {
 // Return current user's Nostr keys decrypted in-scope.
 // Renderer calls this; result is consumed immediately and never stored in state.
 ipcMain.handle('get-nostr-keys', async () => {
-    return tokenManager.getDecryptedNostrKeys(); // { privateKeyHex, publicKeyHex } | null
+    const nostr = vaultManager.getNostr();
+    if (!nostr?.privateKeyHex) return null;
+    return { privateKeyHex: nostr.privateKeyHex, publicKeyHex: nostr.publicKeyHex };
 });
 
 // Derive another user's (or device's) Nostr public key purely locally.
@@ -900,7 +873,8 @@ ipcMain.handle('get-nostr-pubkey-for-user', async (_event, { jwt, userId, device
     const cacheKey = deviceId ? `${userId}:device:${deviceId}` : userId;
     if (_nostrPubkeyCache.has(cacheKey)) return _nostrPubkeyCache.get(cacheKey);
 
-    const salt = tokenManager.getDecryptedNostrSalt();
+    const nostr = vaultManager.getNostr();
+    const salt = nostr?.salt || null;
     if (!salt) {
         throw new Error('[Main] Nostr salt not available. Please log out and log back in to sync the salt.');
     }
@@ -930,26 +904,6 @@ ipcMain.handle('get-nostr-pubkey-for-user', async (_event, { jwt, userId, device
     return keys;
 });
 
-// Token expiry check — called once after Supabase clients are ready (see app launch below)
-async function _checkTokensOnLaunch() {
-    try {
-        const needsRefresh = !tokenManager.tokensAreValid();
-        if (needsRefresh && typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('token-status', { status: 'refreshing' });
-        }
-        await tokenManager.checkAndRefreshOnLaunch(supabaseMain);
-        if (needsRefresh && typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('token-status', { status: 'ready' });
-        }
-    } catch (e) {
-        if (typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('token-status', { status: 'failed', error: e.message });
-        }
-        console.error('[Main] Token launch-check failed:', e.message);
-    }
-}
-// Fire immediately — supabaseMain is initialised above synchronously.
-_checkTokensOnLaunch();
 
 
 const isDev = process.env.NODE_ENV === 'development';
@@ -5521,8 +5475,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     console.log('[Publish] No Turso SF URL in vault; skipping follower notifications.');
                     progress(STEPS.notify, 'Notification relay unavailable', 'done');
                 } else {
-                    const sfAuthToken = tokenManager.getDecryptedToken('sf') || '';
-                    const tursoSF = createTursoClient({ url: sfUrl, authToken: sfAuthToken });
+                    const tursoSF = createTursoClient({ url: sfUrl, authToken: sfCfg?.token || '' });
                     
                     const countRes = await tursoSF.execute({
                         sql: 'SELECT count FROM follower_count WHERE following_id = ?',
@@ -5972,10 +5925,9 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
  * Token decrypted in-scope; plaintext never stored.
  */
 async function getTursoClient() {
-    const authToken = await tokenManager.waitForToken('main');
     const cfg = vaultManager.getTursoConfig('users');
     if (!cfg?.url) { console.error('[Turso] CRITICAL: turso_users config missing from vault.'); return null; }
-    return createTursoClient({ url: cfg.url, authToken });
+    return createTursoClient({ url: cfg.url, authToken: cfg.token || '' });
 }
 
 /**
@@ -5988,10 +5940,9 @@ async function getTursoClient() {
  * Token decrypted in-scope; plaintext never stored.
  */
 async function getThumbnailTursoClient() {
-    const authToken = await tokenManager.waitForToken('thumbnails');
     const cfg = vaultManager.getTursoConfig('thumbnails');
     if (!cfg?.url) { console.error('[TursoThumbs] CRITICAL: turso_thumbnails config missing from vault.'); return null; }
-    return createTursoClient({ url: cfg.url, authToken });
+    return createTursoClient({ url: cfg.url, authToken: cfg.token || '' });
 }
 
 ipcMain.handle('publisher:browse', async () => {

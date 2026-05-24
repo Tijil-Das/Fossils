@@ -7,6 +7,7 @@ import FileSharePanel from './FileSharePanel';
 import QRCode from 'qrcode';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
 import { supabase } from '../supabaseClient';
+import { supabaseWithJwt } from '../utils/supabaseWithJwt';
 import { CustomAuth } from '../utils/CustomAuth';
 import {
     getUserProfile, setUserProfile as saveUserProfile,
@@ -291,7 +292,7 @@ const Settings = ({
                 showStatus("Session expired. Please sign in again.");
                 return;
             }
-            const db = supabase.setAuth(session.access_token);
+            const db = supabaseWithJwt(session.access_token);
 
             const { error: profileError } = await db
                 .from('profiles')
@@ -359,22 +360,8 @@ const Settings = ({
                 }
                 
                 if (newSession) {
-                    // Step 1: extract the Supabase JWT and send to main process
-                    // so it can call the Worker and mint encrypted Turso tokens.
-                    // Fire-and-forget — does NOT block sign-in flow.
-                    if (newSession.access_token) {
-                        console.log('[DEBUG-Settings] Sending JWT to main process:', newSession.access_token);
-                        window.electron.invoke('mint-turso-tokens', { jwt: newSession.access_token })
-                            .then(res => {
-                                if (!res?.success) console.warn('[Auth] Turso token minting failed:', res?.error);
-                                else console.log('[Auth] Turso tokens minted successfully.');
-                            })
-                            .catch(err => console.warn('[Auth] mint-turso-tokens IPC error:', err));
-                    }
-                    // No conflict check needed here — App.jsx's global onAuthStateChange
-                    // gate (acceptSession) intercepts ALL sign-in events and handles conflict.
-                    // Settings just needs to make sure Supabase has the session in storage.
-                    // App.jsx will pick it up automatically via SIGNED_IN event.
+                    // Tokens are already in the vault from loginWithGoogle().
+                    // App.jsx global onAuthStateChange will handle the conflict check.
                 }
                 // Removed explicit setAuthStatus('done') here. 
                 // App.jsx will automatically detect authSession, set 'fetching', load the profile, and then set 'done'.
@@ -1300,14 +1287,27 @@ const Settings = ({
                                                     ) : (
                                                         <div
                                                             dangerouslySetInnerHTML={{ __html: dpSvg }}
-                                                            className="w-full h-full"
+                                                            className="w-full h-full flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:block pointer-events-none"
                                                         />
                                                     )}
-                                                    {/* Hover overlay */}
-                                                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-full">
-                                                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+                                                    {/* Hover overlay — Turso-style diagonal scan sweep */}
+                                                    <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity rounded-full pointer-events-none overflow-hidden">
+                                                        <div 
+                                                            className="absolute top-0 left-0 w-[200%] h-[12px] bg-gradient-to-r from-transparent via-indigo-400/90 to-transparent blur-[1px] animate-scan-line" 
+                                                            style={{ transformOrigin: 'top left' }}
+                                                        />
                                                     </div>
                                                 </div>
+
+                                                {/* ── DP Editor modal ─────────────────────────────────────────── */}
+                                                <DpEditorPanel
+                                                    isOpen={isDpEditorOpen}
+                                                    onClose={() => setIsDpEditorOpen(false)}
+                                                    authSession={authSession}
+                                                    accountName={localAccountName}
+                                                    currentDpState={{ type: dpType, src: dpSrc, svg: dpSvg }}
+                                                    onDpChanged={handleDpChanged}
+                                                />
                                                 {isEditingOrbitName && (
                                                     <p className="text-[10px] text-zinc-400 text-center leading-tight animate-in fade-in zoom-in duration-200">
                                                         Click picture<br />to change it
@@ -3966,6 +3966,7 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                 )
             }
 
+            }
         </div >
     );
 };
@@ -4073,6 +4074,8 @@ const AbandonedDataScanner = ({ showStatus }) => {
                                         </div>
                                         <div className="truncate">
                                             <div className="text-zinc-300 truncate">{item.name}</div>
+                                        </div>
+                                    </div>
                                     <div className="text-zinc-500 font-mono text-xs whitespace-nowrap ml-4">
                                         {(item.size / 1024).toFixed(1)} KB
                                     </div>
@@ -4082,15 +4085,6 @@ const AbandonedDataScanner = ({ showStatus }) => {
                     )}
                 </div>
             )}
-            {/* ── DP Editor modal ─────────────────────────────────────────── */}
-            <DpEditorPanel
-                isOpen={isDpEditorOpen}
-                onClose={() => setIsDpEditorOpen(false)}
-                authSession={authSession}
-                accountName={localAccountName}
-                currentDpState={{ type: dpType, src: dpSrc, svg: dpSvg }}
-                onDpChanged={handleDpChanged}
-            />
         </div>
     );
 };

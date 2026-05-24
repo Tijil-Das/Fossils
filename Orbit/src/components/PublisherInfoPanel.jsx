@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Loader2, MapPin, User, Info } from 'lucide-react';
-import { supabase } from '../supabaseClient';
+import { supabaseWithJwt } from '../utils/supabaseWithJwt';
 import { CustomAuth } from '../utils/CustomAuth';
 
 export default function PublisherInfoPanel({ publisherId, publisherName, onClose }) {
@@ -19,7 +19,7 @@ export default function PublisherInfoPanel({ publisherId, publisherName, onClose
                     if (isMounted) setError('Session expired. Please sign in again.');
                     return;
                 }
-                const db = supabase.setAuth(session.access_token);
+                const db = supabaseWithJwt(session.access_token);
 
                 const { data, error } = await db
                     .from('publisher_profile')

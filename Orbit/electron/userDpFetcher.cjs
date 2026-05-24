@@ -30,7 +30,6 @@
 const sharp            = require('sharp');
 const { createClient: createTursoClient } = require('@libsql/client');
 const vaultManager     = require('./vaultManager.cjs');
-const tokenManager     = require('./tokenManager.cjs');
 const resourceCache    = require('./resourceCache.cjs');
 const { fetchUserName } = require('./userNameFetcher.cjs');
 const {
@@ -106,20 +105,21 @@ function _avatarDataUrl(name, size) {
         const words = safeName.split(/\s+/);
         if (words.length === 1) {
             const chars = Array.from(words[0]);
-            initials = (chars[0] + (chars[1] || '')).toUpperCase();
+            initials = chars[0].toUpperCase() + (chars[1] ? chars[1].toLowerCase() : '');
         } else {
-            initials = (Array.from(words[0])[0] + Array.from(words[1])[0]).toUpperCase();
+            const firstChar = Array.from(words[0])[0];
+            const secondChar = Array.from(words[1])[0];
+            if (firstChar.toLowerCase() === secondChar.toLowerCase()) {
+                const chars = Array.from(words[0]);
+                initials = chars[0].toUpperCase() + (chars[1] ? chars[1].toLowerCase() : '');
+            } else {
+                initials = (firstChar + secondChar).toUpperCase();
+            }
         }
     }
-    const fontSize = Math.floor(size * 0.35);
+    const fontSize = Math.floor(size * 0.56);
     const center   = size / 2;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  <circle cx="${center}" cy="${center}" r="${center}" fill="#fef3c7"/>
-  <text x="${center}" y="${center}" text-anchor="middle" dominant-baseline="central"
-    font-family="system-ui, sans-serif" font-size="${fontSize}" font-weight="500" fill="#92400e">
-    ${initials}
-  </text>
-</svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 ${size} ${size}"><circle cx="${center}" cy="${center}" r="${center}" fill="#fef3c7"/><text x="${center}" y="${center}" dominant-baseline="central" text-anchor="middle" font-family="'Times New Roman', Times, Georgia, serif" font-size="${fontSize}" font-weight="900" fill="#92400e" letter-spacing="-0.02em">${initials}</text></svg>`;
     return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 }
 

@@ -1,50 +1,51 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { X, Image as ImageIcon, Upload, AlertTriangle, Loader2, WifiOff } from 'lucide-react';
+import { X, Image as ImageIcon, AlertTriangle, Loader2, WifiOff } from 'lucide-react';
 import { generateAvatarSVG } from '../utils/avatarUtils';
 
 // ── Constants ────────────────────────────────────────────────────────────────
-const CIRCLE_SIZE   = 150;        // px — the circle the user edits in
-const MAX_DIM       = 150;        // px — max allowed image dimension
-const MAX_BYTES     = 4608;       // 4.5 KB
-const CENTER        = CIRCLE_SIZE / 2;
-const DEFAULT_BG    = '#000000';
+const CIRCLE_SIZE = 300;       // px — actual canvas resolution (2× for crispness)
+const DISPLAY_SIZE = 200;      // px — displayed size on screen
+const CENTER      = CIRCLE_SIZE / 2;
+const DEFAULT_BG  = '#000000';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// DpEditorPanel
-//
-// Phases:
-//   'view'         — shows current DP + "Change Image" button
-//   'error'        — validation error (dimension or size)
-//   'edit'         — canvas circle editor
-//   'uploading'    — spinner during processing + upload
-//   'offline'      — no internet when trying to upload
-//   'upload-error' — Turso / processing failure
+// DpEditorPanel — fully ref-driven canvas editor (zero React renders during drag/zoom)
 // ─────────────────────────────────────────────────────────────────────────────
 export default function DpEditorPanel({
     isOpen,
     onClose,
     authSession,
-    accountName,      // local Orbit account name — for per-account cache isolation
-    currentDpState,   // { type, src, svg } from useOwnAccountDp
-    onDpChanged,      // (newDataUrl: string) => void — called after successful upload
+    accountName,
+    currentDpState,
+    onDpChanged,
 }) {
     const userId = authSession?.user?.id ?? null;
 
-    // ── State ─────────────────────────────────────────────────────────────────
+    // ── Phase / UI state (React renders only on phase changes) ────────────────
     const [phase, setPhase] = useState('view');
     const [errorMsg, setErrorMsg] = useState('');
     const [bgColor, setBgColor] = useState(DEFAULT_BG);
+    // isDragging is NOT React state — keeping it as a ref prevents re-renders
+    // that would remount the canvas and erase it. Cursor is set via DOM directly.
 
-    // Drag state for canvas editor
-    const [imgOffset, setImgOffset]   = useState({ x: 0, y: 0 });
-    const [isDragging, setIsDragging] = useState(false);
-    const dragStartRef = useRef({ mx: 0, my: 0, ox: 0, oy: 0 });
-
-    // Refs
+    // ── Refs — all hot-path state lives here to avoid re-renders ──────────────
     const canvasRef        = useRef(null);
-    const imgElRef         = useRef(null);        // HTMLImageElement loaded for the canvas
+    const imgElRef         = useRef(null);
     const overlayRef       = useRef(null);
-    const pendingUploadRef = useRef(null);         // stores imageBase64 for offline retry
+    const pendingUploadRef = useRef(null);
+    const rafRef           = useRef(null);
+
+    // Transform state stored as refs for perf
+    const offsetRef   = useRef({ x: 0, y: 0 });     // current image x/y
+    const scaleRef    = useRef(1);                    // current scale
+    const minScaleRef = useRef(1);                    // minimum scale (image covers circle)
+    const bgColorRef  = useRef(DEFAULT_BG);
+
+    // Drag tracking refs
+    const dragRef = useRef({ active: false, startX: 0, startY: 0, startOX: 0, startOY: 0 });
+
+    // ── Sync bgColor ref with React state ─────────────────────────────────────
+    useEffect(() => { bgColorRef.current = bgColor; }, [bgColor]);
 
     // ── Reset on open ─────────────────────────────────────────────────────────
     useEffect(() => {
@@ -52,41 +53,64 @@ export default function DpEditorPanel({
             setPhase('view');
             setErrorMsg('');
             setBgColor(DEFAULT_BG);
-            setImgOffset({ x: 0, y: 0 });
-            imgElRef.current = null;
+            bgColorRef.current = DEFAULT_BG;
+            offsetRef.current  = { x: 0, y: 0 };
+            scaleRef.current   = 1;
+            minScaleRef.current = 1;
+            imgElRef.current   = null;
             pendingUploadRef.current = null;
         }
     }, [isOpen]);
 
-    // ── Canvas draw ───────────────────────────────────────────────────────────
+    // ── Core canvas draw (called from rAF — never from React render cycle) ────
     const drawCanvas = useCallback(() => {
         const canvas = canvasRef.current;
         if (!canvas) return;
         const ctx = canvas.getContext('2d');
 
         ctx.clearRect(0, 0, CIRCLE_SIZE, CIRCLE_SIZE);
-
-        // Clip everything to the 150 px circle
         ctx.save();
         ctx.beginPath();
         ctx.arc(CENTER, CENTER, CENTER, 0, Math.PI * 2);
         ctx.clip();
 
-        // Background fill
-        ctx.fillStyle = bgColor;
+        // Background
+        ctx.fillStyle = bgColorRef.current;
         ctx.fillRect(0, 0, CIRCLE_SIZE, CIRCLE_SIZE);
 
-        // Image (if loaded)
-        if (imgElRef.current) {
-            ctx.drawImage(imgElRef.current, imgOffset.x, imgOffset.y);
+        // Image
+        const img = imgElRef.current;
+        if (img) {
+            const { x, y } = offsetRef.current;
+            const s = scaleRef.current;
+            ctx.drawImage(
+                img,
+                0, 0, img.naturalWidth, img.naturalHeight,
+                x, y, img.naturalWidth * s, img.naturalHeight * s
+            );
         }
 
         ctx.restore();
-    }, [bgColor, imgOffset]);
+        rafRef.current = null;
+    }, []);
 
-    useEffect(() => { if (phase === 'edit') drawCanvas(); }, [phase, drawCanvas]);
+    // ── Schedule a rAF draw (debounces multiple rapid calls into one frame) ───
+    const scheduleDraw = useCallback(() => {
+        if (rafRef.current) return;  // already queued
+        rafRef.current = requestAnimationFrame(drawCanvas);
+    }, [drawCanvas]);
 
-    // ── Pick & validate file ──────────────────────────────────────────────────
+    // Redraw when bgColor changes (triggered from React state change)
+    useEffect(() => {
+        if (phase === 'edit') scheduleDraw();
+    }, [bgColor, phase, scheduleDraw]);
+
+    // Initial draw when entering edit phase
+    useEffect(() => {
+        if (phase === 'edit') scheduleDraw();
+    }, [phase, scheduleDraw]);
+
+    // ── Pick file ─────────────────────────────────────────────────────────────
     const handlePickFile = useCallback(async () => {
         const result = await window.orbit.dp.pickFile();
         if (result.canceled) return;
@@ -97,36 +121,21 @@ export default function DpEditorPanel({
             return;
         }
 
-        // Dimension check
-        if (result.width > MAX_DIM || result.height > MAX_DIM) {
-            setErrorMsg(
-                `Image dimensions ${result.width}×${result.height} px exceed 150×150 px.\n` +
-                'Please choose an image with both width and height ≤ 150 px.'
-            );
-            setPhase('error');
-            return;
-        }
-
-        // Size check
-        if (result.sizeBytes > MAX_BYTES) {
-            const kb = (result.sizeBytes / 1024).toFixed(1);
-            setErrorMsg(
-                `Image file size (${kb} KB) exceeds 4.5 KB.\n` +
-                'Please choose a smaller image.'
-            );
-            setPhase('error');
-            return;
-        }
-
-        // Valid — load into an HTMLImageElement for the canvas
         const img = new Image();
         img.onload = () => {
             imgElRef.current = img;
-            // Centre the image in the 150 px canvas initially
-            setImgOffset({
-                x: CENTER - img.naturalWidth  / 2,
-                y: CENTER - img.naturalHeight / 2,
-            });
+
+            // Scale so image covers the full circle
+            const initialScale = Math.max(CIRCLE_SIZE / img.naturalWidth, CIRCLE_SIZE / img.naturalHeight);
+            scaleRef.current   = initialScale;
+            minScaleRef.current = initialScale;
+
+            // Centre
+            offsetRef.current = {
+                x: CENTER - (img.naturalWidth  * initialScale) / 2,
+                y: CENTER - (img.naturalHeight * initialScale) / 2,
+            };
+
             setPhase('edit');
         };
         img.onerror = () => {
@@ -136,46 +145,101 @@ export default function DpEditorPanel({
         img.src = result.base64Preview;
     }, []);
 
-    // ── Canvas drag ───────────────────────────────────────────────────────────
+    // ── Mouse drag (all hot path, ref-only, no setState) ─────────────────────
     const handleMouseDown = useCallback((e) => {
         e.preventDefault();
-        setIsDragging(true);
-        dragStartRef.current = {
-            mx: e.clientX, my: e.clientY,
-            ox: imgOffset.x, oy: imgOffset.y,
+        dragRef.current = {
+            active: true,
+            startX: e.clientX,
+            startY: e.clientY,
+            startOX: offsetRef.current.x,
+            startOY: offsetRef.current.y,
         };
-    }, [imgOffset]);
+        if (canvasRef.current) canvasRef.current.style.cursor = 'grabbing';
+    }, []);
 
     const handleMouseMove = useCallback((e) => {
-        if (!isDragging) return;
-        const { mx, my, ox, oy } = dragStartRef.current;
-        setImgOffset({ x: ox + (e.clientX - mx), y: oy + (e.clientY - my) });
-    }, [isDragging]);
-
-    const handleMouseUp = useCallback(() => setIsDragging(false), []);
-
-    // Touch equivalents
-    const handleTouchStart = useCallback((e) => {
-        const t = e.touches[0];
-        setIsDragging(true);
-        dragStartRef.current = {
-            mx: t.clientX, my: t.clientY,
-            ox: imgOffset.x, oy: imgOffset.y,
+        const drag = dragRef.current;
+        if (!drag.active) return;
+        offsetRef.current = {
+            x: drag.startOX + (e.clientX - drag.startX),
+            y: drag.startOY + (e.clientY - drag.startY),
         };
-    }, [imgOffset]);
+        scheduleDraw();
+    }, [scheduleDraw]);
+
+    const stopDrag = useCallback(() => {
+        dragRef.current.active = false;
+        if (canvasRef.current) canvasRef.current.style.cursor = 'grab';
+    }, []);
+
+    // ── Touch drag ────────────────────────────────────────────────────────────
+    const handleTouchStart = useCallback((e) => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        dragRef.current = {
+            active: true,
+            startX: t.clientX,
+            startY: t.clientY,
+            startOX: offsetRef.current.x,
+            startOY: offsetRef.current.y,
+        };
+        if (canvasRef.current) canvasRef.current.style.cursor = 'grabbing';
+    }, []);
 
     const handleTouchMove = useCallback((e) => {
-        if (!isDragging) return;
+        e.preventDefault();
+        const drag = dragRef.current;
+        if (!drag.active || e.touches.length !== 1) return;
         const t = e.touches[0];
-        const { mx, my, ox, oy } = dragStartRef.current;
-        setImgOffset({ x: ox + (t.clientX - mx), y: oy + (t.clientY - my) });
-    }, [isDragging]);
+        offsetRef.current = {
+            x: drag.startOX + (t.clientX - drag.startX),
+            y: drag.startOY + (t.clientY - drag.startY),
+        };
+        scheduleDraw();
+    }, [scheduleDraw]);
 
-    // ── Finish & Upload ───────────────────────────────────────────────────────
+    // ── Scroll / pinch-to-zoom (smooth, centered on canvas) ──────────────────
+    const handleWheel = useCallback((e) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const MIN  = minScaleRef.current;
+        const MAX  = MIN * 8;
+        const SENS = 0.0012;
+
+        const prevScale = scaleRef.current;
+        const delta     = -e.deltaY * SENS;
+        const nextScale = Math.min(MAX, Math.max(MIN, prevScale + prevScale * delta));
+        const ratio     = nextScale / prevScale;
+
+        // Zoom centered on the canvas centre
+        const ox = offsetRef.current.x;
+        const oy = offsetRef.current.y;
+
+        scaleRef.current  = nextScale;
+        offsetRef.current = {
+            x: CENTER - ratio * (CENTER - ox),
+            y: CENTER - ratio * (CENTER - oy),
+        };
+
+        scheduleDraw();
+    }, [scheduleDraw]);
+
+    // Attach wheel listener as non-passive so preventDefault works in Chrome
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas || phase !== 'edit') return;
+        canvas.addEventListener('wheel', handleWheel, { passive: false });
+        return () => canvas.removeEventListener('wheel', handleWheel);
+    }, [phase, handleWheel]);
+
+    // ── Upload ────────────────────────────────────────────────────────────────
     const _doUpload = useCallback(async (imageBase64) => {
         setPhase('uploading');
         const result = await window.orbit.dp.upload(userId, imageBase64, accountName);
         if (result.success) {
+            window.dispatchEvent(new CustomEvent('dp-updated', { detail: { userId, accountName } }));
             onDpChanged?.(result.dataUrl);
             pendingUploadRef.current = null;
             onClose();
@@ -189,18 +253,10 @@ export default function DpEditorPanel({
 
     const handleFinishAndUpload = useCallback(async () => {
         const canvas = canvasRef.current;
-        if (!canvas) {
-            setErrorMsg('Editor not ready. Please close and reopen the editor.');
-            setPhase('upload-error');
-            return;
-        }
-        if (!userId) {
-            setErrorMsg('Not signed in. Please sign in and try again.');
-            setPhase('upload-error');
-            return;
-        }
+        if (!canvas) { setErrorMsg('Editor not ready.'); setPhase('upload-error'); return; }
+        if (!userId)  { setErrorMsg('Not signed in.');   setPhase('upload-error'); return; }
         const imageBase64 = canvas.toDataURL('image/png');
-        pendingUploadRef.current = imageBase64; // save for offline retry
+        pendingUploadRef.current = imageBase64;
         await _doUpload(imageBase64);
     }, [userId, _doUpload]);
 
@@ -210,20 +266,7 @@ export default function DpEditorPanel({
         await _doUpload(saved);
     }, [_doUpload, onClose]);
 
-    if (!isOpen) return null;
-
-    // ── Shared close button ───────────────────────────────────────────────────
-    const CloseBtn = ({ className = '' }) => (
-        <button
-            onClick={onClose}
-            className={`absolute top-4 right-4 p-2 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-700/60 transition-all ${className}`}
-            aria-label="Close"
-        >
-            <X size={18} />
-        </button>
-    );
-
-    // ── Current DP display (150 px, used in view & editor) ───────────────────
+    // ── Current DP display ────────────────────────────────────────────────────
     const CurrentDp = ({ size = 150 }) => (
         <div
             className="rounded-full overflow-hidden border-2 border-zinc-600 bg-zinc-800 flex items-center justify-center flex-shrink-0"
@@ -232,7 +275,10 @@ export default function DpEditorPanel({
             {currentDpState?.type === 'image' ? (
                 <img src={currentDpState.src} alt="Current profile picture" className="w-full h-full object-cover" />
             ) : currentDpState?.svg ? (
-                <div dangerouslySetInnerHTML={{ __html: currentDpState.svg }} className="w-full h-full" />
+                <div
+                    dangerouslySetInnerHTML={{ __html: currentDpState.svg }}
+                    className="w-full h-full flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:block pointer-events-none"
+                />
             ) : (
                 <ImageIcon size={32} className="text-zinc-500" />
             )}
@@ -246,8 +292,11 @@ export default function DpEditorPanel({
         <div className="flex flex-col items-center gap-6 px-2">
             <div className="relative group cursor-pointer" onClick={handlePickFile} title="Change profile picture">
                 <CurrentDp size={120} />
-                <div className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                    <ImageIcon size={24} className="text-white" />
+                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity rounded-full pointer-events-none overflow-hidden">
+                    <div
+                        className="absolute top-0 left-0 w-[200%] h-[12px] bg-gradient-to-r from-transparent via-indigo-400/90 to-transparent blur-[1px] animate-scan-line"
+                        style={{ transformOrigin: 'top left' }}
+                    />
                 </div>
             </div>
             <p className="text-zinc-400 text-sm text-center leading-relaxed max-w-[220px]">
@@ -263,7 +312,7 @@ export default function DpEditorPanel({
                 </button>
                 <button
                     onClick={handlePickFile}
-                    className="flex-1 py-2 rounded-xl bg-primary/90 hover:bg-primary text-white transition-colors text-sm font-semibold"
+                    className="flex-1 py-2 rounded-xl text-white transition-colors text-sm font-semibold"
                     style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)' }}
                 >
                     Change Image
@@ -273,7 +322,7 @@ export default function DpEditorPanel({
     );
 
     // ═════════════════════════════════════════════════════════════════════════
-    // PHASE: ERROR (validation or upload-error)
+    // PHASE: ERROR
     // ═════════════════════════════════════════════════════════════════════════
     const PhaseError = ({ isUploadError = false }) => (
         <div className="flex flex-col items-center gap-5 px-2">
@@ -309,28 +358,29 @@ export default function DpEditorPanel({
     );
 
     // ═════════════════════════════════════════════════════════════════════════
-    // PHASE: EDIT (canvas circle editor)
+    // PHASE: EDIT
     // ═════════════════════════════════════════════════════════════════════════
     const PhaseEdit = () => (
         <div className="flex flex-col items-center gap-5 px-2">
             <div className="text-center">
-                <p className="text-white font-semibold text-base">Position your picture</p>
-                <p className="text-zinc-400 text-xs mt-1">Drag to reposition · Choose a background colour</p>
+                <p className="text-white font-semibold text-base">Crop your picture</p>
+                <p className="text-zinc-400 text-xs mt-1">Drag to reposition · Scroll to zoom</p>
             </div>
 
-            {/* Canvas — the 150×150 circle editor */}
+            {/* Canvas — 300×300 internal, displayed at 200px via CSS */}
             <div
                 className="relative select-none"
-                style={{ width: CIRCLE_SIZE, height: CIRCLE_SIZE }}
+                style={{ width: DISPLAY_SIZE, height: DISPLAY_SIZE }}
             >
-                {/* Ring border rendered as an SVG overlay */}
+                {/* Ring border overlay */}
                 <svg
                     className="absolute inset-0 pointer-events-none z-10"
-                    width={CIRCLE_SIZE}
-                    height={CIRCLE_SIZE}
+                    width={DISPLAY_SIZE}
+                    height={DISPLAY_SIZE}
+                    viewBox={`0 0 ${DISPLAY_SIZE} ${DISPLAY_SIZE}`}
                 >
                     <circle
-                        cx={CENTER} cy={CENTER} r={CENTER - 1}
+                        cx={DISPLAY_SIZE / 2} cy={DISPLAY_SIZE / 2} r={DISPLAY_SIZE / 2 - 1}
                         fill="none"
                         stroke="rgba(161,161,170,0.5)"
                         strokeWidth="2"
@@ -342,18 +392,21 @@ export default function DpEditorPanel({
                     width={CIRCLE_SIZE}
                     height={CIRCLE_SIZE}
                     style={{
+                        width:  DISPLAY_SIZE,
+                        height: DISPLAY_SIZE,
                         borderRadius: '50%',
-                        cursor: isDragging ? 'grabbing' : 'grab',
+                        cursor: 'grab',
                         display: 'block',
                         boxShadow: '0 0 0 2px rgba(99,102,241,0.25)',
+                        imageRendering: 'crisp-edges',
                     }}
                     onMouseDown={handleMouseDown}
                     onMouseMove={handleMouseMove}
-                    onMouseUp={handleMouseUp}
-                    onMouseLeave={handleMouseUp}
+                    onMouseUp={stopDrag}
+                    onMouseLeave={stopDrag}
                     onTouchStart={handleTouchStart}
                     onTouchMove={handleTouchMove}
-                    onTouchEnd={handleMouseUp}
+                    onTouchEnd={stopDrag}
                 />
             </div>
 
@@ -387,7 +440,7 @@ export default function DpEditorPanel({
                     className="flex-1 py-2 rounded-xl text-white text-sm font-semibold transition-all active:scale-[0.97]"
                     style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)' }}
                 >
-                    Finish & Upload
+                    Finish &amp; Upload
                 </button>
             </div>
         </div>
@@ -441,17 +494,25 @@ export default function DpEditorPanel({
     );
 
     // ═════════════════════════════════════════════════════════════════════════
-    // RENDER — Modal overlay
+    // RENDER
     // ═════════════════════════════════════════════════════════════════════════
     return (
         <div
             ref={overlayRef}
-            className="fixed inset-0 z-[9999] flex items-center justify-center"
-            style={{ background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(6px)' }}
+            className={`fixed inset-0 z-[9999] flex items-center justify-center transition-all duration-200 ease-out ${
+                isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+            }`}
+            style={{
+                background: 'rgba(0, 0, 0, 0.45)',
+                backdropFilter: isOpen ? 'blur(10px)' : 'blur(0px)',
+                WebkitBackdropFilter: isOpen ? 'blur(10px)' : 'blur(0px)',
+            }}
             onClick={e => { if (e.target === overlayRef.current) onClose(); }}
         >
             <div
-                className="relative w-[320px] rounded-2xl border border-zinc-700/60 shadow-2xl overflow-hidden"
+                className={`relative w-[320px] rounded-2xl border border-zinc-700/60 shadow-2xl overflow-hidden transition-all duration-150 ease-out ${
+                    isOpen ? 'scale-100 opacity-100' : 'scale-95 opacity-0'
+                }`}
                 style={{
                     background: 'linear-gradient(160deg, #18181b 0%, #111114 100%)',
                     boxShadow: '0 32px 80px rgba(0,0,0,0.7), 0 0 0 1px rgba(99,102,241,0.08)',

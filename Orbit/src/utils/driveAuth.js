@@ -1,5 +1,6 @@
-import { supabase } from '../supabaseClient';
+import { supabaseWithJwt } from './supabaseWithJwt';
 import { CustomAuth } from './CustomAuth';
+
 import { useUIStore } from './uiStore';
 
 // Drive Auth Utility
@@ -37,7 +38,7 @@ export async function connectGoogleDriveCore() {
     expiresAt.setSeconds(expiresAt.getSeconds() + (expires_in || 3600));
 
     // 3. Upsert tokens directly into Supabase with authenticated client
-    const db = supabase.setAuth(session.access_token);
+    const db = supabaseWithJwt(session.access_token);
     const { error: upsertError } = await db
       .from('publisher_tokens')
       .upsert(

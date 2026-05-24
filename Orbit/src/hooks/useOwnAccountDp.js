@@ -42,5 +42,15 @@ export function useOwnAccountDp({ userId, userName, size, accountName }) {
 
     useEffect(() => { fetch(); }, [fetch]);
 
+    useEffect(() => {
+        const handleDpUpdated = (e) => {
+            if (e.detail?.userId === userId && e.detail?.accountName === accountName) {
+                fetch();
+            }
+        };
+        window.addEventListener('dp-updated', handleDpUpdated);
+        return () => window.removeEventListener('dp-updated', handleDpUpdated);
+    }, [userId, accountName, fetch]);
+
     return { ...dpState, refetch: fetch };
 }

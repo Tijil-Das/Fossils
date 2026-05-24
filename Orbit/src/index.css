@@ -472,3 +472,17 @@ body {
   background-color: white;
   opacity: 8%;
 }
+
+/* Turso-style diagonal scan laser line animation */
+@keyframes diagonal-sweep {
+  0% {
+    transform: translate(-100%, -100%) rotate(45deg);
+  }
+  100% {
+    transform: translate(100%, 100%) rotate(45deg);
+  }
+}
+
+.animate-scan-line {
+  animation: diagonal-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}

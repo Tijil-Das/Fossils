@@ -331,11 +331,11 @@ const TRANSFER_MAX_RETRIES = 5;
 
 /**
  * Font size ratio for avatar initials: fontSize = size × AVATAR_FONT_RATIO.
- * At the default 40 px avatar: 40 × 0.35 = 14 px.
+ * At the default 40 px avatar: 40 × 0.56 = 22 px.
  * Increase for bolder initials; decrease for smaller text relative to circle.
  * This constant lives here for documentation; frontend code reads src/utils/values.js.
  */
-const AVATAR_FONT_RATIO = 0.35;
+const AVATAR_FONT_RATIO = 0.56;
 
 // ── Ollama (ollama.cjs) ──────────────────────────────────────────────────────
 

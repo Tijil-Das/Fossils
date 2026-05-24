@@ -4,7 +4,7 @@ import {
   CheckCircle2, AlertCircle, CalendarClock
 } from 'lucide-react';
 import { connectGoogleDriveCore } from '../utils/driveAuth';
-import { supabase } from '../supabaseClient';
+import { supabaseWithJwt } from '../utils/supabaseWithJwt';
 import { CustomAuth } from '../utils/CustomAuth';
 import { useUIStore } from '../utils/uiStore';
 
@@ -74,7 +74,7 @@ export default function FileSharePanel({ authProfile, recipientIds, onClose }) {
       }
 
       const uid = session.user.id;
-      const db  = supabase.setAuth(session.access_token);
+      const db  = supabaseWithJwt(session.access_token);
 
       const hasDriveToken = useUIStore.getState().hasDriveTokens;
 

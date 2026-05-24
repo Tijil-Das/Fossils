@@ -201,7 +201,7 @@ export const THUMBNAIL_MAX_HEIGHT = 160;
 /**
  * Font size ratio for avatar initials: fontSize = size × AVATAR_FONT_RATIO.
  */
-export const AVATAR_FONT_RATIO = 0.35;
+export const AVATAR_FONT_RATIO = 0.56;
 
 /**
  * Maximum size (px) for a circular user DP image.

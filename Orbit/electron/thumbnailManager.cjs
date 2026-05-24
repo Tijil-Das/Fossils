@@ -1,6 +1,5 @@
 'use strict';
 const vaultManager = require('./vaultManager.cjs');
-const tokenManager = require('./tokenManager.cjs');
 const {
     THUMBNAIL_MAX_WIDTH,
     THUMBNAIL_MAX_HEIGHT,
@@ -18,13 +17,12 @@ const { createClient: createTursoClient } = require('@libsql/client');
  * the plaintext string never outlives this function call.
  */
 async function _getThumbnailTursoClient() {
-    const authToken = await tokenManager.waitForToken('thumbnails');
     const cfg = vaultManager.getTursoConfig('thumbnails');
     if (!cfg?.url) {
         console.error('[ThumbnailManager] CRITICAL: turso_thumbnails config missing from vault.');
-        return createTursoClient({ url: '', authToken }); // will fail fast on execute()
+        return createTursoClient({ url: '', authToken: '' }); // will fail fast on execute()
     }
-    return createTursoClient({ url: cfg.url, authToken });
+    return createTursoClient({ url: cfg.url, authToken: cfg.token || '' });
 }
 
 /**

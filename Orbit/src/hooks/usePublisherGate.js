@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { supabase } from '../supabaseClient';
+import { supabaseWithJwt } from '../utils/supabaseWithJwt';
 import { CustomAuth } from '../utils/CustomAuth';
 import { connectGoogleDriveCore } from '../utils/driveAuth';
 import { useUIStore } from '../utils/uiStore';
@@ -45,7 +45,7 @@ export function usePublisherGate() {
       }
       setAuthSession(session);
       const uid = session.user.id;
-      const db  = supabase.setAuth(session.access_token);
+      const db  = supabaseWithJwt(session.access_token);
 
       // 2. Consolidated Fetch: profile, tokens, and publisher profile
       const { data, error } = await db
@@ -112,7 +112,7 @@ export function usePublisherGate() {
         setGateError('Session expired. Please sign in again.');
         return;
       }
-      const db = supabase.setAuth(session.access_token);
+      const db = supabaseWithJwt(session.access_token);
 
       const { error } = await db
         .from('profiles')
@@ -152,7 +152,7 @@ export function usePublisherGate() {
         setGateError('Session expired. Please sign in again.');
         return;
       }
-      const db = supabase.setAuth(session.access_token);
+      const db = supabaseWithJwt(session.access_token);
 
       // 1. Upsert publisher_profile
       const { error: upsertError } = await db

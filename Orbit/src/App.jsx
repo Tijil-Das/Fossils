@@ -14,6 +14,7 @@ import { useMusic } from './contexts/MusicContext';
 import { setResolvedUserId } from './utils/resourceLibrarySession';
 import { useTransferStore } from './store/transferStore';
 import { supabase } from './supabaseClient';
+import { supabaseWithJwt } from './utils/supabaseWithJwt';
 import NotificationManager from './components/NotificationManager';
 import FileShareToast from './components/FileShareToast';
 import { useFileShareNotifications } from './hooks/useFileShareNotifications';
@@ -222,10 +223,9 @@ function MainAppContent() {
   }, []);
 
   const handleRetryMinting = async () => {
-    if (!authSession?.access_token) return;
-    setTokenStatus({ status: 'refreshing', error: null });
-    const { ipcRenderer } = window.require('electron');
-    await ipcRenderer.invoke('mint-turso-tokens', { jwt: authSession.access_token });
+    // No-op: tokens now come directly from the auth CF Worker vault.
+    // This button is kept for UX continuity but does nothing.
+    setTokenStatus({ status: 'ready', error: null });
   };
 
   // Refs — never cause re-renders, safe to read in callbacks/effects
@@ -274,14 +274,6 @@ function MainAppContent() {
     try {
       const userId = session.user?.id;
       if (userId && !conflictResolvingRef.current) {
-        // Ensure Turso tokens are minted and valid BEFORE querying the devices DB
-        try {
-          console.log('[DEBUG-App] Sending JWT to main process:', session.access_token);
-          await window.electron.invoke('mint-turso-tokens', { jwt: session.access_token });
-        } catch (mintErr) {
-          console.warn('[App] Initial token minting failed:', mintErr);
-        }
-
         const conflictCheck = await window.electron.invoke('check-device-conflict', userId);
         if (conflictCheck.hasConflict) {
           console.warn('[App] Device conflict detected — holding session for user confirmation.');
@@ -387,7 +379,7 @@ function MainAppContent() {
           setAuthStatus('idle');
           return;
         }
-        const db = supabase.setAuth(session.access_token);
+        const db = supabaseWithJwt(session.access_token);
 
         const { data: profile, error } = await db
           .from('profiles')
@@ -568,7 +560,10 @@ function MainAppContent() {
           onDismiss={dismissShare}
         />
         {/* Floating Profile Icon - positioned from window edge */}
-        <FloatingProfileIcon setCurrentView={setCurrentView} />
+        <FloatingProfileIcon 
+          setCurrentView={setCurrentView} 
+        />
+
 
         <Navbar
           currentView={currentView}
