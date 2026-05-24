@@ -19,6 +19,7 @@ const url        = require('url');
 const { shell }  = require('electron');
 const { getEnv } = require('./env.cjs');
 const { saveTokens, loadTokens, clearTokens } = require('./tokenVault.cjs');
+const { hasSecret, loadSecret } = require('./secretVault.cjs');
 
 // ── Success HTML shown in system browser after login ──────────────────────────
 const SUCCESS_HTML = `<!DOCTYPE html>
@@ -114,8 +115,13 @@ async function loginWithGoogle() {
     if (!env.GOOGLE_CLIENT_ID) {
         throw new Error('[OrbitAuth] Missing GOOGLE_CLIENT_ID in Credentials.env');
     }
-    if (!process.env.GOOGLE_CLIENT_SECRET) {
-        throw new Error('[OrbitAuth] Missing GOOGLE_CLIENT_SECRET OS environment variable. Set it before running Orbit.');
+    if (!hasSecret('google_client_secret')) {
+        throw new Error(
+            '[OrbitAuth] GOOGLE_CLIENT_SECRET not found in DPAPI vault.\n' +
+            'Run once to set it up:\n' +
+            '  $env:GOOGLE_CLIENT_SECRET=\'your_secret\'\n' +
+            '  npx electron electron/setupSecrets.cjs'
+        );
     }
     if (!CF_WORKER_URL) {
         throw new Error('[OrbitAuth] Missing ORBIT_AUTH_CF_WORKER_URL in Credentials.env');
@@ -170,11 +176,12 @@ async function loginWithGoogle() {
                     body: JSON.stringify({
                         code,
                         client_id:     getEnv().GOOGLE_CLIENT_ID,
-                        client_secret: process.env.GOOGLE_CLIENT_SECRET, // never stored, read from OS env only
+                        client_secret: loadSecret('google_client_secret'), // DPAPI-decrypted inline, never stored
                         redirect_uri:  redirectUri,
                         grant_type:    'authorization_code',
                     }),
                 });
+                // loadSecret value is not reachable after JSON.stringify serialises it
 
                 if (!tokenRes.ok) {
                     const errText = await tokenRes.text();
