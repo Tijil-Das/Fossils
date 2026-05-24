@@ -19,14 +19,14 @@
  * │   THUMBNAIL_INITIAL_QUALITY          │    85    │ thumbnailManager.cjs      │
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ LOCAL THUMBNAIL VAULT                │          │                           │
- * │   THUMB_VAULT_CAP                    │  15 000  │ resourceCache, main.cjs   │
+ * │   THUMB_VAULT_CAP                    │  11 000  │ resourceCache, main.cjs   │
  * │   THUMB_PRUNE_TRIGGER                │   100    │ main.cjs                  │
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ RESOURCES METADATA CACHE             │          │                           │
  * │   RESOURCES_CACHE_CAP                │  30 000  │ resourceCache.cjs         │
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ USER DP CACHE                        │          │                           │
- * │   USER_DP_VAULT_CAP                  │  12 000  │ resourceCache.cjs         │
+ * │   USER_DP_VAULT_CAP                  │  10 000  │ resourceCache.cjs         │
  * │   USER_DP_TTL_DAYS                   │  5 days  │ userDpFetcher.cjs         │
  * │   USER_DP_MAX_SIZE                   │  150 px  │ userDpFetcher.cjs         │
  * │   USER_DP_WEBP_QUALITY               │    85    │ userDpFetcher.cjs         │
@@ -113,7 +113,7 @@ const THUMBNAIL_INITIAL_QUALITY = 85;
  * When the count exceeds this cap, the Silent Reaper evicts the least-frequently-used rows.
  * Lower = less disk use, more Turso re-fetches. Higher = faster serve, more disk use.
  */
-const THUMB_VAULT_CAP = 15_000;
+const THUMB_VAULT_CAP = 11_000;
 
 /**
  * How many new thumbnail inserts must accumulate before the Silent Reaper runs a prune.
@@ -129,7 +129,7 @@ const THUMB_PRUNE_TRIGGER = 100;
  * One row per user: their 150 px circular WebP + fetch timestamp + null-flag.
  * When exceeded, the oldest rows (by fetched_at) are evicted (LRU policy).
  */
-const USER_DP_VAULT_CAP = 12_000;
+const USER_DP_VAULT_CAP = 10_000;
 
 /**
  * Number of days a cached user DP is considered fresh.
