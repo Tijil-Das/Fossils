@@ -731,19 +731,16 @@ const { createClient: createSupabaseClient } = require('@supabase/supabase-js');
 const { getEnv } = require('./env.cjs');
 
 const env = getEnv();
-const SUPABASE_URL = env.SUPABASE_URL ? env.SUPABASE_URL.replace(/\/$/, '') : null;
-const SUPABASE_ANON_KEY = vaultManager.getSupabaseAnonKey();
-
-// Global unauthenticated client (used for token checks)
-const supabaseMain = (SUPABASE_URL && SUPABASE_ANON_KEY) 
-    ? createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY) 
-    : null;
 
 // Expose ONLY the anon key + URL to the renderer
-ipcMain.handle('get-supabase-config', () => ({
-    url: SUPABASE_URL,
-    anonKey: SUPABASE_ANON_KEY,
-}));
+ipcMain.handle('get-supabase-config', () => {
+    const url = vaultManager.getSupabaseUrl();
+    const anonKey = vaultManager.getSupabaseAnonKey();
+    return {
+        url: url ? url.replace(/\/$/, '') : null,
+        anonKey: anonKey,
+    };
+});
 
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -5276,6 +5273,9 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     }
     const MAX_RETRIES = GEMINI_MAX_RETRIES; // Drive token refresh retries (same limit as API call retries)
 
+    const SUPABASE_URL = vaultManager.getSupabaseUrl() ? vaultManager.getSupabaseUrl().replace(/\/$/, '') : null;
+    const SUPABASE_ANON_KEY = vaultManager.getSupabaseAnonKey();
+
     // --- Authenticated Supabase Client ---
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
         return { success: false, error: 'Supabase URL or Anon Key is missing. Check your credentials.' };
@@ -5665,6 +5665,9 @@ ipcMain.handle('log-resource-event', async (event, { resourceId, eventType }) =>
         const payload = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
         const userId = payload.sub;
         if (!userId) return { success: false, error: 'Unauthorized: missing sub in JWT' };
+
+        const SUPABASE_URL = vaultManager.getSupabaseUrl() ? vaultManager.getSupabaseUrl().replace(/\/$/, '') : null;
+        const SUPABASE_ANON_KEY = vaultManager.getSupabaseAnonKey();
 
         if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return { success: false, error: 'Supabase config missing' };
         

@@ -115,11 +115,12 @@ async function loginWithGoogle() {
     if (!env.GOOGLE_CLIENT_ID) {
         throw new Error('[OrbitAuth] Missing GOOGLE_CLIENT_ID in Credentials.env');
     }
-    if (!hasSecret('google_client_secret')) {
+    if (!hasSecret('google_client_secret') || !hasSecret('orbit_worker_secret')) {
         throw new Error(
-            '[OrbitAuth] GOOGLE_CLIENT_SECRET not found in DPAPI vault.\n' +
-            'Run once to set it up:\n' +
-            '  $env:GOOGLE_CLIENT_SECRET=\'your_secret\'\n' +
+            '[OrbitAuth] Required secrets not found in DPAPI vault.\n' +
+            'Run once to set them up:\n' +
+            '  $env:GOOGLE_CLIENT_SECRET=\'your_google_secret\'\n' +
+            '  $env:ORBIT_WORKER_SECRET=\'your_worker_secret\'\n' +
             '  npx electron electron/setupSecrets.cjs'
         );
     }
@@ -204,7 +205,10 @@ async function loginWithGoogle() {
                 console.log('[OrbitAuth] Sending tokens to CF Worker...');
                 const workerRes = await fetch(CF_WORKER_URL, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${loadSecret('orbit_worker_secret')}`
+                    },
                     body: JSON.stringify({ id_token, access_token, refresh_token }),
                 });
 

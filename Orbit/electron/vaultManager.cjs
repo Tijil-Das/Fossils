@@ -62,6 +62,14 @@ function getSupabaseAnonKey() {
 }
 
 /**
+ * getSupabaseUrl()
+ * @returns {string | null}
+ */
+function getSupabaseUrl() {
+    return _read(t => t.supabase_url);
+}
+
+/**
  * getTursoConfig(dbName)
  * Returns the { url, token } pair for the requested Turso database.
  *
