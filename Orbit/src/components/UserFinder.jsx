@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Search, Hash, ShieldAlert, Loader2, User, Check, AlertCircle } from 'lucide-react';
+import { Search, Hash, ShieldAlert, Loader2, User, Check, AlertCircle, UserPlus, UserMinus, Users } from 'lucide-react';
 import { UserFinderService } from '../services/UserFinderService';
 import { getUserProfile } from '../utils/store';
 
@@ -23,13 +23,28 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
   const [activeFilter, setActiveFilter] = useState('Name');
   const [manualMode, setManualMode] = useState(null);
 
+  const [friends, setFriends] = useState([]);
+  const [activeTab, setActiveTab] = useState('directory'); // 'friends' | 'directory'
+
   // Selection state
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [maxWarning, setMaxWarning] = useState(false);
 
-  // ── Initial browse ──────────────────────────────────────────────────────────
+  // ── Initial load ────────────────────────────────────────────────────────────
   useEffect(() => {
     async function loadInitial() {
+      try {
+        if (window.orbit && window.orbit.friends) {
+          const storedFriends = await window.orbit.friends.get();
+          setFriends(storedFriends || []);
+          if (storedFriends && storedFriends.length > 0) {
+            setActiveTab('friends');
+          }
+        }
+      } catch (e) {
+        console.error("Failed to load friends", e);
+      }
+
       try {
         setLoading(true);
         const data = await UserFinderService.browse();
@@ -117,6 +132,20 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
     });
   };
 
+  const toggleFriend = async (user, e) => {
+    e.stopPropagation(); // prevent selecting the card
+    if (!window.orbit || !window.orbit.friends) return;
+    
+    const isFriend = friends.some(f => f.id === user.id);
+    if (isFriend) {
+      await window.orbit.friends.remove(user.id);
+      setFriends(prev => prev.filter(f => f.id !== user.id));
+    } else {
+      await window.orbit.friends.add(user);
+      setFriends(prev => [...prev, user]);
+    }
+  };
+
   // ── Self-filter ─────────────────────────────────────────────────────────────
   const visibleUsers = results.filter(user => {
     if (!authProfile?.id) return true;
@@ -164,38 +193,62 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
             </div>
           )}
 
-          <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">Search users by:</p>
-          <div className="flex gap-2 mb-4">
-            {['Name', 'UID'].map(filter => (
-              <button
-                key={filter}
-                onClick={() => handleFilterClick(filter)}
-                className={`px-3 py-1 text-xs font-semibold rounded-full transition-all border cursor-pointer outline-none focus:ring-2 focus:ring-primary/50 ${
-                  activeFilter === filter
-                    ? 'bg-white/10 border-white/20 text-white'
-                    : 'bg-transparent border-white/5 text-gray-500 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                {filter}
-              </button>
-            ))}
+          {/* Tabs */}
+          <div className="flex bg-white/[0.03] p-1 rounded-xl mb-4">
+            <button
+              onClick={() => setActiveTab('friends')}
+              className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-semibold rounded-lg transition-all ${
+                activeTab === 'friends' ? 'bg-indigo-500/20 text-indigo-300 shadow-sm' : 'text-gray-400 hover:text-gray-200 hover:bg-white/[0.02]'
+              }`}
+            >
+              <Users size={14} /> My Friends
+            </button>
+            <button
+              onClick={() => setActiveTab('directory')}
+              className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-semibold rounded-lg transition-all ${
+                activeTab === 'directory' ? 'bg-indigo-500/20 text-indigo-300 shadow-sm' : 'text-gray-400 hover:text-gray-200 hover:bg-white/[0.02]'
+              }`}
+            >
+              <Search size={14} /> Directory Search
+            </button>
           </div>
 
-          <div className="relative group">
-            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400 group-focus-within:text-white transition-colors">
-              <Search size={16} />
-            </div>
-            <input
-              type="text"
-              className="w-full bg-white/[0.03] border border-white/10 rounded-2xl py-3 pl-10 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-white/20 focus:border-white/30 transition-all font-medium text-sm"
-              placeholder={
-                activeFilter === 'UID' ? 'Search by UID number...' :
-                'Search by full name...'
-              }
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
+          {activeTab === 'directory' && (
+            <>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">Search users by:</p>
+              <div className="flex gap-2 mb-4">
+                {['Name', 'UID'].map(filter => (
+                  <button
+                    key={filter}
+                    onClick={() => handleFilterClick(filter)}
+                    className={`px-3 py-1 text-xs font-semibold rounded-full transition-all border cursor-pointer outline-none focus:ring-2 focus:ring-primary/50 ${
+                      activeFilter === filter
+                        ? 'bg-white/10 border-white/20 text-white'
+                        : 'bg-transparent border-white/5 text-gray-500 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    {filter}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative group">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400 group-focus-within:text-white transition-colors">
+                  <Search size={16} />
+                </div>
+                <input
+                  type="text"
+                  className="w-full bg-white/[0.03] border border-white/10 rounded-2xl py-3 pl-10 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-white/20 focus:border-white/30 transition-all font-medium text-sm"
+                  placeholder={
+                    activeFilter === 'UID' ? 'Search by UID number...' :
+                    'Search by full name...'
+                  }
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </div>
+            </>
+          )}
         </div>
 
         {/* Scrollable Results */}
@@ -208,7 +261,20 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
             </div>
           )}
 
-          {visibleUsers.length === 0 && !loading && !error && (
+          {activeTab === 'friends' && friends.length === 0 && (
+            <div className="w-full py-16 flex flex-col items-center justify-center text-gray-500">
+              <Users size={32} className="mb-3 opacity-20" />
+              <p className="text-sm font-medium mb-4">Your friend list is empty.</p>
+              <button
+                onClick={() => setActiveTab('directory')}
+                className="px-4 py-2 bg-white/5 hover:bg-white/10 rounded-xl text-sm font-medium text-white transition-colors flex items-center gap-2"
+              >
+                <UserPlus size={16} /> Add Users to Friend List
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'directory' && visibleUsers.length === 0 && !loading && !error && (
             <div className="w-full py-16 flex flex-col items-center justify-center text-gray-500">
               <Search size={32} className="mb-3 opacity-20" />
               <p className="text-sm font-medium">No users found.</p>
@@ -216,8 +282,10 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
           )}
 
           <div className="flex flex-col gap-3">
-            {visibleUsers.map((user) => {
+            {(activeTab === 'friends' ? friends : visibleUsers).map((user) => {
               const isSelected = selectedIds.has(user.id);
+              const isFriend = friends.some(f => f.id === user.id);
+              
               return (
                 <button
                   key={user.id}
@@ -254,8 +322,21 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
                     </span>
                   </div>
 
+                  {/* Friend Toggle Button */}
+                  <div
+                    onClick={(e) => toggleFriend(user, e)}
+                    className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center transition-all ${
+                      isFriend 
+                        ? 'bg-indigo-500/20 text-indigo-300 hover:bg-red-500/20 hover:text-red-400' 
+                        : 'bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white'
+                    }`}
+                    title={isFriend ? "Remove from Friends" : "Add to Friends"}
+                  >
+                    {isFriend ? <UserMinus size={14} /> : <UserPlus size={14} />}
+                  </div>
+
                   {isSelected && (
-                    <div className="flex-shrink-0 w-5 h-5 rounded-full bg-indigo-500 flex items-center justify-center">
+                    <div className="flex-shrink-0 w-5 h-5 rounded-full bg-indigo-500 flex items-center justify-center ml-2">
                       <Check size={11} className="text-white" />
                     </div>
                   )}

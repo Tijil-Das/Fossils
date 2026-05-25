@@ -230,6 +230,18 @@ function getOrCreateMachineId() {
         machineId = getHardwareId();
         globalStore.set('machineId', machineId);
     }
+    
+    // Ensure the ID is backed up to a permanent, easily accessible text file
+    try {
+        const fs = require('fs');
+        const idFilePath = path.join(app.getPath('userData'), 'registered_device_id.txt');
+        if (!fs.existsSync(idFilePath) || fs.readFileSync(idFilePath, 'utf8') !== machineId) {
+            fs.writeFileSync(idFilePath, machineId, 'utf8');
+        }
+    } catch (e) {
+        console.error('[Main] Failed to write machineId to text file:', e);
+    }
+
     return machineId;
 }
 
@@ -6291,6 +6303,54 @@ ipcMain.handle('publisher:search', async (event, payload) => {
 
 
 // ============================================
+// FRIENDS (Local Store)
+// ============================================
+ipcMain.handle('friends:get', () => {
+    if (!currentUserId) return [];
+    return globalStore.get(`friends_${currentUserId}`) || [];
+});
+
+ipcMain.handle('friends:add', (event, user) => {
+    if (!currentUserId || !user || !user.id) return false;
+    const key = `friends_${currentUserId}`;
+    const friends = globalStore.get(key) || [];
+    if (!friends.find(f => f.id === user.id)) {
+        friends.push(user);
+        globalStore.set(key, friends);
+        return true;
+    }
+    return false;
+});
+
+ipcMain.handle('friends:remove', (event, userId) => {
+    if (!currentUserId || !userId) return false;
+    const key = `friends_${currentUserId}`;
+    let friends = globalStore.get(key) || [];
+    const initialLen = friends.length;
+    friends = friends.filter(f => f.id !== userId);
+    if (friends.length !== initialLen) {
+        globalStore.set(key, friends);
+        return true;
+    }
+    return false;
+});
+
+// ============================================
+// RESOURCE SEARCH : Full-Text Search via Supabase
+// ============================================
+
+ipcMain.handle('resources:search', async (event, { searchText } = {}) => {
+    try {
+        const { searchResources } = require('./resourceSearch.cjs');
+        const ids = await searchResources(searchText);
+        return { success: true, ids };
+    } catch (err) {
+        console.error('[ResourceSearch] IPC handler error:', err.message);
+        return { success: false, ids: [], error: err.message };
+    }
+});
+
+// ============================================
 // USER FINDER : Turso DB IPC Handlers
 // ============================================
 
@@ -6298,7 +6358,7 @@ ipcMain.handle('user:browse', async () => {
     try {
         const client = await getTursoClient();
         const res = await client.execute({
-            sql: `SELECT id, full_name, email, short_code FROM profiles ORDER BY id ASC LIMIT ${PUBLISHER_LIST_LIMIT}`,
+            sql: `SELECT id, full_name, short_code FROM profiles ORDER BY id ASC LIMIT ${PUBLISHER_LIST_LIMIT}`,
             args: []
         });
         return res.rows;
@@ -6324,7 +6384,6 @@ ipcMain.handle('user:search', async (event, payload) => {
         mode = manualMode;
     } else {
         if (/^\d+$/.test(q)) mode = 'UID';
-        else if (q.includes('@')) mode = 'Email';
     }
 
     try {
@@ -6332,15 +6391,15 @@ ipcMain.handle('user:search', async (event, payload) => {
             // Bidirectional B-Tree UNION ALL: 6 rows above + 6 below the anchor,
             // then sort by absolute numeric distance → exactly 12 index reads.
             const res = await client.execute({
-                sql: `SELECT id, full_name, email, short_code FROM (
+                sql: `SELECT id, full_name, short_code FROM (
                           SELECT * FROM (
-                              SELECT id, full_name, email, short_code
+                              SELECT id, full_name, short_code
                               FROM profiles WHERE short_code >= ?
                               ORDER BY short_code ASC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
                           )
                           UNION ALL
                           SELECT * FROM (
-                              SELECT id, full_name, email, short_code
+                              SELECT id, full_name, short_code
                               FROM profiles WHERE short_code < ?
                               ORDER BY short_code DESC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
                           )
@@ -6357,13 +6416,13 @@ ipcMain.handle('user:search', async (event, payload) => {
             return rows.filter(row => Math.abs(Number(row.short_code) - Number(q)) <= 100);
         }
 
-        // Name or Email — fuzzy OR-trigram FTS + JS Dice post-filter
-        const field     = mode === 'Email' ? 'email' : 'full_name';
-        const colFilter = mode === 'Email' ? 'email' : null;
+        // Name — fuzzy OR-trigram FTS + JS Dice post-filter
+        const field     = 'full_name';
+        const colFilter = null;
         const matchArg  = buildFuzzyMatchArg(q, colFilter);
 
         const res = await client.execute({
-            sql: `SELECT id, full_name, email, short_code
+            sql: `SELECT id, full_name, short_code
                   FROM profiles_fts
                   WHERE profiles_fts MATCH ?
                   ORDER BY rank

@@ -7,9 +7,11 @@ import { getOrbitStreamUrl } from '../utils/driveUtils';
 import { startTracking, stopTracking, recordView, recordDownload, recordLike, recordDislike, recordFollow, recordUnfollow, revertLike, revertDislike } from '../utils/interestDelta';
 import { startSyncScheduler, stopSyncScheduler, flushSync } from '../utils/interestSyncScheduler';
 import { reScoreWithQuery } from '../utils/feedScorer';
+import { resourceSearchCache } from '../utils/resourceSearchCache';
 import { Search } from 'lucide-react';
 import ProfileDebugPanel from './ProfileDebugPanel';
 import ResourceViewer from './ResourceViewer';
+import SearchResultsGrid from './SearchResultsGrid';
 import PublisherFinder from './PublisherFinder';
 import {
     RESOURCE_LIBRARY_PAGE_SIZE,
@@ -327,8 +329,10 @@ export default function ResourceLibrary() {
     const [thumbnailsReady, setThumbnailsReady]   = useState(false);
     const [publisherPhotos, setPublisherPhotos]   = useState({});
 
-    const [searchQuery, setSearchQuery] = useState('');
-    const searchTimeoutRef              = useRef(null);
+    const [searchQuery, setSearchQuery]       = useState('');
+    const [searchResultIds, setSearchResultIds] = useState(null); // null = no active FTS search
+    const [isSearching, setIsSearching]         = useState(false);
+    const searchTimeoutRef                      = useRef(null);
 
     // ── Viewer + Downloads state ───────────────────────────────────────────────
     const [activeResource, setActiveResource]   = useState(null);   // resource being viewed
@@ -521,18 +525,59 @@ export default function ResourceLibrary() {
         }
     }, [loadFeed, activeTab]);
 
-    // ── Search ─────────────────────────────────────────────────────────────────
+    // ── Search — FTS via Supabase (resources:search IPC) ──────────────────────
     const handleSearchChange = (e) => {
         const query = e.target.value;
         setSearchQuery(query);
         if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+
+        // Empty query — restore the feed immediately
+        if (!query.trim()) {
+            setSearchResultIds(null);
+            setIsSearching(false);
+            return;
+        }
+
+        // ── Tier 1: Instant cache hit — zero latency, no spinner, no debounce ──
+        const cached = resourceSearchCache.get(query);
+        if (cached !== null) {
+            setSearchResultIds(cached);
+            setIsSearching(false);
+            return;
+        }
+
+        // ── Tier 2: In-flight dedup — same query already fetching; share the promise ──
+        const inFlight = resourceSearchCache.getInFlight(query);
+        if (inFlight) {
+            setIsSearching(true);
+            inFlight
+                .then(ids => setSearchResultIds(ids))
+                .catch(() => setSearchResultIds([]))
+                .finally(() => setIsSearching(false));
+            return;
+        }
+
+        // ── Tier 3: Debounced cloud call (400 ms) ─────────────────────────────
+        setIsSearching(true);
         searchTimeoutRef.current = setTimeout(() => {
-            if (!query.trim()) {
-                setDisplayResources(resources);
-            } else {
-                setDisplayResources(reScoreWithQuery(resources, {}, query));
-            }
-        }, 200);
+            const fetchPromise = window.electron
+                .resourceSearch(query.trim())
+                .then(res => {
+                    const ids = res?.success ? (res.ids || []) : [];
+                    resourceSearchCache.set(query, ids); // populate cache on success
+                    return ids;
+                })
+                .catch(() => {
+                    return []; // network / IPC error — don’t cache, will retry next time
+                });
+
+            // Register as in-flight so simultaneous identical queries share it
+            resourceSearchCache.trackInFlight(query, fetchPromise);
+
+            fetchPromise
+                .then(ids => setSearchResultIds(ids))
+                .finally(() => setIsSearching(false));
+        }, 400);
     };
 
     // ── Handlers ───────────────────────────────────────────────────────────────
@@ -811,8 +856,16 @@ export default function ResourceLibrary() {
                         </div>
                     )}
 
-                    {/* Resource Grid */}
-                    {(isFetchingThumbnails || loadState === STATES.READY) && displayResources.length > 0 && (
+                    {/* ── FTS Search Results (active query) ── */}
+                    {searchResultIds !== null && (
+                        <SearchResultsGrid
+                            resourceIds={searchResultIds}
+                            isSearching={isSearching}
+                        />
+                    )}
+
+                    {/* ── Feed Grid (no active query) ── */}
+                    {searchResultIds === null && (isFetchingThumbnails || loadState === STATES.READY) && displayResources.length > 0 && (
                         <div
                             style={{
                                 display: 'grid',

@@ -80,6 +80,12 @@ window.electron = {
     },
 
     /**
+     * Resource Full-Text Search (Supabase FTS)
+     * Returns { success, ids: string[] } — ordered by FTS rank.
+     */
+    resourceSearch: (searchText) => ipcRenderer.invoke('resources:search', { searchText }),
+
+    /**
      * File Sharing Bridge — uploads to Drive Shared folder, writes Firestore doc, notifies.
      * payload: { files: [{filePath, fileName, fileSize}], keepDays, senderId, senderName, receiverIds }
      */
@@ -205,6 +211,12 @@ window.orbitPuter = {
 window.orbit = {
     getDeviceId: () => ipcRenderer.invoke('get-device-id'),
     clearSession: () => ipcRenderer.invoke('clear-session'),
+
+    friends: {
+        get: () => ipcRenderer.invoke('friends:get'),
+        add: (user) => ipcRenderer.invoke('friends:add', user),
+        remove: (userId) => ipcRenderer.invoke('friends:remove', userId)
+    },
 
     /**
      * Profile picture management — per-account, per-user local cache.

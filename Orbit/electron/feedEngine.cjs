@@ -411,6 +411,31 @@ function initFeedEngine() {
         }
     });
 
+    ipcMain.handle('resources:fetch-by-ids', async (event, { ids = [] } = {}) => {
+        try {
+            if (!ids || ids.length === 0) return { success: true, items: [] };
+
+            const turso = await getTursoClient();
+            if (!turso) return { success: false, error: 'Turso client not configured' };
+
+            // Build IN clause — ids are integers from searchResources
+            const placeholders = ids.map(() => '?').join(', ');
+            const result = await turso.execute({
+                sql: `SELECT * FROM resources WHERE id IN (${placeholders})`,
+                args: ids.map(id => Number(id)),
+            });
+
+            // Preserve the caller's ordering (FTS rank order)
+            const rowMap = new Map(result.rows.map(r => [String(r.id), r]));
+            const ordered = ids.map(id => rowMap.get(String(id))).filter(Boolean);
+
+            return { success: true, items: ordered };
+        } catch (err) {
+            console.error('[FeedEngine] Error in resources:fetch-by-ids:', err);
+            return { success: false, error: err.message };
+        }
+    });
+
     ipcMain.handle('feed:sync-interests', async (event, payload) => {
         try {
             const turso = await getTursoClient();
