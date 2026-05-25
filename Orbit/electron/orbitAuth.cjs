@@ -19,7 +19,7 @@ const url        = require('url');
 const { shell }  = require('electron');
 const { getEnv } = require('./env.cjs');
 const { saveTokens, loadTokens, clearTokens } = require('./tokenVault.cjs');
-const { hasSecret, loadSecret } = require('./secretVault.cjs');
+const { hasSecret, loadSecret, signJWT }       = require('./secretVault.cjs');
 
 // ── Success HTML shown in system browser after login ──────────────────────────
 const SUCCESS_HTML = `<!DOCTYPE html>
@@ -273,7 +273,7 @@ async function loginWithGoogle() {
                 saveTokens({
                     ...workerData,
                     google_refresh_token: refresh_token || null,
-                    expiresAt: Date.now() + 3600 * 1000,
+                    expiresAt: Date.now() + 86400 * 1000, // 1 day
                 });
 
                 // ── Success ───────────────────────────────────────────────────
@@ -287,7 +287,7 @@ async function loginWithGoogle() {
                     jwt,
                     email,
                     name:      name || email.split('@')[0],
-                    expiresAt: Date.now() + 3600 * 1000,
+                    expiresAt: Date.now() + 86400 * 1000, // 1 day
                 });
 
             } catch (err) {
@@ -466,6 +466,110 @@ async function rehydrateFromWorker() {
 }
 
 /**
+ * silentRefresh()
+ *
+ * Silently re-signs the Supabase JWT locally — zero CF Worker calls.
+ *
+ * Flow:
+ *   1. Read userId + email from the existing vault tokens.
+ *   2. Call signJWT(userId, email) from secretVault — the supabase_jwt_secret
+ *      is loaded, used, and zeroed entirely inside signJWT; it never touches
+ *      this function scope.
+ *   3. Patch only the jwt + expiresAt fields in tokens.enc (all other fields
+ *      such as Turso tokens, Nostr keys, etc. remain unchanged).
+ *   4. Invalidate vaultManager cache so next read picks up the fresh JWT.
+ *   5. Fire orbit:session-refreshed IPC to the renderer so CustomAuth.js
+ *      updates its local session without showing a login screen.
+ *
+ * Throws if:
+ *   - No vault exists (no user logged in) — caller should sign in normally.
+ *   - userId or email missing from vault — vault is corrupt, needs re-login.
+ *   - signJWT fails — supabase_jwt_secret not in DPAPI vault (needs setupSecrets).
+ *
+ * @returns {Promise<void>}
+ */
+async function silentRefresh() {
+    console.log('[OrbitAuth] silentRefresh() — locally re-signing JWT...');
+
+    // ── 1. Read identity from existing vault ────────────────────────────────
+    let stored = null;
+    let userId = null;
+    let email  = null;
+    try {
+        stored = loadTokens();
+        if (!stored) throw new Error('No vault found — user not logged in');
+        // JWT payload sub = userId; also stored as user.id at login
+        // Decode the existing JWT payload to recover userId without touching the secret
+        if (stored.jwt) {
+            try {
+                const parts = stored.jwt.split('.');
+                if (parts.length === 3) {
+                    const payloadJson = Buffer.from(
+                        parts[1].replace(/-/g, '+').replace(/_/g, '/'),
+                        'base64'
+                    ).toString('utf8');
+                    const payload = JSON.parse(payloadJson);
+                    userId = payload.sub  || null;
+                    email  = payload.email || null;
+                }
+            } catch (_) {}
+        }
+        // Fallback: some vault shapes store email at top level
+        if (!email && stored.email) email = stored.email;
+
+        if (!userId || !email) {
+            throw new Error('[OrbitAuth] silentRefresh: cannot extract userId/email from vault — re-login required');
+        }
+    } finally {
+        stored = null; // zero vault reference
+    }
+
+    // ── 2. Sign a fresh 1-day JWT ──────────────────────────────────────────
+    // signJWT handles the secret entirely — it never surfaces here.
+    const freshJwt = await signJWT(userId, email);
+    userId = email = null; // zero identity references
+
+    // ── 3. Patch only jwt + expiresAt in vault ────────────────────────────
+    let patchTarget = null;
+    try {
+        patchTarget = loadTokens();
+        if (!patchTarget) throw new Error('[OrbitAuth] silentRefresh: vault disappeared during refresh');
+        patchTarget.jwt       = freshJwt;
+        patchTarget.expiresAt = Date.now() + 86400 * 1000; // 1 day
+        saveTokens(patchTarget);
+    } finally {
+        patchTarget = null; // zero vault reference
+    }
+
+    // ── 4. Invalidate vaultManager cache ─────────────────────────────────
+    try {
+        const { invalidateCache } = require('./vaultManager.cjs');
+        invalidateCache();
+    } catch (_) {}
+
+    // ── 5. Notify renderer — send new JWT + new expiresAt for session update ──
+    const newExpiresAt = Date.now() + 86400 * 1000;
+    let notifyJwt = freshJwt; // short-lived reference for IPC only
+    try {
+        const { BrowserWindow } = require('electron');
+        for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) {
+                win.webContents.send('orbit:session-refreshed', {
+                    access_token: notifyJwt,
+                    expiresAt:    newExpiresAt,
+                });
+            }
+        }
+    } catch (e) {
+        console.error('[OrbitAuth] silentRefresh: failed to notify renderer:', e.message);
+    } finally {
+        notifyJwt = null;
+    }
+
+    console.log('[OrbitAuth] silentRefresh() complete — JWT renewed for 1 day, renderer notified.');
+}
+
+/**
  * refreshTokens()
  *
  * Called when any DB/API call returns a 401 or getTokens() returns null
@@ -508,4 +612,4 @@ function resetReloginFlag() {
     } catch (_) {}
 }
 
-module.exports = { loginWithGoogle, cancelLogin, getTokens, logout, refreshTokens, resetReloginFlag, rehydrateFromWorker };
+module.exports = { loginWithGoogle, cancelLogin, getTokens, logout, refreshTokens, resetReloginFlag, rehydrateFromWorker, silentRefresh };

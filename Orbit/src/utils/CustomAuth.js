@@ -11,7 +11,7 @@
  *     email:         string,
  *     user_metadata: { sub: string, full_name: string }
  *   },
- *   expiresAt: number        // Date.now() + 3600_000 (1 hour)
+ *   expiresAt: number        // Date.now() + 86400_000 (1 day, locally refreshable)
  * }
  *
  * The shape intentionally mirrors the Supabase session object so all existing
@@ -49,19 +49,19 @@ function _clear() {
   try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
 }
 
-// ── Boot-time restore + expiry check ────────────────────────────────────────
+// ── Boot-time restore ────────────────────────────────────────────────────────────────────────
 function _restore() {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return;
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.expiresAt && parsed.expiresAt > Date.now()) {
+    if (parsed && parsed.access_token) {
+      // Always restore — the main process silentRefresh handles actual expiry.
+      // The renderer will receive orbit:session-refreshed if the JWT was renewed
+      // on boot, which will patch access_token + expiresAt transparently.
       _session = parsed;
     } else {
-      // Expired — purge immediately and signal the app to show login screen
       localStorage.removeItem(SESSION_KEY);
-      // Use setTimeout so listeners registered after module load still receive this
-      setTimeout(() => _notify('SIGNED_OUT', null), 0);
     }
   } catch (_) {}
 }
@@ -69,12 +69,31 @@ function _restore() {
 // Restore on module load (app start)
 _restore();
 
+// ── Silent session refresh listener ───────────────────────────────────────────────────
+// The main process fires orbit:session-refreshed after a local JWT re-sign.
+// We update the in-memory session and localStorage transparently — no sign-out,
+// no login screen, completely invisible to the user.
+try {
+  if (window.electron?.on) {
+    window.electron.on('orbit:session-refreshed', ({ access_token, expiresAt }) => {
+      if (!_session) return; // no session to update — ignore
+      _session.access_token = access_token;
+      _session.expiresAt    = expiresAt;
+      _persist(_session);
+      // Fire TOKEN_REFRESHED so any listeners can re-initialize their Supabase clients
+      _notify('TOKEN_REFRESHED', _session);
+    });
+  }
+} catch (_) {}
+
 // ── Public API ────────────────────────────────────────────────────────────────
 export const CustomAuth = {
 
   /**
    * isExpired()
-   * Returns true if the stored session's JWT has passed its 1-hour expiry.
+   * Returns true if the stored session's local expiresAt has passed.
+   * Note: the main process silentRefresh will have already renewed the JWT
+   * before this can be called during normal use. This is a safety net only.
    */
   isExpired() {
     if (!_session) return true;
@@ -86,17 +105,14 @@ export const CustomAuth = {
    * Replaces supabase.auth.getSession()
    * Returns { data: { session }, error }
    *
-   * Returns null session if expired or not logged in, and fires SIGNED_OUT
-   * so the app shows the login screen without requiring a separate check.
+   * Returns the session as long as it exists in memory, even if expiresAt has
+   * passed — the main process silentRefresh will push a TOKEN_REFRESHED event
+   * which will update access_token transparently before any real Supabase call.
+   * Only clears + fires SIGNED_OUT if there's genuinely no session at all.
    */
   async getSession() {
-    if (_session && !this.isExpired()) {
+    if (_session) {
       return { data: { session: _session }, error: null };
-    }
-    // Expired in-memory session — clear and notify
-    if (_session && this.isExpired()) {
-      _clear();
-      _notify('SIGNED_OUT', null);
     }
     return { data: { session: null }, error: null };
   },
@@ -157,7 +173,7 @@ export const CustomAuth = {
 
       const session = {
         access_token: jwt,
-        expiresAt: expiresAt || Date.now() + 3600_000,
+        expiresAt: expiresAt || Date.now() + 86400_000, // 1 day
         user: {
           id:    userId,
           email,

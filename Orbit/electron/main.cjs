@@ -6645,6 +6645,20 @@ ipcMain.handle('quit-and-install', () => {
     autoUpdater.quitAndInstall();
 });
 
-
-
-
+// Initialize Data Exchange Receiver
+import('../src/data_exchange/index.js').then(({ startReceiver, onData }) => {
+    const deviceId = getOrCreateMachineId();
+    if (deviceId) {
+        try {
+            startReceiver(deviceId);
+            onData(({ from, sentAt, data, receivedAt }) => {
+                console.log(`[Data Exchange] Received data from ${from} (sent at ${sentAt}, received at ${receivedAt}):`, data);
+            });
+            console.log('[Main] Data Exchange Receiver initialized with Device ID:', deviceId);
+        } catch (e) {
+            console.error(`[DataExchange] Failed to start receiver: ${e.message}`);
+        }
+    }
+}).catch(err => {
+    console.error('[Main] Failed to initialize data exchange:', err);
+});

@@ -3966,7 +3966,6 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                 )
             }
 
-            }
         </div >
     );
 };

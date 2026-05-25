@@ -41,8 +41,9 @@ export default function DpEditorPanel({
     const minScaleRef = useRef(1);                    // minimum scale (image covers circle)
     const bgColorRef  = useRef(DEFAULT_BG);
 
-    // Drag tracking refs
+    // Drag and Pinch tracking refs
     const dragRef = useRef({ active: false, startX: 0, startY: 0, startOX: 0, startOY: 0 });
+    const pinchRef = useRef({ active: false, startDist: 0, startScale: 1, startOX: 0, startOY: 0, localMidX: CENTER, localMidY: CENTER });
 
     // ── Sync bgColor ref with React state ─────────────────────────────────────
     useEffect(() => { bgColorRef.current = bgColor; }, [bgColor]);
@@ -173,66 +174,194 @@ export default function DpEditorPanel({
         if (canvasRef.current) canvasRef.current.style.cursor = 'grab';
     }, []);
 
-    // ── Touch drag ────────────────────────────────────────────────────────────
+    // ── Touch drag and pinch-to-zoom (touchscreen support) ────────────────────
     const handleTouchStart = useCallback((e) => {
-        if (e.touches.length !== 1) return;
-        const t = e.touches[0];
-        dragRef.current = {
-            active: true,
-            startX: t.clientX,
-            startY: t.clientY,
-            startOX: offsetRef.current.x,
-            startOY: offsetRef.current.y,
-        };
-        if (canvasRef.current) canvasRef.current.style.cursor = 'grabbing';
+        if (e.touches.length === 1) {
+            const t = e.touches[0];
+            dragRef.current = {
+                active: true,
+                startX: t.clientX,
+                startY: t.clientY,
+                startOX: offsetRef.current.x,
+                startOY: offsetRef.current.y,
+            };
+            if (canvasRef.current) canvasRef.current.style.cursor = 'grabbing';
+            pinchRef.current.active = false;
+        } else if (e.touches.length === 2) {
+            dragRef.current.active = false; // suspend dragging
+            const t1 = e.touches[0];
+            const t2 = e.touches[1];
+            const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+            
+            // Calculate midpoint of touches
+            const midX = (t1.clientX + t2.clientX) / 2;
+            const midY = (t1.clientY + t2.clientY) / 2;
+            
+            // Convert client midpoint to local canvas space
+            const rect = canvasRef.current.getBoundingClientRect();
+            const localMidX = (midX - rect.left) * (CIRCLE_SIZE / rect.width);
+            const localMidY = (midY - rect.top) * (CIRCLE_SIZE / rect.height);
+            
+            pinchRef.current = {
+                active: true,
+                startDist: dist,
+                startScale: scaleRef.current,
+                startOX: offsetRef.current.x,
+                startOY: offsetRef.current.y,
+                localMidX,
+                localMidY
+            };
+        }
     }, []);
 
     const handleTouchMove = useCallback((e) => {
         e.preventDefault();
-        const drag = dragRef.current;
-        if (!drag.active || e.touches.length !== 1) return;
-        const t = e.touches[0];
-        offsetRef.current = {
-            x: drag.startOX + (t.clientX - drag.startX),
-            y: drag.startOY + (t.clientY - drag.startY),
-        };
-        scheduleDraw();
+        
+        if (e.touches.length === 1 && dragRef.current.active) {
+            const t = e.touches[0];
+            const drag = dragRef.current;
+            offsetRef.current = {
+                x: drag.startOX + (t.clientX - drag.startX),
+                y: drag.startOY + (t.clientY - drag.startY),
+            };
+            scheduleDraw();
+        } else if (e.touches.length === 2 && pinchRef.current.active) {
+            const t1 = e.touches[0];
+            const t2 = e.touches[1];
+            const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+            
+            const MIN = minScaleRef.current;
+            const MAX = MIN * 8;
+            
+            const startDist = pinchRef.current.startDist;
+            if (startDist <= 0) return;
+            
+            const prevScale = scaleRef.current;
+            const factor = dist / startDist;
+            const nextScale = Math.min(MAX, Math.max(MIN, pinchRef.current.startScale * factor));
+            const ratio = nextScale / prevScale;
+            
+            const ox = offsetRef.current.x;
+            const oy = offsetRef.current.y;
+            const midX = pinchRef.current.localMidX;
+            const midY = pinchRef.current.localMidY;
+            
+            scaleRef.current = nextScale;
+            offsetRef.current = {
+                x: midX - ratio * (midX - ox),
+                y: midY - ratio * (midY - oy),
+            };
+            
+            scheduleDraw();
+        }
     }, [scheduleDraw]);
 
-    // ── Scroll / pinch-to-zoom (smooth, centered on canvas) ──────────────────
+    // ── Mouse Scroll / Trackpad Pinch-to-zoom (centered on mouse pointer) ─────
     const handleWheel = useCallback((e) => {
         e.preventDefault();
         e.stopPropagation();
 
         const MIN  = minScaleRef.current;
         const MAX  = MIN * 8;
-        const SENS = 0.0012;
+        const SENS = 0.0015; // premium responsive zoom sensitivity
 
         const prevScale = scaleRef.current;
         const delta     = -e.deltaY * SENS;
         const nextScale = Math.min(MAX, Math.max(MIN, prevScale + prevScale * delta));
         const ratio     = nextScale / prevScale;
 
-        // Zoom centered on the canvas centre
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+
+        const rect = canvas.getBoundingClientRect();
         const ox = offsetRef.current.x;
         const oy = offsetRef.current.y;
 
+        // Map mouse client coordinates to canvas coordinate space (300x300)
+        const localX = (e.clientX - rect.left) * (CIRCLE_SIZE / rect.width);
+        const localY = (e.clientY - rect.top) * (CIRCLE_SIZE / rect.height);
+
         scaleRef.current  = nextScale;
         offsetRef.current = {
-            x: CENTER - ratio * (CENTER - ox),
-            y: CENTER - ratio * (CENTER - oy),
+            x: localX - ratio * (localX - ox),
+            y: localY - ratio * (localY - oy),
         };
 
         scheduleDraw();
     }, [scheduleDraw]);
 
-    // Attach wheel listener as non-passive so preventDefault works in Chrome
+    // ── Trackpad macOS Native Gestures ────────────────────────────────────────
+    const handleGestureStart = useCallback((e) => {
+        e.preventDefault();
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        
+        const rect = canvas.getBoundingClientRect();
+        const ox = offsetRef.current.x;
+        const oy = offsetRef.current.y;
+        
+        // Center zoom on mouse position at start of gesture if inside canvas, or canvas center
+        const localX = (e.clientX - rect.left) * (CIRCLE_SIZE / rect.width);
+        const localY = (e.clientY - rect.top) * (CIRCLE_SIZE / rect.height);
+        
+        const isInside = localX >= 0 && localX <= CIRCLE_SIZE && localY >= 0 && localY <= CIRCLE_SIZE;
+        
+        pinchRef.current = {
+            active: true,
+            startScale: scaleRef.current,
+            startOX: ox,
+            startOY: oy,
+            localMidX: isInside ? localX : CENTER,
+            localMidY: isInside ? localY : CENTER
+        };
+    }, []);
+
+    const handleGestureChange = useCallback((e) => {
+        e.preventDefault();
+        if (!pinchRef.current.active) return;
+        
+        const MIN = minScaleRef.current;
+        const MAX = MIN * 8;
+        
+        const prevScale = scaleRef.current;
+        const nextScale = Math.min(MAX, Math.max(MIN, pinchRef.current.startScale * e.scale));
+        const ratio = nextScale / prevScale;
+        
+        const ox = offsetRef.current.x;
+        const oy = offsetRef.current.y;
+        const midX = pinchRef.current.localMidX;
+        const midY = pinchRef.current.localMidY;
+        
+        scaleRef.current = nextScale;
+        offsetRef.current = {
+            x: midX - ratio * (midX - ox),
+            y: midY - ratio * (midY - oy),
+        };
+        
+        scheduleDraw();
+    }, [scheduleDraw]);
+
+    const handleGestureEnd = useCallback(() => {
+        pinchRef.current.active = false;
+    }, []);
+
+    // Attach wheel and macOS gesture listeners
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas || phase !== 'edit') return;
+        
         canvas.addEventListener('wheel', handleWheel, { passive: false });
-        return () => canvas.removeEventListener('wheel', handleWheel);
-    }, [phase, handleWheel]);
+        canvas.addEventListener('gesturestart', handleGestureStart, { passive: false });
+        canvas.addEventListener('gesturechange', handleGestureChange, { passive: false });
+        canvas.addEventListener('gestureend', handleGestureEnd, { passive: false });
+        
+        return () => {
+            canvas.removeEventListener('wheel', handleWheel);
+            canvas.removeEventListener('gesturestart', handleGestureStart);
+            canvas.removeEventListener('gesturechange', handleGestureChange);
+            canvas.removeEventListener('gestureend', handleGestureEnd);
+        };
+    }, [phase, handleWheel, handleGestureStart, handleGestureChange, handleGestureEnd]);
 
     // ── Upload ────────────────────────────────────────────────────────────────
     const _doUpload = useCallback(async (imageBase64) => {

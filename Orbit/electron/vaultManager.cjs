@@ -16,7 +16,7 @@
  *   - If vault returns null → refreshTokens() is called → null returned to caller
  */
 
-const { getTokens, refreshTokens, rehydrateFromWorker } = require('./orbitAuth.cjs');
+const { getTokens, refreshTokens, rehydrateFromWorker, silentRefresh } = require('./orbitAuth.cjs');
 const { WARMUP_DEBOUNCE_MS } = require('./values.cjs');
 
 // ── Internal state ────────────────────────────────────────────────────────────
@@ -136,7 +136,9 @@ function isSessionValid() {
 /**
  * warmup()
  * Called once from main.cjs before any window opens.
- * Validates the stored session and fires refreshTokens() if it's stale.
+ * Validates the stored session. If expired, silently re-signs the JWT locally
+ * (zero CF Worker calls). Only falls through to refreshTokens() (re-login) if
+ * silentRefresh itself throws (e.g. supabase_jwt_secret missing from vault).
  * Debounced to 60s — safe to call from multiple IPC handlers on boot.
  * Non-fatal — app boots even if no session exists (user must sign in).
  */
@@ -157,8 +159,13 @@ function warmup() {
         }
         const expired = tokens.expiresAt && tokens.expiresAt <= Date.now();
         if (expired) {
-            console.warn('[VaultManager] Stored session is expired on boot — clearing vault.');
-            refreshTokens();
+            console.log('[VaultManager] Session expired on boot — attempting silent local refresh...');
+            // silentRefresh is async; fire-and-forget from warmup.
+            // On failure it will call refreshTokens() internally.
+            silentRefresh().catch((err) => {
+                console.error('[VaultManager] silentRefresh failed — forcing re-login:', err.message);
+                refreshTokens();
+            });
         } else {
             console.log('[VaultManager] Stored session validated on boot.');
         }

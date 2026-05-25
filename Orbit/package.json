@@ -61,6 +61,7 @@
     "fix-webm-duration": "^1.0.6",
     "google-auth-library": "^10.6.2",
     "googleapis": "^170.0.0",
+    "hyperswarm": "^4.17.0",
     "jsdom": "^28.1.0",
     "katex": "^0.16.40",
     "keytar": "^7.9.0",
