@@ -240,7 +240,7 @@ const Settings = ({
     // ── Orbit Account DP (48 px = the w-12 h-12 circle in the account card)
     const ACCOUNT_CARD_DP_SIZE = 48;
     const localAccountName = getCurrentAccount() || 'default';  // local Orbit workspace name
-    const orbitAccountName = authProfile?.full_name
+    const orbitAccountName = authProfile?.name
         || authSession?.user?.user_metadata?.full_name
         || authSession?.user?.user_metadata?.name
         || '';
@@ -282,7 +282,7 @@ const Settings = ({
 
         // Optimistically exit edit mode & update UI immediately
         setIsEditingOrbitName(false);
-        setAuthProfile(prev => prev ? { ...prev, full_name: newName } : { full_name: newName });
+        setAuthProfile(prev => prev ? { ...prev, name: newName } : { name: newName });
 
         setIsSavingOrbitName(true);
         try {
@@ -295,15 +295,15 @@ const Settings = ({
             const db = supabaseWithJwt(session.access_token);
 
             const { error: profileError } = await db
-                .from('profiles')
+                .from('users')
                 .upsert({ 
                     id: userId, 
-                    full_name: newName,
+                    name: newName,
                     email: authSession.user.email // Ensure email is saved in database
                 }, { onConflict: 'id' });
             
             if (profileError) {
-                console.error('[Orbit Profiles Table Update Error]:', profileError.message);
+                console.error('[Orbit Users Table Update Error]:', profileError.message);
                 showStatus("Couldn't save changes. Please try again.");
                 return;
             }
@@ -1329,7 +1329,7 @@ const Settings = ({
                                                                     if (e.key === 'Escape') setIsEditingOrbitName(false);
                                                                 }}
                                                             />
-                                                            {(editedOrbitName.trim() !== (authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member')) && (
+                                                            {(editedOrbitName.trim() !== (authProfile?.name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member')) && (
                                                                 <button 
                                                                     onClick={handleSaveOrbitName} 
                                                                     disabled={isSavingOrbitName} 
@@ -1351,13 +1351,13 @@ const Settings = ({
                                                             <p className="text-white font-medium">
                                                                 {authStatus !== 'done' 
                                                                     ? 'Loading...' 
-                                                                    : (authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member')
+                                                                    : (authProfile?.name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member')
                                                                 }
                                                             </p>
                                                             {authStatus === 'done' && (
                                                                 <button 
                                                                     onClick={() => {
-                                                                        setEditedOrbitName(authProfile?.full_name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member');
+                                                                        setEditedOrbitName(authProfile?.name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member');
                                                                         setIsEditingOrbitName(true);
                                                                     }} 
                                                                     className="text-zinc-500 hover:text-white transition-colors p-1"

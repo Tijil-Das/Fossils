@@ -12,7 +12,7 @@
  *   const session = await CustomAuth.getValidSession();
  *   if (!session) return;
  *   const db = supabaseWithJwt(session.access_token);
- *   const { data } = await db.from('profiles').select('*').eq('id', userId).single();
+ *   const { data } = await db.from('users').select('*').eq('id', userId).single();
  */
 
 import { createClient } from '@supabase/supabase-js';

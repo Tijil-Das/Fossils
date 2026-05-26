@@ -89,7 +89,7 @@ export default function FileSharePanel({ authProfile, recipientIds, onClose }) {
         files,
         keepDays,
         senderId:    authProfile?.id ?? null,
-        senderName:  authProfile?.full_name ?? 'Someone',
+        senderName:  authProfile?.name ?? 'Someone',
         receiverIds: recipientIds,
       });
 

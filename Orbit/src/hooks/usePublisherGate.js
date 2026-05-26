@@ -15,7 +15,7 @@ import { useUIStore } from '../utils/uiStore';
  *  2. Drive must be authorised (tokens in publisher_tokens table).
  *     → If not: triggers Drive OAuth flow and resets to idle.
  *       User must click Publish again after auth completes.
- *  3. profiles.publisher_approval must be true (boolean).
+ *  3. users.publisher_approval must be true (boolean).
  *     → If not: shows PublisherNoteModal.
  *  4. A row must exist in publisher_profile for this user.
  *     → If not: shows PublisherDetailsForm.
@@ -49,9 +49,9 @@ export function usePublisherGate() {
 
       // 2. Consolidated Fetch: profile, tokens, and publisher profile
       const { data, error } = await db
-        .from('profiles')
+        .from('users')
         .select(`
-          id, full_name, email, publisher_approval,
+          id, name, email, publisher_approval,
           publisher_tokens ( user_id ),
           publisher_profile ( publisher_id )
         `)
@@ -115,7 +115,7 @@ export function usePublisherGate() {
       const db = supabaseWithJwt(session.access_token);
 
       const { error } = await db
-        .from('profiles')
+        .from('users')
         .update({ publisher_approval: true })
         .eq('id', uid);
 
@@ -164,16 +164,16 @@ export function usePublisherGate() {
 
       if (upsertError) throw upsertError;
 
-      // 2. Update full_name in profiles if name changed
-      const currentName = authProfile?.full_name;
+      // 2. Update name in users if name changed
+      const currentName = authProfile?.name;
       if (publisherName && publisherName.trim() !== currentName) {
         const { error: nameError } = await db
-          .from('profiles')
-          .update({ full_name: publisherName.trim() })
+          .from('users')
+          .update({ name: publisherName.trim() })
           .eq('id', uid);
 
         if (nameError) throw nameError;
-        setAuthProfile(prev => prev ? { ...prev, full_name: publisherName.trim() } : prev);
+        setAuthProfile(prev => prev ? { ...prev, name: publisherName.trim() } : prev);
       }
 
       setGateState('ready');
@@ -194,7 +194,7 @@ export function usePublisherGate() {
   return {
     gateState,       // current gate stage
     authSession,     // supabase session
-    authProfile,     // profiles row
+    authProfile,     // users row
     isActionLoading, // loading flag for note/form actions
     gateError,       // error message if any
     triggerPublish,  // call on button click

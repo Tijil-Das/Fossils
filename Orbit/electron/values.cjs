@@ -211,7 +211,7 @@ const RESOURCES_CACHE_CAP = 30_000;
 
 /**
  * Maximum rows in the user_name_cache table (resource-cache.db).
- * Each row stores one user's resolved display name from Supabase public.profiles.
+ * Each row stores one user's resolved display name from Supabase public.users.
  * Eviction is LRU (oldest fetched_at deleted first).
  * At ~57 bytes per row, 80,000 entries consume ~4.5 MB — a negligible footprint
  * that lets the app serve names for all active platform users without network hits.
@@ -300,6 +300,23 @@ const FEED_INTEREST_SNAPSHOT_TAGS = 20;
  * Lower = fresher feed, fewer results; higher = more results, older content.
  */
 const FEED_FRESHNESS_DAYS = 90;
+
+/**
+ * Minimum age (seconds) of the last Turso cloud feed fetch before a new fetch
+ * is allowed. Within this window `feed:fetch-page` page=1 serves entirely from
+ * local SQLite (session_feed + resource-cache.db) — no Turso round-trip.
+ * 45 minutes = 2700 s. Raise for less cloud traffic; lower for fresher feeds.
+ */
+const FEED_COOLDOWN_SECONDS = 45 * 60;   // 2700 s
+
+/**
+ * Maximum age (seconds) of a resource's cached stats (likes / dislikes / views)
+ * before they are considered stale. When the feed cooldown is active, stale stats
+ * are re-fetched from Turso so engagement numbers stay reasonably current even
+ * when the full feed cloud pull is suppressed.
+ * Matches FEED_COOLDOWN_SECONDS so both thresholds align.
+ */
+const STATS_STALE_SECONDS = 45 * 60;     // 2700 s
 
 // ── Agent (AgentLoop.cjs) ────────────────────────────────────────────────────
 
@@ -579,6 +596,8 @@ module.exports = {
     USER_INTERESTS_MAX_TAGS,
     FEED_INTEREST_SNAPSHOT_TAGS,
     FEED_FRESHNESS_DAYS,
+    FEED_COOLDOWN_SECONDS,
+    STATS_STALE_SECONDS,
     // Agent
     AGENT_MAX_LOOPS,
     // Gemini

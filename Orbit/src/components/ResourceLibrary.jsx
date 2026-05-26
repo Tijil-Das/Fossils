@@ -416,32 +416,84 @@ export default function ResourceLibrary() {
             if (page === 1) {
                 setLoadState(STATES.FETCHING_FEED);
                 setErrorMsg(null);
-                setThumbnailsReady(false);
-                setPublisherPhotos({});
                 nextCursorRef.current = null;
             } else {
                 isLoadingNextPageRef.current = true;
-                // No need to change loadState, keeping it READY ensures zero-jank appending
             }
 
             const uid = await getResolvedUserId();
             if (!uid) throw new Error('Not authenticated');
 
-            // Phase 1–3: Sovereign metadata pipeline via new IPC
-            const feedResult = await window.electron.invoke('feed:fetch-page', { 
+            // feedResult.servedFromCache = true  → cooldown active, local data is fresh
+            // feedResult.servedFromCache = false → full cloud fetch just completed
+            const feedResult = await window.electron.invoke('feed:fetch-page', {
                 userId: uid,
-                page: page,
+                page:   page,
                 cursor: nextCursorRef.current
             });
             if (!feedResult.success) throw new Error(feedResult.error || 'Feed fetch failed');
-            
-            // Update Cursor
-            nextCursorRef.current = feedResult.nextCursor || null;
 
-            // Fetch from local SQLite session layer
-            const localResult = await window.electron.invoke('feed:get-local-results', { 
-                limit: RESOURCE_LIBRARY_PAGE_SIZE, 
-                offset: (page - 1) * RESOURCE_LIBRARY_PAGE_SIZE 
+            nextCursorRef.current = feedResult.nextCursor || null;
+            const servedFromCache = feedResult.servedFromCache === true;
+
+            // ── Cooldown path ────────────────────────────────────────────────
+            if (servedFromCache && page === 1) {
+                console.log('[ResourceLibrary] Feed cooldown active — serving from local cache.');
+
+                const localResult = await window.electron.invoke('feed:get-local-results', {
+                    limit:  RESOURCE_LIBRARY_PAGE_SIZE,
+                    offset: 0,
+                });
+                if (!localResult.success) throw new Error(localResult.error || 'Local DB read failed');
+
+                const cachedResources = localResult.items || [];
+                if (cachedResources.length > 0) {
+                    setResources(cachedResources);
+                    setDisplayResources(cachedResources);
+                    setThumbnailsReady(true);
+                    setLoadState(STATES.READY);
+
+                    // Thumbnails — only fetch what is not already in memory state
+                    setThumbnails(prev => {
+                        const missing = cachedResources.map(r => r.id).filter(id => !prev[id]);
+                        if (missing.length > 0) {
+                            window.electron.invoke('get-resource-thumbnails', { uuids: missing })
+                                .then(res => {
+                                    if (res?.success && res.thumbnails) {
+                                        setThumbnails(t => ({ ...t, ...res.thumbnails }));
+                                    }
+                                }).catch(() => {});
+                        }
+                        return prev;
+                    });
+
+                    // Publisher photos — local-first via userDpFetcher + userNameFetcher
+                    const pubIds = [...new Set(cachedResources.map(r => r.publisher_id).filter(Boolean))];
+                    if (pubIds.length > 0) {
+                        window.electron.invoke('get-publisher-photos', { publisherIds: pubIds })
+                            .then(res => {
+                                if (res?.success && res.photos) setPublisherPhotos(prev => ({ ...prev, ...res.photos }));
+                            }).catch(() => {});
+                    }
+                } else {
+                    // Empty session_feed despite cooldown flag — load state to READY so spinner goes away
+                    setLoadState(STATES.READY);
+                }
+
+                isLoadingNextPageRef.current = false;
+                return;
+            }
+
+            // ── Full cloud-fetch path ────────────────────────────────────────
+            if (page === 1) {
+                setThumbnailsReady(false);
+                setPublisherPhotos({});
+            }
+
+            // Fetch from local SQLite session layer (just written by feedEngine)
+            const localResult = await window.electron.invoke('feed:get-local-results', {
+                limit:  RESOURCE_LIBRARY_PAGE_SIZE,
+                offset: (page - 1) * RESOURCE_LIBRARY_PAGE_SIZE,
             });
             if (!localResult.success) throw new Error(localResult.error || 'Local DB read failed');
 

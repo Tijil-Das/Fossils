@@ -92,9 +92,14 @@ function getDb() {
             publisher_id    TEXT,
             thumbnail_index INTEGER,
             created_at      TEXT,                 -- ISO publish date from D1/Supabase
-            cached_at       INTEGER NOT NULL DEFAULT (unixepoch())
+            cached_at       INTEGER NOT NULL DEFAULT (unixepoch()),
+            likes           INTEGER NOT NULL DEFAULT 0,
+            dislikes        INTEGER NOT NULL DEFAULT 0,
+            views           INTEGER NOT NULL DEFAULT 0,
+            stats_fetched_at INTEGER NOT NULL DEFAULT 0  -- unix epoch; 0 = never fetched
         );
-        CREATE INDEX IF NOT EXISTS idx_rc_cached_at ON resources(cached_at);
+        CREATE INDEX IF NOT EXISTS idx_rc_cached_at       ON resources(cached_at);
+        CREATE INDEX IF NOT EXISTS idx_rc_stats_fetched   ON resources(stats_fetched_at);
 
         -- Dedicated LFU thumbnail vault (max THUMB_VAULT_CAP rows)
         -- id  = resource UUID (TEXT)
@@ -140,11 +145,25 @@ function getDb() {
             downloaded_at   INTEGER NOT NULL DEFAULT (unixepoch())
         );
         CREATE INDEX IF NOT EXISTS idx_dl_downloaded_at ON downloads(downloaded_at DESC);
+
+        -- Feed session snapshot: persists the last cloud-fetch result (IDs + timestamp)
+        -- so the 45-min cooldown guard can serve locally without re-fetching Turso.
+        -- Singleton row: id always = 1.
+        CREATE TABLE IF NOT EXISTS feed_session_snapshot (
+            id           INTEGER PRIMARY KEY CHECK (id = 1),
+            resource_ids TEXT    NOT NULL DEFAULT '[]',
+            fetched_at   INTEGER NOT NULL DEFAULT 0
+        );
     `);
 
     // Migration guards
     try { _db.exec(`ALTER TABLE resources ADD COLUMN thumbnail_index INTEGER`); } catch (_) {}
     try { _db.exec(`ALTER TABLE resources ADD COLUMN created_at TEXT`); } catch (_) {}
+    try { _db.exec(`ALTER TABLE resources ADD COLUMN likes INTEGER NOT NULL DEFAULT 0`); } catch (_) {}
+    try { _db.exec(`ALTER TABLE resources ADD COLUMN dislikes INTEGER NOT NULL DEFAULT 0`); } catch (_) {}
+    try { _db.exec(`ALTER TABLE resources ADD COLUMN views INTEGER NOT NULL DEFAULT 0`); } catch (_) {}
+    try { _db.exec(`ALTER TABLE resources ADD COLUMN stats_fetched_at INTEGER NOT NULL DEFAULT 0`); } catch (_) {}
+    try { _db.exec(`CREATE INDEX IF NOT EXISTS idx_rc_stats_fetched ON resources(stats_fetched_at)`); } catch (_) {}
     // Drop old thumbnail_blob column data (column may still exist on old DBs — zero it out to free space)
     try { _db.exec(`UPDATE resources SET thumbnail_blob = NULL WHERE thumbnail_blob IS NOT NULL`); } catch (_) {}
     // Drop legacy publisher_account_photo table if it exists from an older build
@@ -244,6 +263,146 @@ function _pruneResourcesCache() {
          WHERE id IN (SELECT id FROM resources ORDER BY cached_at ASC LIMIT ?)`
     ).run(toDelete);
     if (changes) console.log(`[ResourceCache] LRU pruned ${changes} resource row(s). Cap: ${RESOURCES_CACHE_CAP}.`);
+}
+
+/**
+ * Saves full resource metadata from Turso (search result or fetch-by-ids).
+ * Does NOT overwrite existing stats (likes/dislikes/views/stats_fetched_at)
+ * so a prior stats fetch is not wiped by a metadata-only upsert.
+ *
+ * @param {Array<object>} rows  — each: { id, title, description, category, publisher_id, created_at,
+ *                                        likes?, dislikes?, views?, thumbnail_index? }
+ */
+function saveResourceMetaBatch(rows) {
+    if (!rows || rows.length === 0) return;
+    const db  = getDb();
+    const now = Math.floor(Date.now() / 1000);
+
+    const stmt = db.prepare(`
+        INSERT INTO resources
+            (id, title, description, category, publisher_id, created_at, cached_at,
+             likes, dislikes, views, stats_fetched_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            title            = COALESCE(excluded.title,        title),
+            description      = COALESCE(excluded.description,  description),
+            category         = COALESCE(excluded.category,     category),
+            publisher_id     = COALESCE(excluded.publisher_id, publisher_id),
+            created_at       = COALESCE(excluded.created_at,   created_at),
+            cached_at        = excluded.cached_at,
+            -- Only update stats if the incoming row actually has stats (stats_fetched_at > 0)
+            likes            = CASE WHEN excluded.stats_fetched_at > 0
+                                    THEN excluded.likes    ELSE likes    END,
+            dislikes         = CASE WHEN excluded.stats_fetched_at > 0
+                                    THEN excluded.dislikes ELSE dislikes END,
+            views            = CASE WHEN excluded.stats_fetched_at > 0
+                                    THEN excluded.views    ELSE views    END,
+            stats_fetched_at = CASE WHEN excluded.stats_fetched_at > 0
+                                    THEN excluded.stats_fetched_at ELSE stats_fetched_at END
+    `);
+
+    const insertMany = db.transaction(list => {
+        for (const r of list) {
+            const hasStats = (r.likes != null || r.dislikes != null || r.views != null);
+            stmt.run(
+                String(r.id),
+                r.title         || null,
+                r.description   || null,
+                r.category      || null,
+                r.publisher_id  || null,
+                r.created_at    || null,
+                now,
+                hasStats ? (r.likes    || 0) : 0,
+                hasStats ? (r.dislikes || 0) : 0,
+                hasStats ? (r.views    || 0) : 0,
+                hasStats ? now : 0,
+            );
+        }
+    });
+
+    insertMany(rows);
+    _pruneResourcesCache();
+}
+
+/**
+ * Upserts stats for a single resource. Stamps stats_fetched_at = now.
+ * @param {string} id
+ * @param {number} likes
+ * @param {number} dislikes
+ * @param {number} views
+ */
+function saveResourceStats(id, likes, dislikes, views) {
+    if (!id) return;
+    const now = Math.floor(Date.now() / 1000);
+    getDb().prepare(`
+        INSERT INTO resources (id, likes, dislikes, views, stats_fetched_at, cached_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            likes            = excluded.likes,
+            dislikes         = excluded.dislikes,
+            views            = excluded.views,
+            stats_fetched_at = excluded.stats_fetched_at
+    `).run(String(id), likes || 0, dislikes || 0, views || 0, now, now);
+}
+
+/**
+ * Batch-upserts stats for multiple resources.
+ * @param {Array<{ id: string|number, likes: number, dislikes: number, views: number }>} rows
+ */
+function saveResourceStatsBatch(rows) {
+    if (!rows || rows.length === 0) return;
+    const db  = getDb();
+    const now = Math.floor(Date.now() / 1000);
+    const stmt = db.prepare(`
+        INSERT INTO resources (id, likes, dislikes, views, stats_fetched_at, cached_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            likes            = excluded.likes,
+            dislikes         = excluded.dislikes,
+            views            = excluded.views,
+            stats_fetched_at = excluded.stats_fetched_at
+    `);
+    db.transaction(list => {
+        for (const r of list) {
+            stmt.run(String(r.id), r.likes || 0, r.dislikes || 0, r.views || 0, now, now);
+        }
+    })(rows);
+    console.log(`[ResourceCache] Stats updated for ${rows.length} resource(s).`);
+}
+
+// ── Feed Session Snapshot API ─────────────────────────────────────────────────────
+
+/**
+ * Returns the last feed fetch snapshot: an ordered array of resource IDs
+ * and the unix timestamp when they were fetched from Turso.
+ * Returns { resourceIds: [], fetchedAt: 0 } if no snapshot exists yet.
+ * @returns {{ resourceIds: number[], fetchedAt: number }}
+ */
+function getFeedSnapshot() {
+    const row = getDb().prepare(`SELECT resource_ids, fetched_at FROM feed_session_snapshot WHERE id = 1`).get();
+    if (!row) return { resourceIds: [], fetchedAt: 0 };
+    try {
+        return { resourceIds: JSON.parse(row.resource_ids) || [], fetchedAt: row.fetched_at || 0 };
+    } catch {
+        return { resourceIds: [], fetchedAt: 0 };
+    }
+}
+
+/**
+ * Upserts the feed session snapshot singleton.
+ * @param {number[]} resourceIds  — ordered list of resource IDs shown in the last cloud fetch.
+ * @param {number}   fetchedAt    — unix epoch of the fetch (usually Math.floor(Date.now()/1000)).
+ */
+function saveFeedSnapshot(resourceIds, fetchedAt) {
+    if (!Array.isArray(resourceIds)) return;
+    getDb().prepare(`
+        INSERT INTO feed_session_snapshot (id, resource_ids, fetched_at)
+        VALUES (1, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            resource_ids = excluded.resource_ids,
+            fetched_at   = excluded.fetched_at
+    `).run(JSON.stringify(resourceIds), fetchedAt || Math.floor(Date.now() / 1000));
+    console.log(`[ResourceCache] Feed snapshot saved: ${resourceIds.length} IDs, fetchedAt=${fetchedAt}.`);
 }
 
 // ── Local Thumbnail Vault API ─────────────────────────────────────────────────
@@ -611,6 +770,12 @@ module.exports = {
     getCachedIds,
     getResourcesByIds,
     saveResources,
+    saveResourceMetaBatch,
+    saveResourceStats,
+    saveResourceStatsBatch,
+    // Feed snapshot
+    getFeedSnapshot,
+    saveFeedSnapshot,
     // Local thumbnail vault
     saveThumbnail,
     getThumbnailBlob,

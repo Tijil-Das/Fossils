@@ -4,12 +4,15 @@ const fs = require('fs');
 const Database = require('better-sqlite3');
 const { createClient } = require('@libsql/client');
 const vaultManager = require('./vaultManager.cjs');
+const resourceCache = require('./resourceCache.cjs');
 
 const {
     SESSION_FEED_MAX_ROWS,
     USER_INTERESTS_MAX_TAGS,
     FEED_INTEREST_SNAPSHOT_TAGS,
     FEED_FRESHNESS_DAYS,
+    FEED_COOLDOWN_SECONDS,
+    STATS_STALE_SECONDS,
 } = require('./values.cjs');
 
 // ============================================
@@ -46,17 +49,21 @@ function initLocalSessionDb() {
                 category TEXT,
                 description TEXT,
                 title TEXT,
-                likes INTEGER,
-                dislikes INTEGER,
-                views INTEGER,
+                likes INTEGER DEFAULT 0,
+                dislikes INTEGER DEFAULT 0,
+                views INTEGER DEFAULT 0,
                 created_at DATETIME,
-                final_score REAL
+                final_score REAL,
+                stats_fetched_at INTEGER DEFAULT 0
             );
 
             CREATE INDEX IF NOT EXISTS idx_sf_final_score  ON session_feed(final_score ASC);
             CREATE INDEX IF NOT EXISTS idx_sf_created_at   ON session_feed(created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_sf_publisher_id ON session_feed(publisher_id);
         `);
+
+        // Migration guard for stats_fetched_at on existing session_feed tables
+        try { sessionDb.exec(`ALTER TABLE session_feed ADD COLUMN stats_fetched_at INTEGER DEFAULT 0`); } catch (_) {}
 
         console.log('[FeedEngine] Local SQLite session_feed.db initialized.');
     } catch (err) {
@@ -98,10 +105,86 @@ async function getTursoSFClient() {
 }
 
 // ============================================
+// PRIVATE: Stats Staleness Refresh
+// ============================================
+
+/**
+ * Re-fetches likes/dislikes/views from Turso for any resource IDs whose
+ * stats_fetched_at is older than STATS_STALE_SECONDS. Updates both
+ * session_feed and resource-cache.db. Called only when the cooldown is active.
+ *
+ * @param {number[]} ids      - Resource IDs from the current snapshot
+ * @param {object}   turso    - Live Turso client
+ */
+async function _refreshStaleStats(ids, turso) {
+    if (!ids || ids.length === 0 || !sessionDb) return;
+
+    const now = Math.floor(Date.now() / 1000);
+    const staleThreshold = now - STATS_STALE_SECONDS;
+
+    // Find stale IDs from session_feed
+    const ph  = ids.map(() => '?').join(', ');
+    const staleRows = sessionDb.prepare(
+        `SELECT id FROM session_feed WHERE id IN (${ph}) AND (stats_fetched_at IS NULL OR stats_fetched_at < ?)`
+    ).all(...ids, staleThreshold);
+
+    if (staleRows.length === 0) {
+        console.log('[FeedEngine] _refreshStaleStats: all stats are fresh, skipping Turso call.');
+        return;
+    }
+
+    const staleIds = staleRows.map(r => r.id);
+    console.log(`[FeedEngine] _refreshStaleStats: refreshing stats for ${staleIds.length} resource(s).`);
+
+    try {
+        const phS = staleIds.map(() => '?').join(', ');
+        const res = await turso.execute({
+            sql:  `SELECT id, likes, dislikes, views FROM resources WHERE id IN (${phS})`,
+            args: staleIds,
+        });
+
+        if (!res.rows.length) return;
+
+        // Update session_feed (bulk)
+        const updateStmt = sessionDb.prepare(
+            `UPDATE session_feed SET likes = ?, dislikes = ?, views = ?, stats_fetched_at = ? WHERE id = ?`
+        );
+        const updateMany = sessionDb.transaction(rows => {
+            for (const r of rows) {
+                updateStmt.run(r.likes || 0, r.dislikes || 0, r.views || 0, now, r.id);
+            }
+        });
+        updateMany(res.rows);
+
+        // Persist to resource-cache.db as well
+        resourceCache.saveResourceStatsBatch(res.rows.map(r => ({
+            id:       r.id,
+            likes:    r.likes    || 0,
+            dislikes: r.dislikes || 0,
+            views:    r.views    || 0,
+        })));
+
+        console.log(`[FeedEngine] _refreshStaleStats: updated ${res.rows.length} row(s).`);
+    } catch (err) {
+        console.warn('[FeedEngine] _refreshStaleStats Turso error (non-fatal):', err.message);
+    }
+}
+
+// ============================================
 // IPC HANDLERS
 // ============================================
 function initFeedEngine() {
     initLocalSessionDb();
+
+    // ── feed:get-snapshot — renderer reads this to quickly know if local serve is likely ──
+    ipcMain.handle('feed:get-snapshot', () => {
+        try {
+            return { success: true, ...resourceCache.getFeedSnapshot() };
+        } catch (err) {
+            console.warn('[FeedEngine] feed:get-snapshot error:', err.message);
+            return { success: false, resourceIds: [], fetchedAt: 0 };
+        }
+    });
 
     ipcMain.handle('feed:fetch-page', async (event, { userId, page = 1, cursor = null }) => {
         try {
@@ -112,6 +195,29 @@ function initFeedEngine() {
                 return { success: false, error: 'Turso client not configured' };
             }
 
+            // ── 45-min Cooldown Guard (page 1 only) ────────────────────────────
+            if (page === 1) {
+                const snapshot   = resourceCache.getFeedSnapshot();
+                const now        = Math.floor(Date.now() / 1000);
+                const ageSeconds = now - snapshot.fetchedAt;
+
+                if (ageSeconds < FEED_COOLDOWN_SECONDS && snapshot.resourceIds.length > 0) {
+                    console.log(`[FeedEngine] Cooldown active (${Math.round(ageSeconds / 60)}m old, < ${FEED_COOLDOWN_SECONDS / 60}m limit). Serving from local.`);
+
+                    // Refresh stale stats in the background (non-blocking)
+                    _refreshStaleStats(snapshot.resourceIds, turso).catch(e =>
+                        console.warn('[FeedEngine] Background stats refresh error:', e.message)
+                    );
+
+                    return {
+                        success:         true,
+                        nextCursor:      null,
+                        servedFromCache: true,
+                    };
+                }
+            }
+
+            // Full cloud fetch path — reached only when cooldown is NOT active
             if (page === 1) {
                 wipeLocalSessionFeed();
                 
@@ -119,20 +225,22 @@ function initFeedEngine() {
                 console.log(`[FeedEngine] Fetching Interest Snapshot for user ${userId}`);
                 const snapshotResult = await turso.execute({
                     sql: `
-                        SELECT * FROM (
-                            SELECT 'interest' as type, tag, weight, NULL as category, NULL as publisher_id 
-                            FROM user_interests 
-                            WHERE user_id = ? 
-                            ORDER BY weight DESC LIMIT 50
-                        )
+                        SELECT 'interest' as type, tag, weight, NULL as category, NULL as publisher_id 
+                        FROM user_interests 
+                        WHERE user_id = ? 
+                        ORDER BY weight DESC LIMIT 50
+
                         UNION ALL
+
                         SELECT 'follow' as type, NULL, NULL, NULL, publisher_id 
                         FROM user_follows 
-                        WHERE user_id = ?
+                        WHERE user_id = ? LIMIT 500
+
                         UNION ALL
+
                         SELECT 'category' as type, NULL, NULL, category, score 
                         FROM category_preferences 
-                        WHERE user_id = ?;
+                        WHERE user_id = ? LIMIT 50;
                     `,
                     args: [userId, userId, userId]
                 });
@@ -170,14 +278,6 @@ function initFeedEngine() {
             }
 
             // 3. Fetch feed items
-            // Verify Turso connectivity and data presence
-            try {
-                const countRes = await turso.execute('SELECT COUNT(*) as count FROM resources');
-                console.log("[Turso Check] Resources count:", countRes.rows[0].count);
-            } catch (e) {
-                console.warn("[Turso Check] Failed to count resources:", e.message);
-            }
-
             let feedQuery = '';
             let feedArgs = [];
 
@@ -186,10 +286,14 @@ function initFeedEngine() {
                 console.log('[FeedEngine] Cold Start: Fetching general items.');
                 feedQuery = `
                     SELECT * FROM (
-                        SELECT r.*, 
+                        SELECT
+                            r.id, r.title, r.description, r.category,
+                            r.publisher_id, r.drive_id, r.tags,
+                            r.likes, r.dislikes, r.views, r.created_at,
                         (COALESCE(tc.trending_score, 0) * (1.0 + (CAST(COALESCE(r.likes, 0) AS REAL) - COALESCE(r.dislikes, 0)) / (COALESCE(r.likes, 0) + COALESCE(r.dislikes, 0) + 10)) / (LOG10(ABS(JULIANDAY('now') - JULIANDAY(r.created_at)) + 1.1) * 2.3025)) as final_score
                         FROM resources r
                         LEFT JOIN trending_cache tc ON r.id = tc.resource_id
+                        WHERE r.created_at >= date('now', '-' || ? || ' days')
                     ) scored_results
                     WHERE (
                         ? IS NULL 
@@ -199,7 +303,7 @@ function initFeedEngine() {
                     ORDER BY final_score DESC, created_at DESC
                     LIMIT 50;
                 `;
-                feedArgs = [lastScore, lastScore, lastScore, lastTimestamp];
+                feedArgs = [FEED_FRESHNESS_DAYS, lastScore, lastScore, lastScore, lastTimestamp];
             } else {
                 // Complex Scoring Query
                 console.log('[FeedEngine] Executing Personalized Scoring Query');
@@ -230,7 +334,9 @@ function initFeedEngine() {
 
                     SELECT * FROM (
                         SELECT 
-                            r.*,
+                            r.id, r.title, r.description, r.category,
+                            r.publisher_id, r.drive_id, r.tags,
+                            r.likes, r.dislikes, r.views, r.created_at,
                             (
                                 (
                                     (COALESCE(tag_scores.total_weight, 0) + COALESCE(cat_prefs.score, 0)) 
@@ -290,13 +396,17 @@ function initFeedEngine() {
                 
                 const fillQuery = `
                     SELECT * FROM (
-                        SELECT r.*, 
-                        (COALESCE(tc.trending_score, 0) / (LOG10(ABS(JULIANDAY('now') - JULIANDAY(r.created_at)) + 1.1) * 2.3025)) as final_score
+                        SELECT
+                            r.id, r.title, r.description, r.category,
+                            r.publisher_id, r.drive_id, r.tags,
+                            r.likes, r.dislikes, r.views, r.created_at,
+                            (COALESCE(tc.trending_score, 0) / (LOG10(ABS(JULIANDAY('now') - JULIANDAY(r.created_at)) + 1.1) * 2.3025)) as final_score
                         FROM resources r
                         LEFT JOIN trending_cache tc ON r.id = tc.resource_id
-                        WHERE r.id NOT IN (
-                            SELECT resource_id FROM resource_tags WHERE tag IN (${tagPlaceholders})
-                        )
+                        LEFT JOIN (
+                            SELECT DISTINCT resource_id FROM resource_tags WHERE tag IN (${tagPlaceholders})
+                        ) already_shown ON r.id = already_shown.resource_id
+                        WHERE already_shown.resource_id IS NULL
                         AND r.created_at >= date('now', '-' || ? || ' days')
                     ) scored_results
                     WHERE (
@@ -327,8 +437,8 @@ function initFeedEngine() {
             if (sessionDb && items.length > 0) {
                 const insertStmt = sessionDb.prepare(`
                     INSERT OR REPLACE INTO session_feed 
-                    (id, publisher_id, category, description, title, likes, dislikes, views, created_at, final_score) 
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (id, publisher_id, category, description, title, likes, dislikes, views, created_at, final_score, stats_fetched_at) 
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `);
                 
                 const insertMany = sessionDb.transaction((items) => {
@@ -343,7 +453,8 @@ function initFeedEngine() {
                             item.dislikes || 0,
                             item.views || 0,
                             item.created_at,
-                            item.final_score || 0
+                            item.final_score || 0,
+                            Math.floor(Date.now() / 1000),  // stats_fetched_at = now (just fetched from Turso)
                         );
                     }
                 });
@@ -386,7 +497,31 @@ function initFeedEngine() {
                 };
             }
 
-            return { success: true, nextCursor: nextCursor };
+            // Snapshot: persist ordered IDs + fetch timestamp for the cooldown guard.
+            // Only snapshot on page 1 (the initial full cloud fetch).
+            if (page === 1 && sessionDb) {
+                const snapshotIds = sessionDb.prepare(
+                    `SELECT id FROM session_feed ORDER BY final_score DESC`
+                ).all().map(r => r.id);
+                resourceCache.saveFeedSnapshot(snapshotIds, Math.floor(Date.now() / 1000));
+
+                // Also persist metadata of newly fetched resources to resource-cache.db
+                // so fetch-by-ids and search results can find them locally.
+                const metaRows = items.map(item => ({
+                    id:           item.id,
+                    title:        item.title,
+                    description:  item.description,
+                    category:     item.category,
+                    publisher_id: item.publisher_id,
+                    created_at:   item.created_at,
+                    likes:        item.likes    || 0,
+                    dislikes:     item.dislikes || 0,
+                    views:        item.views    || 0,
+                }));
+                resourceCache.saveResourceMetaBatch(metaRows);
+            }
+
+            return { success: true, nextCursor: nextCursor, servedFromCache: false };
             
         } catch (err) {
             console.error('[FeedEngine] Error in feed:fetch-page:', err);
@@ -415,18 +550,51 @@ function initFeedEngine() {
         try {
             if (!ids || ids.length === 0) return { success: true, items: [] };
 
-            const turso = await getTursoClient();
-            if (!turso) return { success: false, error: 'Turso client not configured' };
+            // ── Phase 1: Local cache check (resource-cache.db) ──────────────────
+            const cachedRows    = resourceCache.getResourcesByIds(ids.map(id => String(id)));
+            const cachedIdSet   = new Set(cachedRows.map(r => String(r.id)));
+            const missingIds    = ids.filter(id => !cachedIdSet.has(String(id)));
 
-            // Build IN clause — ids are integers from searchResources
-            const placeholders = ids.map(() => '?').join(', ');
-            const result = await turso.execute({
-                sql: `SELECT * FROM resources WHERE id IN (${placeholders})`,
-                args: ids.map(id => Number(id)),
-            });
+            let tursoRows = [];
+            if (missingIds.length > 0) {
+                console.log(`[FeedEngine] resources:fetch-by-ids — ${cachedRows.length} from cache, ${missingIds.length} from Turso.`);
 
-            // Preserve the caller's ordering (FTS rank order)
-            const rowMap = new Map(result.rows.map(r => [String(r.id), r]));
+                // ── Phase 2: Turso for missing rows only ────────────────────────
+                const turso = await getTursoClient();
+                if (!turso) {
+                    console.warn('[FeedEngine] resources:fetch-by-ids: Turso unavailable, returning cached only.');
+                } else {
+                    const placeholders = missingIds.map(() => '?').join(', ');
+                    const result = await turso.execute({
+                        sql:  `SELECT id, title, description, category, publisher_id,
+                                      drive_id, tags, likes, dislikes, views, created_at
+                               FROM resources WHERE id IN (${placeholders})`,
+                        args: missingIds.map(id => Number(id)),
+                    });
+                    tursoRows = result.rows;
+
+                    // ── Phase 3: Persist to resource-cache.db ──────────────────
+                    if (tursoRows.length > 0) {
+                        resourceCache.saveResourceMetaBatch(tursoRows.map(r => ({
+                            id:           r.id,
+                            title:        r.title,
+                            description:  r.description,
+                            category:     r.category,
+                            publisher_id: r.publisher_id,
+                            created_at:   r.created_at,
+                            likes:        r.likes    || 0,
+                            dislikes:     r.dislikes || 0,
+                            views:        r.views    || 0,
+                        })));
+                    }
+                }
+            } else {
+                console.log(`[FeedEngine] resources:fetch-by-ids — all ${ids.length} from local cache.`);
+            }
+
+            // ── Phase 4: Merge, preserve caller's rank order ────────────────────
+            const allRows = [...cachedRows, ...tursoRows];
+            const rowMap  = new Map(allRows.map(r => [String(r.id), r]));
             const ordered = ids.map(id => rowMap.get(String(id))).filter(Boolean);
 
             return { success: true, items: ordered };

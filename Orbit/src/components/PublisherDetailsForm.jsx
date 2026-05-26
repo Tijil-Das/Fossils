@@ -71,7 +71,7 @@ function SelectField({ value, onChange, children, icon: Icon, placeholder }) {
  *   isLoading     boolean  — disables Finish while completeForm() runs
  *   error         string   — error message from gate
  *   authSession   object   — supabase session (for email / avatar_url)
- *   authProfile   object   — profiles row (for full_name)
+ *   authProfile   object   — users row (for name)
  *   onComplete    fn(data) — calls gate.completeForm({ publisherName, description, region })
  *   onClose       fn       — calls gate.closeGate()
  */
@@ -97,7 +97,7 @@ export default function PublisherDetailsForm({
 
     // Name: prefer profile row, then auth metadata
     const initialName =
-      authProfile?.full_name ||
+      authProfile?.name ||
       authSession?.user?.user_metadata?.full_name ||
       '';
     setPubName(initialName);
@@ -133,7 +133,7 @@ export default function PublisherDetailsForm({
 
   // Derived
   const stateList   = country ? getStatesForCountry(country) : null;
-  const displayName = pubName.trim() || authProfile?.full_name || 'Publisher';
+  const displayName = pubName.trim() || authProfile?.name || 'Publisher';
   const email       = authProfile?.email || authSession?.user?.email || '';
 
   // Validation: name + country required

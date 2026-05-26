@@ -5,7 +5,7 @@
  *
  * Resolution order (local-first, then single cloud source):
  *   1. user_name_cache (resource-cache.db) — synchronous, zero network
- *   2. Supabase public.profiles table: SELECT full_name WHERE id = ?
+ *   2. Supabase public.users table: SELECT name WHERE id = ?
  *      Uses the anon key (public read, no admin access needed).
  *
  * After a cloud hit the result is stored in user_name_cache for all future lookups.
@@ -45,7 +45,7 @@ function _getSupabaseConfig() {
 
 /**
  * Fetches the display name for a single userId.
- * Checks local cache first; falls back to Supabase public.profiles if needed.
+ * Checks local cache first; falls back to Supabase public.users if needed.
  *
  * @param {string} userId
  * @returns {Promise<string|null>} Display name or null if unresolvable.
@@ -130,11 +130,11 @@ async function fetchUserNameBatch(userIds) {
     return result;
 }
 
-// ── Cloud resolution via Supabase public.profiles ─────────────────────────────
+// ── Cloud resolution via Supabase public.users ─────────────────────────────
 
 /**
- * Fetches full_name from Supabase public.profiles for a batch of userIds.
- * Uses the anon key — profiles table has public SELECT RLS enabled.
+ * Fetches name from Supabase public.users for a batch of userIds.
+ * Uses the anon key — users table has public SELECT RLS enabled.
  * Batches in chunks of 20 to stay under URL length limits.
  *
  * Persists every resolved (and null-fallback) result to user_name_cache so
@@ -155,7 +155,7 @@ async function _resolveFromSupabase(userIds) {
         for (let i = 0; i < userIds.length; i += CHUNK_SIZE) {
             const chunk  = userIds.slice(i, i + CHUNK_SIZE);
             const inList = chunk.join(',');
-            const url    = `${SUPABASE_URL}/rest/v1/profiles?select=id,full_name&id=in.(${inList})`;
+            const url    = `${SUPABASE_URL}/rest/v1/users?select=id,name&id=in.(${inList})`;
 
             try {
                 const resp = await fetch(url, {
@@ -170,13 +170,13 @@ async function _resolveFromSupabase(userIds) {
                     const rows = await resp.json();
                     if (Array.isArray(rows)) {
                         for (const row of rows) {
-                            if (row.id && row.full_name) {
-                                resolved.set(String(row.id), String(row.full_name));
+                            if (row.id && row.name) {
+                                resolved.set(String(row.id), String(row.name));
                             }
                         }
                     }
                 } else {
-                    console.warn(`[UserNameFetcher] Supabase profiles returned HTTP ${resp.status}`);
+                    console.warn(`[UserNameFetcher] Supabase users returned HTTP ${resp.status}`);
                 }
             } catch (chunkErr) {
                 console.warn('[UserNameFetcher] Supabase chunk fetch failed:', chunkErr.message);

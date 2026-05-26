@@ -305,7 +305,7 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
                     }`}>
                       {isSelected
                         ? <Check size={16} className="text-indigo-300" />
-                        : user.full_name?.charAt(0).toUpperCase() || '?'
+                        : user.name?.charAt(0).toUpperCase() || '?'
                       }
                     </div>
                   </div>
@@ -313,8 +313,8 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
                   <div className="flex flex-col flex-1 min-w-0">
                     <h3 className={`text-[15px] font-bold truncate mb-0.5 transition-colors ${
                       isSelected ? 'text-indigo-100' : 'text-gray-100'
-                    }`} title={user.full_name}>
-                      {user.full_name || 'Unknown User'}
+                    }`} title={user.name}>
+                      {user.name || 'Unknown User'}
                     </h3>
                     <span className="flex items-center gap-1 font-mono text-[11px] text-gray-500">
                       <Hash size={10} className="flex-shrink-0" />

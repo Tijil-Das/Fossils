@@ -5474,11 +5474,11 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             // ── Step: Publisher Notification (Nostr) ──────────────────────────────────
             try {
                 const { data: profile } = await userSupabase
-                    .from('profiles')
-                    .select('full_name')
+                    .from('users')
+                    .select('name')
                     .eq('id', publisherId)
                     .single();
-                const publisherName = profile?.full_name || 'A user';
+                const publisherName = profile?.name || 'A user';
 
                 const sfCfg = vaultManager.getTursoConfig('followers');
                 const sfUrl = sfCfg?.url || '';
@@ -5961,7 +5961,7 @@ ipcMain.handle('publisher:browse', async () => {
     try {
         const client = await getTursoClient();
         const res = await client.execute({
-            sql: `SELECT publisher_id, full_name, email, short_code FROM publishers ORDER BY publisher_id ASC LIMIT ${PUBLISHER_LIST_LIMIT}`,
+            sql: `SELECT publisher_id, name, short_code FROM publishers ORDER BY publisher_id ASC LIMIT ${PUBLISHER_LIST_LIMIT}`,
             args: []
         });
         return res.rows;
@@ -6211,7 +6211,7 @@ function diceCoefficient(a, b) {
  * Drops anything below the similarity threshold.
  * @param {Array}  rows      - Turso rows
  * @param {string} query     - Original user input
- * @param {string} field     - Which row field to compare against (full_name, email, etc.)
+ * @param {string} field     - Which row field to compare against (name, email, etc.)
  * @param {number} threshold - Minimum similarity (0.0–1.0). Default 0.4 (40%).
  */
 function filterBySimilarity(rows, query, field, threshold = 0.4) {
@@ -6245,7 +6245,6 @@ ipcMain.handle('publisher:search', async (event, payload) => {
         mode = manualMode;
     } else {
         if (/^\d+$/.test(q)) mode = 'UID';
-        else if (q.includes('@')) mode = 'Email';
     }
 
     try {
@@ -6253,15 +6252,15 @@ ipcMain.handle('publisher:search', async (event, payload) => {
             // Bidirectional B-Tree UNION ALL: 6 rows above + 6 below the anchor,
             // then sort by absolute numeric distance → exactly 12 index reads.
             const res = await client.execute({
-                sql: `SELECT publisher_id, full_name, email, short_code FROM (
+                sql: `SELECT publisher_id, name, short_code FROM (
                           SELECT * FROM (
-                              SELECT publisher_id, full_name, email, short_code
+                              SELECT publisher_id, name, short_code
                               FROM publishers WHERE short_code >= ?
                               ORDER BY short_code ASC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
                           )
                           UNION ALL
                           SELECT * FROM (
-                              SELECT publisher_id, full_name, email, short_code
+                              SELECT publisher_id, name, short_code
                               FROM publishers WHERE short_code < ?
                               ORDER BY short_code DESC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
                           )
@@ -6278,13 +6277,13 @@ ipcMain.handle('publisher:search', async (event, payload) => {
             return rows.filter(row => Math.abs(Number(row.short_code) - Number(q)) <= 100);
         }
 
-        // Name or Email — fuzzy OR-trigram FTS + JS Dice post-filter
-        const field      = mode === 'Email' ? 'email' : 'full_name';
-        const colFilter  = mode === 'Email' ? 'email' : null;
-        const matchArg   = buildFuzzyMatchArg(q, colFilter);
+        // Name — fuzzy OR-trigram FTS + JS Dice post-filter
+        const field     = 'name';
+        const colFilter = null;
+        const matchArg  = buildFuzzyMatchArg(q, colFilter);
 
         const res = await client.execute({
-            sql: `SELECT publisher_id, full_name, email, short_code
+            sql: `SELECT publisher_id, name, short_code
                   FROM publishers_fts
                   WHERE publishers_fts MATCH ?
                   ORDER BY rank
@@ -6358,7 +6357,7 @@ ipcMain.handle('user:browse', async () => {
     try {
         const client = await getTursoClient();
         const res = await client.execute({
-            sql: `SELECT id, full_name, short_code FROM profiles ORDER BY id ASC LIMIT ${PUBLISHER_LIST_LIMIT}`,
+            sql: `SELECT id, name, short_code FROM profiles ORDER BY id ASC LIMIT ${PUBLISHER_LIST_LIMIT}`,
             args: []
         });
         return res.rows;
@@ -6391,15 +6390,15 @@ ipcMain.handle('user:search', async (event, payload) => {
             // Bidirectional B-Tree UNION ALL: 6 rows above + 6 below the anchor,
             // then sort by absolute numeric distance → exactly 12 index reads.
             const res = await client.execute({
-                sql: `SELECT id, full_name, short_code FROM (
+                sql: `SELECT id, name, short_code FROM (
                           SELECT * FROM (
-                              SELECT id, full_name, short_code
+                              SELECT id, name, short_code
                               FROM profiles WHERE short_code >= ?
                               ORDER BY short_code ASC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
                           )
                           UNION ALL
                           SELECT * FROM (
-                              SELECT id, full_name, short_code
+                              SELECT id, name, short_code
                               FROM profiles WHERE short_code < ?
                               ORDER BY short_code DESC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
                           )
@@ -6417,12 +6416,12 @@ ipcMain.handle('user:search', async (event, payload) => {
         }
 
         // Name — fuzzy OR-trigram FTS + JS Dice post-filter
-        const field     = 'full_name';
+        const field     = 'name';
         const colFilter = null;
         const matchArg  = buildFuzzyMatchArg(q, colFilter);
 
         const res = await client.execute({
-            sql: `SELECT id, full_name, short_code
+            sql: `SELECT id, name, short_code
                   FROM profiles_fts
                   WHERE profiles_fts MATCH ?
                   ORDER BY rank

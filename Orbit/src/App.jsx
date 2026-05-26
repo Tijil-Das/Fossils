@@ -382,7 +382,7 @@ function MainAppContent() {
         const db = supabaseWithJwt(session.access_token);
 
         const { data: profile, error } = await db
-          .from('profiles')
+          .from('users')
           .select('*')
           .eq('id', authSession.user.id)
           .single();
@@ -392,12 +392,12 @@ function MainAppContent() {
           // Automatically create a default profile for existing users
           const newProfile = {
             id: authSession.user.id,
-            full_name: authSession.user.user_metadata?.full_name || authSession.user.email?.split('@')[0] || 'Orbit User',
+            name: authSession.user.user_metadata?.full_name || authSession.user.email?.split('@')[0] || 'Orbit User',
             email: authSession.user.email
           };
 
           const { data: createdProfile } = await db
-            .from('profiles')
+            .from('users')
             .upsert(newProfile)
             .select()
             .single();
@@ -423,7 +423,7 @@ function MainAppContent() {
         .on('postgres_changes', {
           event: '*',
           schema: 'public',
-          table: 'profiles',
+          table: 'users',
           filter: `id=eq.${authSession.user.id}`
         }, (payload) => {
           setAuthProfile(prev => ({ ...prev, ...payload.new }));

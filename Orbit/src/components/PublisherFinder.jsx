@@ -73,7 +73,6 @@ export default function PublisherFinder() {
     if (manualMode) return;
     const t = query.trim();
     if (/^\d+$/.test(t)) setActiveFilter('UID');
-    else if (t.includes('@')) setActiveFilter('Email');
     else setActiveFilter('Name');
   }, [query, manualMode]);
 
@@ -156,12 +155,12 @@ export default function PublisherFinder() {
                 className="flex items-center gap-4 p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.03] hover:bg-white/[0.04] hover:border-white/10 transition-all cursor-default"
               >
                 <div className="w-10 h-10 rounded-full bg-violet-500/10 border border-violet-500/20 flex flex-shrink-0 items-center justify-center text-violet-300 font-bold text-sm">
-                  {publisher.full_name?.charAt(0).toUpperCase() || '?'}
+                  {publisher.name?.charAt(0).toUpperCase() || '?'}
                 </div>
 
                 <div className="flex flex-col flex-1 min-w-0">
-                  <h3 className="text-[15px] font-bold text-gray-100 truncate mb-0.5" title={publisher.full_name}>
-                    {publisher.full_name || 'Unknown Publisher'}
+                  <h3 className="text-[15px] font-bold text-gray-100 truncate mb-0.5" title={publisher.name}>
+                    {publisher.name || 'Unknown Publisher'}
                   </h3>
                   <span className="flex items-center gap-1 font-mono text-[11px] text-gray-500">
                     <Hash size={10} className="flex-shrink-0" />
