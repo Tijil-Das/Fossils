@@ -5957,14 +5957,18 @@ async function getThumbnailTursoClient() {
     return createTursoClient({ url: cfg.url, authToken: cfg.token || '' });
 }
 
-ipcMain.handle('publisher:browse', async () => {
+ipcMain.handle('publisher:browse', async (event, payload = {}) => {
     try {
         const client = await getTursoClient();
         const res = await client.execute({
             sql: `SELECT publisher_id, name, short_code FROM publishers ORDER BY publisher_id ASC LIMIT ${PUBLISHER_LIST_LIMIT}`,
             args: []
         });
-        return res.rows;
+        const rows = res.rows;
+        resourceCache.saveUserNames(rows.map(r => ({ userId: r.publisher_id, name: r.name, source: 'turso_publishers' })));
+        const dpSize = payload?.size || 40;
+        const dpMap = await fetchUserDpBatch(rows.map(r => ({ userId: r.publisher_id, size: dpSize, userName: r.name })));
+        return rows.map(r => ({ ...r, dp: dpMap.get(r.publisher_id) || null }));
     } catch (err) {
         console.error('[Turso] Browse Error:', err);
         throw err;
@@ -6249,32 +6253,26 @@ ipcMain.handle('publisher:search', async (event, payload) => {
 
     try {
         if (mode === 'UID') {
-            // Bidirectional B-Tree UNION ALL: 6 rows above + 6 below the anchor,
-            // then sort by absolute numeric distance → exactly 12 index reads.
-            const res = await client.execute({
-                sql: `SELECT publisher_id, name, short_code FROM (
-                          SELECT * FROM (
-                              SELECT publisher_id, name, short_code
-                              FROM publishers WHERE short_code >= ?
-                              ORDER BY short_code ASC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
-                          )
-                          UNION ALL
-                          SELECT * FROM (
-                              SELECT publisher_id, name, short_code
-                              FROM publishers WHERE short_code < ?
-                              ORDER BY short_code DESC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
-                          )
-                      )
-                      ORDER BY ABS(CAST(short_code AS INTEGER) - CAST(? AS INTEGER)) ASC
-                      LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}`,
-                args: [q, q, q]
-            });
-            
-            const rows = res.rows;
-            if (rows.length > 0 && rows[0].short_code === q) {
-                return [rows[0]];
+            // Strict exact lookup — SQLite query planner uses the index on short_code automatically
+            if (!/^\d{8}$/.test(q)) {
+                // Not yet 8 digits — caller should already gate this, but be safe
+                return [];
             }
-            return rows.filter(row => Math.abs(Number(row.short_code) - Number(q)) <= 100);
+            const res = await client.execute({
+                sql: `SELECT publisher_id, name, short_code
+                      FROM publishers
+                      WHERE short_code = ?
+                      LIMIT 1`,
+                args: [q]
+            });
+            if (!res.rows || res.rows.length === 0) {
+                return [{ __notFound: true }];
+            }
+            const finalRows = [res.rows[0]];
+            const dpSize = isObject && payload.size ? payload.size : 40;
+            resourceCache.saveUserNames(finalRows.map(r => ({ userId: r.publisher_id, name: r.name, source: 'turso_publishers' })));
+            const dpMap = await fetchUserDpBatch(finalRows.map(r => ({ userId: r.publisher_id, size: dpSize, userName: r.name })));
+            return finalRows.map(r => ({ ...r, dp: dpMap.get(r.publisher_id) || null }));
         }
 
         // Name — fuzzy OR-trigram FTS + JS Dice post-filter
@@ -6292,7 +6290,11 @@ ipcMain.handle('publisher:search', async (event, payload) => {
         });
 
         // Post-process: drop rows below 40% Dice similarity
-        return filterBySimilarity(res.rows, q, field, 0.4);
+        const finalRows = filterBySimilarity(res.rows, q, field, 0.4);
+        const dpSize = isObject && payload.size ? payload.size : 40;
+        resourceCache.saveUserNames(finalRows.map(r => ({ userId: r.publisher_id, name: r.name, source: 'turso_publishers' })));
+        const dpMap = await fetchUserDpBatch(finalRows.map(r => ({ userId: r.publisher_id, size: dpSize, userName: r.name })));
+        return finalRows.map(r => ({ ...r, dp: dpMap.get(r.publisher_id) || null }));
 
     } catch (e) {
         console.error('[Turso] Publisher Search Error:', e);
@@ -6353,14 +6355,17 @@ ipcMain.handle('resources:search', async (event, { searchText } = {}) => {
 // USER FINDER : Turso DB IPC Handlers
 // ============================================
 
-ipcMain.handle('user:browse', async () => {
+ipcMain.handle('user:browse', async (event, payload = {}) => {
     try {
         const client = await getTursoClient();
         const res = await client.execute({
             sql: `SELECT id, name, short_code FROM profiles ORDER BY id ASC LIMIT ${PUBLISHER_LIST_LIMIT}`,
             args: []
         });
-        return res.rows;
+        const rows = res.rows;
+        const dpSize = payload?.size || 40;
+        const dpMap = await fetchUserDpBatch(rows.map(r => ({ userId: r.id, size: dpSize, userName: r.name })));
+        return rows.map(r => ({ ...r, dp: dpMap.get(r.id) || null }));
     } catch (err) {
         console.error('[Turso] User Browse Error:', err);
         throw err;
@@ -6387,32 +6392,25 @@ ipcMain.handle('user:search', async (event, payload) => {
 
     try {
         if (mode === 'UID') {
-            // Bidirectional B-Tree UNION ALL: 6 rows above + 6 below the anchor,
-            // then sort by absolute numeric distance → exactly 12 index reads.
-            const res = await client.execute({
-                sql: `SELECT id, name, short_code FROM (
-                          SELECT * FROM (
-                              SELECT id, name, short_code
-                              FROM profiles WHERE short_code >= ?
-                              ORDER BY short_code ASC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
-                          )
-                          UNION ALL
-                          SELECT * FROM (
-                              SELECT id, name, short_code
-                              FROM profiles WHERE short_code < ?
-                              ORDER BY short_code DESC LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}
-                          )
-                      )
-                      ORDER BY ABS(CAST(short_code AS INTEGER) - CAST(? AS INTEGER)) ASC
-                      LIMIT ${SHORT_CODE_SUGGESTION_LIMIT}`,
-                args: [q, q, q]
-            });
-            
-            const rows = res.rows;
-            if (rows.length > 0 && rows[0].short_code === q) {
-                return [rows[0]];
+            // Strict exact lookup — short_code is INTEGER, equality check only
+            if (!/^\d{8}$/.test(q)) {
+                return [];
             }
-            return rows.filter(row => Math.abs(Number(row.short_code) - Number(q)) <= 100);
+            const res = await client.execute({
+                sql: `SELECT id, name, short_code
+                      FROM profiles
+                      WHERE short_code = ?
+                      LIMIT 1`,
+                args: [q]
+            });
+            if (!res.rows || res.rows.length === 0) {
+                return [{ __notFound: true }];
+            }
+            const finalRows = [res.rows[0]];
+            const dpSize = isObject && payload.size ? payload.size : 40;
+            resourceCache.saveUserNames(finalRows.map(r => ({ userId: r.id, name: r.name, source: 'turso_users' })));
+            const dpMap = await fetchUserDpBatch(finalRows.map(r => ({ userId: r.id, size: dpSize, userName: r.name })));
+            return finalRows.map(r => ({ ...r, dp: dpMap.get(r.id) || null }));
         }
 
         // Name — fuzzy OR-trigram FTS + JS Dice post-filter
@@ -6430,7 +6428,11 @@ ipcMain.handle('user:search', async (event, payload) => {
         });
 
         // Post-process: drop rows below 40% Dice similarity
-        return filterBySimilarity(res.rows, q, field, 0.4);
+        const finalRows = filterBySimilarity(res.rows, q, field, 0.4);
+        const dpSize = isObject && payload.size ? payload.size : 40;
+        resourceCache.saveUserNames(finalRows.map(r => ({ userId: r.id, name: r.name, source: 'turso_users' })));
+        const dpMap = await fetchUserDpBatch(finalRows.map(r => ({ userId: r.id, size: dpSize, userName: r.name })));
+        return finalRows.map(r => ({ ...r, dp: dpMap.get(r.id) || null }));
 
     } catch (e) {
         console.error('[Turso] User Search Error:', e);

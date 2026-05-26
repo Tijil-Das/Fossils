@@ -10,15 +10,22 @@ export default function PublisherFinder() {
   const [error, setError] = useState(null);
   const [activeFilter, setActiveFilter] = useState('Name');
   const [manualMode, setManualMode] = useState(null);
+  const searchCache = React.useRef(new Map());
 
   // Initial Load — Browse mode
   useEffect(() => {
     async function loadInitial() {
       try {
         setLoading(true);
-        const data = await PublisherFinderService.browse();
-        setResults(data);
-        setIsBrowsing(true);
+        if (searchCache.current.has('__browse')) {
+          setResults(searchCache.current.get('__browse'));
+          setIsBrowsing(true);
+        } else {
+          const data = await PublisherFinderService.browse();
+          searchCache.current.set('__browse', data);
+          setResults(data);
+          setIsBrowsing(true);
+        }
       } catch (err) {
         setError(err.message || 'Failed to connect to publisher directory.');
       } finally {
@@ -29,10 +36,18 @@ export default function PublisherFinder() {
   }, []);
 
   const executeSmartSearch = useCallback(async (searchQuery, overrideMode = null) => {
+    const cacheKey = `${searchQuery}_${overrideMode || ''}`;
+    if (searchCache.current.has(cacheKey)) {
+      setResults(searchCache.current.get(cacheKey));
+      setIsBrowsing(false);
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
       const data = await PublisherFinderService.search(searchQuery, overrideMode);
+      searchCache.current.set(cacheKey, data);
       setResults(data);
       setIsBrowsing(false);
     } catch (err) {
@@ -42,28 +57,41 @@ export default function PublisherFinder() {
     }
   }, []);
 
-  // Debounced search trigger
+  // Search trigger
   useEffect(() => {
     const trimmedQuery = query.trim();
+    const effectiveMode = manualMode || (/^\d+$/.test(trimmedQuery) ? 'UID' : 'Name');
 
     if (trimmedQuery === '') {
       if (!isBrowsing) {
         setLoading(true);
-        PublisherFinderService.browse()
-          .then(data => { setResults(data); setIsBrowsing(true); })
-          .catch(() => {})
-          .finally(() => setLoading(false));
+        if (searchCache.current.has('__browse')) {
+          setResults(searchCache.current.get('__browse'));
+          setIsBrowsing(true);
+          setLoading(false);
+        } else {
+          PublisherFinderService.browse()
+            .then(data => { searchCache.current.set('__browse', data); setResults(data); setIsBrowsing(true); })
+            .catch(() => {})
+            .finally(() => setLoading(false));
+        }
       }
       return;
     }
 
-    const isNumberStr = /^\d+$/.test(trimmedQuery);
-    if (!isNumberStr && trimmedQuery.length <= 2) return;
+    // UID mode: require exactly 8 digits — no debounce
+    if (effectiveMode === 'UID') {
+      if (!/^\d{8}$/.test(trimmedQuery)) return; // soft warning shown in UI
+      executeSmartSearch(trimmedQuery, 'UID');
+      return;
+    }
+
+    if (trimmedQuery.length <= 2) return;
 
     const currentMode = manualMode || null;
     const debounce = setTimeout(() => {
       executeSmartSearch(trimmedQuery, currentMode);
-    }, 300);
+    }, 400);
 
     return () => clearTimeout(debounce);
   }, [query, isBrowsing, executeSmartSearch, manualMode]);
@@ -118,17 +146,22 @@ export default function PublisherFinder() {
             <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400 group-focus-within:text-white transition-colors">
               <Search size={16} />
             </div>
-            <input
+          <input
               type="text"
+              inputMode={activeFilter === 'UID' ? 'numeric' : 'text'}
+              maxLength={activeFilter === 'UID' ? 8 : undefined}
               className="w-full bg-white/[0.03] border border-white/10 rounded-2xl py-3 pl-10 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-white/20 focus:border-white/30 transition-all font-medium text-sm"
               placeholder={
-                activeFilter === 'UID' ? 'Search by UID number...' :
+                activeFilter === 'UID' ? 'Enter 8-digit UID...' :
                 'Search by publisher name...'
               }
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
+          {activeFilter === 'UID' && query.trim().length > 0 && !/^\d{8}$/.test(query.trim()) && (
+            <p className="text-[11px] text-amber-400/70 mt-2 pl-1">Please enter 8 digits of the UID</p>
+          )}
         </div>
 
         {/* Scrollable Results */}
@@ -141,22 +174,37 @@ export default function PublisherFinder() {
             </div>
           )}
 
-          {results.length === 0 && !loading && !error && (
-            <div className="w-full py-16 flex flex-col items-center justify-center text-gray-500">
-              <Search size={32} className="mb-3 opacity-20" />
-              <p className="text-sm font-medium">No publishers found.</p>
-            </div>
-          )}
+          {!loading && !error && (() => {
+            const hasNotFound = results.some(r => r.__notFound);
+            const realResults = results.filter(r => !r.__notFound);
+            if (hasNotFound) return (
+              <div className="w-full py-16 flex flex-col items-center justify-center text-gray-500">
+                <ShieldAlert size={32} className="mb-3 opacity-20" />
+                <p className="text-sm font-medium">No publisher exists with that UID.</p>
+              </div>
+            );
+            if (realResults.length === 0 && !isBrowsing) return (
+              <div className="w-full py-16 flex flex-col items-center justify-center text-gray-500">
+                <Search size={32} className="mb-3 opacity-20" />
+                <p className="text-sm font-medium">No publishers found.</p>
+              </div>
+            );
+            return null;
+          })()}
 
           <div className="flex flex-col gap-3">
-            {results.map((publisher) => (
+            {results.filter(r => !r.__notFound).map((publisher) => (
               <div
                 key={publisher.publisher_id}
                 className="flex items-center gap-4 p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.03] hover:bg-white/[0.04] hover:border-white/10 transition-all cursor-default"
               >
-                <div className="w-10 h-10 rounded-full bg-violet-500/10 border border-violet-500/20 flex flex-shrink-0 items-center justify-center text-violet-300 font-bold text-sm">
-                  {publisher.name?.charAt(0).toUpperCase() || '?'}
-                </div>
+                {publisher.dp ? (
+                  <img src={publisher.dp} alt={publisher.name} className="w-10 h-10 rounded-full object-cover border border-white/10 flex-shrink-0" />
+                ) : (
+                  <div className="w-10 h-10 rounded-full bg-violet-500/10 border border-violet-500/20 flex flex-shrink-0 items-center justify-center text-violet-300 font-bold text-sm">
+                    {publisher.name?.charAt(0).toUpperCase() || '?'}
+                  </div>
+                )}
 
                 <div className="flex flex-col flex-1 min-w-0">
                   <h3 className="text-[15px] font-bold text-gray-100 truncate mb-0.5" title={publisher.name}>

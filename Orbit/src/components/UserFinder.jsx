@@ -29,6 +29,7 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
   // Selection state
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [maxWarning, setMaxWarning] = useState(false);
+  const searchCache = React.useRef(new Map());
 
   // ── Initial load ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -47,9 +48,15 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
 
       try {
         setLoading(true);
-        const data = await UserFinderService.browse();
-        setResults(data);
-        setIsBrowsing(true);
+        if (searchCache.current.has('__browse')) {
+          setResults(searchCache.current.get('__browse'));
+          setIsBrowsing(true);
+        } else {
+          const data = await UserFinderService.browse();
+          searchCache.current.set('__browse', data);
+          setResults(data);
+          setIsBrowsing(true);
+        }
       } catch (err) {
         setError(err.message || 'Failed to connect to directory pipeline.');
       } finally {
@@ -61,10 +68,18 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
 
   // ── Smart search ────────────────────────────────────────────────────────────
   const executeSmartSearch = useCallback(async (searchQuery, overrideMode = null) => {
+    const cacheKey = `${searchQuery}_${overrideMode || ''}`;
+    if (searchCache.current.has(cacheKey)) {
+      setResults(searchCache.current.get(cacheKey));
+      setIsBrowsing(false);
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
       const data = await UserFinderService.search(searchQuery, overrideMode);
+      searchCache.current.set(cacheKey, data);
       setResults(data);
       setIsBrowsing(false);
     } catch (err) {
@@ -76,25 +91,38 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
 
   useEffect(() => {
     const trimmedQuery = query.trim();
+    const effectiveMode = manualMode || (/^\d+$/.test(trimmedQuery) ? 'UID' : 'Name');
 
     if (trimmedQuery === '') {
       if (!isBrowsing) {
         setLoading(true);
-        UserFinderService.browse()
-          .then(data => { setResults(data); setIsBrowsing(true); })
-          .catch(() => {})
-          .finally(() => setLoading(false));
+        if (searchCache.current.has('__browse')) {
+          setResults(searchCache.current.get('__browse'));
+          setIsBrowsing(true);
+          setLoading(false);
+        } else {
+          UserFinderService.browse()
+            .then(data => { searchCache.current.set('__browse', data); setResults(data); setIsBrowsing(true); })
+            .catch(() => {})
+            .finally(() => setLoading(false));
+        }
       }
       return;
     }
 
-    const isNumberStr = /^\d+$/.test(trimmedQuery);
-    if (!isNumberStr && trimmedQuery.length <= 2) return;
+    // UID mode: require exactly 8 digits before firing any query
+    if (effectiveMode === 'UID') {
+      if (!/^\d{8}$/.test(trimmedQuery)) return; // soft warning shown in UI
+      executeSmartSearch(trimmedQuery, 'UID');    // no debounce — fire immediately
+      return;
+    }
+
+    if (trimmedQuery.length <= 2) return;
 
     const currentMode = manualMode || null;
     const debounce = setTimeout(() => {
       executeSmartSearch(trimmedQuery, currentMode);
-    }, 300);
+    }, 400);
 
     return () => clearTimeout(debounce);
   }, [query, isBrowsing, executeSmartSearch, manualMode]);
@@ -238,15 +266,20 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
                 </div>
                 <input
                   type="text"
+                  inputMode={activeFilter === 'UID' ? 'numeric' : 'text'}
+                  maxLength={activeFilter === 'UID' ? 8 : undefined}
                   className="w-full bg-white/[0.03] border border-white/10 rounded-2xl py-3 pl-10 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-white/20 focus:border-white/30 transition-all font-medium text-sm"
                   placeholder={
-                    activeFilter === 'UID' ? 'Search by UID number...' :
-                    'Search by full name...'
+                    activeFilter === 'UID' ? 'Enter 8-digit UID...' :
+                    'Search by name...'
                   }
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
               </div>
+              {activeFilter === 'UID' && query.trim().length > 0 && !/^\d{8}$/.test(query.trim()) && (
+                <p className="text-[11px] text-amber-400/70 mt-2 pl-1">Please enter 8 digits of the UID</p>
+              )}
             </>
           )}
         </div>
@@ -274,15 +307,26 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
             </div>
           )}
 
-          {activeTab === 'directory' && visibleUsers.length === 0 && !loading && !error && (
-            <div className="w-full py-16 flex flex-col items-center justify-center text-gray-500">
-              <Search size={32} className="mb-3 opacity-20" />
-              <p className="text-sm font-medium">No users found.</p>
-            </div>
-          )}
+          {activeTab === 'directory' && !loading && !error && (() => {
+            const hasNotFound = visibleUsers.some(u => u.__notFound);
+            const realUsers = visibleUsers.filter(u => !u.__notFound);
+            if (hasNotFound) return (
+              <div className="w-full py-16 flex flex-col items-center justify-center text-gray-500">
+                <ShieldAlert size={32} className="mb-3 opacity-20" />
+                <p className="text-sm font-medium">No user exists with that UID.</p>
+              </div>
+            );
+            if (realUsers.length === 0 && !isBrowsing) return (
+              <div className="w-full py-16 flex flex-col items-center justify-center text-gray-500">
+                <Search size={32} className="mb-3 opacity-20" />
+                <p className="text-sm font-medium">No users found.</p>
+              </div>
+            );
+            return null;
+          })()}
 
           <div className="flex flex-col gap-3">
-            {(activeTab === 'friends' ? friends : visibleUsers).map((user) => {
+            {(activeTab === 'friends' ? friends : visibleUsers.filter(u => !u.__notFound)).map((user) => {
               const isSelected = selectedIds.has(user.id);
               const isFriend = friends.some(f => f.id === user.id);
               
@@ -298,16 +342,27 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
                 >
                   {/* Avatar with check overlay */}
                   <div className="relative flex-shrink-0">
-                    <div className={`w-10 h-10 rounded-full border flex items-center justify-center font-bold text-sm transition-all ${
-                      isSelected
-                        ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-300'
-                        : 'bg-indigo-500/10 border-indigo-500/20 text-indigo-300'
-                    }`}>
-                      {isSelected
-                        ? <Check size={16} className="text-indigo-300" />
-                        : user.name?.charAt(0).toUpperCase() || '?'
-                      }
-                    </div>
+                    {user.dp ? (
+                      <div className="relative">
+                        <img src={user.dp} alt={user.name} className="w-10 h-10 rounded-full object-cover border border-white/10" />
+                        {isSelected && (
+                          <div className="absolute inset-0 bg-indigo-500/50 rounded-full flex items-center justify-center backdrop-blur-[2px]">
+                            <Check size={16} className="text-white" />
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className={`w-10 h-10 rounded-full border flex items-center justify-center font-bold text-sm transition-all ${
+                        isSelected
+                          ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-300'
+                          : 'bg-indigo-500/10 border-indigo-500/20 text-indigo-300'
+                      }`}>
+                        {isSelected
+                          ? <Check size={16} className="text-indigo-300" />
+                          : user.name?.charAt(0).toUpperCase() || '?'
+                        }
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-col flex-1 min-w-0">
