@@ -28,6 +28,7 @@ const Dashboard = lazy(() => import('./components/Dashboard'));
 const Syllabus = lazy(() => import('./components/Syllabus'));
 const Planner = lazy(() => import('./components/Planner'));
 const FocusTimer = lazy(() => import('./components/FocusTimer'));
+const LiveStudyRoom = lazy(() => import('./components/LiveStudyRoom'));
 const Library = lazy(() => import('./components/Library'));
 const ResourceLibrary = lazy(() => import('./components/ResourceLibrary'));
 const PDFReader = lazy(() => import('./components/PDFReader'));
@@ -86,6 +87,9 @@ const isInitiallyNoteWindow = !!initialNoteData;
 const isGameWindow = urlParams.get('game') === 'true';
 // Focus session window detection
 const isFocusWindow = urlParams.get('mode') === 'focus';
+// Live Study Room window detection
+const isLiveStudyWindow = urlParams.get('mode') === 'live-study';
+
 
 // --- Components ---
 
@@ -187,6 +191,19 @@ function WindowContent() {
       </div>
     );
   }
+
+  if (isLiveStudyWindow) {
+    return (
+      <div className="h-screen w-screen bg-black overflow-hidden relative">
+        {/* Draggable Title Bar Area for Live Study Window */}
+        <div className="absolute top-0 left-0 w-full h-8 z-[60]" style={{ WebkitAppRegion: 'drag' }} />
+        <Suspense fallback={<LoadingSpinner />}>
+          <LiveStudyRoom />
+        </Suspense>
+      </div>
+    );
+  }
+
 
   return null;
 }

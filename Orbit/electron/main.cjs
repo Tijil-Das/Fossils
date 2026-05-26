@@ -1236,6 +1236,7 @@ app.on('will-quit', () => console.log('[Main] will-quit event'));
 // --- Separate Focus Session Window ---
 let focusWindow = null;
 let isForceClosing = false; // Flag to bypass warning dialog
+let liveStudyWindow = null;
 
 function createFocusWindow() {
     if (focusWindow && !focusWindow.isDestroyed()) {
@@ -1344,9 +1345,68 @@ function createFocusWindow() {
     });
 }
 
+// --- Separate Live Study Room Window ---
+function createLiveStudyWindow() {
+    if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+        liveStudyWindow.focus();
+        return;
+    }
+
+    liveStudyWindow = new BrowserWindow({
+        width: 1200,
+        height: 800,
+        webPreferences: {
+            nodeIntegration: true,
+            contextIsolation: false,
+            preload: path.join(__dirname, 'preload.cjs'),
+            webSecurity: false
+        },
+        icon: path.join(__dirname, '../public/Orbit_Logo.ico'),
+        frame: true,
+        titleBarStyle: 'hidden',
+        titleBarOverlay: {
+            color: '#000000',
+            symbolColor: '#ffffff',
+            height: 32
+        },
+        backgroundColor: '#000000',
+        show: false,
+        title: 'Orbit - Live Study Room'
+    });
+
+    if (isDev) {
+        liveStudyWindow.loadURL('http://localhost:5174?mode=live-study');
+    } else {
+        liveStudyWindow.loadFile(path.join(__dirname, '../dist/index.html'), {
+            query: { mode: 'live-study' }
+        });
+    }
+
+    liveStudyWindow.once('ready-to-show', () => {
+        liveStudyWindow.maximize();
+        liveStudyWindow.show();
+    });
+
+    liveStudyWindow.on('closed', () => {
+        liveStudyWindow = null;
+    });
+}
+
 // IPC Handlers for Focus Window
 ipcMain.handle('start-focus-session', () => {
     createFocusWindow();
+    return true;
+});
+
+ipcMain.handle('start-live-study-session', () => {
+    createLiveStudyWindow();
+    return true;
+});
+
+ipcMain.handle('force-close-live-study-window', () => {
+    if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+        liveStudyWindow.close();
+    }
     return true;
 });
 

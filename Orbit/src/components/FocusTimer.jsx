@@ -1821,37 +1821,55 @@ const FocusTimer = () => {
 
                     <div className="flex gap-4 justify-center flex-wrap items-center">
                         {!isActive && !isPaused && !isRemoteSessionActive ? (
-                            /* Unified Start Pill */
-                            <div className="bg-primary hover:bg-blue-600 rounded-full p-1.5 flex items-center gap-2 pr-8 shadow-sm transition-all duration-300 group hover:scale-[1.02]">
-                                {/* Circular Settings Button inside the pill */}
-                                <button
-                                    onClick={(e) => { e.stopPropagation(); setShowProperties(!showProperties); }}
-                                    style={{ 
-                                        backgroundColor: showProperties ? '#59239B' : '#1e40af',
-                                        borderColor: showProperties ? '#59239B33' : 'transparent'
-                                    }}
-                                    className="w-10 h-10 rounded-full flex items-center justify-center transition-all hover:bg-white/30 active:scale-90 border"
-                                    title="Session Properties"
-                                >
-                                    <SettingsIcon size={24} className="text-black" />
-                                </button>
+                            <>
+                                <div className="bg-primary hover:bg-blue-600 rounded-full p-1.5 flex items-center gap-2 pr-8 shadow-sm transition-all duration-300 group hover:scale-[1.02]">
+                                    {/* Circular Settings Button inside the pill */}
+                                    <button
+                                        onClick={(e) => { e.stopPropagation(); setShowProperties(!showProperties); }}
+                                        style={{ 
+                                            backgroundColor: showProperties ? '#59239B' : '#1e40af',
+                                            borderColor: showProperties ? '#59239B33' : 'transparent'
+                                        }}
+                                        className="w-10 h-10 rounded-full flex items-center justify-center transition-all hover:bg-white/30 active:scale-90 border"
+                                        title="Session Properties"
+                                    >
+                                        <SettingsIcon size={24} className="text-black" />
+                                    </button>
 
-                                {/* Main Start Action */}
+                                    {/* Main Start Action */}
+                                    <button
+                                        onClick={toggleTimer}
+                                        disabled={isProcessing}
+                                        className="flex items-center text-black outline-none pl-2 py-1"
+                                    >
+                                        <div className="flex flex-col items-start leading-tight">
+                                            <span className="text-lg font-bold tracking-wider">Start Study Session</span>
+                                            {blockedSites.length > 0 && mode === 'work' && (
+                                                <span className="text-[10px] opacity-80 font-normal uppercase tracking-wider">
+                                                    Requires Admin Approval
+                                                </span>
+                                            )}
+                                        </div>
+                                    </button>
+                                </div>
+
+                                {/* Live Study Room Button */}
                                 <button
-                                    onClick={toggleTimer}
-                                    disabled={isProcessing}
-                                    className="flex items-center text-black outline-none pl-2 py-1"
+                                    onClick={() => {
+                                        if (window.electron) {
+                                            window.electron.invoke('start-live-study-session');
+                                        }
+                                    }}
+                                    className="h-[52px] bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/50 hover:border-zinc-600 rounded-full px-8 shadow-sm transition-all duration-300 hover:scale-[1.02] flex items-center gap-2 group text-white font-medium text-lg leading-tight"
                                 >
-                                    <div className="flex flex-col items-start leading-tight">
-                                        <span className="text-lg font-bold tracking-wider">Start Study Session</span>
-                                        {blockedSites.length > 0 && mode === 'work' && (
-                                            <span className="text-[10px] opacity-80 font-normal uppercase tracking-wider">
-                                                Requires Admin Approval
-                                            </span>
-                                        )}
+                                    <div className="flex flex-col items-start">
+                                        <span className="font-bold tracking-wider text-lg">Start a Live Study Room</span>
+                                        <span className="text-[10px] opacity-75 font-normal uppercase tracking-wider">
+                                            No Logging & No Blocking
+                                        </span>
                                     </div>
                                 </button>
-                            </div>
+                            </>
                         ) : (
                             /* Active / Paused / Remote States */
                             <div className="flex gap-4 items-center flex-wrap justify-center">
