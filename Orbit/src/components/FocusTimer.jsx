@@ -320,7 +320,7 @@ const FocusTimer = () => {
             for (const friend of friendsList) {
                 const friendDeviceId = await window.electron.invoke('get-friend-device-id', friend.id);
                 if (friendDeviceId) {
-                    sendData(friendDeviceId, { code: 1290, messageId: scanMessageId }, myDeviceId).catch(e => console.warn('[P2P] Failed to probe friend:', friend.id));
+                    sendData(friendDeviceId, { code: 1290, messageId: scanMessageId }, myDeviceId).catch(e => console.log(`[P2P] Friend ${friend.id} is offline or unreachable (${e.message})`));
                 }
             }
 
