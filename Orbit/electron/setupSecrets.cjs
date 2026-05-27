@@ -22,6 +22,7 @@
  */
 
 const { app, safeStorage } = require('electron');
+app.setPath('userData', require('path').join(app.getPath('appData'), 'Orbit'));
 
 app.whenReady().then(() => {
     let googleSecret = process.env.GOOGLE_CLIENT_SECRET;
