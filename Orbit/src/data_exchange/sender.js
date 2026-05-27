@@ -2,36 +2,23 @@ const req = typeof window !== 'undefined' ? window.require : global.nodeRequire;
 const Hyperswarm = req('hyperswarm');
 const crypto = req('crypto');
 
-let senderSwarm = null;
-
-export function isSenderReady() {
-  return senderSwarm !== null;
-}
-
-export function stopSender() {
-  if (senderSwarm) {
-    senderSwarm.destroy();
-    senderSwarm = null;
-  }
-}
-
 export function sendData(targetDeviceId, data, senderDeviceId) {
   return new Promise((resolve, reject) => {
     if (!targetDeviceId || !senderDeviceId) {
       return reject(new Error("sendData: missing targetDeviceId or senderDeviceId"));
     }
 
-    if (!senderSwarm) {
-      senderSwarm = new Hyperswarm();
-    }
-
+    const swarm = new Hyperswarm();
     let isConnected = false;
     let isFinished = false;
 
     const topic = crypto.createHash('sha256').update(targetDeviceId).digest();
 
-    const onConnection = (conn) => {
-      senderSwarm.removeListener('connection', onConnection);
+    const cleanup = () => {
+      swarm.destroy();
+    };
+
+    swarm.on('connection', (conn) => {
       isConnected = true;
       clearTimeout(timeout);
 
@@ -39,6 +26,7 @@ export function sendData(targetDeviceId, data, senderDeviceId) {
         if (!isFinished) {
           isFinished = true;
           reject(new Error("Connection closed before data was sent"));
+          cleanup();
         }
       });
       
@@ -46,6 +34,7 @@ export function sendData(targetDeviceId, data, senderDeviceId) {
         if (!isFinished) {
           isFinished = true;
           reject(new Error("Connection closed before data was sent"));
+          cleanup();
         }
       });
 
@@ -54,6 +43,7 @@ export function sendData(targetDeviceId, data, senderDeviceId) {
         sentAt: Date.now(),
         data: data
       };
+      
       const serializedData = JSON.stringify(envelope);
       
       conn.end(serializedData, () => {
@@ -61,21 +51,19 @@ export function sendData(targetDeviceId, data, senderDeviceId) {
           isFinished = true;
           resolve();
         }
-        senderSwarm.leave(topic);
+        cleanup();
       });
-    };
-
-    senderSwarm.on('connection', onConnection);
+    });
 
     const timeout = setTimeout(() => {
       if (!isConnected) {
         isFinished = true;
-        senderSwarm.removeListener('connection', onConnection);
-        senderSwarm.leave(topic);
         reject(new Error("Peer not found or unreachable"));
+        cleanup();
       }
     }, 20000);
 
-    senderSwarm.join(topic, { server: false, client: true });
+    swarm.join(topic, { server: false, client: true });
   });
 }
+

@@ -1,7 +1,7 @@
 const req = typeof window !== 'undefined' ? window.require : global.nodeRequire;
 const Hyperswarm = req('hyperswarm');
 const crypto = req('crypto');
-import { stopSender } from './sender.js';
+
 
 let dataCallbacks = [];
 let currentSwarm = null;
@@ -68,7 +68,6 @@ export function stopReceiver() {
     currentSwarm.destroy();
     currentSwarm = null;
   }
-  stopSender(); // Cleanly destroy the sender swarm as well
 }
 
 // Ensure the swarms are properly destroyed when the app closes
