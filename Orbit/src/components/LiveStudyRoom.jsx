@@ -208,7 +208,16 @@ const LiveStudyRoom = () => {
             {/* Top Bar for Draggable Window with Info */}
             <div className="absolute top-6 right-6 z-20 flex items-center gap-4">
                 <div className="bg-black/30 backdrop-blur-md px-4 py-1.5 rounded-full border border-white/10 text-xs font-medium text-white/70">
-                    Live Study Room (Offline)
+                    {(() => {
+                        try {
+                            const stateStr = localStorage.getItem('orbit_live_study_state');
+                            if (stateStr) {
+                                const state = JSON.parse(stateStr);
+                                if (state.isActive && state.roomName) return state.roomName;
+                            }
+                        } catch (e) {}
+                        return "Live Study Room";
+                    })()}
                 </div>
             </div>
 
