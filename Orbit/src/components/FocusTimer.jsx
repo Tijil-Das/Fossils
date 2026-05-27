@@ -396,6 +396,7 @@ const FocusTimer = () => {
                             roomName,
                             userName: currentName,
                             userId: myUserId
+                        };
                         window.electron.sendP2PData({
                             target: friendDeviceId,
                             data: payload,

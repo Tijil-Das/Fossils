@@ -29,6 +29,10 @@ export function startReceiver(deviceId) {
   swarm.on('connection', (conn, info) => {
     const chunks = [];
 
+    conn.on('error', (err) => {
+      console.warn('[DataExchange Receiver] Connection error caught:', err.message);
+    });
+
     conn.on('data', (chunk) => {
       chunks.push(chunk);
     });

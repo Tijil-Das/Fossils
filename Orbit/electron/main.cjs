@@ -1,6 +1,24 @@
 const { app, BrowserWindow, ipcMain, dialog, globalShortcut, shell, protocol, net } = require('electron');
 const path = require('path');
 
+// Prevent native Electron crash/error dialogs for network errors and uncaught exceptions
+process.on('uncaughtException', (error) => {
+    const isNetworkError = error && (
+        error.code === 'ECONNRESET' ||
+        error.code === 'EPIPE' ||
+        error.code === 'ETIMEDOUT' ||
+        error.code === 'ECONNREFUSED' ||
+        error.message?.includes('connection reset') ||
+        error.message?.includes('peer') ||
+        error.message?.includes('EPIPE')
+    );
+    if (isNetworkError) {
+        console.warn('[Main Process] Swallowed expected background network/socket error:', error.message || error);
+        return;
+    }
+    console.error('[Main Process] Uncaught Exception:', error);
+});
+
 process.env['ELECTRON_DISABLE_SECURITY_WARNINGS'] = 'true';
 // Ensure Taskbar Grouping
 app.setAppUserModelId('com.tijil.orbit');
