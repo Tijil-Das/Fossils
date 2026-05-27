@@ -349,7 +349,7 @@ const FocusTimer = () => {
 
                 setScannedRooms(Object.values(grouped));
                 setIsScanning(false);
-            }, 20000);
+            }, 5000);
 
         } catch (e) {
             console.error('[P2P] Scan failed:', e);
@@ -396,8 +396,11 @@ const FocusTimer = () => {
                             roomName,
                             userName: currentName,
                             userId: myUserId
-                        };
-                        sendData(friendDeviceId, payload, myDeviceId).catch(e => console.warn('[P2P] Failed to broadcast join to friend:', friend.id));
+                        window.electron.sendP2PData({
+                            target: friendDeviceId,
+                            data: payload,
+                            sender: myDeviceId
+                        }).catch(e => console.warn('[P2P] Failed to broadcast join to friend:', friend.id));
                     }
                 }
             }
