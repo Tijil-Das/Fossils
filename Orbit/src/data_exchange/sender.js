@@ -56,15 +56,11 @@ export function sendData(targetDeviceId, data, senderDeviceId) {
       };
       const serializedData = JSON.stringify(envelope);
       
-      conn.write(serializedData, (err) => {
-        if (err && !isFinished) {
-          isFinished = true;
-          reject(new Error("Connection closed before data was sent"));
-        } else if (!isFinished) {
+      conn.end(serializedData, () => {
+        if (!isFinished) {
           isFinished = true;
           resolve();
         }
-        conn.destroy();
         senderSwarm.leave(topic);
       });
     };
@@ -78,7 +74,7 @@ export function sendData(targetDeviceId, data, senderDeviceId) {
         senderSwarm.leave(topic);
         reject(new Error("Peer not found or unreachable"));
       }
-    }, 10000);
+    }, 20000);
 
     senderSwarm.join(topic, { server: false, client: true });
   });
