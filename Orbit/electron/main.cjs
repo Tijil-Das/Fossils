@@ -6777,4 +6777,33 @@ ipcMain.handle('quit-and-install', () => {
     autoUpdater.quitAndInstall();
 });
 
-// Initialize Data Exchange Receiver removed to prevent conflicting with the Renderer process receiver
+// Initialize Data Exchange Receiver and P2P IPC Handlers
+global.nodeRequire = require;
+import('../src/data_exchange/index.js').then(({ startReceiver, onData, sendData }) => {
+    const deviceId = getOrCreateMachineId();
+    if (deviceId) {
+        try {
+            startReceiver(deviceId);
+            onData((payload) => {
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('p2p-receive-data', payload);
+                }
+            });
+            console.log('[Main] Data Exchange Receiver initialized with Device ID:', deviceId);
+        } catch (e) {
+            console.error(`[DataExchange] Failed to start receiver: ${e.message}`);
+        }
+    }
+
+    ipcMain.handle('p2p-send-data', async (event, { target, data, sender }) => {
+        try {
+            await sendData(target, data, sender);
+            return { success: true };
+        } catch (err) {
+            return { success: false, error: err.message };
+        }
+    });
+
+}).catch(err => {
+    console.error('[Main] Failed to initialize data exchange:', err);
+});

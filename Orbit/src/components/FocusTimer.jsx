@@ -6,7 +6,7 @@ import { useOwnName } from '../hooks/useOwnName';
 import StudyIcon from './StudyIcon';
 import BreathingCircle from './BreathingCircle';
 import { addStudySession, getTimerSettings, setTimerSettings, getFocusSessionColor, setFocusSessionColor, getSyllabusConfig, getFocusSelectorConfig, setFocusSelectorConfig, refreshSyllabusData, getSyllabus, startAnalyticsSession, logAnalyticsEvent, updateActiveSessionMinute, finalizeAnalyticsSession, getHonestyCheck, setHonestyCheck, getBlockWarningDismissed, setBlockWarningDismissed } from '../utils/store';
-import { sendData, onData, offData } from '../data_exchange/index';
+
 
 const FocusTimer = () => {
     // Check if we are in the separate Focus Window
@@ -314,19 +314,23 @@ const FocusTimer = () => {
                 }
             };
 
-            onData(scanListener);
+            const unsubscribe = window.electron.onP2PData(scanListener);
 
             // Broadcast to all friends
             for (const friend of friendsList) {
                 const friendDeviceId = await window.electron.invoke('get-friend-device-id', friend.id);
                 if (friendDeviceId) {
-                    sendData(friendDeviceId, { code: 1290, messageId: scanMessageId }, myDeviceId).catch(e => console.log(`[P2P] Friend ${friend.id} is offline or unreachable (${e.message})`));
+                    window.electron.sendP2PData({
+                        target: friendDeviceId, 
+                        data: { code: 1290, messageId: scanMessageId }, 
+                        sender: myDeviceId
+                    }).catch(e => console.log(`[P2P] Friend ${friend.id} is offline or unreachable (${e.message})`));
                 }
             }
 
             // Wait 5 seconds
             setTimeout(() => {
-                offData(scanListener);
+                unsubscribe();
                 
                 // Group by roomId
                 const grouped = {};

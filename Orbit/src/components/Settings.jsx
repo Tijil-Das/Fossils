@@ -195,9 +195,12 @@ const Settings = ({
             loadPhones();
         });
         const remove2 = window.electron.on('phone-server-timeout', () => {
-            setShowPhoneConnect(false);
-            if (window.showStatus) window.showStatus('Connection timed out. Try again.');
-            else alert('Connection timed out. Try again.');
+            setShowPhoneConnect(prev => {
+                if (prev) {
+                    if (window.showStatus) window.showStatus('Connection timed out. Try again.');
+                }
+                return false;
+            });
         });
         return () => {
             remove1();

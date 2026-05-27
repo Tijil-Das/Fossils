@@ -16,6 +16,12 @@ window.electron = {
     startAuthServer: () => ipcRenderer.invoke('auth:start-server'),
     stopAuthServer: () => ipcRenderer.invoke('auth:stop-server'),
     onAuthCallback: (callback) => ipcRenderer.on('auth-callback', (_event, code) => callback(code)),
+    onP2PData: (callback) => {
+        const subscription = (event, payload) => callback(payload);
+        ipcRenderer.on('p2p-receive-data', subscription);
+        return () => ipcRenderer.removeListener('p2p-receive-data', subscription);
+    },
+    sendP2PData: (payload) => ipcRenderer.invoke('p2p-send-data', payload),
 
     // EXPOSE FULL INSTANCE for checks like (window.electron && window.electron.ipcRenderer)
     ipcRenderer: ipcRenderer,

@@ -23,7 +23,7 @@ import { useNostrSignals } from './hooks/useNostrSignals';
 import { AgentContext } from './lib/agent/AgentContext';
 import { initOrbitAPI } from './lib/agent/OrbitAPI';
 import { CustomAuth } from './utils/CustomAuth';
-import { startReceiver, onData, sendData } from './data_exchange/index';
+
 
 // Lazy load all view components
 const Dashboard = lazy(() => import('./components/Dashboard'));
@@ -559,12 +559,11 @@ function MainAppContent() {
         if (!deviceId) return;
         
         activeDeviceId = deviceId;
-        startReceiver(deviceId);
         isInitialized = true;
-        console.log('[P2P] Live Study discovery receiver started on:', deviceId);
+        console.log('[P2P] Live Study discovery IPC receiver started on:', deviceId);
 
         // Global handler for discovery probes
-        onData((payload) => {
+        window.electron.onP2PData((payload) => {
           if (!payload || !payload.data) return;
           
           if (payload.data.code === 1290) {
@@ -578,13 +577,17 @@ function MainAppContent() {
                 if (state.isActive) {
                   // Currently in a live study room -> send 1291 YES
                   console.log(`[P2P] Answering YES (1291) to ${payload.from}`);
-                  sendData(payload.from, {
-                    code: 1291,
-                    messageId: messageId,
-                    roomId: state.roomId,
-                    roomName: state.roomName,
-                    userName: state.userName
-                  }, activeDeviceId).catch(e => console.warn('[P2P] Failed to send 1291:', e));
+                  window.electron.sendP2PData({
+                    target: payload.from,
+                    data: {
+                      code: 1291,
+                      messageId: messageId,
+                      roomId: state.roomId,
+                      roomName: state.roomName,
+                      userName: state.userName
+                    },
+                    sender: activeDeviceId
+                  }).catch(e => console.warn('[P2P] Failed to send 1291:', e));
                   return;
                 }
               }
@@ -594,7 +597,11 @@ function MainAppContent() {
             
             // Not in a room -> send 1292 NO
             console.log(`[P2P] Answering NO (1292) to ${payload.from}`);
-            sendData(payload.from, { code: 1292, messageId: messageId }, activeDeviceId).catch(e => console.warn('[P2P] Failed to send 1292:', e));
+            window.electron.sendP2PData({
+              target: payload.from,
+              data: { code: 1292, messageId: messageId },
+              sender: activeDeviceId
+            }).catch(e => console.warn('[P2P] Failed to send 1292:', e));
           } else if (payload.data.code === 1293) {
             console.log(`[P2P] Received JOIN_ROOM (1293) from ${payload.from}`);
             try {
