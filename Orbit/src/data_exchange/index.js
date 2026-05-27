@@ -1,5 +1,5 @@
 import { startReceiver as _startReceiver, stopReceiver as _stopReceiver, onData as _onData, offData as _offData, isReceiving } from './receiver.js';
-import { sendData as _sendData, isSenderReady } from './sender.js';
+import { sendData as _sendData } from './sender.js';
 
 /**
  * Starts listening for incoming connections.
@@ -44,6 +44,6 @@ export const sendData = _sendData;
 export function getStatus() {
     return {
         receiving: isReceiving(),
-        senderReady: isSenderReady()
+        senderReady: true
     };
 }
