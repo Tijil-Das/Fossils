@@ -328,7 +328,7 @@ const FocusTimer = () => {
                 }
             }
 
-            // Wait 5 seconds
+            // Wait 20 seconds to allow DHT discovery
             setTimeout(() => {
                 unsubscribe();
                 
@@ -349,7 +349,7 @@ const FocusTimer = () => {
 
                 setScannedRooms(Object.values(grouped));
                 setIsScanning(false);
-            }, 5000);
+            }, 20000);
 
         } catch (e) {
             console.error('[P2P] Scan failed:', e);

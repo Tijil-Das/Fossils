@@ -6800,7 +6800,7 @@ import('../src/data_exchange/index.js').then(({ startReceiver, onData, sendData 
             await sendData(target, data, sender);
             return { success: true };
         } catch (err) {
-            return { success: false, error: err.message };
+            throw err;
         }
     });
 
