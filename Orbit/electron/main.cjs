@@ -31,7 +31,7 @@ if (!gotTheLock) {
             if (mainWindow.isMinimized()) mainWindow.restore();
             mainWindow.focus();
         }
-        
+
         // Handle deep link on Windows / Linux
         const url = commandLine.find(arg => arg.startsWith('orbit://'));
         if (url) handleDeepLink(url);
@@ -52,7 +52,7 @@ function handleDeepLink(rawUrl) {
             const hash = new URLSearchParams(parsed.hash.slice(1));
             const query = parsed.searchParams;
             const paramsStr = hash.toString() || query.toString();
-            
+
             if (paramsStr && mainWindow && !mainWindow.isDestroyed()) {
                 mainWindow.webContents.send('auth-callback', paramsStr);
             }
@@ -160,9 +160,9 @@ const { checkOllamaInstalled, checkOllamaRunning, startOllamaServe, killAndResta
 const { initFeedEngine } = require('./feedEngine.cjs');
 
 const vaultManager = require('./vaultManager.cjs');
-const { 
-    THUMB_VAULT_CAP, 
-    THUMB_PRUNE_TRIGGER, 
+const {
+    THUMB_VAULT_CAP,
+    THUMB_PRUNE_TRIGGER,
     GEMINI_MAX_RETRIES,
     D1_QUERY_TIMEOUT_MS,
     D1_PARAMETER_LIMIT,
@@ -230,7 +230,7 @@ function getOrCreateMachineId() {
         machineId = getHardwareId();
         globalStore.set('machineId', machineId);
     }
-    
+
     // Ensure the ID is backed up to a permanent, easily accessible text file
     try {
         const fs = require('fs');
@@ -261,11 +261,11 @@ ipcMain.on('set-current-user', async (event, userId) => {
     if (currentUserId !== userId) {
         currentUserId = userId;
         globalStore.set('currentUserId', userId); // For reference
-        
+
         if (userId) {
             // Upsert Device ID into Turso
             let machineId = getOrCreateMachineId();
-            
+
             const turso = await getTursoDiscoveryClient();
             if (turso) {
                 try {
@@ -277,7 +277,7 @@ ipcMain.on('set-current-user', async (event, userId) => {
                 } catch (err) {
                     console.error('[Main] Failed to register device in Turso:', err.message);
                 } finally {
-                    try { await turso.close?.(); } catch (_) {}
+                    try { await turso.close?.(); } catch (_) { }
                 }
             }
         }
@@ -294,11 +294,11 @@ ipcMain.handle('get-devices-for-users', async (event, targetUserIds) => {
             sql: `SELECT user_id, device_id FROM devices WHERE user_id IN (${placeholders})`,
             args: targetUserIds
         });
-        
+
         // Group by user_id
         const userDevices = {};
         for (const id of targetUserIds) userDevices[id] = [];
-        
+
         for (const row of rs.rows) {
             if (row.user_id && row.device_id) {
                 userDevices[row.user_id].push(row.device_id);
@@ -309,13 +309,13 @@ ipcMain.handle('get-devices-for-users', async (event, targetUserIds) => {
         console.error('[Turso] Failed to fetch devices for users:', e);
         return {};
     } finally {
-        try { await turso.close?.(); } catch (_) {}
+        try { await turso.close?.(); } catch (_) { }
     }
 });
 
 ipcMain.handle('clear-session', async () => {
     console.log('[Main] Clearing session data...');
-    
+
     // Cleanup Turso Discovery Record
     if (currentUserId) {
         const machineId = getOrCreateMachineId();
@@ -330,11 +330,11 @@ ipcMain.handle('clear-session', async () => {
             } catch (err) {
                 console.error('[Main] Failed to remove device from Turso:', err.message);
             } finally {
-                try { await turso.close?.(); } catch (_) {}
+                try { await turso.close?.(); } catch (_) { }
             }
         }
     }
-    
+
     currentUserId = null;
     globalStore.delete('currentUserId');
     return { success: true };
@@ -377,7 +377,7 @@ ipcMain.handle('start-phone-server', (event, { accountName, sessionId }) => {
 
         phoneServer = http.createServer((req, res) => {
             phoneServer.setTimeout(30000); // Drop abandoned sockets after 30s
-            
+
             res.setHeader('Access-Control-Allow-Origin', '*');
             res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
             res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -389,7 +389,7 @@ ipcMain.handle('start-phone-server', (event, { accountName, sessionId }) => {
             }
 
             const urlObj = new URL(req.url, `http://${req.headers.host}`);
-            
+
             if (req.method === 'GET' && urlObj.pathname === '/firebase-messaging-sw.js') {
                 res.writeHead(200, { 'Content-Type': 'application/javascript' });
                 return res.end(`
@@ -431,7 +431,7 @@ self.addEventListener('notificationclick', (event) => {
             }
 
             if (req.method === 'GET' && urlObj.pathname === '/connect/register') {
-                phoneFileLock = phoneFileLock.catch(() => {}).then(() => {
+                phoneFileLock = phoneFileLock.catch(() => { }).then(() => {
                     try {
                         const data = {
                             phoneName: urlObj.searchParams.get('phoneName'),
@@ -448,28 +448,28 @@ self.addEventListener('notificationclick', (event) => {
                         const targetDir = path.join(userDataPath, 'Data', accountName);
                         if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
                         const filePath = path.join(targetDir, 'phone_connections.json');
-                        
+
                         let connections = [];
                         if (fs.existsSync(filePath)) {
                             connections = JSON.parse(fs.readFileSync(filePath, 'utf8'));
                         }
-                        
+
                         connections.push({
                             phoneName: data.phoneName,
                             fcmToken: data.fcmToken,
                             connectedAt: new Date().toISOString()
                         });
-                        
+
                         fs.writeFileSync(filePath, JSON.stringify(connections, null, 2));
-                        
+
                         if (mainWindow && !mainWindow.isDestroyed()) {
                             mainWindow.webContents.send('phone-connected', { phoneName: data.phoneName });
                         }
-                        
+
                         // 303 Redirect to success page
                         res.writeHead(303, { 'Location': '/connect/success' });
                         res.end();
-                        
+
                         // Delay closing the server to allow the success page to load
                         setTimeout(() => {
                             if (phoneServer) {
@@ -507,7 +507,7 @@ self.addEventListener('notificationclick', (event) => {
         phoneServer.listen(3727, '0.0.0.0', () => {
             const url = `https://orbit-software-site.pages.dev/connect.html?session=${sessionId}&callback=http://${localIp}:3727/connect/register`;
             resolve(url);
-            
+
             phoneServer.timeoutTimer = setTimeout(() => {
                 if (phoneServer) {
                     phoneServer.close();
@@ -518,7 +518,7 @@ self.addEventListener('notificationclick', (event) => {
                 }
             }, 3 * 60 * 1000);
         });
-        
+
         phoneServer.on('error', (err) => {
             console.error('Phone server error:', err);
             if (err.code === 'EADDRINUSE') {
@@ -532,7 +532,7 @@ self.addEventListener('notificationclick', (event) => {
 
 ipcMain.handle('get-phones', async (event, { accountName }) => {
     return new Promise((resolve) => {
-        phoneFileLock = phoneFileLock.catch(() => {}).then(() => {
+        phoneFileLock = phoneFileLock.catch(() => { }).then(() => {
             const fs = require('fs');
             const path = require('path');
             const userDataPath = app.getPath('userData');
@@ -551,7 +551,7 @@ ipcMain.handle('get-phones', async (event, { accountName }) => {
 
 ipcMain.handle('remove-phone', async (event, { accountName, fcmToken }) => {
     return new Promise((resolve) => {
-        phoneFileLock = phoneFileLock.catch(() => {}).then(() => {
+        phoneFileLock = phoneFileLock.catch(() => { }).then(() => {
             const fs = require('fs');
             const path = require('path');
             const userDataPath = app.getPath('userData');
@@ -575,34 +575,34 @@ ipcMain.handle('send-to-phone', async (event, { accountName }) => {
         const fs = require('fs');
         const path = require('path');
         const { GoogleAuth } = require('google-auth-library');
-        
+
         const userDataPath = app.getPath('userData');
         const targetDir = path.join(userDataPath, 'Data', accountName);
         const filePath = path.join(targetDir, 'phone_connections.json');
-        
+
         if (!fs.existsSync(filePath)) {
             return { success: false, error: "No phones connected" };
         }
-        
+
         const connections = JSON.parse(fs.readFileSync(filePath, 'utf8'));
         if (connections.length === 0) {
             return { success: false, error: "No phones connected" };
         }
-        
+
         const fcmToken = connections[0].fcmToken;
-        
+
         const auth = new GoogleAuth({
             keyFile: path.join(userDataPath, 'firebase-admin.json'),
             scopes: ['https://www.googleapis.com/auth/firebase.messaging'],
         });
-        
+
         const authPromise = auth.getAccessToken();
         const authTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('Auth timeout')), 10000));
         const accessToken = await Promise.race([authPromise, authTimeout]);
-        
+
         const controller = new AbortController();
         const fetchTimeout = setTimeout(() => controller.abort(), 10000);
-        
+
         const response = await fetch('https://fcm.googleapis.com/v1/projects/orbit-01081992/messages:send', {
             method: 'POST',
             signal: controller.signal,
@@ -632,24 +632,24 @@ ipcMain.handle('send-to-phone', async (event, { accountName }) => {
                 }
             })
         });
-        
+
         clearTimeout(fetchTimeout);
-        
+
         if (!response.ok) {
             const errText = await response.text();
             if (errText.includes('UNREGISTERED')) {
-                phoneFileLock = phoneFileLock.catch(() => {}).then(() => {
+                phoneFileLock = phoneFileLock.catch(() => { }).then(() => {
                     if (!fs.existsSync(filePath)) return;
                     try {
                         let c = JSON.parse(fs.readFileSync(filePath, 'utf8'));
                         c = c.filter(x => x.fcmToken !== fcmToken);
                         fs.writeFileSync(filePath, JSON.stringify(c, null, 2));
-                    } catch(e) {}
+                    } catch (e) { }
                 });
             }
             throw new Error(`FCM Error: ${response.status} ${errText}`);
         }
-        
+
         return { success: true };
     } catch (error) {
         console.error('Send to phone error:', error);
@@ -665,10 +665,10 @@ ipcMain.handle('get-friend-device-id', async (event, userId) => {
 
 ipcMain.handle('get-user-devices', async (event, userId) => {
     if (!userId) return { success: false, devices: [] };
-    
+
     const turso = await getTursoDiscoveryClient();
     if (!turso) return { success: false, devices: [] };
-    
+
     try {
         const result = await turso.execute({
             sql: `SELECT device_id FROM devices WHERE user_id = ?`,
@@ -680,23 +680,23 @@ ipcMain.handle('get-user-devices', async (event, userId) => {
         console.error('[Main] Failed to fetch user devices from Turso:', err.message);
         return { success: false, devices: [] };
     } finally {
-        try { await turso.close?.(); } catch (_) {}
+        try { await turso.close?.(); } catch (_) { }
     }
 });
 
 ipcMain.handle('check-device-conflict', async (event, userId) => {
     if (!userId) return { hasConflict: false };
-    
+
     const turso = await getTursoDiscoveryClient();
     if (!turso) return { hasConflict: false }; // Fail open if no DB
-    
+
     try {
         const machineId = getOrCreateMachineId();
         const result = await turso.execute({
             sql: `SELECT device_id FROM devices WHERE user_id = ?`,
             args: [userId]
         });
-        
+
         if (result.rows.length > 0) {
             const registeredDevice = result.rows[0].device_id;
             if (registeredDevice !== machineId) {
@@ -708,16 +708,16 @@ ipcMain.handle('check-device-conflict', async (event, userId) => {
         console.error('[Main] Failed to check device conflict:', err.message);
         return { hasConflict: false };
     } finally {
-        try { await turso.close?.(); } catch (_) {}
+        try { await turso.close?.(); } catch (_) { }
     }
 });
 
 ipcMain.handle('resolve-device-conflict', async (event, userId) => {
     if (!userId) return { success: false };
-    
+
     const turso = await getTursoDiscoveryClient();
     if (!turso) return { success: false };
-    
+
     try {
         const machineId = getOrCreateMachineId();
         // Delete all old instances of this user on any device
@@ -725,7 +725,7 @@ ipcMain.handle('resolve-device-conflict', async (event, userId) => {
             sql: `DELETE FROM devices WHERE user_id = ?`,
             args: [userId]
         });
-        
+
         await turso.execute({
             sql: `INSERT OR REPLACE INTO devices (user_id, device_id) VALUES (?, ?)`,
             args: [userId, machineId]
@@ -736,7 +736,7 @@ ipcMain.handle('resolve-device-conflict', async (event, userId) => {
         console.error('[Main] Failed to resolve device conflict:', err.message);
         return { success: false };
     } finally {
-        try { await turso.close?.(); } catch (_) {}
+        try { await turso.close?.(); } catch (_) { }
     }
 });
 
@@ -779,28 +779,28 @@ ipcMain.handle('dp:load', async (_event, { userId, size, accountName }) => {
 // dp:pick-file  — native file picker (jpg/jpeg only), returns metadata + base64 preview
 ipcMain.handle('dp:pick-file', async () => {
     try {
-        const { dialog }  = require('electron');
-        const sharp       = require('sharp');
+        const { dialog } = require('electron');
+        const sharp = require('sharp');
         const result = await dialog.showOpenDialog(
             typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
             {
-                title:      'Select Profile Picture',
-                filters:    [{ name: 'JPEG Images', extensions: ['jpg', 'jpeg'] }],
+                title: 'Select Profile Picture',
+                filters: [{ name: 'JPEG Images', extensions: ['jpg', 'jpeg'] }],
                 properties: ['openFile'],
             }
         );
         if (result.canceled || !result.filePaths.length) return { canceled: true };
 
         const filePath = result.filePaths[0];
-        const stat     = require('fs').statSync(filePath);
-        const meta     = await sharp(filePath).metadata();
+        const stat = require('fs').statSync(filePath);
+        const meta = await sharp(filePath).metadata();
         const fileData = require('fs').readFileSync(filePath);
 
         return {
-            canceled:      false,
-            width:         meta.width  ?? 0,
-            height:        meta.height ?? 0,
-            sizeBytes:     stat.size,
+            canceled: false,
+            width: meta.width ?? 0,
+            height: meta.height ?? 0,
+            sizeBytes: stat.size,
             base64Preview: `data:image/jpeg;base64,${fileData.toString('base64')}`,
         };
     } catch (err) {
@@ -861,7 +861,7 @@ ipcMain.handle('orbit:cancel-login', () => {
     try {
         const { cancelLogin } = require('./orbitAuth.cjs');
         cancelLogin();
-    } catch (_) {}
+    } catch (_) { }
     return { success: true };
 });
 
@@ -872,7 +872,7 @@ ipcMain.handle('orbit:request-relogin', () => {
     try {
         const { refreshTokens } = require('./orbitAuth.cjs');
         refreshTokens();
-    } catch (_) {}
+    } catch (_) { }
     return { success: true };
 });
 
@@ -897,13 +897,13 @@ ipcMain.handle('get-nostr-pubkey-for-user', async (_event, { jwt, userId, device
         throw new Error('[Main] Nostr salt not available. Please log out and log back in to sync the salt.');
     }
 
-    const derivationString = deviceId 
+    const derivationString = deviceId
         ? `${userId}:device:${deviceId}:${salt}:0`
         : `${userId}:${salt}:0`;
 
     const crypto = require('crypto');
     const hash = crypto.createHash('sha256').update(derivationString).digest();
-    
+
     // SECP256K1_N = FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
     const SECP256K1_N = BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141');
     let scalar = BigInt('0x' + hash.toString('hex'));
@@ -911,7 +911,7 @@ ipcMain.handle('get-nostr-pubkey-for-user', async (_event, { jwt, userId, device
 
     // Convert scalar to 32-byte array for nostr-tools
     const skBytes = Uint8Array.from(Buffer.from(scalar.toString(16).padStart(64, '0'), 'hex'));
-    
+
     // Dynamically import nostr-tools to get the public key
     const { getPublicKey } = await import('nostr-tools');
     const privateKeyHex = Buffer.from(skBytes).toString('hex');
@@ -1720,7 +1720,7 @@ ipcMain.handle('ollama:installOllama', async (event) => {
         if (!event.sender.isDestroyed()) {
             event.sender.send('ollama:installProgress', { stage: 'downloading', label: 'Downloading AI engine...', percent: 0 });
         }
-        
+
         const file = fs.createWriteStream(targetZip);
 
         const downloadFile = (url) => {
@@ -1731,11 +1731,11 @@ ipcMain.handle('ollama:installOllama', async (event) => {
                 if (response.statusCode !== 200) {
                     return reject(new Error(`Failed to download: ${response.statusCode}`));
                 }
-                
+
                 const totalBytes = parseInt(response.headers['content-length'] || 0, 10);
                 let downloadedBytes = 0;
                 let lastSentTime = 0;
-                
+
                 response.on('data', (chunk) => {
                     downloadedBytes += chunk.length;
                     if (totalBytes > 0) {
@@ -1756,20 +1756,20 @@ ipcMain.handle('ollama:installOllama', async (event) => {
                         if (!event.sender.isDestroyed()) {
                             event.sender.send('ollama:installProgress', { stage: 'extracting', label: 'Unpacking...', percent: null });
                         }
-                        
+
                         const { exec } = require('child_process');
                         exec(`powershell -NoProfile -NonInteractive -Command "Expand-Archive -Path '${targetZip}' -DestinationPath '${extractDir}' -Force"`, (error) => {
                             if (error) {
                                 return reject(error);
                             }
-                            
+
                             try {
                                 if (!event.sender.isDestroyed()) {
                                     event.sender.send('ollama:installProgress', { stage: 'installing', label: 'Installing AI engine...', percent: null });
                                 }
                                 fs.mkdirSync(targetBinDir, { recursive: true });
                                 const extractedExe = path.join(extractDir, 'ollama.exe');
-                                
+
                                 if (!fs.existsSync(targetExe)) {
                                     try {
                                         fs.copyFileSync(extractedExe, targetExe);
@@ -1777,12 +1777,12 @@ ipcMain.handle('ollama:installOllama', async (event) => {
                                         if (copyErr.code !== 'EBUSY') throw copyErr;
                                     }
                                 }
-                                
+
                                 // Add to PATH for this process
                                 if (!process.env.PATH.includes(targetBinDir)) {
                                     process.env.PATH = `${targetBinDir};${process.env.PATH}`;
                                 }
-                                
+
                                 fs.unlinkSync(targetZip);
                                 fs.rmSync(extractDir, { recursive: true, force: true });
                             } catch (fsErr) {
@@ -1793,7 +1793,7 @@ ipcMain.handle('ollama:installOllama', async (event) => {
                                 event.sender.send('ollama:installProgress', { stage: 'starting', label: 'Starting AI engine...', percent: null });
                             }
                             startOllamaServe();
-                            
+
                             setTimeout(async () => {
                                 const isRunning = await checkOllamaRunning();
                                 if (isRunning) {
@@ -1806,7 +1806,7 @@ ipcMain.handle('ollama:installOllama', async (event) => {
                     });
                 });
             }).on('error', (err) => {
-                fs.unlink(targetZip, () => {});
+                fs.unlink(targetZip, () => { });
                 reject(err);
             });
         };
@@ -1829,7 +1829,7 @@ ipcMain.handle('system:getCapability', async () => {
     const cpuCores = cpus.length;
     const cpuModel = cpuCores > 0 ? cpus[0].model : 'Unknown CPU';
     const totalRAM = Math.round(os.totalmem() / (1024 ** 3));
-    const freeRAM  = Math.round(os.freemem()  / (1024 ** 3));
+    const freeRAM = Math.round(os.freemem() / (1024 ** 3));
 
     // ── GPU Detection (Windows only, cross-platform fallback to 0) ───────────
     const gpuInfo = await new Promise((resolve) => {
@@ -1852,7 +1852,7 @@ ipcMain.handle('system:getCapability', async () => {
                 for (const row of parseRows(stdout1 || '')) {
                     const parts = row.split(',');
                     if (parts.length < 3) continue;
-                    const ram  = parseInt(parts[1], 10); // AdapterRAM
+                    const ram = parseInt(parts[1], 10); // AdapterRAM
                     const name = parts[2] || '';
                     if (!name || name === 'Name') continue;
                     const vramGB = isNaN(ram) ? 0 : Math.round(ram / (1024 ** 3));
@@ -1860,15 +1860,15 @@ ipcMain.handle('system:getCapability', async () => {
 
                     const nameLower = name.toLowerCase();
                     let vendor = 'unknown';
-                    if (/nvidia/.test(nameLower))       vendor = 'nvidia';
+                    if (/nvidia/.test(nameLower)) vendor = 'nvidia';
                     else if (/amd|radeon/.test(nameLower)) vendor = 'amd';
-                    else if (/intel/.test(nameLower))   vendor = 'intel';
+                    else if (/intel/.test(nameLower)) vendor = 'intel';
 
                     // Determine HSA_OVERRIDE_GFX_VERSION for AMD GPUs
                     if (vendor === 'amd' && !hsaVersion) {
-                        if (/780m|760m|rdna.?3|rx.?7[0-9]{3}|gfx11/.test(nameLower))        hsaVersion = '11.0.0';
+                        if (/780m|760m|rdna.?3|rx.?7[0-9]{3}|gfx11/.test(nameLower)) hsaVersion = '11.0.0';
                         else if (/680m|660m|rdna.?2|rx.?6[0-9]{3}|gfx10\.3/.test(nameLower)) hsaVersion = '10.3.0';
-                        else if (/rdna.?1|rx.?5[0-9]{3}|vega|gfx10\.1/.test(nameLower))      hsaVersion = '10.1.0';
+                        else if (/rdna.?1|rx.?5[0-9]{3}|vega|gfx10\.1/.test(nameLower)) hsaVersion = '10.1.0';
                     }
 
                     gpus.push({ name, vendor, vramGB });
@@ -1998,7 +1998,7 @@ app.whenReady().then(async () => {
                         } else if (finalUrl.includes('/spreadsheets/d/')) {
                             exportUrl = `https://docs.google.com/spreadsheets/d/${fileId}/export?format=pdf`;
                         }
-                        
+
                         if (exportUrl) {
                             console.log(`[orbit-stream] Detected Google Workspace file. Trying PDF export...`);
                             pubRes = await axios.get(exportUrl, {
@@ -2052,12 +2052,12 @@ app.whenReady().then(async () => {
                 if (event.sender && !event.sender.isDestroyed()) {
                     event.sender.send('download-progress', { resourceId, ...payload });
                 }
-            } catch (_) {}
+            } catch (_) { }
         };
 
         const env = getEnv();
-        const OAUTH_CLIENT_ID     = env.GOOGLE_CLIENT_ID              || '';
-        const OAUTH_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET   || ''; // OS env var only
+        const OAUTH_CLIENT_ID = env.GOOGLE_CLIENT_ID || '';
+        const OAUTH_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''; // OS env var only
         if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET) {
             console.error('[Download] Missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET in Credentials.env');
         }
@@ -2171,7 +2171,7 @@ app.whenReady().then(async () => {
                         } else if (finalUrl.includes('/spreadsheets/d/')) {
                             exportUrl = `https://docs.google.com/spreadsheets/d/${driveFileId}/export?format=pdf`;
                         }
-                        
+
                         if (exportUrl) {
                             console.log(`[Download] Detected Google Workspace file. Trying PDF export...`);
                             pubRes = await axios.get(exportUrl, {
@@ -2322,10 +2322,10 @@ app.whenReady().then(async () => {
                             }).toString(), {
                                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
                             });
-                            
+
                             // Save tokens locally so getDriveClient() works!
                             googleAuth.saveTokens(getAccount(), tokenResponse.data);
-                            
+
                             resolve({ success: true, tokenData: tokenResponse.data });
                         } catch (err) {
                             reject(new Error("Failed to exchange token: " + (err.response?.data?.error_description || err.message)));
@@ -2391,11 +2391,11 @@ app.whenReady().then(async () => {
         return new Promise((resolve) => {
             const http = require('http');
             const { shell } = require('electron');
-            
+
             // Random ephemeral port to avoid collisions
             const port = 18451 + Math.floor(Math.random() * 1000);
             const REDIRECT_URI = `http://localhost:${port}/`;
-            
+
             // This is the EXACT url pattern used by Puter's node SDK to trigger headless system browser auth
             const authUrl = `https://puter.com/?action=authme&redirectURL=${encodeURIComponent(REDIRECT_URI)}`;
 
@@ -2407,7 +2407,7 @@ app.whenReady().then(async () => {
                 if (hasResolved) return;
                 hasResolved = true;
                 clearTimeout(timeoutId);
-                try { if (server) server.close(); } catch(e) {}
+                try { if (server) server.close(); } catch (e) { }
                 resolve(data);
             };
 
@@ -2450,13 +2450,13 @@ app.whenReady().then(async () => {
                         const userData = await userResp.json();
                         username = userData.username || userData.email || null;
                     }
-                } catch(e) {
+                } catch (e) {
                     console.error('[Puter] Failed to fetch profile metadata');
                 }
 
                 globalStore.set(PUTER_TOKEN_KEY, token);
                 if (username) globalStore.set(PUTER_USERNAME_KEY, username);
-                
+
                 safeResolve({ success: true, username });
             });
 
@@ -2533,11 +2533,11 @@ app.whenReady().then(async () => {
                         if (content) {
                             if (!event.sender.isDestroyed()) event.sender.send('puter:token', content);
                         }
-                    } catch(e) {}
+                    } catch (e) { }
                 }
             }
             if (!event.sender.isDestroyed()) event.sender.send('puter:done');
-        } catch(err) {
+        } catch (err) {
             if (!event.sender.isDestroyed()) event.sender.send('puter:error', err.message);
         }
     });
@@ -2832,7 +2832,7 @@ app.whenReady().then(async () => {
     if (globalStore.get('updatePending')) {
         const currentVersion = app.getVersion();
         const downloadedVersion = globalStore.get('downloadedVersion');
-        
+
         // Simple semver check to prevent downgrades
         const isNewer = (v1, v2) => {
             if (!v1 || !v2) return false;
@@ -2868,9 +2868,9 @@ app.whenReady().then(async () => {
                     contextIsolation: true
                 }
             });
-            
+
             splashWindow.loadFile(path.join(__dirname, '../public/updating.html'));
-            
+
             splashWindow.once('ready-to-show', () => {
                 splashWindow.show();
                 // Call silent force-restart shortly after splash renders
@@ -2880,7 +2880,7 @@ app.whenReady().then(async () => {
                     autoUpdater.quitAndInstall(true, true);
                 }, 500);
             });
-            
+
             return; // Abort normal app startup
         }
     } else if (globalStore.get('retryUpdateOnNextLaunch')) {
@@ -5304,8 +5304,8 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     const { getOrCreateFolder } = require('./drive.cjs');
 
     const env = getEnv();
-    const OAUTH_CLIENT_ID     = env.GOOGLE_CLIENT_ID              || '';
-    const OAUTH_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET   || ''; // OS env var only
+    const OAUTH_CLIENT_ID = env.GOOGLE_CLIENT_ID || '';
+    const OAUTH_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''; // OS env var only
     if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET) {
         return { success: false, error: 'Missing Google credentials (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) in Credentials.env.' };
     }
@@ -5330,7 +5330,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             .select('drive_access_token, drive_refresh_token, token_expiry')
             .eq('user_id', publisherId)
             .maybeSingle();
-            
+
         if (dbTokens) {
             actualTokens = {
                 access_token: dbTokens.drive_access_token,
@@ -5346,7 +5346,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
 
     // --- 1. Setup oAuth client with auto-refresh ---
     const oAuth = new google.auth.OAuth2(OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET);
-    
+
     // Map actualTokens to OAuth2 credentials. 
     // expiry_date expects a number (ms timestamp).
     let expiryDate = null;
@@ -5355,10 +5355,10 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
         if (!isNaN(d.getTime())) expiryDate = d.getTime();
     }
 
-    oAuth.setCredentials({ 
-        access_token: actualTokens.access_token, 
-        refresh_token: actualTokens.refresh_token, 
-        expiry_date: expiryDate 
+    oAuth.setCredentials({
+        access_token: actualTokens.access_token,
+        refresh_token: actualTokens.refresh_token,
+        expiry_date: expiryDate
     });
 
     // Save refreshed tokens back to Supabase so we don't have to refresh every time
@@ -5528,7 +5528,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             if (thumbnailPath) {
                 progress(STEPS.thumbUpload, 'Uploading thumbnail…', 'active');
                 console.log(`[Publish] Uploading thumbnail (attempt ${attempt + 1}) id=${thumbnailIndex}`);
-                
+
                 try {
                     await uploadThumbnail(thumbnailPath, thumbnailIndex);
                     progress(STEPS.thumbUpload, 'Thumbnail uploaded ✓', 'done');
@@ -5560,7 +5560,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     progress(STEPS.notify, 'Notification relay unavailable', 'done');
                 } else {
                     const tursoSF = createTursoClient({ url: sfUrl, authToken: sfCfg?.token || '' });
-                    
+
                     const countRes = await tursoSF.execute({
                         sql: 'SELECT count FROM follower_count WHERE following_id = ?',
                         args: [publisherId]
@@ -5574,7 +5574,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                             args: [publisherId]
                         });
                         const followerIds = followRes.rows.map(r => r.follower_id);
-                        
+
                         if (followerIds.length === 0) {
                             progress(STEPS.notify, 'No followers found', 'done');
                         } else {
@@ -5587,7 +5587,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                                     sql: `SELECT user_id, device_id FROM devices WHERE user_id IN (${placeholders})`,
                                     args: followerIds
                                 });
-                                
+
                                 const receivers = deviceRes.rows.map(r => ({
                                     userId: r.user_id,
                                     deviceId: r.device_id
@@ -5630,7 +5630,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             // we'll see "Thumbnail upload failed" string.
             const isThumbErr = err.message.includes('Thumbnail upload failed');
             const errorStep = isThumbErr ? STEPS.thumbUpload : (uploadedDriveFileId ? STEPS.dbInsert : STEPS.driveUpload);
-            
+
             progress(errorStep, err.message, 'error');
 
             return { success: false, error: err.message };
@@ -5707,7 +5707,7 @@ ipcMain.handle('log-resource-event', async (event, { resourceId, eventType }) =>
         const SUPABASE_ANON_KEY = vaultManager.getSupabaseAnonKey();
 
         if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return { success: false, error: 'Supabase config missing' };
-        
+
         const userSupabase = createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
             global: { headers: { Authorization: `Bearer ${jwt}` } }
         });
@@ -5737,8 +5737,8 @@ ipcMain.handle('get-publisher-photos', async (event, { publisherIds }) => {
         // userDpFetcher handles local cache, Turso fallback, and avatar SVG.
         const { PUBLISHER_PHOTO_SIZE } = require('./values.cjs');
         const requests = publisherIds.map(pid => ({
-            userId:   pid,
-            size:     PUBLISHER_PHOTO_SIZE,
+            userId: pid,
+            size: PUBLISHER_PHOTO_SIZE,
             userName: null, // will be resolved by userNameFetcher if needed
         }));
 
@@ -5750,8 +5750,8 @@ ipcMain.handle('get-publisher-photos', async (event, { publisherIds }) => {
         const photos = {};
         for (const pid of publisherIds) {
             photos[pid] = {
-                name:    nameMap.get(pid) || null,
-                dataUrl: dpMap.get(pid)   || null,
+                name: nameMap.get(pid) || null,
+                dataUrl: dpMap.get(pid) || null,
             };
         }
 
@@ -5788,8 +5788,8 @@ ipcMain.handle('get-home-feed', async (event, { userId }) => {
 
         const env = typeof getEnv === 'function' ? getEnv() : process.env;
         const CLOUDFLARE_ACCOUNT_ID = env.CLOUDFLARE_ACCOUNT_ID;
-        const D1_DATABASE_ID        = env.D1_DATABASE_ID;
-        const CLOUDFLARE_API_TOKEN  = env.CLOUDFLARE_API_TOKEN;
+        const D1_DATABASE_ID = env.D1_DATABASE_ID;
+        const CLOUDFLARE_API_TOKEN = env.CLOUDFLARE_API_TOKEN;
 
         if (!CLOUDFLARE_ACCOUNT_ID || !D1_DATABASE_ID || !CLOUDFLARE_API_TOKEN) {
             console.warn('[Get Home Feed] Missing Cloudflare D1 credentials. Returning empty feed.');
@@ -5865,7 +5865,7 @@ ipcMain.handle('get-home-feed', async (event, { userId }) => {
         }
 
         // ——— Step 2: Diff UUIDs against local resource-cache.db ————————————————————
-        const cachedIds  = resourceCache.getCachedIds(orderedUuids);
+        const cachedIds = resourceCache.getCachedIds(orderedUuids);
         const missingIds = orderedUuids.filter(id => !cachedIds.has(id));
         console.log(`[Get Home Feed] ${orderedUuids.length} in feed | ${cachedIds.size} cached | ${missingIds.length} to fetch from D1`);
 
@@ -5928,7 +5928,7 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
 
         // ── Phase 1: Local Differential Scan ────────────────────────────────
         // Check which UUIDs are already in the local vault (O(1) per ID via PK index).
-        const cachedIds    = resourceCache.getLocalThumbIds(uuids);
+        const cachedIds = resourceCache.getLocalThumbIds(uuids);
         const missingUuids = uuids.filter(id => !cachedIds.has(id));
         console.log(`[Thumbnails] Phase 1: cached=${cachedIds.size}, missing=${missingUuids.length}`);
 
@@ -5952,12 +5952,12 @@ ipcMain.handle('get-resource-thumbnails', async (event, { uuids }) => {
         // ── Phase 3: Turso Batch Fetch ────────────────────────────────────────
         // One single query fetches all missing thumbnails — no Worker overhead.
         const turso = await getThumbnailTursoClient();
-        const ph3   = missingUuids.map(() => '?').join(',');
+        const ph3 = missingUuids.map(() => '?').join(',');
 
         let tursoRows;
         try {
             const result = await turso.execute({
-                sql:  `SELECT id, data FROM thumbnails WHERE id IN (${ph3})`,
+                sql: `SELECT id, data FROM thumbnails WHERE id IN (${ph3})`,
                 args: missingUuids,
             });
             tursoRows = result.rows;
@@ -6054,7 +6054,7 @@ ipcMain.handle('publisher:browse', async (event, payload = {}) => {
 
 ipcMain.handle('dialog:pick-files', async () => {
     const { dialog } = require('electron');
-    const fs      = require('fs');
+    const fs = require('fs');
     const pathMod = require('path');
 
     const { canceled, filePaths } = await dialog.showOpenDialog({
@@ -6102,26 +6102,26 @@ ipcMain.handle('dialog:pick-file', async () => {
 ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderName, receiverIds }) => {
     try {
         const { getDriveClient, getSharedFolderId, getSharedManifest, saveSharedManifest } = require('./drive.cjs');
-        const axios   = require('axios');
-        const fs      = require('fs');
+        const axios = require('axios');
+        const fs = require('fs');
         const pathMod = require('path');
-        const crypto  = require('crypto');
+        const crypto = require('crypto');
 
         // -- 1. Drive client + auth
-        const drive    = await getDriveClient();
+        const drive = await getDriveClient();
         const folderId = await getSharedFolderId(drive);
         const { getOAuthClient } = require('./googleAuth.cjs');
-        const auth        = getOAuthClient();
+        const auth = getOAuthClient();
         const accessToken = (await auth.getAccessToken()).token;
 
         // -- 2. Upload all files
         const uploadedFiles = [];
         for (const { filePath, fileName, fileSize } of files) {
             const fileBuffer = await fs.promises.readFile(filePath);
-            const mimeType   = 'application/octet-stream';
-            const boundary   = '-------orbit_boundary_' + Date.now();
+            const mimeType = 'application/octet-stream';
+            const boundary = '-------orbit_boundary_' + Date.now();
             const firstDelimiter = `--${boundary}\r\n`;
-            const delimiter      = `\r\n--${boundary}\r\n`;
+            const delimiter = `\r\n--${boundary}\r\n`;
             const closeDelimiter = `\r\n--${boundary}--`;
 
             const metadataBody = JSON.stringify({ name: fileName, parents: [folderId] });
@@ -6149,7 +6149,7 @@ ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderNa
             );
 
             const driveFileId = uploadRes.data.id;
-            const driveLink   = uploadRes.data.webViewLink;
+            const driveLink = uploadRes.data.webViewLink;
 
             await drive.permissions.create({
                 fileId: driveFileId,
@@ -6160,13 +6160,13 @@ ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderNa
         }
 
         // -- 3. Compute expiry
-        const days      = Math.max(14, Math.min(90, keepDays || 30));
+        const days = Math.max(14, Math.min(90, keepDays || 30));
         const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
 
         // Generate a random UUID for the share
         const shareId = crypto.randomUUID();
 
-        const fileNames  = uploadedFiles.map(f => f.fileName);
+        const fileNames = uploadedFiles.map(f => f.fileName);
         const driveLinks = uploadedFiles.map(f => f.driveLink);
 
         // -- 4. Publish P2P Nostr Signaling
@@ -6191,11 +6191,11 @@ ipcMain.handle('share-file', async (event, { files, keepDays, senderId, senderNa
             const sharedManifest = await getSharedManifest();
             const entries = sharedManifest.shares || [];
             entries.push({
-                shareId:     shareId,
-                files:       uploadedFiles,
+                shareId: shareId,
+                files: uploadedFiles,
                 expiresAt,
                 receiverIds,
-                sharedAt:    new Date().toISOString()
+                sharedAt: new Date().toISOString()
             });
             await saveSharedManifest({ shares: entries });
         } catch (manifestErr) {
@@ -6306,9 +6306,9 @@ function filterBySimilarity(rows, query, field, threshold = 0.4) {
 // ============================================================================
 
 ipcMain.handle('publisher:search', async (event, payload) => {
-    const isObject   = typeof payload === 'object' && payload !== null;
-    const rawQuery   = isObject ? payload.query : payload;
-    const manualMode = isObject ? payload.mode  : null;
+    const isObject = typeof payload === 'object' && payload !== null;
+    const rawQuery = isObject ? payload.query : payload;
+    const manualMode = isObject ? payload.mode : null;
 
     if (!rawQuery || rawQuery.trim() === '') return [];
 
@@ -6348,9 +6348,9 @@ ipcMain.handle('publisher:search', async (event, payload) => {
         }
 
         // Name — fuzzy OR-trigram FTS + JS Dice post-filter
-        const field     = 'name';
+        const field = 'name';
         const colFilter = null;
-        const matchArg  = buildFuzzyMatchArg(q, colFilter);
+        const matchArg = buildFuzzyMatchArg(q, colFilter);
 
         const res = await client.execute({
             sql: `SELECT publisher_id, name, short_code
@@ -6445,9 +6445,9 @@ ipcMain.handle('user:browse', async (event, payload = {}) => {
 });
 
 ipcMain.handle('user:search', async (event, payload) => {
-    const isObject   = typeof payload === 'object' && payload !== null;
-    const rawQuery   = isObject ? payload.query : payload;
-    const manualMode = isObject ? payload.mode  : null;
+    const isObject = typeof payload === 'object' && payload !== null;
+    const rawQuery = isObject ? payload.query : payload;
+    const manualMode = isObject ? payload.mode : null;
 
     if (!rawQuery || rawQuery.trim() === '') return [];
 
@@ -6486,9 +6486,9 @@ ipcMain.handle('user:search', async (event, payload) => {
         }
 
         // Name — fuzzy OR-trigram FTS + JS Dice post-filter
-        const field     = 'name';
+        const field = 'name';
         const colFilter = null;
-        const matchArg  = buildFuzzyMatchArg(q, colFilter);
+        const matchArg = buildFuzzyMatchArg(q, colFilter);
 
         const res = await client.execute({
             sql: `SELECT id, name, short_code
@@ -6640,13 +6640,13 @@ app.on('activate', () => {
 // Close resource cache cleanly on quit
 app.on('will-quit', () => {
     if (updaterIntervalId) clearInterval(updaterIntervalId);
-    
+
     // If closing while downloading, prepare for clean retry next time
     if (isDownloadingUpdate) {
         globalStore.set('retryUpdateOnNextLaunch', true);
         wipeUpdateCache().catch(console.error);
     }
-    
+
     // Kill only the Ollama instance Orbit spawned — leave any user-started instances alone.
     const { killSpawnedOllama } = require('./ollama.cjs');
     killSpawnedOllama();
@@ -6684,7 +6684,7 @@ async function wipeUpdateCache() {
         path.join(process.env.LOCALAPPDATA || '', 'Orbit-updater'),
         path.join(app.getPath('userData'), '__update__')
     ];
-    
+
     for (const dir of cacheDirs) {
         if (!dir || dir === '\\' || dir === '/') continue;
         try { // Cache wipe safety: individual try-catch ensures partial locks don't abort entire wipe
@@ -6701,7 +6701,7 @@ async function wipeUpdateCache() {
 // Lightweight internet connectivity check before update check
 async function checkInternetAndUpdate() {
     if (isCheckingForUpdates) return { success: false, error: 'Check already in progress' };
-    
+
     isCheckingForUpdates = true;
     try {
         const controller = new AbortController();
@@ -6709,7 +6709,7 @@ async function checkInternetAndUpdate() {
         // Use a known-good URL for connectivity test
         await fetch('https://1.1.1.1', { method: 'HEAD', signal: controller.signal });
         clearTimeout(timeoutId);
-        
+
         const result = await autoUpdater.checkForUpdates();
         return { success: true, updateInfo: result?.updateInfo ?? null };
     } catch (err) {
@@ -6777,21 +6777,4 @@ ipcMain.handle('quit-and-install', () => {
     autoUpdater.quitAndInstall();
 });
 
-// Initialize Data Exchange Receiver
-global.nodeRequire = require;
-import('../src/data_exchange/index.js').then(({ startReceiver, onData }) => {
-    const deviceId = getOrCreateMachineId();
-    if (deviceId) {
-        try {
-            startReceiver(deviceId);
-            onData(({ from, sentAt, data, receivedAt }) => {
-                console.log(`[Data Exchange] Received data from ${from} (sent at ${sentAt}, received at ${receivedAt}):`, data);
-            });
-            console.log('[Main] Data Exchange Receiver initialized with Device ID:', deviceId);
-        } catch (e) {
-            console.error(`[DataExchange] Failed to start receiver: ${e.message}`);
-        }
-    }
-}).catch(err => {
-    console.error('[Main] Failed to initialize data exchange:', err);
-});
+// Initialize Data Exchange Receiver removed to prevent conflicting with the Renderer process receiver
