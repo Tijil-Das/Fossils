@@ -24,6 +24,14 @@ export default defineConfig(({ mode }) => {
   server: {
     port: 5174,
     strictPort: true
+  },
+  optimizeDeps: {
+    exclude: ['hyperswarm', 'sodium-universal', 'sodium-javascript']
+  },
+  build: {
+    rollupOptions: {
+      external: ['hyperswarm', 'sodium-universal', 'sodium-javascript', 'crypto']
+    }
   }
   }
 })

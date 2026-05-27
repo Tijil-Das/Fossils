@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, globalShortcut, shell, protocol, net } = require('electron');
 const path = require('path');
 
-
+process.env['ELECTRON_DISABLE_SECURITY_WARNINGS'] = 'true';
 // Ensure Taskbar Grouping
 app.setAppUserModelId('com.tijil.orbit');
 
