@@ -657,6 +657,12 @@ ipcMain.handle('send-to-phone', async (event, { accountName }) => {
     }
 });
 
+const { getFriendDeviceId } = require('./friendDeviceManager.cjs');
+
+ipcMain.handle('get-friend-device-id', async (event, userId) => {
+    return await getFriendDeviceId(userId);
+});
+
 ipcMain.handle('get-user-devices', async (event, userId) => {
     if (!userId) return { success: false, devices: [] };
     

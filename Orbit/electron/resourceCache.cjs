@@ -154,6 +154,14 @@ function getDb() {
             resource_ids TEXT    NOT NULL DEFAULT '[]',
             fetched_at   INTEGER NOT NULL DEFAULT 0
         );
+
+        -- Friend device cache: maps user_id to device_id
+        -- TTL managed by friendDeviceManager
+        CREATE TABLE IF NOT EXISTS friend_device_cache (
+            user_id    TEXT PRIMARY KEY,
+            device_id  TEXT,
+            fetched_at INTEGER NOT NULL
+        );
     `);
 
     // Migration guards
@@ -764,6 +772,22 @@ function removeDownload(id) {
     getDb().prepare(`DELETE FROM downloads WHERE id = ?`).run(id);
 }
 
+// ── Friend Device API ─────────────────────────────────────────────────────────
+
+function getFriendDevice(userId) {
+    const db = getDb();
+    const row = db.prepare(`SELECT device_id, fetched_at FROM friend_device_cache WHERE user_id = ?`).get(userId);
+    return row || null;
+}
+
+function setFriendDevice(userId, deviceId, fetchedAtSeconds) {
+    const db = getDb();
+    db.prepare(`
+        INSERT OR REPLACE INTO friend_device_cache (user_id, device_id, fetched_at)
+        VALUES (?, ?, ?)
+    `).run(userId, deviceId, fetchedAtSeconds);
+}
+
 module.exports = {
     initResourceCache,
     getDb,
@@ -802,4 +826,7 @@ module.exports = {
     getAllDownloads,
     getDownload,
     removeDownload,
+    // Friend Device Cache
+    getFriendDevice,
+    setFriendDevice,
 };

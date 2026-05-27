@@ -22,6 +22,7 @@ import { useNostrSignals } from './hooks/useNostrSignals';
 import { AgentContext } from './lib/agent/AgentContext';
 import { initOrbitAPI } from './lib/agent/OrbitAPI';
 import { CustomAuth } from './utils/CustomAuth';
+import { startReceiver, onData, sendData } from './data_exchange/index';
 
 // Lazy load all view components
 const Dashboard = lazy(() => import('./components/Dashboard'));
@@ -538,6 +539,66 @@ function MainAppContent() {
     }, 5 * 60 * 1000); // 5 minutes
 
     return () => clearInterval(interval);
+  }, []);
+
+  // --- P2P Live Study Discovery Auto-Responder ---
+  useEffect(() => {
+    let activeDeviceId = null;
+    let isInitialized = false;
+
+    const initP2P = async () => {
+      try {
+        if (!window.electron) return;
+        const deviceId = await window.electron.invoke('get-device-id');
+        if (!deviceId) return;
+        
+        activeDeviceId = deviceId;
+        startReceiver(deviceId);
+        isInitialized = true;
+        console.log('[P2P] Live Study discovery receiver started on:', deviceId);
+
+        // Global handler for discovery probes
+        onData((payload) => {
+          if (!payload || !payload.data) return;
+          
+          if (payload.data.code === 1290) {
+            console.log(`[P2P] Received LIVE_STUDY_PROBE (1290) from ${payload.from}`);
+            try {
+              const stateStr = localStorage.getItem('orbit_live_study_state');
+              if (stateStr) {
+                const state = JSON.parse(stateStr);
+                if (state.isActive) {
+                  // Currently in a live study room -> send 1291 YES
+                  console.log(`[P2P] Answering YES (1291) to ${payload.from}`);
+                  sendData(payload.from, {
+                    code: 1291,
+                    roomId: state.roomId,
+                    roomName: state.roomName,
+                    userName: state.userName
+                  }, activeDeviceId).catch(e => console.warn('[P2P] Failed to send 1291:', e));
+                  return;
+                }
+              }
+            } catch (e) {
+              console.error('[P2P] Error reading live study state:', e);
+            }
+            
+            // Not in a room -> send 1292 NO
+            console.log(`[P2P] Answering NO (1292) to ${payload.from}`);
+            sendData(payload.from, { code: 1292 }, activeDeviceId).catch(e => console.warn('[P2P] Failed to send 1292:', e));
+          }
+        });
+
+      } catch (err) {
+        console.error('[P2P] Failed to initialize P2P receiver:', err);
+      }
+    };
+
+    initP2P();
+
+    // Note: startReceiver internally manages hyperswarm persistence.
+    // If the component unmounts we don't necessarily stopReceiver() because
+    // App.jsx unmount means the app is closing.
   }, []);
 
   const handleOpenBook = (book) => {

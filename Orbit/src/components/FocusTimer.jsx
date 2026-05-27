@@ -4,6 +4,7 @@ import { Play, Pause, RotateCcw, Maximize2, Minimize2, X, Plus, Shield, Settings
 import StudyIcon from './StudyIcon';
 import BreathingCircle from './BreathingCircle';
 import { addStudySession, getTimerSettings, setTimerSettings, getFocusSessionColor, setFocusSessionColor, getSyllabusConfig, getFocusSelectorConfig, setFocusSelectorConfig, refreshSyllabusData, getSyllabus, startAnalyticsSession, logAnalyticsEvent, updateActiveSessionMinute, finalizeAnalyticsSession, getHonestyCheck, setHonestyCheck, getBlockWarningDismissed, setBlockWarningDismissed } from '../utils/store';
+import { sendData, onData, offData } from '../data_exchange/index';
 
 const FocusTimer = () => {
     // Check if we are in the separate Focus Window
@@ -226,6 +227,133 @@ const FocusTimer = () => {
 
     // Focus Window Settings State
     const [showFocusSettings, setShowFocusSettings] = useState(false);
+
+    // Live Study Room State
+    const [showLiveStudyModal, setShowLiveStudyModal] = useState(false);
+    const [liveStudyMode, setLiveStudyMode] = useState(null); // 'START' | 'ENTER'
+    const [liveStudyRoomName, setLiveStudyRoomName] = useState('');
+
+    const getFirstName = useCallback(() => {
+        try {
+            const session = JSON.parse(localStorage.getItem('orbit_custom_session'));
+            const fullName = session?.user?.user_metadata?.full_name || session?.user?.user_metadata?.name || session?.user?.email?.split('@')[0] || 'User';
+            return fullName.split(' ')[0];
+        } catch (e) {
+            return 'User';
+        }
+    }, []);
+
+    const getFullName = useCallback(() => {
+        try {
+            const session = JSON.parse(localStorage.getItem('orbit_custom_session'));
+            return session?.user?.user_metadata?.full_name || session?.user?.user_metadata?.name || session?.user?.email?.split('@')[0] || 'User';
+        } catch (e) {
+            return 'User';
+        }
+    }, []);
+
+    const generateRoomId = useCallback(() => {
+        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+        let result = '';
+        for (let i = 0; i < 23; i++) {
+            result += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        return result;
+    }, []);
+
+    const handleStartLiveStudy = useCallback(() => {
+        const roomId = generateRoomId();
+        const userName = getFullName();
+        const roomState = {
+            isActive: true,
+            roomId: roomId,
+            userName: userName,
+            roomName: liveStudyRoomName
+        };
+        localStorage.setItem('orbit_live_study_state', JSON.stringify(roomState));
+        
+        if (window.electron) {
+            window.electron.invoke('start-live-study-session');
+        }
+        setShowLiveStudyModal(false);
+    }, [generateRoomId, getFullName, liveStudyRoomName]);
+
+    const [isScanning, setIsScanning] = useState(false);
+    const [scannedRooms, setScannedRooms] = useState([]);
+
+    const startLiveStudyScan = useCallback(async () => {
+        setIsScanning(true);
+        setScannedRooms([]);
+        
+        if (!window.orbit || !window.orbit.friends) {
+            setIsScanning(false);
+            return;
+        }
+
+        try {
+            const myDeviceId = await window.electron.invoke('get-device-id');
+            const friendsList = await window.orbit.friends.get();
+            if (!friendsList || friendsList.length === 0) {
+                setIsScanning(false);
+                return;
+            }
+
+            const rawResponses = [];
+
+            const scanListener = (payload) => {
+                if (payload && payload.data && payload.data.code === 1291) {
+                    rawResponses.push({
+                        roomId: payload.data.roomId,
+                        roomName: payload.data.roomName,
+                        userName: payload.data.userName
+                    });
+                }
+            };
+
+            onData(scanListener);
+
+            // Broadcast to all friends
+            for (const friend of friendsList) {
+                const friendDeviceId = await window.electron.invoke('get-friend-device-id', friend.id);
+                if (friendDeviceId) {
+                    sendData(friendDeviceId, { code: 1290 }, myDeviceId).catch(e => console.warn('[P2P] Failed to probe friend:', friend.id));
+                }
+            }
+
+            // Wait 5 seconds
+            setTimeout(() => {
+                offData(scanListener);
+                
+                // Group by roomId
+                const grouped = {};
+                rawResponses.forEach(r => {
+                    if (!grouped[r.roomId]) {
+                        grouped[r.roomId] = {
+                            roomId: r.roomId,
+                            roomName: r.roomName,
+                            users: []
+                        };
+                    }
+                    if (!grouped[r.roomId].users.includes(r.userName)) {
+                        grouped[r.roomId].users.push(r.userName);
+                    }
+                });
+
+                setScannedRooms(Object.values(grouped));
+                setIsScanning(false);
+            }, 5000);
+
+        } catch (e) {
+            console.error('[P2P] Scan failed:', e);
+            setIsScanning(false);
+        }
+    }, []);
+
+    const handleEnterLiveStudy = useCallback(() => {
+        setLiveStudyMode('ENTER');
+        setShowLiveStudyModal(true);
+        startLiveStudyScan();
+    }, [startLiveStudyScan]);
 
     // REMOTE SESSION STATE (For Main App Dashboard)
     const [isRemoteSessionActive, setIsRemoteSessionActive] = useState(false);
@@ -1853,22 +1981,36 @@ const FocusTimer = () => {
                                     </button>
                                 </div>
 
-                                {/* Live Study Room Button */}
-                                <button
-                                    onClick={() => {
-                                        if (window.electron) {
-                                            window.electron.invoke('start-live-study-session');
-                                        }
-                                    }}
-                                    className="h-[52px] bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/50 hover:border-zinc-600 rounded-full px-8 shadow-sm transition-all duration-300 hover:scale-[1.02] flex items-center gap-2 group text-white font-medium text-lg leading-tight"
-                                >
-                                    <div className="flex flex-col items-start">
-                                        <span className="font-bold tracking-wider text-lg">Start a Live Study Room</span>
-                                        <span className="text-[10px] opacity-75 font-normal uppercase tracking-wider">
-                                            No Logging & No Blocking
-                                        </span>
-                                    </div>
-                                </button>
+                                {/* Live Study Room Buttons */}
+                                <div className="flex gap-4">
+                                    <button
+                                        onClick={handleEnterLiveStudy}
+                                        className="h-[52px] bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/50 hover:border-zinc-600 rounded-full px-8 shadow-sm transition-all duration-300 hover:scale-[1.02] flex items-center gap-2 group text-white font-medium text-lg leading-tight"
+                                    >
+                                        <div className="flex flex-col items-start">
+                                            <span className="font-bold tracking-wider text-[15px]">Enter Live Study Room</span>
+                                            <span className="text-[9px] opacity-75 font-normal uppercase tracking-wider">
+                                                Join an existing session
+                                            </span>
+                                        </div>
+                                    </button>
+                                    
+                                    <button
+                                        onClick={() => {
+                                            setLiveStudyMode('START');
+                                            setLiveStudyRoomName(`${getFirstName()}'s Study Session`);
+                                            setShowLiveStudyModal(true);
+                                        }}
+                                        className="h-[52px] bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/50 hover:border-zinc-600 rounded-full px-8 shadow-sm transition-all duration-300 hover:scale-[1.02] flex items-center gap-2 group text-white font-medium text-lg leading-tight"
+                                    >
+                                        <div className="flex flex-col items-start">
+                                            <span className="font-bold tracking-wider text-[15px]">Start Live Study Room</span>
+                                            <span className="text-[9px] opacity-75 font-normal uppercase tracking-wider">
+                                                No Logging & No Blocking
+                                            </span>
+                                        </div>
+                                    </button>
+                                </div>
                             </>
                         ) : (
                             /* Active / Paused / Remote States */
@@ -2112,6 +2254,80 @@ const FocusTimer = () => {
             </div>
 
             {renderDialogs()}
+
+            {/* Live Study Room Modal */}
+            {showLiveStudyModal && (
+                <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+                    <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 w-full max-w-md shadow-2xl relative overflow-hidden flex flex-col max-h-[80vh]">
+                        <h2 className="text-xl font-bold text-white mb-6 tracking-wide shrink-0">
+                            {liveStudyMode === 'START' ? 'Start a Live Study Room' : 'Enter a Live Study Room'}
+                        </h2>
+
+                        {liveStudyMode === 'START' && (
+                            <div className="flex flex-col gap-4 mb-8 shrink-0">
+                                <label className="text-sm font-medium text-zinc-400">Study Session Name</label>
+                                <input
+                                    type="text"
+                                    value={liveStudyRoomName}
+                                    onChange={(e) => setLiveStudyRoomName(e.target.value)}
+                                    className="bg-zinc-800/50 border border-zinc-700 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-blue-500 transition-colors"
+                                    placeholder="e.g. Focus Time"
+                                />
+                            </div>
+                        )}
+
+                        {liveStudyMode === 'ENTER' && (
+                            <div className="flex flex-col gap-4 mb-8 overflow-y-auto">
+                                {isScanning ? (
+                                    <div className="flex flex-col items-center justify-center py-10 gap-4">
+                                        <div className="w-8 h-8 border-2 border-white/20 border-t-white rounded-full animate-spin"></div>
+                                        <p className="text-zinc-400 font-medium tracking-wide animate-pulse">Scanning for active rooms...</p>
+                                    </div>
+                                ) : (
+                                    <div className="flex flex-col gap-3">
+                                        {scannedRooms.length === 0 ? (
+                                            <div className="text-center py-8 text-zinc-500 bg-zinc-800/20 rounded-xl border border-zinc-800/50">
+                                                No active rooms found right now.
+                                            </div>
+                                        ) : (
+                                            scannedRooms.map(room => (
+                                                <div key={room.roomId} className="bg-zinc-800/40 border border-zinc-700 rounded-xl p-4 flex flex-col gap-2">
+                                                    <h3 className="text-white font-bold tracking-wide">{room.roomName}</h3>
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {room.users.map((user, idx) => (
+                                                            <div key={idx} className="bg-zinc-700/50 px-2 py-1 rounded text-xs text-zinc-300 font-medium">
+                                                                {user}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        <div className="flex gap-3 justify-end relative z-10 shrink-0">
+                            <button
+                                onClick={() => setShowLiveStudyModal(false)}
+                                className="px-6 py-2.5 rounded-full hover:bg-white/5 text-zinc-300 font-medium transition-colors"
+                            >
+                                {liveStudyMode === 'ENTER' ? 'Close' : 'Cancel'}
+                            </button>
+                            {liveStudyMode === 'START' && (
+                                <button
+                                    onClick={handleStartLiveStudy}
+                                    className="bg-white text-black hover:bg-zinc-200 px-6 py-2.5 rounded-full font-bold transition-all hover:scale-[1.02] active:scale-95"
+                                >
+                                    Start Room
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
             <audio ref={audioRef} src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwJFHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBh1y0fDTgjMGHm7A7+OZUQ0PVqnn7bllHgU3k9jxy3IqBSN90fDaj0IJGGC17+ehUxELUp/i8adcGAg+ltryxHUpCCJ40fDajkAPE1+367NpIAU3ktjw0XQrBXnF8N+QQQYNW7Tp7KhabggvgtLvx3coBiFv0vDajkAOGWW57+CYUwwQU6bi8ql" />
         </div>
     );

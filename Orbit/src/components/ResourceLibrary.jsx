@@ -81,20 +81,36 @@ function useGridLayout(containerRef) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Date Formatter: "26th Apr, '25"
+// Date Formatter: Relative time (e.g., "3 hours ago")
 // ─────────────────────────────────────────────────────────────────────────────
 function formatPublishDate(dateStr) {
     if (!dateStr) return null;
     try {
-        const d = new Date(dateStr);
-        if (isNaN(d)) return null;
-        const day = d.getDate();
-        const suffix = ['th','st','nd','rd'][
-            (day % 100 > 10 && day % 100 < 20) ? 0 : Math.min(day % 10, 3)
-        ] || 'th';
-        const month = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()];
-        const year  = String(d.getFullYear()).slice(-2);
-        return `${day}${suffix} ${month}, '${year}`;
+        const publishDate = new Date(dateStr);
+        if (isNaN(publishDate)) return null;
+
+        const now = new Date();
+        const diffMs = now - publishDate;
+        
+        if (diffMs < 60000) return 'Just now';
+
+        const diffMinutes = Math.floor(diffMs / 60000);
+        if (diffMinutes < 60) return `${diffMinutes} min${diffMinutes === 1 ? '' : 's'} ago`;
+
+        const diffHours = Math.floor(diffMinutes / 60);
+        if (diffHours < 24) return `${diffHours} hour${diffHours === 1 ? '' : 's'} ago`;
+
+        const diffDays = Math.floor(diffHours / 24);
+        if (diffDays < 7) return `${diffDays} day${diffDays === 1 ? '' : 's'} ago`;
+
+        const diffWeeks = Math.floor(diffDays / 7);
+        if (diffWeeks < 4) return `${diffWeeks} week${diffWeeks === 1 ? '' : 's'} ago`;
+
+        const diffMonths = Math.floor(diffDays / 30.44);
+        if (diffMonths < 12) return `${diffMonths || 1} month${(diffMonths || 1) === 1 ? '' : 's'} ago`;
+
+        const diffYears = Math.floor(diffDays / 365.25);
+        return `${diffYears || 1} year${(diffYears || 1) === 1 ? '' : 's'} ago`;
     } catch {
         return null;
     }
