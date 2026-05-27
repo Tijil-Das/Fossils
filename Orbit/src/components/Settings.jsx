@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2, Brain, Settings2, LayoutTemplate, Loader2 } from 'lucide-react';
+import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2, Brain, Settings2, LayoutTemplate, Loader2, UserPlus } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
 import PublishButton from './PublishButton';
 import UserFinder from './UserFinder';
@@ -231,6 +231,7 @@ const Settings = ({
 
     const [authWindow, setAuthWindow] = useState(null);
     const [showUserFinder, setShowUserFinder] = useState(false);
+    const [showFriendFinder, setShowFriendFinder] = useState(false);
     const [shareRecipients, setShareRecipients] = useState(null); // null = picker step, array = panel step
 
 
@@ -2583,21 +2584,45 @@ const Settings = ({
                                     </div>
                                     <h3 className="text-lg font-medium text-zinc-200 mb-2">Connect and Share</h3>
                                     <p className="max-w-[280px] text-center text-sm text-zinc-500 leading-relaxed mb-6">
-                                        Find other users to share progress, track study streaks, and compete on the global leaderboard.
+                                        Find friends to track study streaks, or share files directly to their devices.
                                     </p>
-                                    <button 
-                                        onClick={() => setShowUserFinder(true)}
-                                        className="px-6 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-xl font-medium transition-colors shadow-lg shadow-primary/20 flex items-center gap-2"
-                                    >
-                                        <Share2 size={18} />
-                                        Share
-                                    </button>
+                                    <div className="flex gap-4">
+                                        <button 
+                                            onClick={() => setShowFriendFinder(true)}
+                                            className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-medium transition-colors shadow-lg flex items-center gap-2"
+                                        >
+                                            <UserPlus size={18} />
+                                            Find Friends
+                                        </button>
+                                        <button 
+                                            onClick={() => setShowUserFinder(true)}
+                                            className="px-6 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-xl font-medium transition-colors shadow-lg shadow-primary/20 flex items-center gap-2"
+                                        >
+                                            <Share2 size={18} />
+                                            Share Files
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
                     )}
 
-                    {/* Phone Connect Modal */}
+                    {/* Friend Finder Modal */}
+                    {showFriendFinder && (
+                        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+                            <div className="relative w-full max-w-sm">
+                                <button 
+                                    onClick={() => setShowFriendFinder(false)}
+                                    className="absolute -top-12 right-0 p-2 text-white/70 hover:text-white bg-white/10 hover:bg-white/20 rounded-full transition-all"
+                                >
+                                    <X size={20} />
+                                </button>
+                                <UserFinder
+                                    authProfile={authProfile}
+                                />
+                            </div>
+                        </div>
+                    )}
                     {showPhoneConnect && (
                         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[110]" onClick={() => setShowPhoneConnect(false)}>
                             <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-96 shadow-2xl flex flex-col items-center" onClick={e => e.stopPropagation()}>

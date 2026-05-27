@@ -193,7 +193,7 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
           <div className="flex items-center justify-between mb-4">
             <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
               <User size={20} className="text-indigo-400" />
-              Select Users to Share
+              {onRecipientsSelected ? "Select Users to Share" : "Find Friends"}
             </h1>
             {loading && <Loader2 size={16} className="text-gray-400 animate-spin" />}
           </div>
@@ -333,7 +333,7 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
               return (
                 <button
                   key={user.id}
-                  onClick={() => toggleSelect(user.id)}
+                  onClick={(e) => onRecipientsSelected ? toggleSelect(user.id) : toggleFriend(user, e)}
                   className={`flex items-center gap-4 p-3.5 rounded-2xl border transition-all cursor-pointer text-left w-full outline-none focus:ring-2 focus:ring-indigo-500/40 ${
                     isSelected
                       ? 'bg-indigo-500/10 border-indigo-500/30 ring-1 ring-indigo-500/20'
