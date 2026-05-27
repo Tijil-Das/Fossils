@@ -19,6 +19,10 @@ import { createClient } from '@supabase/supabase-js';
 
 // eslint-disable-next-line no-undef
 const SUPABASE_URL = 'https://wqpkigvdbxuzpjthnkyv.supabase.co';
+const SUPABASE_ANON_KEY = (typeof __ORBIT_SUPABASE_ANON_KEY__ !== 'undefined' && __ORBIT_SUPABASE_ANON_KEY__) ? __ORBIT_SUPABASE_ANON_KEY__ : 'dummy-anon-key';
+
+let cachedClient = null;
+let cachedJwt = null;
 
 /**
  * Returns a Supabase client that sends the given JWT as the Authorization header
@@ -28,7 +32,12 @@ const SUPABASE_URL = 'https://wqpkigvdbxuzpjthnkyv.supabase.co';
  * @returns {import('@supabase/supabase-js').SupabaseClient}
  */
 export function supabaseWithJwt(jwt) {
-    return createClient(SUPABASE_URL, jwt, {
+    if (cachedClient && cachedJwt === jwt) {
+        return cachedClient;
+    }
+    
+    cachedJwt = jwt;
+    cachedClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
         global: {
             headers: { Authorization: `Bearer ${jwt}` },
         },
@@ -39,4 +48,6 @@ export function supabaseWithJwt(jwt) {
             detectSessionInUrl: false,
         },
     });
+    
+    return cachedClient;
 }
