@@ -13,7 +13,6 @@ import { MusicProvider } from './contexts/MusicProvider';
 import { useMusic } from './contexts/MusicContext';
 import { syncOwnName, setCachedOwnName } from './utils/ownNameManager';
 import { setResolvedUserId } from './utils/resourceLibrarySession';
-import JoinToasts from './components/JoinToasts';
 import { useTransferStore } from './store/transferStore';
 import { supabase } from './supabaseClient';
 import { supabaseWithJwt } from './utils/supabaseWithJwt';
@@ -603,14 +602,13 @@ function MainAppContent() {
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId === payload.data.roomId) {
-                  // User is in the same room. Show Join Toast.
+                  // User is in the same room. Dispatch via IPC to the Live Study Window.
                   const userId = payload.data.userId;
                   const userName = payload.data.userName || 'Someone';
                   
-                  // Dispatch custom event to trigger JoinToasts component
-                  window.dispatchEvent(new CustomEvent('live-study-join', {
-                    detail: { userId, userName }
-                  }));
+                  if (window.electron) {
+                      window.electron.send('relay-live-study-join', { userId, userName });
+                  }
                 }
               }
             } catch (e) {
@@ -857,7 +855,6 @@ function MainAppContent() {
                 </div>
             </div>
         )}
-        <JoinToasts />
       </div>
     </div>
   );

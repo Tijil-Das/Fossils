@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Play, Pause, Palette, Settings as SettingsIcon, X } from 'lucide-react';
 import BreathingCircle from './BreathingCircle';
+import JoinToasts from './JoinToasts';
 
 const LiveStudyRoom = () => {
     const [timeLeft, setTimeLeft] = useState(25 * 60); // 25 minutes default
@@ -38,6 +39,15 @@ const LiveStudyRoom = () => {
             document.removeEventListener('mousedown', handleClickOutside);
         };
     }, [showFocusSettings]);
+
+    // Setup IPC relay for P2P messages from Main App
+    useEffect(() => {
+        if (!window.electron) return;
+        const removeListener = window.electron.on('live-study-join', (data) => {
+            window.dispatchEvent(new CustomEvent('live-study-join', { detail: data }));
+        });
+        return () => removeListener();
+    }, []);
 
     // Initialize Worker
     useEffect(() => {
@@ -412,6 +422,7 @@ const LiveStudyRoom = () => {
             )}
 
             <audio ref={audioRef} src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwJFHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBh1y0fDTgjMGHm7A7+OZUQ0PVqnn7bllHgU3k9jxy3IqBSN90fDaj0IJGGC17+ehUxELUp/i8adcGAg+ltryxHUpCCJ40fDajkAPE1+367NpIAU3ktjw0XQrBXnF8N+QQQYNW7Tp7KhabggvgtLvx3coBiFv0vDajkAOGWW57+CYUwwQU6bi8ql" />
+            <JoinToasts />
         </div>
     );
 };

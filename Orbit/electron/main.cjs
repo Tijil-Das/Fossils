@@ -1416,6 +1416,12 @@ ipcMain.handle('force-close-live-study-window', () => {
     return true;
 });
 
+ipcMain.on('relay-live-study-join', (event, data) => {
+    if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+        liveStudyWindow.webContents.send('live-study-join', data);
+    }
+});
+
 ipcMain.handle('stop-focus-session', () => {
     if (focusWindow && !focusWindow.isDestroyed()) {
         focusWindow.close();
