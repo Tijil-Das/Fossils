@@ -11,7 +11,9 @@ import NoteLoadingScreen from './components/NoteLoadingScreen';
 import { getTheme, getNavbarMode, initMusicDefaults, updateStreak } from './utils/store';
 import { MusicProvider } from './contexts/MusicProvider';
 import { useMusic } from './contexts/MusicContext';
+import { syncOwnName, setCachedOwnName } from './utils/ownNameManager';
 import { setResolvedUserId } from './utils/resourceLibrarySession';
+import JoinToasts from './components/JoinToasts';
 import { useTransferStore } from './store/transferStore';
 import { supabase } from './supabaseClient';
 import { supabaseWithJwt } from './utils/supabaseWithJwt';
@@ -426,8 +428,12 @@ function MainAppContent() {
           }
         } else if (isSubscribed) {
           setAuthProfile(profile || null);
+          if (profile?.name) setCachedOwnName(profile.name);
           setAuthStatus('done');
         }
+
+        // Keep local own name cache fresh (respects 72hr rule internally)
+        syncOwnName(authSession.user.id, session, 'periodic').catch(console.error);
       };
       fetchProfile();
 
@@ -445,6 +451,7 @@ function MainAppContent() {
           filter: `id=eq.${authSession.user.id}`
         }, (payload) => {
           setAuthProfile(prev => ({ ...prev, ...payload.new }));
+          if (payload.new?.name) setCachedOwnName(payload.new.name);
         })
         .subscribe();
       
@@ -563,6 +570,8 @@ function MainAppContent() {
           
           if (payload.data.code === 1290) {
             console.log(`[P2P] Received LIVE_STUDY_PROBE (1290) from ${payload.from}`);
+            const messageId = payload.data.messageId;
+
             try {
               const stateStr = localStorage.getItem('orbit_live_study_state');
               if (stateStr) {
@@ -572,6 +581,7 @@ function MainAppContent() {
                   console.log(`[P2P] Answering YES (1291) to ${payload.from}`);
                   sendData(payload.from, {
                     code: 1291,
+                    messageId: messageId,
                     roomId: state.roomId,
                     roomName: state.roomName,
                     userName: state.userName
@@ -585,7 +595,27 @@ function MainAppContent() {
             
             // Not in a room -> send 1292 NO
             console.log(`[P2P] Answering NO (1292) to ${payload.from}`);
-            sendData(payload.from, { code: 1292 }, activeDeviceId).catch(e => console.warn('[P2P] Failed to send 1292:', e));
+            sendData(payload.from, { code: 1292, messageId: messageId }, activeDeviceId).catch(e => console.warn('[P2P] Failed to send 1292:', e));
+          } else if (payload.data.code === 1293) {
+            console.log(`[P2P] Received JOIN_ROOM (1293) from ${payload.from}`);
+            try {
+              const stateStr = localStorage.getItem('orbit_live_study_state');
+              if (stateStr) {
+                const state = JSON.parse(stateStr);
+                if (state.isActive && state.roomId === payload.data.roomId) {
+                  // User is in the same room. Show Join Toast.
+                  const userId = payload.data.userId;
+                  const userName = payload.data.userName || 'Someone';
+                  
+                  // Dispatch custom event to trigger JoinToasts component
+                  window.dispatchEvent(new CustomEvent('live-study-join', {
+                    detail: { userId, userName }
+                  }));
+                }
+              }
+            } catch (e) {
+              console.error('[P2P] Error handling 1293 JOIN_ROOM:', e);
+            }
           }
         });
 
@@ -827,6 +857,7 @@ function MainAppContent() {
                 </div>
             </div>
         )}
+        <JoinToasts />
       </div>
     </div>
   );

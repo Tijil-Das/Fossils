@@ -35,6 +35,8 @@ import TaxonomyPicker from './TaxonomyPicker';
 import { useOllamaSetup } from '../hooks/useOllamaSetup.js';
 import { useOwnAccountDp } from '../hooks/useOwnAccountDp.js';
 import DpEditorPanel from './DpEditorPanel';
+import { useOwnName } from '../hooks/useOwnName';
+import { syncOwnName } from '../utils/ownNameManager';
 
 import ModelPicker from './ai/ModelPicker';
 
@@ -240,10 +242,7 @@ const Settings = ({
     // ── Orbit Account DP (48 px = the w-12 h-12 circle in the account card)
     const ACCOUNT_CARD_DP_SIZE = 48;
     const localAccountName = getCurrentAccount() || 'default';  // local Orbit workspace name
-    const orbitAccountName = authProfile?.name
-        || authSession?.user?.user_metadata?.full_name
-        || authSession?.user?.user_metadata?.name
-        || '';
+    const orbitAccountName = useOwnName();
     const dpHook = useOwnAccountDp({
         userId:      authSession?.user?.id ?? null,
         userName:    orbitAccountName,
@@ -283,6 +282,9 @@ const Settings = ({
         // Optimistically exit edit mode & update UI immediately
         setIsEditingOrbitName(false);
         setAuthProfile(prev => prev ? { ...prev, name: newName } : { name: newName });
+        
+        // Optimistically update the local cache
+        import('../utils/ownNameManager').then(m => m.setCachedOwnName(newName));
 
         setIsSavingOrbitName(true);
         try {
@@ -1329,7 +1331,7 @@ const Settings = ({
                                                                     if (e.key === 'Escape') setIsEditingOrbitName(false);
                                                                 }}
                                                             />
-                                                            {(editedOrbitName.trim() !== (authProfile?.name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member')) && (
+                                                            {(editedOrbitName.trim() !== orbitAccountName) && (
                                                                 <button 
                                                                     onClick={handleSaveOrbitName} 
                                                                     disabled={isSavingOrbitName} 
@@ -1351,13 +1353,13 @@ const Settings = ({
                                                             <p className="text-white font-medium">
                                                                 {authStatus !== 'done' 
                                                                     ? 'Loading...' 
-                                                                    : (authProfile?.name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member')
+                                                                    : orbitAccountName
                                                                 }
                                                             </p>
                                                             {authStatus === 'done' && (
                                                                 <button 
                                                                     onClick={() => {
-                                                                        setEditedOrbitName(authProfile?.name || authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member');
+                                                                        setEditedOrbitName(orbitAccountName);
                                                                         setIsEditingOrbitName(true);
                                                                     }} 
                                                                     className="text-zinc-500 hover:text-white transition-colors p-1"

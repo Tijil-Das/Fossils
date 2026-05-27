@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Play, Pause, RotateCcw, Maximize2, Minimize2, X, Plus, Shield, Settings as SettingsIcon, Check, Globe, AlertCircle, Palette, Info, ChevronDown, Square, Clock, Edit2, AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { generateMessageId } from '../data_exchange/messageId';
+import { useOwnName } from '../hooks/useOwnName';
 import StudyIcon from './StudyIcon';
 import BreathingCircle from './BreathingCircle';
 import { addStudySession, getTimerSettings, setTimerSettings, getFocusSessionColor, setFocusSessionColor, getSyllabusConfig, getFocusSelectorConfig, setFocusSelectorConfig, refreshSyllabusData, getSyllabus, startAnalyticsSession, logAnalyticsEvent, updateActiveSessionMinute, finalizeAnalyticsSession, getHonestyCheck, setHonestyCheck, getBlockWarningDismissed, setBlockWarningDismissed } from '../utils/store';
@@ -229,8 +231,9 @@ const FocusTimer = () => {
     const [showFocusSettings, setShowFocusSettings] = useState(false);
 
     // Live Study Room State
+    const myOwnName = useOwnName();
     const [showLiveStudyModal, setShowLiveStudyModal] = useState(false);
-    const [liveStudyMode, setLiveStudyMode] = useState(null); // 'START' | 'ENTER'
+    const [liveStudyMode, setLiveStudyMode] = useState('START'); // 'START' | 'ENTER'
     const [liveStudyRoomName, setLiveStudyRoomName] = useState('');
 
     const getFirstName = useCallback(() => {
@@ -298,10 +301,11 @@ const FocusTimer = () => {
                 return;
             }
 
+            const scanMessageId = generateMessageId();
             const rawResponses = [];
 
             const scanListener = (payload) => {
-                if (payload && payload.data && payload.data.code === 1291) {
+                if (payload && payload.data && payload.data.code === 1291 && payload.data.messageId === scanMessageId) {
                     rawResponses.push({
                         roomId: payload.data.roomId,
                         roomName: payload.data.roomName,
@@ -316,7 +320,7 @@ const FocusTimer = () => {
             for (const friend of friendsList) {
                 const friendDeviceId = await window.electron.invoke('get-friend-device-id', friend.id);
                 if (friendDeviceId) {
-                    sendData(friendDeviceId, { code: 1290 }, myDeviceId).catch(e => console.warn('[P2P] Failed to probe friend:', friend.id));
+                    sendData(friendDeviceId, { code: 1290, messageId: scanMessageId }, myDeviceId).catch(e => console.warn('[P2P] Failed to probe friend:', friend.id));
                 }
             }
 
@@ -354,6 +358,54 @@ const FocusTimer = () => {
         setShowLiveStudyModal(true);
         startLiveStudyScan();
     }, [startLiveStudyScan]);
+
+    const handleJoinRoom = async (roomId, roomName) => {
+        try {
+            // Guarantee latest name
+            const currentName = myOwnName || 'Orbit Member';
+
+            // Join locally
+            localStorage.setItem('orbit_live_study_state', JSON.stringify({ 
+                isActive: true, 
+                roomId, 
+                roomName, 
+                userName: currentName 
+            }));
+            
+            setShowLiveStudyModal(false);
+
+            // Broadcast 1293 (JOIN_ROOM)
+            const myDeviceId = await window.electron.invoke('get-device-id');
+            const friendsList = await window.electron.invoke('friends:get');
+            const { CustomAuth } = await import('../utils/CustomAuth');
+            const session = await CustomAuth.getValidSession();
+            const myUserId = session?.user?.id;
+
+            if (friendsList?.length && myDeviceId && myUserId) {
+                for (const friend of friendsList) {
+                    const friendDeviceId = await window.electron.invoke('get-friend-device-id', friend.id);
+                    if (friendDeviceId) {
+                        const payload = { 
+                            code: 1293, 
+                            messageId: generateMessageId(),
+                            roomId,
+                            roomName,
+                            userName: currentName,
+                            userId: myUserId
+                        };
+                        sendData(friendDeviceId, payload, myDeviceId).catch(e => console.warn('[P2P] Failed to broadcast join to friend:', friend.id));
+                    }
+                }
+            }
+
+            // Temporarily launch window to maintain context
+            if (window.electron) {
+                window.electron.invoke('start-live-study', { roomName, userName: currentName, roomId });
+            }
+        } catch (e) {
+            console.error('[FocusTimer] handleJoinRoom error:', e);
+        }
+    };
 
     // REMOTE SESSION STATE (For Main App Dashboard)
     const [isRemoteSessionActive, setIsRemoteSessionActive] = useState(false);
@@ -2300,6 +2352,12 @@ const FocusTimer = () => {
                                                             </div>
                                                         ))}
                                                     </div>
+                                                    <button
+                                                        onClick={() => handleJoinRoom(room.roomId, room.roomName)}
+                                                        className="mt-2 w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2 rounded-lg transition-colors text-sm"
+                                                    >
+                                                        Join Now
+                                                    </button>
                                                 </div>
                                             ))
                                         )}
