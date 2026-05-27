@@ -6778,6 +6778,7 @@ ipcMain.handle('quit-and-install', () => {
 });
 
 // Initialize Data Exchange Receiver
+global.nodeRequire = require;
 import('../src/data_exchange/index.js').then(({ startReceiver, onData }) => {
     const deviceId = getOrCreateMachineId();
     if (deviceId) {

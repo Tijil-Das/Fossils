@@ -1,5 +1,6 @@
-import Hyperswarm from 'hyperswarm';
-import crypto from 'crypto';
+const req = typeof window !== 'undefined' ? window.require : global.nodeRequire;
+const Hyperswarm = req('hyperswarm');
+const crypto = req('crypto');
 
 let senderSwarm = null;
 
