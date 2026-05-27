@@ -400,7 +400,7 @@ const FocusTimer = () => {
 
             // Temporarily launch window to maintain context
             if (window.electron) {
-                window.electron.invoke('start-live-study', { roomName, userName: currentName, roomId });
+                window.electron.invoke('start-live-study-session', { roomName, userName: currentName, roomId });
             }
         } catch (e) {
             console.error('[FocusTimer] handleJoinRoom error:', e);

@@ -863,7 +863,7 @@ function MainAppContent() {
 // Root App Component
 function App() {
   // If standalone window, render specific content without MusicProvider
-  if (isInitiallyPDFWindow || isInitiallyNoteWindow || isGameWindow || isFocusWindow) {
+  if (isInitiallyPDFWindow || isInitiallyNoteWindow || isGameWindow || isFocusWindow || isLiveStudyWindow) {
     return <WindowContent />;
   }
 
