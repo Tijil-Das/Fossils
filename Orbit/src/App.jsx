@@ -551,6 +551,7 @@ function MainAppContent() {
   useEffect(() => {
     let activeDeviceId = null;
     let isInitialized = false;
+    let cleanupP2PData = null;
 
     const initP2P = async () => {
       try {
@@ -563,7 +564,7 @@ function MainAppContent() {
         console.log('[P2P] Live Study discovery IPC receiver started on:', deviceId);
 
         // Global handler for discovery probes
-        window.electron.onP2PData((payload) => {
+        cleanupP2PData = window.electron.onP2PData((payload) => {
           if (!payload || !payload.data) return;
           
           if (payload.data.code === 1290) {
@@ -631,9 +632,10 @@ function MainAppContent() {
 
     initP2P();
 
-    // Note: startReceiver internally manages hyperswarm persistence.
-    // If the component unmounts we don't necessarily stopReceiver() because
-    // App.jsx unmount means the app is closing.
+    // Clean up the P2P listener when component unmounts (prevents duplicate bindings in React Strict Mode)
+    return () => {
+      if (cleanupP2PData) cleanupP2PData();
+    };
   }, []);
 
   const handleOpenBook = (book) => {

@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Play, Pause, Palette, Settings as SettingsIcon, X } from 'lucide-react';
+import { Play, Pause, Palette, Settings as SettingsIcon, X, Users, ChevronLeft } from 'lucide-react';
 import BreathingCircle from './BreathingCircle';
 import JoinToasts from './JoinToasts';
+import { generateAvatarSVG } from '../utils/avatarUtils';
+import { CustomAuth } from '../utils/CustomAuth';
 
 const LiveStudyRoom = () => {
     const [timeLeft, setTimeLeft] = useState(25 * 60); // 25 minutes default
@@ -19,6 +21,10 @@ const LiveStudyRoom = () => {
     const [tempHours, setTempHours] = useState(0);
     const [tempMinutes, setTempMinutes] = useState(25);
     const [isTimerless, setIsTimerless] = useState(false);
+
+    // Present members state
+    const [isColumnOpen, setIsColumnOpen] = useState(false);
+    const [members, setMembers] = useState([]);
 
     const workerRef = useRef(null);
     const settingsRef = useRef(null);
@@ -47,6 +53,67 @@ const LiveStudyRoom = () => {
             window.dispatchEvent(new CustomEvent('live-study-join', { detail: data }));
         });
         return () => removeListener();
+    }, []);
+
+    // Initialize current user
+    useEffect(() => {
+        const initCurrentUser = async () => {
+            try {
+                const session = await CustomAuth.getValidSession();
+                const userId = session?.user?.id;
+                const userName = session?.user?.user_metadata?.full_name || 'Me';
+                
+                let src = null;
+                if (window.orbit?.dp?.load && userId) {
+                    const res = await window.orbit.dp.load(userId, 60);
+                    if (res?.dataUrl) src = res.dataUrl;
+                }
+                
+                setMembers(prev => {
+                    if (prev.some(m => m.isMe)) return prev;
+                    return [...prev, { id: userId || 'me', userName, src, isMe: true }];
+                });
+            } catch(e) {
+                setMembers(prev => {
+                    if (prev.some(m => m.isMe)) return prev;
+                    return [...prev, { id: 'me', userName: 'Me', isMe: true }];
+                });
+            }
+        };
+        initCurrentUser();
+    }, []);
+
+    // Listen for other users joining
+    useEffect(() => {
+        const handleJoinEvent = async (e) => {
+            const { userId, userName } = e.detail;
+            
+            setMembers(prev => {
+                if (prev.some(m => m.id === userId)) return prev;
+                // Add temporarily without dp
+                return [...prev, { id: userId, userName: userName || 'User', src: null, isLoading: true }];
+            });
+
+            try {
+                let src = null;
+                if (window.orbit?.dp?.load && userId) {
+                    const res = await window.orbit.dp.load(userId, 60);
+                    if (res?.dataUrl) src = res.dataUrl;
+                }
+                
+                setMembers(prev => prev.map(m => 
+                    m.id === userId ? { ...m, src, isLoading: false } : m
+                ));
+            } catch (err) {
+                console.warn('[LiveStudyRoom] Failed to load dp for member', err);
+                setMembers(prev => prev.map(m => 
+                    m.id === userId ? { ...m, isLoading: false } : m
+                ));
+            }
+        };
+
+        window.addEventListener('live-study-join', handleJoinEvent);
+        return () => window.removeEventListener('live-study-join', handleJoinEvent);
     }, []);
 
     // Initialize Worker
@@ -204,6 +271,39 @@ const LiveStudyRoom = () => {
             style={generateGradientStyle(focusColor)}
         >
             <BreathingCircle isPaused={isPaused || !isActive} />
+
+            {/* Left Collapsible Column for Members */}
+            <div className={`absolute top-0 left-0 bottom-0 z-30 flex transition-transform duration-500 ${isColumnOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+                <div className="w-48 bg-black/40 backdrop-blur-2xl border-r border-white/10 h-full flex flex-col pt-24 pb-6 px-4">
+                    <h3 className="text-[10px] font-bold text-white/50 uppercase tracking-widest mb-6 px-1 text-center">Present Members</h3>
+                    <div className="flex-1 overflow-y-auto space-y-4 custom-scrollbar px-1 hide-scrollbar">
+                        {members.map(member => (
+                            <div key={member.id} className="bg-white/5 border border-white/10 rounded-2xl p-4 flex flex-col items-center justify-center gap-3 hover:bg-white/10 transition-colors shadow-lg">
+                                {member.src ? (
+                                    <img src={member.src} alt={member.userName} className="w-16 h-16 rounded-full object-cover border-[3px] border-white/20 shadow-xl" />
+                                ) : (
+                                    <div 
+                                        className="w-16 h-16 rounded-full bg-white/10 border-[3px] border-white/20 flex items-center justify-center shrink-0 shadow-xl"
+                                        dangerouslySetInnerHTML={{ __html: generateAvatarSVG(member.userName || 'User', 64) }}
+                                    />
+                                )}
+                                <span className="text-xs font-semibold text-white/90 text-center truncate w-full tracking-wide">
+                                    {member.userName}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                
+                {/* Toggle Button */}
+                <button 
+                    onClick={() => setIsColumnOpen(!isColumnOpen)}
+                    className="absolute top-1/2 -right-12 -translate-y-1/2 bg-black/40 backdrop-blur-md border border-white/10 border-l-0 rounded-r-2xl p-2 text-white/50 hover:text-white hover:bg-black/60 transition-colors group"
+                    title="Present Members"
+                >
+                    {isColumnOpen ? <ChevronLeft size={20} className="group-hover:-translate-x-0.5 transition-transform" /> : <Users size={20} className="group-hover:scale-110 transition-transform" />}
+                </button>
+            </div>
 
             {/* Top Bar for Draggable Window with Info */}
             <div className="absolute top-6 right-6 z-20 flex items-center gap-4">
