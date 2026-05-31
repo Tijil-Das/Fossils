@@ -585,7 +585,8 @@ function MainAppContent() {
                       messageId: messageId,
                       roomId: state.roomId,
                       roomName: state.roomName,
-                      userName: state.userName
+                      userName: state.userName,
+                      userId: state.userId
                     },
                     sender: activeDeviceId
                   }).catch(e => console.warn('[P2P] Failed to send 1291:', e));
@@ -610,17 +611,111 @@ function MainAppContent() {
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId === payload.data.roomId) {
-                  // User is in the same room. Dispatch via IPC to the Live Study Window.
                   const userId = payload.data.userId;
                   const userName = payload.data.userName || 'Someone';
-                  
+                  const deviceId = payload.data.deviceId || payload.from;
+                  const goal = payload.data.goal || null;
+                  const studyTillUtc = payload.data.studyTillUtc || null;
+
                   if (window.electron) {
-                      window.electron.send('relay-live-study-join', { userId, userName });
+                    window.electron.send('relay-live-study-join', { userId, userName, deviceId, goal, studyTillUtc });
                   }
                 }
               }
             } catch (e) {
               console.error('[P2P] Error handling 1293 JOIN_ROOM:', e);
+            }
+          } else if (payload.data.code === 1294) {
+            // MEMBER_PING: A peer is asking who is present in their room
+            try {
+              const stateStr = localStorage.getItem('orbit_live_study_state');
+              if (stateStr) {
+                const state = JSON.parse(stateStr);
+                if (state.isActive && state.roomId === payload.data.roomId) {
+                  // I'm in the same room — pong back with my profile AND my view of the roster
+                  // peerData = my gossip snapshot of all members' versioned data,
+                  // used by the receiver's conflict resolver to fix stale goal/studyTillUtc
+                  const peerData = state.memberData ? Object.values(state.memberData) : [];
+                  window.electron.sendP2PData({
+                    target: payload.from,
+                    data: {
+                      code: 1295,
+                      messageId: payload.data.messageId,
+                      roomId: state.roomId,
+                      userId: state.userId,
+                      deviceId: state.deviceId || activeDeviceId,
+                      userName: state.userName,
+                      goal: state.goal || null,
+                      studyTillUtc: state.studyTillUtc || null,
+                      dataVersion: state.dataVersion || 0,
+                      memberIds: state.memberIds || [],
+                      peerData  // gossip: my view of all members' versioned data
+                    },
+                    sender: activeDeviceId
+                  }).catch(e => console.warn('[P2P] Failed to send 1295 PONG:', e));
+                }
+              }
+            } catch (e) {
+              console.error('[P2P] Error handling 1294 MEMBER_PING:', e);
+            }
+          } else if (payload.data.code === 1296) {
+            // MEMBER_LEAVE: A peer has left the room
+            try {
+              const stateStr = localStorage.getItem('orbit_live_study_state');
+              if (stateStr) {
+                const state = JSON.parse(stateStr);
+                if (state.isActive && state.roomId === payload.data.roomId) {
+                  if (window.electron) {
+                    window.electron.send('relay-live-study-leave', { userId: payload.data.userId });
+                  }
+                }
+              }
+            } catch (e) {
+              console.error('[P2P] Error handling 1296 MEMBER_LEAVE:', e);
+            }
+          } else if (payload.data.code === 1295) {
+            // MEMBER_PONG: A peer replied to my ping — relay to live study window
+            if (window.electron) {
+              window.electron.send('relay-live-study-pong', payload.data);
+            }
+          } else if (payload.data.code === 1297) {
+            // MEMBER_UPDATE: A peer changed their goal or study-till time.
+            // Also update our local memberData cache so future pong responses
+            // gossip this fresher version to other peers.
+            try {
+              const stateStr = localStorage.getItem('orbit_live_study_state');
+              if (stateStr) {
+                const state = JSON.parse(stateStr);
+                if (state.isActive && state.roomId === payload.data.roomId) {
+                  // Update gossip cache with the newer version
+                  const incomingVersion = payload.data.dataVersion || 0;
+                  const uid = payload.data.userId;
+                  const existingEntry = state.memberData?.[uid];
+                  if (!existingEntry || incomingVersion > (existingEntry.dataVersion || 0)) {
+                    if (!state.memberData) state.memberData = {};
+                    state.memberData[uid] = {
+                      userId: uid,
+                      userName: payload.data.userName,
+                      goal: payload.data.goal,
+                      studyTillUtc: payload.data.studyTillUtc,
+                      dataVersion: incomingVersion
+                    };
+                    localStorage.setItem('orbit_live_study_state', JSON.stringify(state));
+                  }
+                  if (window.electron) {
+                    window.electron.send('relay-live-study-member-update', {
+                      userId: uid,
+                      deviceId: payload.data.deviceId || payload.from,
+                      userName: payload.data.userName,
+                      goal: payload.data.goal,
+                      studyTillUtc: payload.data.studyTillUtc,
+                      dataVersion: incomingVersion
+                    });
+                  }
+                }
+              }
+            } catch (e) {
+              console.error('[P2P] Error handling 1297 MEMBER_UPDATE:', e);
             }
           }
         });

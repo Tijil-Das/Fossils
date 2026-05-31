@@ -1440,6 +1440,24 @@ ipcMain.on('relay-live-study-join', (event, data) => {
     }
 });
 
+ipcMain.on('relay-live-study-pong', (event, data) => {
+    if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+        liveStudyWindow.webContents.send('live-study-pong', data);
+    }
+});
+
+ipcMain.on('relay-live-study-leave', (event, data) => {
+    if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+        liveStudyWindow.webContents.send('live-study-leave', data);
+    }
+});
+
+ipcMain.on('relay-live-study-member-update', (event, data) => {
+    if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+        liveStudyWindow.webContents.send('live-study-member-update', data);
+    }
+});
+
 ipcMain.handle('stop-focus-session', () => {
     if (focusWindow && !focusWindow.isDestroyed()) {
         focusWindow.close();
