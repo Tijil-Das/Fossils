@@ -24,6 +24,23 @@ import { useNostrSignals } from './hooks/useNostrSignals';
 import { AgentContext } from './lib/agent/AgentContext';
 import { initOrbitAPI } from './lib/agent/OrbitAPI';
 import { CustomAuth } from './utils/CustomAuth';
+import {
+  LIVE_STUDY_STATE_KEY,
+  P2P_LIVE_STUDY_PROBE,
+  P2P_LIVE_STUDY_YES,
+  P2P_LIVE_STUDY_NO,
+  P2P_JOIN_ROOM,
+  P2P_MEMBER_PING,
+  P2P_MEMBER_PONG,
+  P2P_MEMBER_LEAVE,
+  P2P_MEMBER_UPDATE,
+  P2P_MEMBER_LEAVE_NORMAL,
+  P2P_MEMBER_LEAVE_GOAL_ACHIEVED,
+  P2P_BREAK_START,
+  P2P_BREAK_END,
+  P2P_DAY_RESET
+} from './utils/values.js';
+
 
 
 // Lazy load all view components
@@ -568,12 +585,12 @@ function MainAppContent() {
         cleanupP2PData = window.electron.onP2PData((payload) => {
           if (!payload || !payload.data) return;
           
-          if (payload.data.code === 1290) {
+          if (payload.data.code === P2P_LIVE_STUDY_PROBE) {
             console.log(`[P2P] Received LIVE_STUDY_PROBE (1290) from ${payload.from}`);
             const messageId = payload.data.messageId;
 
             try {
-              const stateStr = localStorage.getItem('orbit_live_study_state');
+              const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive) {
@@ -582,7 +599,7 @@ function MainAppContent() {
                   window.electron.sendP2PData({
                     target: payload.from,
                     data: {
-                      code: 1291,
+                      code: P2P_LIVE_STUDY_YES,
                       messageId: messageId,
                       roomId: state.roomId,
                       roomName: state.roomName,
@@ -602,13 +619,13 @@ function MainAppContent() {
             console.log(`[P2P] Answering NO (1292) to ${payload.from}`);
             window.electron.sendP2PData({
               target: payload.from,
-              data: { code: 1292, messageId: messageId },
+              data: { code: P2P_LIVE_STUDY_NO, messageId: messageId },
               sender: activeDeviceId
             }).catch(e => console.warn('[P2P] Failed to send 1292:', e));
-          } else if (payload.data.code === 1293) {
+          } else if (payload.data.code === P2P_JOIN_ROOM) {
             console.log(`[P2P] Received JOIN_ROOM (1293) from ${payload.from}`);
             try {
-              const stateStr = localStorage.getItem('orbit_live_study_state');
+              const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId === payload.data.roomId) {
@@ -636,10 +653,10 @@ function MainAppContent() {
             } catch (e) {
               console.error('[P2P] Error handling 1293 JOIN_ROOM:', e);
             }
-          } else if (payload.data.code === 1294) {
+          } else if (payload.data.code === P2P_MEMBER_PING) {
             // MEMBER_PING: A peer is asking who is present in their room
             try {
-              const stateStr = localStorage.getItem('orbit_live_study_state');
+              const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId === payload.data.roomId) {
@@ -648,7 +665,7 @@ function MainAppContent() {
                   window.electron.sendP2PData({
                     target: payload.from,
                     data: {
-                      code: 1295,
+                      code: P2P_MEMBER_PONG,
                       messageId: payload.data.messageId,
                       roomId: state.roomId,
                       userId: state.userId,
@@ -674,10 +691,10 @@ function MainAppContent() {
             } catch (e) {
               console.error('[P2P] Error handling 1294 MEMBER_PING:', e);
             }
-          } else if (payload.data.code === 1296) {
+          } else if (payload.data.code === P2P_MEMBER_LEAVE) {
             // MEMBER_LEAVE: A peer has left the room
             try {
-              const stateStr = localStorage.getItem('orbit_live_study_state');
+              const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId === payload.data.roomId) {
@@ -689,17 +706,17 @@ function MainAppContent() {
             } catch (e) {
               console.error('[P2P] Error handling 1296 MEMBER_LEAVE:', e);
             }
-          } else if (payload.data.code === 1295) {
+          } else if (payload.data.code === P2P_MEMBER_PONG) {
             // MEMBER_PONG: A peer replied to my ping — relay to live study window
             if (window.electron) {
               window.electron.send('relay-live-study-pong', payload.data);
             }
-          } else if (payload.data.code === 1297) {
+          } else if (payload.data.code === P2P_MEMBER_UPDATE) {
             // MEMBER_UPDATE: A peer changed their goal or study-till time.
             // Also update our local memberData cache so future pong responses
             // gossip this fresher version to other peers.
             try {
-              const stateStr = localStorage.getItem('orbit_live_study_state');
+              const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId === payload.data.roomId) {
@@ -716,7 +733,7 @@ function MainAppContent() {
                       studyTillUtc: payload.data.studyTillUtc,
                       dataVersion: incomingVersion
                     };
-                    localStorage.setItem('orbit_live_study_state', JSON.stringify(state));
+                    localStorage.setItem(LIVE_STUDY_STATE_KEY, JSON.stringify(state));
                   }
                   if (window.electron) {
                     window.electron.send('relay-live-study-member-update', {
@@ -733,10 +750,10 @@ function MainAppContent() {
             } catch (e) {
               console.error('[P2P] Error handling 1297 MEMBER_UPDATE:', e);
             }
-          } else if (payload.data.code === 1298) {
+          } else if (payload.data.code === P2P_MEMBER_LEAVE_NORMAL) {
             // MEMBER_LEAVE_NORMAL (1298): user left intentionally (no goal achieved)
             try {
-              const stateStr = localStorage.getItem('orbit_live_study_state');
+              const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId === payload.data.roomId) {
@@ -751,10 +768,10 @@ function MainAppContent() {
             } catch (e) {
               console.error('[P2P] Error handling 1298 MEMBER_LEAVE_NORMAL:', e);
             }
-          } else if (payload.data.code === 1299) {
+          } else if (payload.data.code === P2P_MEMBER_LEAVE_GOAL_ACHIEVED) {
             // MEMBER_LEAVE_GOAL_ACHIEVED (1299): user left after achieving their goal
             try {
-              const stateStr = localStorage.getItem('orbit_live_study_state');
+              const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId === payload.data.roomId) {
@@ -769,10 +786,10 @@ function MainAppContent() {
             } catch (e) {
               console.error('[P2P] Error handling 1299 MEMBER_LEAVE_GOAL_ACHIEVED:', e);
             }
-          } else if (payload.data.code === 1300) {
+          } else if (payload.data.code === P2P_BREAK_START) {
             // BREAK_START: peer is taking a break
             try {
-              const stateStr = localStorage.getItem('orbit_live_study_state');
+              const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId === payload.data.roomId) {
@@ -788,10 +805,10 @@ function MainAppContent() {
             } catch (e) {
               console.error('[P2P] Error handling 1300 BREAK_START:', e);
             }
-          } else if (payload.data.code === 1301) {
+          } else if (payload.data.code === P2P_BREAK_END) {
             // BREAK_END: peer resumed studying
             try {
-              const stateStr = localStorage.getItem('orbit_live_study_state');
+              const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId === payload.data.roomId) {
@@ -807,10 +824,10 @@ function MainAppContent() {
             } catch (e) {
               console.error('[P2P] Error handling 1301 BREAK_END:', e);
             }
-          } else if (payload.data.code === 1302) {
+          } else if (payload.data.code === P2P_DAY_RESET) {
             // DAY_RESET: UTC day rolled over
             try {
-              const stateStr = localStorage.getItem('orbit_live_study_state');
+              const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId === payload.data.roomId) {

@@ -212,3 +212,28 @@ export const USER_DP_MAX_SIZE = 150;
  * Size (px) of the circular WebP used for publisher account photos in resource cards.
  */
 export const PUBLISHER_PHOTO_SIZE = 32;
+
+// ── P2P Study Room & Live Session Constants ──────────────────────────────────
+
+/**
+ * Single source of truth for the local storage state key of live study rooms.
+ */
+export const LIVE_STUDY_STATE_KEY = 'orbit_live_study_state';
+
+/**
+ * P2P study room interaction codes
+ */
+export const P2P_LIVE_STUDY_PROBE = 1290;
+export const P2P_LIVE_STUDY_YES = 1291;
+export const P2P_LIVE_STUDY_NO = 1292;
+export const P2P_JOIN_ROOM = 1293;
+export const P2P_MEMBER_PING = 1294;
+export const P2P_MEMBER_PONG = 1295;
+export const P2P_MEMBER_LEAVE = 1296;
+export const P2P_MEMBER_UPDATE = 1297;
+export const P2P_MEMBER_LEAVE_NORMAL = 1298;
+export const P2P_MEMBER_LEAVE_GOAL_ACHIEVED = 1299;
+export const P2P_BREAK_START = 1300;
+export const P2P_BREAK_END = 1301;
+export const P2P_DAY_RESET = 1302;
+

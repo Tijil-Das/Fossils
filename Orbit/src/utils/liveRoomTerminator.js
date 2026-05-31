@@ -21,6 +21,11 @@
 
 import { generateMessageId } from '../data_exchange/messageId';
 import { getTrueUtcEpoch } from './clockDrift';
+import {
+    LIVE_STUDY_STATE_KEY,
+    P2P_MEMBER_LEAVE_NORMAL,
+    P2P_MEMBER_LEAVE_GOAL_ACHIEVED
+} from './values.js';
 
 const TERMINATION_CODES = {
     NORMAL_LEAVE:       1,   // → broadcasts 1298
@@ -28,8 +33,8 @@ const TERMINATION_CODES = {
 };
 
 const P2P_CODES = {
-    [TERMINATION_CODES.NORMAL_LEAVE]:    1298,
-    [TERMINATION_CODES.GOAL_ACHIEVED]:   1299,
+    [TERMINATION_CODES.NORMAL_LEAVE]:    P2P_MEMBER_LEAVE_NORMAL,
+    [TERMINATION_CODES.GOAL_ACHIEVED]:   P2P_MEMBER_LEAVE_GOAL_ACHIEVED,
 };
 
 export { TERMINATION_CODES };
@@ -50,7 +55,7 @@ export async function terminateLiveRoom(terminationCode) {
     // --- 1. Broadcast to all room peers ---
     try {
         if (window.electron) {
-            const stateStr = localStorage.getItem('orbit_live_study_state');
+            const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
             if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId) {
@@ -93,7 +98,7 @@ export async function terminateLiveRoom(terminationCode) {
     // --- 2. Delete local live study state entirely ---
     // "anyone who leaves the room would delete the room data from that device"
     try {
-        localStorage.removeItem('orbit_live_study_state');
+        localStorage.removeItem(LIVE_STUDY_STATE_KEY);
     } catch { /* ignore */ }
 
     // --- 3. Close the live study window ---
@@ -107,3 +112,4 @@ export async function terminateLiveRoom(terminationCode) {
         window.close();
     }
 }
+

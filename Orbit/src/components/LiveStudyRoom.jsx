@@ -20,6 +20,17 @@ import {
     mergeTimelines,
 } from '../utils/studyDuration';
 import { getTodayOfflineStudySeconds } from '../utils/store';
+import {
+    LIVE_STUDY_STATE_KEY,
+    P2P_JOIN_ROOM,
+    P2P_MEMBER_PING,
+    P2P_MEMBER_LEAVE,
+    P2P_MEMBER_UPDATE,
+    P2P_BREAK_START,
+    P2P_BREAK_END,
+    P2P_DAY_RESET
+} from '../utils/values.js';
+
 
 // ----------------------------------------------------------
 // MemberCard — individual member display with optional edit
@@ -365,7 +376,7 @@ const LiveStudyRoom = () => {
     // gossip for all data fields: goal, timeline, break state, study seconds, etc.
     useEffect(() => {
         try {
-            const stateStr = localStorage.getItem('orbit_live_study_state');
+            const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
             if (stateStr) {
                 const state = JSON.parse(stateStr);
                 state.memberIds = members.map(m => m.id);
@@ -385,7 +396,7 @@ const LiveStudyRoom = () => {
                         joinedRoomAtUtc: m.joinedRoomAtUtc ?? null,
                     };
                 }
-                localStorage.setItem('orbit_live_study_state', JSON.stringify(state));
+                localStorage.setItem(LIVE_STUDY_STATE_KEY, JSON.stringify(state));
             }
         } catch { /* ignore */ }
     }, [members]);
@@ -460,7 +471,7 @@ const LiveStudyRoom = () => {
     const broadcastBreak = useCallback(async (code, payloadData) => {
         if (!window.electron) return;
         try {
-            const stateStr = localStorage.getItem('orbit_live_study_state');
+            const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
             if (!stateStr) return;
             const state = JSON.parse(stateStr);
             if (!state.isActive || !state.roomId) return;
@@ -493,12 +504,12 @@ const LiveStudyRoom = () => {
     }, []);
 
     // ------------------------------------------------------------------
-    // Broadcast 1297 MEMBER_UPDATE to all friends in same room
+    // Broadcast P2P_MEMBER_UPDATE to all friends in same room
     // ------------------------------------------------------------------
     const broadcastMemberUpdate = useCallback(async (updatedFields) => {
         if (!window.electron) return;
         try {
-            const stateStr = localStorage.getItem('orbit_live_study_state');
+            const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
             if (!stateStr) return;
             const state = JSON.parse(stateStr);
             if (!state.isActive || !state.roomId) return;
@@ -508,7 +519,7 @@ const LiveStudyRoom = () => {
             if (!friendsList?.length || !myDeviceId) return;
 
             const payload = {
-                code: 1297,
+                code: P2P_MEMBER_UPDATE,
                 messageId: generateMessageId(),
                 roomId: state.roomId,
                 userId: state.userId,
@@ -538,14 +549,14 @@ const LiveStudyRoom = () => {
         // Peers use this to know which copy of our data is freshest.
         let newDataVersion = 1;
         try {
-            const stateStr = localStorage.getItem('orbit_live_study_state');
+            const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
             if (stateStr) {
                 const state = JSON.parse(stateStr);
                 newDataVersion = (state.dataVersion || 0) + 1;
                 state.goal = goal;
                 state.studyTillUtc = studyTillUtc;
                 state.dataVersion = newDataVersion;
-                localStorage.setItem('orbit_live_study_state', JSON.stringify(state));
+                localStorage.setItem(LIVE_STUDY_STATE_KEY, JSON.stringify(state));
             }
         } catch { /* ignore */ }
 
@@ -568,7 +579,7 @@ const LiveStudyRoom = () => {
                 const session = await CustomAuth.getValidSession();
                 const userId = session?.user?.id;
                 const userName = session?.user?.user_metadata?.full_name || 'Me';
-                const stateStr = localStorage.getItem('orbit_live_study_state');
+                const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
                 let goal = null, studyTillUtc = null, dataVersion = 0;
                 let existingTimeline = [];
                 let joinedRoomAtUtc = null;
@@ -603,7 +614,7 @@ const LiveStudyRoom = () => {
                     s.offlineStudySecondsToday = offlineStudySecondsToday;
                     s.earlierLiveRoomSecondsToday = s.earlierLiveRoomSecondsToday || 0;
                     s.isOnBreak = false;
-                    localStorage.setItem('orbit_live_study_state', JSON.stringify(s));
+                    localStorage.setItem(LIVE_STUDY_STATE_KEY, JSON.stringify(s));
                 }
 
                 await addOrUpdateMember({
@@ -826,7 +837,7 @@ const LiveStudyRoom = () => {
         const sendPingAndScheduleResolution = async () => {
             if (!window.electron) return;
             try {
-                const stateStr = localStorage.getItem('orbit_live_study_state');
+                const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
                 if (!stateStr) return;
                 const state = JSON.parse(stateStr);
                 if (!state.isActive || !state.roomId) return;
@@ -840,13 +851,13 @@ const LiveStudyRoom = () => {
                 currentPingIdRef.current = messageId;
                 pongCollectorRef.current = [];
 
-                // Broadcast 1294 MEMBER_PING
+                // Broadcast P2P_MEMBER_PING
                 for (const friend of friendsList) {
                     const friendDeviceId = await window.electron.invoke('get-friend-device-id', friend.id);
                     if (friendDeviceId) {
                         window.electron.sendP2PData({
                             target: friendDeviceId,
-                            data: { code: 1294, messageId, roomId: state.roomId },
+                            data: { code: P2P_MEMBER_PING, messageId, roomId: state.roomId },
                             sender: myDeviceId
                         }).catch(() => {});
                     }
@@ -930,7 +941,7 @@ const LiveStudyRoom = () => {
     useEffect(() => {
         const broadcastLeave = async () => {
             try {
-                const stateStr = localStorage.getItem('orbit_live_study_state');
+                const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
                 if (!stateStr) return;
                 const state = JSON.parse(stateStr);
                 if (!state.isActive || !state.roomId) return;
@@ -944,7 +955,7 @@ const LiveStudyRoom = () => {
                     if (friendDeviceId) {
                         window.electron.sendP2PData({
                             target: friendDeviceId,
-                            data: { code: 1296, roomId: state.roomId, userId: state.userId },
+                            data: { code: P2P_MEMBER_LEAVE, roomId: state.roomId, userId: state.userId },
                             sender: myDeviceId
                         }).catch(() => {});
                     }
@@ -998,7 +1009,7 @@ const LiveStudyRoom = () => {
         }
     }, [timeLeft, isTimerless, isActive, isOvertime, workDuration]);
 
-    // Break start/end handlers (also broadcast 1300/1301)
+    // Break start/end handlers (also broadcast P2P_BREAK_START/P2P_BREAK_END)
     const handleBreakStart = useCallback(async () => {
         setIsActive(false);
         setIsPaused(true);
@@ -1012,17 +1023,17 @@ const LiveStudyRoom = () => {
         
         // Persist to localStorage synchronously
         try {
-            const stateStr = localStorage.getItem('orbit_live_study_state');
+            const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
             if (stateStr) {
                 const s = JSON.parse(stateStr);
                 s.isOnBreak = true;
                 s.presenceTimeline = openBreakInterval(s.presenceTimeline || [], ts);
-                localStorage.setItem('orbit_live_study_state', JSON.stringify(s));
+                localStorage.setItem(LIVE_STUDY_STATE_KEY, JSON.stringify(s));
             }
         } catch { /* ignore */ }
         
-        // Broadcast 1300 to peers
-        await broadcastBreak(1300, { breakStartUtc: ts });
+        // Broadcast P2P_BREAK_START to peers
+        await broadcastBreak(P2P_BREAK_START, { breakStartUtc: ts });
     }, [broadcastBreak]);
 
     const handleBreakEnd = useCallback(async () => {
@@ -1038,17 +1049,17 @@ const LiveStudyRoom = () => {
         
         // Persist
         try {
-            const stateStr = localStorage.getItem('orbit_live_study_state');
+            const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
             if (stateStr) {
                 const s = JSON.parse(stateStr);
                 s.isOnBreak = false;
                 s.presenceTimeline = closeBreakInterval(s.presenceTimeline || [], ts);
-                localStorage.setItem('orbit_live_study_state', JSON.stringify(s));
+                localStorage.setItem(LIVE_STUDY_STATE_KEY, JSON.stringify(s));
             }
         } catch { /* ignore */ }
         
-        // Broadcast 1301 to peers
-        await broadcastBreak(1301, { breakEndUtc: ts });
+        // Broadcast P2P_BREAK_END to peers
+        await broadcastBreak(P2P_BREAK_END, { breakEndUtc: ts });
     }, [broadcastBreak]);
 
     const handlePause = useCallback(() => { handleBreakStart(); }, [handleBreakStart]);
@@ -1073,21 +1084,21 @@ const LiveStudyRoom = () => {
 
         // Persist
         try {
-            const stateStr = localStorage.getItem('orbit_live_study_state');
+            const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
             if (stateStr) {
                 const s = JSON.parse(stateStr);
                 s.todayUtcDate = newDate;
                 s.presenceTimeline = [{ type: 'study', startUtc: ts, endUtc: null }];
                 s.offlineStudySecondsToday = freshOffline;
                 s.isOnBreak = false;
-                localStorage.setItem('orbit_live_study_state', JSON.stringify(s));
+                localStorage.setItem(LIVE_STUDY_STATE_KEY, JSON.stringify(s));
             }
         } catch { /* ignore */ }
 
-        // Broadcast 1302 so all peers also reset
+        // Broadcast P2P_DAY_RESET so all peers also reset
         if (!window.electron) return;
         try {
-            const stateStr = localStorage.getItem('orbit_live_study_state');
+            const stateStr = localStorage.getItem(LIVE_STUDY_STATE_KEY);
             if (!stateStr) return;
             const state = JSON.parse(stateStr);
             if (!state.isActive || !state.roomId) return;
@@ -1098,7 +1109,7 @@ const LiveStudyRoom = () => {
                 const fd = await window.electron.invoke('get-friend-device-id', friend.id);
                 if (fd) window.electron.sendP2PData({
                     target: fd,
-                    data: { code: 1302, roomId: state.roomId, userId: state.userId, newUtcDate: newDate, messageId: generateMessageId() },
+                    data: { code: P2P_DAY_RESET, roomId: state.roomId, userId: state.userId, newUtcDate: newDate, messageId: generateMessageId() },
                     sender: myDeviceId
                 }).catch(() => {});
             }
@@ -1242,7 +1253,7 @@ const LiveStudyRoom = () => {
                 <div className="bg-black/30 backdrop-blur-md px-4 py-1.5 rounded-full border border-white/10 text-xs font-medium text-white/70">
                     {(() => {
                         try {
-                            const s = JSON.parse(localStorage.getItem('orbit_live_study_state'));
+                            const s = JSON.parse(localStorage.getItem(LIVE_STUDY_STATE_KEY));
                             if (s?.isActive && s?.roomName) return s.roomName;
                         } catch { /* */ }
                         return 'Live Study Room';
@@ -1428,7 +1439,7 @@ const LiveStudyRoom = () => {
                             <p className="text-xs text-zinc-400 mb-5 leading-relaxed">
                                 {(() => {
                                     try {
-                                        const s = JSON.parse(localStorage.getItem('orbit_live_study_state'));
+                                        const s = JSON.parse(localStorage.getItem(LIVE_STUDY_STATE_KEY));
                                         return s?.goal ? `🎯 ${s.goal}` : 'Your session goal';
                                     } catch { return 'Your session goal'; }
                                 })()}

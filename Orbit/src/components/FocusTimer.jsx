@@ -6,6 +6,8 @@ import { localTimeToUtcEpoch, formatStudyEndTime, initClockDriftService, getJoin
 import { useOwnName } from '../hooks/useOwnName';
 import StudyIcon from './StudyIcon';
 import BreathingCircle from './BreathingCircle';
+import { LIVE_STUDY_STATE_KEY } from '../utils/values.js';
+
 import { addStudySession, getTimerSettings, setTimerSettings, getFocusSessionColor, setFocusSessionColor, getSyllabusConfig, getFocusSelectorConfig, setFocusSelectorConfig, refreshSyllabusData, getSyllabus, startAnalyticsSession, logAnalyticsEvent, updateActiveSessionMinute, finalizeAnalyticsSession, getHonestyCheck, setHonestyCheck, getBlockWarningDismissed, setBlockWarningDismissed } from '../utils/store';
 
 
@@ -295,7 +297,7 @@ const FocusTimer = () => {
             studyTillUtc: studyTillUtc,
             presentMembers: []
         };
-        localStorage.setItem('orbit_live_study_state', JSON.stringify(roomState));
+        localStorage.setItem(LIVE_STUDY_STATE_KEY, JSON.stringify(roomState));
         
         if (window.electron) {
             window.electron.invoke('start-live-study-session');
@@ -405,7 +407,7 @@ const FocusTimer = () => {
             myDeviceId = await window.electron?.invoke('get-device-id');
 
             // Save to local state
-            localStorage.setItem('orbit_live_study_state', JSON.stringify({ 
+            localStorage.setItem(LIVE_STUDY_STATE_KEY, JSON.stringify({ 
                 isActive: true, 
                 roomId, 
                 roomName, 

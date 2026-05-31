@@ -554,7 +554,32 @@ const AGENT_RENDERER_REPLY_TIMEOUT_MS = 10000;
  */
 const NOTIFICATIONS_LIST_LIMIT = 200;
 
+// ── P2P Study Room & Live Session Constants ──────────────────────────────────
+
+/**
+ * Single source of truth for the local storage state key of live study rooms.
+ */
+const LIVE_STUDY_STATE_KEY = 'orbit_live_study_state';
+
+/**
+ * P2P study room interaction codes
+ */
+const P2P_LIVE_STUDY_PROBE = 1290;
+const P2P_LIVE_STUDY_YES = 1291;
+const P2P_LIVE_STUDY_NO = 1292;
+const P2P_JOIN_ROOM = 1293;
+const P2P_MEMBER_PING = 1294;
+const P2P_MEMBER_PONG = 1295;
+const P2P_MEMBER_LEAVE = 1296;
+const P2P_MEMBER_UPDATE = 1297;
+const P2P_MEMBER_LEAVE_NORMAL = 1298;
+const P2P_MEMBER_LEAVE_GOAL_ACHIEVED = 1299;
+const P2P_BREAK_START = 1300;
+const P2P_BREAK_END = 1301;
+const P2P_DAY_RESET = 1302;
+
 // ── Exports ───────────────────────────────────────────────────────────────────
+
 
 module.exports = {
     // Thumbnails
@@ -644,4 +669,20 @@ module.exports = {
     AGENT_LLM_TIMEOUT_MS,
     AGENT_RENDERER_REPLY_TIMEOUT_MS,
     NOTIFICATIONS_LIST_LIMIT,
+    // P2P Study Room
+    LIVE_STUDY_STATE_KEY,
+    P2P_LIVE_STUDY_PROBE,
+    P2P_LIVE_STUDY_YES,
+    P2P_LIVE_STUDY_NO,
+    P2P_JOIN_ROOM,
+    P2P_MEMBER_PING,
+    P2P_MEMBER_PONG,
+    P2P_MEMBER_LEAVE,
+    P2P_MEMBER_UPDATE,
+    P2P_MEMBER_LEAVE_NORMAL,
+    P2P_MEMBER_LEAVE_GOAL_ACHIEVED,
+    P2P_BREAK_START,
+    P2P_BREAK_END,
+    P2P_DAY_RESET,
 };
+
