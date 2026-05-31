@@ -20,6 +20,7 @@
 // ================================================================
 
 import { generateMessageId } from '../data_exchange/messageId';
+import { getTrueUtcEpoch } from './clockDrift';
 
 const TERMINATION_CODES = {
     NORMAL_LEAVE:       1,   // → broadcasts 1298
@@ -57,7 +58,7 @@ export async function terminateLiveRoom(terminationCode) {
                     const friendsList = await window.electron.invoke('friends:get');
 
                     if (friendsList?.length && myDeviceId) {
-                        const leftRoomAtUtc = Date.now();
+                        const leftRoomAtUtc = getTrueUtcEpoch();
                         const payload = {
                             code: p2pCode,
                             messageId: generateMessageId(),

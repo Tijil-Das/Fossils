@@ -15,6 +15,7 @@ import { syncOwnName, setCachedOwnName } from './utils/ownNameManager';
 import { setResolvedUserId } from './utils/resourceLibrarySession';
 import { useTransferStore } from './store/transferStore';
 import { supabase } from './supabaseClient';
+import { getTrueUtcEpoch } from './utils/clockDrift';
 import { supabaseWithJwt } from './utils/supabaseWithJwt';
 import NotificationManager from './components/NotificationManager';
 import FileShareToast from './components/FileShareToast';
@@ -626,9 +627,10 @@ function MainAppContent() {
                       offlineStudySecondsToday: payload.data.offlineStudySecondsToday || 0,
                       earlierLiveRoomSecondsToday: payload.data.earlierLiveRoomSecondsToday || 0,
                       todayUtcDate: payload.data.todayUtcDate || new Date().toISOString().split('T')[0],
-                      joinedRoomAtUtc: payload.data.joinedRoomAtUtc || Date.now(),
+                      joinedRoomAtUtc: payload.data.joinedRoomAtUtc || getTrueUtcEpoch(),
                     });
                   }
+
                 }
               }
             } catch (e) {

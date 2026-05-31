@@ -91,6 +91,17 @@ export function getClockHealth() {
 }
 
 /**
+ * Returns the current UTC epoch (ms), corrected for the local machine's clock drift.
+ * Use this for all P2P timestamping so everyone agrees on absolute time.
+ * @returns {number}
+ */
+export function getTrueUtcEpoch() {
+    const health = getClockHealth();
+    return Date.now() - (health.driftOffsetMs || 0);
+}
+
+
+/**
  * Converts a UTC epoch ms timestamp to a LOCAL TIME STRING for the CURRENT VIEWER.
  *
  * JavaScript's Date API handles global timezone conversion automatically:

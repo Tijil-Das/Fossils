@@ -18,6 +18,7 @@ import React, { useState, useEffect, useRef, useMemo, useLayoutEffect } from 're
 import { ChevronUp, ChevronDown, Clock } from 'lucide-react';
 import { generateAvatarSVG } from '../utils/avatarUtils';
 import { calcStudySeconds, formatDuration, getTodayUtcDate } from '../utils/studyDuration';
+import { getTrueUtcEpoch } from '../utils/clockDrift';
 
 // -----------------------------------------------------------------------
 // DurationRow — a single ranked row with FLIP position animation
@@ -172,13 +173,13 @@ function CollapsedDPs({ sorted, onClick }) {
 // -----------------------------------------------------------------------
 export default function StudyDurationPanel({ members, onDayReset }) {
     const [isExpanded, setIsExpanded] = useState(false);
-    const [now, setNow] = useState(Date.now());
+    const [now, setNow] = useState(getTrueUtcEpoch());
     const lastUtcDateRef = useRef(getTodayUtcDate());
 
     // Update clock every 10 seconds for live duration updates + day-reset check
     useEffect(() => {
         const interval = setInterval(() => {
-            setNow(Date.now());
+            setNow(getTrueUtcEpoch());
 
             // Day-reset watcher: detect UTC midnight crossing
             const currentDate = getTodayUtcDate();

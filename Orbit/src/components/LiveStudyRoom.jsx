@@ -6,7 +6,7 @@ import JoinToasts from './JoinToasts';
 import StudyDurationPanel from './StudyDurationPanel';
 import { generateAvatarSVG } from '../utils/avatarUtils';
 import { CustomAuth } from '../utils/CustomAuth';
-import { formatStudyEndTime, localTimeToUtcEpoch, getClockHealth } from '../utils/clockDrift';
+import { formatStudyEndTime, localTimeToUtcEpoch, getClockHealth, getTrueUtcEpoch } from '../utils/clockDrift';
 import { generateMessageId } from '../data_exchange/messageId';
 import { terminateLiveRoom, TERMINATION_CODES } from '../utils/liveRoomTerminator';
 import {
@@ -250,7 +250,14 @@ function runConflictResolution(pongs, currentMembers, missedPings) {
                     goal: gossip.goal ?? member.goal,
                     studyTillUtc: gossip.studyTillUtc ?? member.studyTillUtc,
                     userName: gossip.userName || member.userName,
-                    dataVersion: gossip.dataVersion
+                    dataVersion: gossip.dataVersion,
+                    // FIX: The Gossip Gap
+                    // We must also inherit the timeline and break status from gossip,
+                    // otherwise absent members' timers will permanently corrupt if they
+                    // take a break while we are briefly disconnected.
+                    isOnBreak: gossip.isOnBreak ?? member.isOnBreak ?? false,
+                    presenceTimeline: mergeTimelines([], gossip.presenceTimeline || []),
+                    offlineStudySecondsToday: gossip.offlineStudySecondsToday ?? (member.offlineStudySecondsToday || 0)
                 };
             }
 
@@ -450,7 +457,7 @@ const LiveStudyRoom = () => {
     // ------------------------------------------------------------------
     // Broadcast break state (1300 / 1301) to all friends in same room
     // ------------------------------------------------------------------
-    const broadcastBreak = useCallback(async (code, timestampUtc) => {
+    const broadcastBreak = useCallback(async (code, payloadData) => {
         if (!window.electron) return;
         try {
             const stateStr = localStorage.getItem('orbit_live_study_state');
@@ -469,7 +476,7 @@ const LiveStudyRoom = () => {
                 userId: state.userId,
                 deviceId: myDeviceId,
                 userName: state.userName,
-                ...(code === 1300 ? { breakStartUtc: timestampUtc } : { breakEndUtc: timestampUtc }),
+                ...payloadData
             };
 
             for (const friend of friendsList) {
@@ -566,7 +573,7 @@ const LiveStudyRoom = () => {
                 let existingTimeline = [];
                 let joinedRoomAtUtc = null;
 
-                const nowUtc = Date.now();
+                const nowUtc = getTrueUtcEpoch();
                 const todayUtcDate = getTodayUtcDate();
                 // Compute offline study seconds for today (UTC date)
                 let offlineStudySecondsToday = 0;
@@ -681,7 +688,9 @@ const LiveStudyRoom = () => {
                             goal: data.goal ?? m.goal,
                             studyTillUtc: data.studyTillUtc ?? m.studyTillUtc,
                             deviceId: data.deviceId || m.deviceId,
-                            dataVersion: data.dataVersion ?? m.dataVersion ?? 0
+                            dataVersion: data.dataVersion ?? m.dataVersion ?? 0,
+                            isOnBreak: data.isOnBreak ?? m.isOnBreak,
+                            presenceTimeline: mergeTimelines(m.presenceTimeline, data.presenceTimeline || [])
                         };
                     });
                 }
@@ -993,13 +1002,15 @@ const LiveStudyRoom = () => {
     const handleBreakStart = useCallback(async () => {
         setIsActive(false);
         setIsPaused(true);
-        const ts = Date.now();
-        // Update own timeline
+        const ts = getTrueUtcEpoch();
+        
+        // Update own timeline in React state
         setMembers(prev => prev.map(m => {
             if (!m.isMe) return m;
             return { ...m, isOnBreak: true, presenceTimeline: openBreakInterval(m.presenceTimeline || [], ts) };
         }));
-        // Persist to localStorage
+        
+        // Persist to localStorage synchronously
         try {
             const stateStr = localStorage.getItem('orbit_live_study_state');
             if (stateStr) {
@@ -1009,19 +1020,22 @@ const LiveStudyRoom = () => {
                 localStorage.setItem('orbit_live_study_state', JSON.stringify(s));
             }
         } catch { /* ignore */ }
-        // Broadcast to peers
-        await broadcastBreak(1300, ts);
+        
+        // Broadcast 1300 to peers
+        await broadcastBreak(1300, { breakStartUtc: ts });
     }, [broadcastBreak]);
 
     const handleBreakEnd = useCallback(async () => {
         setIsActive(true);
         setIsPaused(false);
-        const ts = Date.now();
-        // Update own timeline
+        const ts = getTrueUtcEpoch();
+        
+        // Update own timeline in React state
         setMembers(prev => prev.map(m => {
             if (!m.isMe) return m;
             return { ...m, isOnBreak: false, presenceTimeline: closeBreakInterval(m.presenceTimeline || [], ts) };
         }));
+        
         // Persist
         try {
             const stateStr = localStorage.getItem('orbit_live_study_state');
@@ -1032,7 +1046,9 @@ const LiveStudyRoom = () => {
                 localStorage.setItem('orbit_live_study_state', JSON.stringify(s));
             }
         } catch { /* ignore */ }
-        await broadcastBreak(1301, ts);
+        
+        // Broadcast 1301 to peers
+        await broadcastBreak(1301, { breakEndUtc: ts });
     }, [broadcastBreak]);
 
     const handlePause = useCallback(() => { handleBreakStart(); }, [handleBreakStart]);
