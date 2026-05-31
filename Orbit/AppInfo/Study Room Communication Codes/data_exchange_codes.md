@@ -149,3 +149,137 @@ The `liveRoomTerminator.js` module handles all intentional exits from the live r
 5. **After broadcast**: Local state cleared, window closed via `force-close-live-study-window`
 
 The "Resume Session" button cancels the panel and re-activates the timer.
+
+---
+
+### `1300`: BREAK_START (member is taking a break)
+- **Sender**: A user who clicked "Take a Break".
+- **Payload Structure**:
+  ```json
+  {
+    "code": 1300,
+    "messageId": "unique_string",
+    "roomId": "23_char_string",
+    "userId": "uuid",
+    "deviceId": "device-id",
+    "userName": "Firstname",
+    "breakStartUtc": 1748701800000
+  }
+  ```
+- **Receiver action**:
+  - Set member `isOnBreak: true` in the member list
+  - Apply visual: grayscale DP + ☕ overlay, strikethrough name, "on a break" sub-label
+  - Append `{ type: 'break', startUtc: breakStartUtc, endUtc: null }` to that member's `presenceTimeline`
+  - Close the previous study interval's `endUtc` to `breakStartUtc`
+
+---
+
+### `1301`: BREAK_END (member resumed studying)
+- **Sender**: A user who clicked "Resume Session" from break.
+- **Payload Structure**:
+  ```json
+  {
+    "code": 1301,
+    "messageId": "unique_string",
+    "roomId": "23_char_string",
+    "userId": "uuid",
+    "deviceId": "device-id",
+    "userName": "Firstname",
+    "breakEndUtc": 1748702400000
+  }
+  ```
+- **Receiver action**:
+  - Set member `isOnBreak: false`
+  - Remove break visual (restore color, remove strikethrough)
+  - Close the break interval's `endUtc` to `breakEndUtc`
+  - Append `{ type: 'study', startUtc: breakEndUtc, endUtc: null }` to `presenceTimeline`
+
+---
+
+### `1302`: DAY_RESET (UTC midnight rolled over)
+- **Sender**: The first peer to detect the UTC day change (via StudyDurationPanel 10-second watcher).
+- **Payload Structure**:
+  ```json
+  {
+    "code": 1302,
+    "roomId": "23_char_string",
+    "userId": "uuid",
+    "newUtcDate": "2026-06-02",
+    "messageId": "unique_string"
+  }
+  ```
+- **Receiver action**:
+  - If `newUtcDate` matches current UTC date (and differs from stored `todayUtcDate`) → reset
+  - All member timelines cleared (`presenceTimeline: []`)
+  - Own timeline starts fresh: `[{ type: 'study', startUtc: now, endUtc: null }]`
+  - `offlineStudySecondsToday` recalculated from analytics store for new UTC date (own only)
+  - `todayUtcDate` updated for all members
+  - Break states cleared
+
+---
+
+## Canonical Room Data Instance
+
+Every present member's device stores `orbit_live_study_state` in `localStorage`. This is the single source of truth for that device's view of the room.
+
+### Full Schema
+```jsonc
+{
+  // Room identity
+  "isActive": true,
+  "roomId": "23-char-string",
+  "roomName": "Chem Group",
+
+  // Own identity
+  "userId": "uuid",
+  "deviceId": "device-id",
+  "userName": "Alice",
+
+  // Own session data
+  "goal": "Finish Chapter 7",
+  "studyTillUtc": 1748710000000,
+  "dataVersion": 5,              // Lamport clock — incremented on every self-edit
+
+  // Own presence timeline (current UTC day only)
+  "presenceTimeline": [
+    { "type": "study", "startUtc": 1748700000000, "endUtc": 1748701800000 },
+    { "type": "break", "startUtc": 1748701800000, "endUtc": 1748702400000 },
+    { "type": "study", "startUtc": 1748702400000, "endUtc": null }
+  ],
+
+  // Own earlier study time today
+  "todayUtcDate": "2026-06-01",
+  "offlineStudySecondsToday": 3600,
+  "earlierLiveRoomSecondsToday": 0,
+  "isOnBreak": false,
+  "joinedRoomAtUtc": 1748700000000,
+
+  // Gossip snapshot: this device's view of ALL members
+  "memberIds": ["uid1", "uid2"],
+  "memberData": {
+    "uid1": {
+      "userId": "uid1",
+      "userName": "Bob",
+      "goal": "Solve 30 problems",
+      "studyTillUtc": 1748712000000,
+      "dataVersion": 2,
+      "isOnBreak": false,
+      "presenceTimeline": [],
+      "offlineStudySecondsToday": 1800,
+      "earlierLiveRoomSecondsToday": 0,
+      "todayUtcDate": "2026-06-01",
+      "joinedRoomAtUtc": 1748698000000
+    }
+  }
+}
+```
+
+### Data Lifecycle
+- **On join**: Receive first PONG response → inherit room's `memberData` gossip snapshot
+- **During session**: localStorage updated on every state change (breaks, goal edits, PONG responses)
+- **On leave (1298/1299)**: `isActive` set to `false`, state cleared after broadcast
+
+### "Today" Definition
+**UTC calendar date** — `new Date().toISOString().split('T')[0]`
+
+This is the same convention used by the analytics/streak system. All peers globally agree on the same day boundary (UTC midnight). Study durations are timezone-independent (they are raw seconds).

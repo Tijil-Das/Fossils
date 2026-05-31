@@ -3,11 +3,23 @@ import { createPortal } from 'react-dom';
 import { Play, Pause, Palette, Settings as SettingsIcon, Users, ChevronLeft, Clock, Target, Edit2, Check, X, Coffee, Trophy, Square } from 'lucide-react';
 import BreathingCircle from './BreathingCircle';
 import JoinToasts from './JoinToasts';
+import StudyDurationPanel from './StudyDurationPanel';
 import { generateAvatarSVG } from '../utils/avatarUtils';
 import { CustomAuth } from '../utils/CustomAuth';
 import { formatStudyEndTime, localTimeToUtcEpoch, getClockHealth } from '../utils/clockDrift';
 import { generateMessageId } from '../data_exchange/messageId';
 import { terminateLiveRoom, TERMINATION_CODES } from '../utils/liveRoomTerminator';
+import {
+    getTodayUtcDate,
+    calcStudySeconds,
+    appendStudyInterval,
+    openBreakInterval,
+    closeBreakInterval,
+    closeCurrentInterval,
+    resetTimelineForNewDay,
+    mergeTimelines,
+} from '../utils/studyDuration';
+import { getTodayOfflineStudySeconds } from '../utils/store';
 
 // ----------------------------------------------------------
 // MemberCard — individual member display with optional edit
@@ -15,7 +27,11 @@ import { terminateLiveRoom, TERMINATION_CODES } from '../utils/liveRoomTerminato
 function MemberCard({ member, onEdit }) {
     const endTimeStr = member.studyTillUtc ? formatStudyEndTime(member.studyTillUtc) : null;
     return (
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-3 flex flex-col items-center gap-2 hover:bg-white/10 transition-colors shadow-lg relative group">
+        <div className={`border rounded-2xl p-3 flex flex-col items-center gap-2 transition-all duration-300 shadow-lg relative group ${
+            member.isOnBreak
+                ? 'bg-amber-500/5 border-amber-500/15 opacity-70'
+                : 'bg-white/5 border-white/10 hover:bg-white/10'
+        }`}>
             {member.isMe && (
                 <>
                     <span className="absolute top-2 right-2 text-[9px] text-white/30 font-bold uppercase tracking-widest group-hover:hidden">You</span>
@@ -28,16 +44,27 @@ function MemberCard({ member, onEdit }) {
                     </button>
                 </>
             )}
-            {member.src ? (
-                <img src={member.src} alt={member.userName} className="w-14 h-14 rounded-full object-cover border-[3px] border-white/20 shadow-xl" />
-            ) : (
-                <div
-                    className="w-14 h-14 rounded-full bg-white/10 border-[3px] border-white/20 flex items-center justify-center shrink-0 shadow-xl overflow-hidden"
-                    dangerouslySetInnerHTML={{ __html: generateAvatarSVG(member.userName || 'User', 56) }}
-                />
-            )}
-            <span className="text-xs font-semibold text-white/90 text-center truncate w-full tracking-wide">
+            {/* DP with break overlay */}
+            <div className="relative">
+                {member.src ? (
+                    <img src={member.src} alt={member.userName} className={`w-14 h-14 rounded-full object-cover border-[3px] border-white/20 shadow-xl transition-all ${member.isOnBreak ? 'grayscale opacity-60' : ''}`} />
+                ) : (
+                    <div
+                        className={`w-14 h-14 rounded-full bg-white/10 border-[3px] border-white/20 flex items-center justify-center shrink-0 shadow-xl overflow-hidden transition-all ${member.isOnBreak ? 'grayscale opacity-60' : ''}`}
+                        dangerouslySetInnerHTML={{ __html: generateAvatarSVG(member.userName || 'User', 56) }}
+                    />
+                )}
+                {member.isOnBreak && (
+                    <div className="absolute inset-0 flex items-center justify-center">
+                        <span className="text-lg">☕</span>
+                    </div>
+                )}
+            </div>
+            <span className={`text-xs font-semibold text-center truncate w-full tracking-wide transition-all ${
+                member.isOnBreak ? 'line-through text-white/30' : 'text-white/90'
+            }`}>
                 {member.userName}
+                {member.isOnBreak && <span className="block text-[9px] text-amber-400/70 no-underline" style={{textDecoration:'none'}}>on a break</span>}
             </span>
             {member.goal && (
                 <div className="w-full flex items-start gap-1 bg-white/5 rounded-lg px-2 py-1.5">
@@ -252,8 +279,27 @@ function runConflictResolution(pongs, currentMembers, missedPings) {
                 goal: pong.goal,
                 studyTillUtc: pong.studyTillUtc,
                 dataVersion: pong.dataVersion || 0,
+                isOnBreak: pong.isOnBreak ?? false,
+                presenceTimeline: pong.presenceTimeline || [],
+                offlineStudySecondsToday: pong.offlineStudySecondsToday || 0,
+                earlierLiveRoomSecondsToday: pong.earlierLiveRoomSecondsToday || 0,
+                todayUtcDate: pong.todayUtcDate || getTodayUtcDate(),
+                joinedRoomAtUtc: pong.joinedRoomAtUtc || Date.now(),
                 isMe: false
             });
+        }
+        // Extended resolution: also update break state + timeline for directly-ponged members
+        if (currentIds.has(pong.userId) && !toUpdate[pong.userId]) {
+            toUpdate[pong.userId] = { ...(toUpdate[pong.userId] || {}) };
+        }
+        if (currentIds.has(pong.userId)) {
+            // Self-report: adopt their timeline (self-sovereignty for timelines)
+            toUpdate[pong.userId] = {
+                ...(toUpdate[pong.userId] || {}),
+                isOnBreak: pong.isOnBreak ?? false,
+                presenceTimeline: mergeTimelines([], pong.presenceTimeline || []),
+                offlineStudySecondsToday: pong.offlineStudySecondsToday ?? (toUpdate[pong.userId]?.offlineStudySecondsToday ?? 0),
+            };
         }
     }
 
@@ -286,10 +332,12 @@ const LiveStudyRoom = () => {
 
     // Exit panel state (honesty + goal-achieved)
     const [showExitPanel, setShowExitPanel] = useState(false);
-    // 'studying' | 'honest' | 'dishonest' — null means not yet answered
-    const [honestyAnswer, setHonestyAnswer] = useState(null); // null | true | false
-    const [goalAnswer, setGoalAnswer] = useState(null);       // null | true | false
+    const [honestyAnswer, setHonestyAnswer] = useState(null);
+    const [goalAnswer, setGoalAnswer] = useState(null);
     const [isTerminating, setIsTerminating] = useState(false);
+
+    // Track UTC day for day-reset logic
+    const currentUtcDateRef = useRef(getTodayUtcDate());
 
     // Conflict resolution state
     const missedPingsRef = useRef({});     // { memberId: consecutiveMissCount }
@@ -305,16 +353,15 @@ const LiveStudyRoom = () => {
     // Keep ref in sync so callbacks can read latest members without stale closures
     useEffect(() => { membersRef.current = members; }, [members]);
 
-    // ---- Sync memberIds + memberData to localStorage so App.jsx pong responses
-    //      carry accurate gossip (presence list AND versioned data for each member) ----
+    // ---- Sync memberIds + memberData to localStorage (full gossip snapshot) ----
+    // Every state change persists the full view so PONG responses carry accurate
+    // gossip for all data fields: goal, timeline, break state, study seconds, etc.
     useEffect(() => {
         try {
             const stateStr = localStorage.getItem('orbit_live_study_state');
             if (stateStr) {
                 const state = JSON.parse(stateStr);
                 state.memberIds = members.map(m => m.id);
-                // memberData: full gossip snapshot — each peer includes this in their
-                // 1295 PONG so others can resolve data conflicts via dataVersion
                 state.memberData = {};
                 for (const m of members) {
                     state.memberData[m.id] = {
@@ -322,7 +369,13 @@ const LiveStudyRoom = () => {
                         userName: m.userName,
                         goal: m.goal ?? null,
                         studyTillUtc: m.studyTillUtc ?? null,
-                        dataVersion: m.dataVersion ?? 0
+                        dataVersion: m.dataVersion ?? 0,
+                        isOnBreak: m.isOnBreak ?? false,
+                        presenceTimeline: m.presenceTimeline ?? [],
+                        offlineStudySecondsToday: m.offlineStudySecondsToday ?? 0,
+                        earlierLiveRoomSecondsToday: m.earlierLiveRoomSecondsToday ?? 0,
+                        todayUtcDate: m.todayUtcDate ?? getTodayUtcDate(),
+                        joinedRoomAtUtc: m.joinedRoomAtUtc ?? null,
                     };
                 }
                 localStorage.setItem('orbit_live_study_state', JSON.stringify(state));
@@ -362,11 +415,23 @@ const LiveStudyRoom = () => {
     // ------------------------------------------------------------------
     // Add member to list (with DP fetch from the others-DP module)
     // ------------------------------------------------------------------
-    const addOrUpdateMember = useCallback(async ({ id, deviceId, userName, goal, studyTillUtc, dataVersion = 0, isMe = false }) => {
+    const addOrUpdateMember = useCallback(async ({
+        id, deviceId, userName, goal, studyTillUtc, dataVersion = 0, isMe = false,
+        isOnBreak = false, presenceTimeline = [], offlineStudySecondsToday = 0,
+        earlierLiveRoomSecondsToday = 0, todayUtcDate: memberDate = null,
+        joinedRoomAtUtc = null,
+    }) => {
         // Guard: don't add duplicates
         setMembers(prev => {
             if (prev.some(m => m.id === id)) return prev;
-            return [...prev, { id, deviceId, userName: userName || 'User', src: null, isLoading: true, goal: goal || null, studyTillUtc: studyTillUtc || null, dataVersion, isMe }];
+            return [...prev, {
+                id, deviceId, userName: userName || 'User', src: null, isLoading: true,
+                goal: goal || null, studyTillUtc: studyTillUtc || null, dataVersion, isMe,
+                isOnBreak, presenceTimeline, offlineStudySecondsToday,
+                earlierLiveRoomSecondsToday,
+                todayUtcDate: memberDate || getTodayUtcDate(),
+                joinedRoomAtUtc,
+            }];
         });
 
         // Async DP load (uses the OTHER user's DP fetcher, not own-DP)
@@ -380,6 +445,44 @@ const LiveStudyRoom = () => {
         } catch {
             setMembers(prev => prev.map(m => m.id === id ? { ...m, isLoading: false } : m));
         }
+    }, []);
+
+    // ------------------------------------------------------------------
+    // Broadcast break state (1300 / 1301) to all friends in same room
+    // ------------------------------------------------------------------
+    const broadcastBreak = useCallback(async (code, timestampUtc) => {
+        if (!window.electron) return;
+        try {
+            const stateStr = localStorage.getItem('orbit_live_study_state');
+            if (!stateStr) return;
+            const state = JSON.parse(stateStr);
+            if (!state.isActive || !state.roomId) return;
+
+            const myDeviceId = await window.electron.invoke('get-device-id');
+            const friendsList = await window.electron.invoke('friends:get');
+            if (!friendsList?.length || !myDeviceId) return;
+
+            const payload = {
+                code,
+                messageId: generateMessageId(),
+                roomId: state.roomId,
+                userId: state.userId,
+                deviceId: myDeviceId,
+                userName: state.userName,
+                ...(code === 1300 ? { breakStartUtc: timestampUtc } : { breakEndUtc: timestampUtc }),
+            };
+
+            for (const friend of friendsList) {
+                const friendDeviceId = await window.electron.invoke('get-friend-device-id', friend.id);
+                if (friendDeviceId) {
+                    window.electron.sendP2PData({
+                        target: friendDeviceId,
+                        data: payload,
+                        sender: myDeviceId
+                    }).catch(() => {});
+                }
+            }
+        } catch { /* ignore */ }
     }, []);
 
     // ------------------------------------------------------------------
@@ -453,19 +556,58 @@ const LiveStudyRoom = () => {
     // ------------------------------------------------------------------
     useEffect(() => {
         const initMembers = async () => {
-            // 1. Add self
+            // 1. Add self — compute offline study seconds + build initial timeline
             try {
                 const session = await CustomAuth.getValidSession();
                 const userId = session?.user?.id;
                 const userName = session?.user?.user_metadata?.full_name || 'Me';
                 const stateStr = localStorage.getItem('orbit_live_study_state');
-                let goal = null, studyTillUtc = null;
+                let goal = null, studyTillUtc = null, dataVersion = 0;
+                let existingTimeline = [];
+                let joinedRoomAtUtc = null;
+
+                const nowUtc = Date.now();
+                const todayUtcDate = getTodayUtcDate();
+                // Compute offline study seconds for today (UTC date)
+                let offlineStudySecondsToday = 0;
+                try { offlineStudySecondsToday = getTodayOfflineStudySeconds(); } catch { /* ignore */ }
+
                 if (stateStr) {
                     const s = JSON.parse(stateStr);
                     goal = s.goal || null;
                     studyTillUtc = s.studyTillUtc || null;
+                    dataVersion = s.dataVersion || 0;
+
+                    // If joining fresh (no existing timeline or different day), start fresh
+                    if (s.todayUtcDate === todayUtcDate && Array.isArray(s.presenceTimeline) && s.presenceTimeline.length > 0) {
+                        // Re-joining same UTC day: continue existing timeline
+                        existingTimeline = appendStudyInterval(s.presenceTimeline, nowUtc);
+                        joinedRoomAtUtc = s.joinedRoomAtUtc || nowUtc;
+                    } else {
+                        // Fresh join or new UTC day
+                        existingTimeline = [{ type: 'study', startUtc: nowUtc, endUtc: null }];
+                        joinedRoomAtUtc = nowUtc;
+                    }
+
+                    // Persist updated timeline + day info back to state
+                    s.todayUtcDate = todayUtcDate;
+                    s.presenceTimeline = existingTimeline;
+                    s.joinedRoomAtUtc = joinedRoomAtUtc;
+                    s.offlineStudySecondsToday = offlineStudySecondsToday;
+                    s.earlierLiveRoomSecondsToday = s.earlierLiveRoomSecondsToday || 0;
+                    s.isOnBreak = false;
+                    localStorage.setItem('orbit_live_study_state', JSON.stringify(s));
                 }
-                await addOrUpdateMember({ id: userId || 'me', userName, goal, studyTillUtc, isMe: true });
+
+                await addOrUpdateMember({
+                    id: userId || 'me', userName, goal, studyTillUtc, dataVersion, isMe: true,
+                    isOnBreak: false,
+                    presenceTimeline: existingTimeline,
+                    offlineStudySecondsToday,
+                    earlierLiveRoomSecondsToday: 0,
+                    todayUtcDate,
+                    joinedRoomAtUtc,
+                });
             } catch {
                 await addOrUpdateMember({ id: 'me', userName: 'Me', isMe: true });
             }
@@ -500,16 +642,23 @@ const LiveStudyRoom = () => {
     useEffect(() => {
         if (!window.electron) return;
 
-        // JOIN — add new member
+        // JOIN — add new member (with full presence data)
         const removeJoin = window.electron.on('live-study-join', (data) => {
-            missedPingsRef.current[data.userId] = 0; // reset since they just arrived
+            missedPingsRef.current[data.userId] = 0;
             addOrUpdateMember({
                 id: data.userId,
                 deviceId: data.deviceId,
                 userName: data.userName,
                 goal: data.goal,
                 studyTillUtc: data.studyTillUtc,
-                isMe: false
+                dataVersion: data.dataVersion || 0,
+                isMe: false,
+                isOnBreak: false,
+                presenceTimeline: data.presenceTimeline || [{ type: 'study', startUtc: data.joinedRoomAtUtc || Date.now(), endUtc: null }],
+                offlineStudySecondsToday: data.offlineStudySecondsToday || 0,
+                earlierLiveRoomSecondsToday: data.earlierLiveRoomSecondsToday || 0,
+                todayUtcDate: data.todayUtcDate || getTodayUtcDate(),
+                joinedRoomAtUtc: data.joinedRoomAtUtc || Date.now(),
             });
         });
 
@@ -585,10 +734,9 @@ const LiveStudyRoom = () => {
             }));
         });
 
-        // 1298: peer left normally (liveRoomTerminator NORMAL_LEAVE)
+        // 1298: peer left normally
         const removeLeave1298 = window.electron.on('live-study-leave-1298', (data) => {
-            const leavingMember = membersRef.current.find(m => m.id === data.userId)
-                || { userName: data.userName };
+            const leavingMember = membersRef.current.find(m => m.id === data.userId) || { userName: data.userName };
             window.dispatchEvent(new CustomEvent('live-study-leave-1298', {
                 detail: { userId: data.userId, userName: leavingMember.userName }
             }));
@@ -596,15 +744,57 @@ const LiveStudyRoom = () => {
             setMembers(prev => prev.filter(m => m.id !== data.userId));
         });
 
-        // 1299: peer left after achieving their goal (liveRoomTerminator GOAL_ACHIEVED)
+        // 1299: peer left after achieving goal
         const removeLeave1299 = window.electron.on('live-study-leave-1299', (data) => {
-            const leavingMember = membersRef.current.find(m => m.id === data.userId)
-                || { userName: data.userName };
+            const leavingMember = membersRef.current.find(m => m.id === data.userId) || { userName: data.userName };
             window.dispatchEvent(new CustomEvent('live-study-leave-1299', {
                 detail: { userId: data.userId, userName: leavingMember.userName }
             }));
             delete missedPingsRef.current[data.userId];
             setMembers(prev => prev.filter(m => m.id !== data.userId));
+        });
+
+        // 1300: peer started a break
+        const removeBreakStart = window.electron.on('live-study-break-start', (data) => {
+            const ts = data.breakStartUtc || Date.now();
+            setMembers(prev => prev.map(m => {
+                if (m.id !== data.userId) return m;
+                return {
+                    ...m,
+                    isOnBreak: true,
+                    presenceTimeline: openBreakInterval(m.presenceTimeline || [], ts),
+                };
+            }));
+        });
+
+        // 1301: peer ended their break
+        const removeBreakEnd = window.electron.on('live-study-break-end', (data) => {
+            const ts = data.breakEndUtc || Date.now();
+            setMembers(prev => prev.map(m => {
+                if (m.id !== data.userId) return m;
+                return {
+                    ...m,
+                    isOnBreak: false,
+                    presenceTimeline: closeBreakInterval(m.presenceTimeline || [], ts),
+                };
+            }));
+        });
+
+        // 1302: UTC day reset signal from a peer
+        const removeDayReset = window.electron.on('live-study-day-reset', (data) => {
+            const newDate = data.newUtcDate;
+            if (!newDate || newDate === currentUtcDateRef.current) return;
+            currentUtcDateRef.current = newDate;
+            // Reset all member timelines for the new day
+            setMembers(prev => prev.map(m => ({
+                ...m,
+                presenceTimeline: m.isMe
+                    ? [{ type: 'study', startUtc: Date.now(), endUtc: null }]
+                    : [],
+                offlineStudySecondsToday: m.isMe ? (() => { try { return getTodayOfflineStudySeconds(); } catch { return 0; } })() : 0,
+                todayUtcDate: newDate,
+                isOnBreak: false,
+            })));
         });
 
         return () => {
@@ -614,6 +804,9 @@ const LiveStudyRoom = () => {
             removeUpdate();
             removeLeave1298();
             removeLeave1299();
+            removeBreakStart();
+            removeBreakEnd();
+            removeDayReset();
         };
     }, [addOrUpdateMember]);
 
@@ -796,8 +989,105 @@ const LiveStudyRoom = () => {
         }
     }, [timeLeft, isTimerless, isActive, isOvertime, workDuration]);
 
-    const handlePause = useCallback(() => { setIsActive(false); setIsPaused(true); }, []);
-    const handleResume = useCallback(() => { setIsActive(true); setIsPaused(false); }, []);
+    // Break start/end handlers (also broadcast 1300/1301)
+    const handleBreakStart = useCallback(async () => {
+        setIsActive(false);
+        setIsPaused(true);
+        const ts = Date.now();
+        // Update own timeline
+        setMembers(prev => prev.map(m => {
+            if (!m.isMe) return m;
+            return { ...m, isOnBreak: true, presenceTimeline: openBreakInterval(m.presenceTimeline || [], ts) };
+        }));
+        // Persist to localStorage
+        try {
+            const stateStr = localStorage.getItem('orbit_live_study_state');
+            if (stateStr) {
+                const s = JSON.parse(stateStr);
+                s.isOnBreak = true;
+                s.presenceTimeline = openBreakInterval(s.presenceTimeline || [], ts);
+                localStorage.setItem('orbit_live_study_state', JSON.stringify(s));
+            }
+        } catch { /* ignore */ }
+        // Broadcast to peers
+        await broadcastBreak(1300, ts);
+    }, [broadcastBreak]);
+
+    const handleBreakEnd = useCallback(async () => {
+        setIsActive(true);
+        setIsPaused(false);
+        const ts = Date.now();
+        // Update own timeline
+        setMembers(prev => prev.map(m => {
+            if (!m.isMe) return m;
+            return { ...m, isOnBreak: false, presenceTimeline: closeBreakInterval(m.presenceTimeline || [], ts) };
+        }));
+        // Persist
+        try {
+            const stateStr = localStorage.getItem('orbit_live_study_state');
+            if (stateStr) {
+                const s = JSON.parse(stateStr);
+                s.isOnBreak = false;
+                s.presenceTimeline = closeBreakInterval(s.presenceTimeline || [], ts);
+                localStorage.setItem('orbit_live_study_state', JSON.stringify(s));
+            }
+        } catch { /* ignore */ }
+        await broadcastBreak(1301, ts);
+    }, [broadcastBreak]);
+
+    const handlePause = useCallback(() => { handleBreakStart(); }, [handleBreakStart]);
+    const handleResume = useCallback(() => { handleBreakEnd(); }, [handleBreakEnd]);
+
+    // Day-reset handler — called by StudyDurationPanel watcher
+    const handleDayReset = useCallback(async (newDate) => {
+        if (newDate === currentUtcDateRef.current) return;
+        currentUtcDateRef.current = newDate;
+
+        const ts = Date.now();
+        const freshOffline = (() => { try { return getTodayOfflineStudySeconds(); } catch { return 0; } })();
+
+        // Reset own timeline
+        setMembers(prev => prev.map(m => ({
+            ...m,
+            presenceTimeline: m.isMe ? [{ type: 'study', startUtc: ts, endUtc: null }] : [],
+            offlineStudySecondsToday: m.isMe ? freshOffline : 0,
+            todayUtcDate: newDate,
+            isOnBreak: false,
+        })));
+
+        // Persist
+        try {
+            const stateStr = localStorage.getItem('orbit_live_study_state');
+            if (stateStr) {
+                const s = JSON.parse(stateStr);
+                s.todayUtcDate = newDate;
+                s.presenceTimeline = [{ type: 'study', startUtc: ts, endUtc: null }];
+                s.offlineStudySecondsToday = freshOffline;
+                s.isOnBreak = false;
+                localStorage.setItem('orbit_live_study_state', JSON.stringify(s));
+            }
+        } catch { /* ignore */ }
+
+        // Broadcast 1302 so all peers also reset
+        if (!window.electron) return;
+        try {
+            const stateStr = localStorage.getItem('orbit_live_study_state');
+            if (!stateStr) return;
+            const state = JSON.parse(stateStr);
+            if (!state.isActive || !state.roomId) return;
+            const myDeviceId = await window.electron.invoke('get-device-id');
+            const friendsList = await window.electron.invoke('friends:get');
+            if (!friendsList?.length) return;
+            for (const friend of friendsList) {
+                const fd = await window.electron.invoke('get-friend-device-id', friend.id);
+                if (fd) window.electron.sendP2PData({
+                    target: fd,
+                    data: { code: 1302, roomId: state.roomId, userId: state.userId, newUtcDate: newDate, messageId: generateMessageId() },
+                    sender: myDeviceId
+                }).catch(() => {});
+            }
+        } catch { /* ignore */ }
+    }, []);
 
     // Show the exit panel — Stop button and window-close both route here
     const triggerExitPanel = useCallback(() => {
@@ -912,6 +1202,9 @@ const LiveStudyRoom = () => {
                             />
                         ))}
                     </div>
+
+                    {/* Study Duration Panel — below member list */}
+                    <StudyDurationPanel members={members} onDayReset={handleDayReset} />
                 </div>
 
                 {/* Toggle handle */}

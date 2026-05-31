@@ -601,6 +601,25 @@ export const deleteMockTest = (id) => setMockTests(getMockTests().filter(t => t.
 export const getAnalyticsLogs = () => stores.history?.get('analyticsLogs') || {};
 export const setAnalyticsLogs = (logs) => stores.history?.set('analyticsLogs', logs);
 
+/**
+ * Returns the total offline study seconds accumulated today (UTC date).
+ * Uses the same UTC-date convention as the streak system.
+ * Only counts finalized sessions (activeMinutes is set by finalizeAnalyticsSession).
+ * Partial ongoing session minutes are included via activeMinutes which is updated
+ * every minute by updateActiveSessionMinute.
+ */
+export const getTodayOfflineStudySeconds = () => {
+    const logs = getAnalyticsLogs();
+    const todayStr = new Date().toISOString().split('T')[0]; // e.g. "2026-06-01" (UTC)
+    let totalSeconds = 0;
+    Object.values(logs).forEach(session => {
+        if (session.startTime?.startsWith(todayStr)) {
+            totalSeconds += Math.floor((session.activeMinutes || 0) * 60);
+        }
+    });
+    return totalSeconds;
+};
+
 // TRACKER FOR ACTIVE SESSION (For Auto-Close Handling)
 let activeAnalyticsSessionId = null;
 

@@ -57,6 +57,7 @@ export async function terminateLiveRoom(terminationCode) {
                     const friendsList = await window.electron.invoke('friends:get');
 
                     if (friendsList?.length && myDeviceId) {
+                        const leftRoomAtUtc = Date.now();
                         const payload = {
                             code: p2pCode,
                             messageId: generateMessageId(),
@@ -64,6 +65,7 @@ export async function terminateLiveRoom(terminationCode) {
                             userId: state.userId,
                             deviceId: myDeviceId,
                             userName: state.userName,
+                            leftRoomAtUtc,
                         };
 
                         for (const friend of friendsList) {
@@ -87,14 +89,10 @@ export async function terminateLiveRoom(terminationCode) {
         // Non-fatal — still close the window
     }
 
-    // --- 2. Clear local live study state ---
+    // --- 2. Delete local live study state entirely ---
+    // "anyone who leaves the room would delete the room data from that device"
     try {
-        const stateStr = localStorage.getItem('orbit_live_study_state');
-        if (stateStr) {
-            const state = JSON.parse(stateStr);
-            state.isActive = false;
-            localStorage.setItem('orbit_live_study_state', JSON.stringify(state));
-        }
+        localStorage.removeItem('orbit_live_study_state');
     } catch { /* ignore */ }
 
     // --- 3. Close the live study window ---

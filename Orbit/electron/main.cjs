@@ -1493,6 +1493,27 @@ ipcMain.on('relay-live-study-leave-1299', (event, data) => {
     }
 });
 
+// 1300: Break started by a peer
+ipcMain.on('relay-live-study-break-start', (event, data) => {
+    if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+        liveStudyWindow.webContents.send('live-study-break-start', data);
+    }
+});
+
+// 1301: Peer resumed from break
+ipcMain.on('relay-live-study-break-end', (event, data) => {
+    if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+        liveStudyWindow.webContents.send('live-study-break-end', data);
+    }
+});
+
+// 1302: UTC day rolled over — broadcast day-reset to live study window
+ipcMain.on('relay-live-study-day-reset', (event, data) => {
+    if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+        liveStudyWindow.webContents.send('live-study-day-reset', data);
+    }
+});
+
 ipcMain.handle('stop-focus-session', () => {
     if (focusWindow && !focusWindow.isDestroyed()) {
         focusWindow.close();

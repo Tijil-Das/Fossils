@@ -617,8 +617,17 @@ function MainAppContent() {
                   const goal = payload.data.goal || null;
                   const studyTillUtc = payload.data.studyTillUtc || null;
 
+                  // Enrich JOIN relay with all presence fields
                   if (window.electron) {
-                    window.electron.send('relay-live-study-join', { userId, userName, deviceId, goal, studyTillUtc });
+                    window.electron.send('relay-live-study-join', {
+                      userId, userName, deviceId, goal, studyTillUtc,
+                      dataVersion: payload.data.dataVersion || 0,
+                      presenceTimeline: payload.data.presenceTimeline || [],
+                      offlineStudySecondsToday: payload.data.offlineStudySecondsToday || 0,
+                      earlierLiveRoomSecondsToday: payload.data.earlierLiveRoomSecondsToday || 0,
+                      todayUtcDate: payload.data.todayUtcDate || new Date().toISOString().split('T')[0],
+                      joinedRoomAtUtc: payload.data.joinedRoomAtUtc || Date.now(),
+                    });
                   }
                 }
               }
@@ -632,9 +641,7 @@ function MainAppContent() {
               if (stateStr) {
                 const state = JSON.parse(stateStr);
                 if (state.isActive && state.roomId === payload.data.roomId) {
-                  // I'm in the same room — pong back with my profile AND my view of the roster
-                  // peerData = my gossip snapshot of all members' versioned data,
-                  // used by the receiver's conflict resolver to fix stale goal/studyTillUtc
+                  // Pong back with full gossip snapshot including presence fields
                   const peerData = state.memberData ? Object.values(state.memberData) : [];
                   window.electron.sendP2PData({
                     target: payload.from,
@@ -649,7 +656,14 @@ function MainAppContent() {
                       studyTillUtc: state.studyTillUtc || null,
                       dataVersion: state.dataVersion || 0,
                       memberIds: state.memberIds || [],
-                      peerData  // gossip: my view of all members' versioned data
+                      peerData,
+                      // Presence fields (self-sovereign data)
+                      isOnBreak: state.isOnBreak ?? false,
+                      presenceTimeline: state.presenceTimeline || [],
+                      offlineStudySecondsToday: state.offlineStudySecondsToday || 0,
+                      earlierLiveRoomSecondsToday: state.earlierLiveRoomSecondsToday || 0,
+                      todayUtcDate: state.todayUtcDate || new Date().toISOString().split('T')[0],
+                      joinedRoomAtUtc: state.joinedRoomAtUtc || null,
                     },
                     sender: activeDeviceId
                   }).catch(e => console.warn('[P2P] Failed to send 1295 PONG:', e));
@@ -752,6 +766,62 @@ function MainAppContent() {
               }
             } catch (e) {
               console.error('[P2P] Error handling 1299 MEMBER_LEAVE_GOAL_ACHIEVED:', e);
+            }
+          } else if (payload.data.code === 1300) {
+            // BREAK_START: peer is taking a break
+            try {
+              const stateStr = localStorage.getItem('orbit_live_study_state');
+              if (stateStr) {
+                const state = JSON.parse(stateStr);
+                if (state.isActive && state.roomId === payload.data.roomId) {
+                  if (window.electron) {
+                    window.electron.send('relay-live-study-break-start', {
+                      userId: payload.data.userId,
+                      userName: payload.data.userName,
+                      breakStartUtc: payload.data.breakStartUtc,
+                    });
+                  }
+                }
+              }
+            } catch (e) {
+              console.error('[P2P] Error handling 1300 BREAK_START:', e);
+            }
+          } else if (payload.data.code === 1301) {
+            // BREAK_END: peer resumed studying
+            try {
+              const stateStr = localStorage.getItem('orbit_live_study_state');
+              if (stateStr) {
+                const state = JSON.parse(stateStr);
+                if (state.isActive && state.roomId === payload.data.roomId) {
+                  if (window.electron) {
+                    window.electron.send('relay-live-study-break-end', {
+                      userId: payload.data.userId,
+                      userName: payload.data.userName,
+                      breakEndUtc: payload.data.breakEndUtc,
+                    });
+                  }
+                }
+              }
+            } catch (e) {
+              console.error('[P2P] Error handling 1301 BREAK_END:', e);
+            }
+          } else if (payload.data.code === 1302) {
+            // DAY_RESET: UTC day rolled over
+            try {
+              const stateStr = localStorage.getItem('orbit_live_study_state');
+              if (stateStr) {
+                const state = JSON.parse(stateStr);
+                if (state.isActive && state.roomId === payload.data.roomId) {
+                  if (window.electron) {
+                    window.electron.send('relay-live-study-day-reset', {
+                      userId: payload.data.userId,
+                      newUtcDate: payload.data.newUtcDate,
+                    });
+                  }
+                }
+              }
+            } catch (e) {
+              console.error('[P2P] Error handling 1302 DAY_RESET:', e);
             }
           }
         });
