@@ -104,3 +104,48 @@ Since there is no central database, room state consistency is maintained by a go
 3. **Grace period**: Members get a 2-cycle (6 min) grace period before removal, unless 0 peers vouch for them.
 4. **Phantom discovery**: If a peer pongs but isn’t in our local list, they are auto-added.
 5. **Post-resolution**: Removed members trigger a “left the Room” toast with their DP. localStorage `memberIds` is synced so future PONG responses reflect the resolved state.
+6. **Phantom discovery**: If a peer pongs but isn't in our local list, they are auto-added AND a "Joined" toast fires with their DP.
+
+---
+
+### `1298`: MEMBER_LEAVE_NORMAL (Intentional normal leave)
+- **Sender**: A user who pressed Stop → answered honesty + goal panels → chose "Not yet" → Confirmed Leave.
+- **Payload Structure**:
+  ```json
+  {
+    "code": 1298,
+    "messageId": "unique_string",
+    "roomId": "23_char_string",
+    "userId": "uuid",
+    "deviceId": "device-id",
+    "userName": "Firstname"
+  }
+  ```
+- **Expected Action**: Each receiver removes that user from the member roster and shows the toast:
+  `[dp] <name> left the Study Room`
+
+---
+
+### `1299`: MEMBER_LEAVE_GOAL_ACHIEVED (Intentional leave after achieving goal)
+- **Sender**: A user who pressed Stop → answered honesty + goal panels → chose "Yes! 🎉" → Confirmed Leave.
+- **Payload Structure**: Same as `1298` with `code: 1299`.
+- **Expected Action**: Each receiver removes that user from the member roster and shows the toast:
+  `[dp] <name> Left the Room after achieving their Goal! 🏆`
+
+---
+
+## Exit Flow (Live Room Terminator Module)
+
+The `liveRoomTerminator.js` module handles all intentional exits from the live room:
+
+1. **Trigger**: Stop button clicked OR window X-button pressed
+2. **Panel shown**: Two side-by-side cards:
+   - **Honesty panel**: "Did I Study Honestly?" (Yes/No)
+   - **Goal panel**: "Did you achieve your Study Room goal?" (Not yet / Yes 🎉)
+3. **Both must be answered** before "Confirm & Leave" button becomes active
+4. **Decision**:
+   - Goal = Yes → `terminateLiveRoom(2)` → broadcasts `1299`
+   - Goal = Not yet → `terminateLiveRoom(1)` → broadcasts `1298`
+5. **After broadcast**: Local state cleared, window closed via `force-close-live-study-window`
+
+The "Resume Session" button cancels the panel and re-activates the timer.

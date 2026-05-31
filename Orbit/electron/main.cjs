@@ -1411,9 +1411,28 @@ function createLiveStudyWindow() {
         liveStudyWindow.show();
     });
 
+    // Flag to bypass close interception when called from IPC force-close
+    let isForceClosingLiveStudy = false;
+
+    // Intercept X-button close: send trigger-live-study-stop to the renderer
+    // so it can show the honesty+goal panel. The renderer calls
+    // 'force-close-live-study-window' after the user confirms.
+    liveStudyWindow.on('close', async (e) => {
+        if (isForceClosingLiveStudy) return; // bypassed
+        // Prevent hard close — show exit panel instead
+        e.preventDefault();
+        if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+            liveStudyWindow.webContents.send('trigger-live-study-stop');
+        }
+    });
+
     liveStudyWindow.on('closed', () => {
+        isForceClosingLiveStudy = false;
         liveStudyWindow = null;
     });
+
+    // Store force-close flag accessor for the IPC handler below
+    liveStudyWindow._setForceClose = () => { isForceClosingLiveStudy = true; };
 }
 
 // IPC Handlers for Focus Window
@@ -1429,6 +1448,8 @@ ipcMain.handle('start-live-study-session', () => {
 
 ipcMain.handle('force-close-live-study-window', () => {
     if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+        // Bypass the close interception
+        if (liveStudyWindow._setForceClose) liveStudyWindow._setForceClose();
         liveStudyWindow.close();
     }
     return true;
@@ -1455,6 +1476,20 @@ ipcMain.on('relay-live-study-leave', (event, data) => {
 ipcMain.on('relay-live-study-member-update', (event, data) => {
     if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
         liveStudyWindow.webContents.send('live-study-member-update', data);
+    }
+});
+
+// 1298: normal intentional leave
+ipcMain.on('relay-live-study-leave-1298', (event, data) => {
+    if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+        liveStudyWindow.webContents.send('live-study-leave-1298', data);
+    }
+});
+
+// 1299: leave after achieving goal
+ipcMain.on('relay-live-study-leave-1299', (event, data) => {
+    if (liveStudyWindow && !liveStudyWindow.isDestroyed()) {
+        liveStudyWindow.webContents.send('live-study-leave-1299', data);
     }
 });
 

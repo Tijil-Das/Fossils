@@ -717,6 +717,42 @@ function MainAppContent() {
             } catch (e) {
               console.error('[P2P] Error handling 1297 MEMBER_UPDATE:', e);
             }
+          } else if (payload.data.code === 1298) {
+            // MEMBER_LEAVE_NORMAL (1298): user left intentionally (no goal achieved)
+            try {
+              const stateStr = localStorage.getItem('orbit_live_study_state');
+              if (stateStr) {
+                const state = JSON.parse(stateStr);
+                if (state.isActive && state.roomId === payload.data.roomId) {
+                  if (window.electron) {
+                    window.electron.send('relay-live-study-leave-1298', {
+                      userId: payload.data.userId,
+                      userName: payload.data.userName,
+                    });
+                  }
+                }
+              }
+            } catch (e) {
+              console.error('[P2P] Error handling 1298 MEMBER_LEAVE_NORMAL:', e);
+            }
+          } else if (payload.data.code === 1299) {
+            // MEMBER_LEAVE_GOAL_ACHIEVED (1299): user left after achieving their goal
+            try {
+              const stateStr = localStorage.getItem('orbit_live_study_state');
+              if (stateStr) {
+                const state = JSON.parse(stateStr);
+                if (state.isActive && state.roomId === payload.data.roomId) {
+                  if (window.electron) {
+                    window.electron.send('relay-live-study-leave-1299', {
+                      userId: payload.data.userId,
+                      userName: payload.data.userName,
+                    });
+                  }
+                }
+              }
+            } catch (e) {
+              console.error('[P2P] Error handling 1299 MEMBER_LEAVE_GOAL_ACHIEVED:', e);
+            }
           }
         });
 

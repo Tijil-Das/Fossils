@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Play, Pause, Palette, Settings as SettingsIcon, Users, ChevronLeft, Clock, Target, Edit2, Check, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Play, Pause, Palette, Settings as SettingsIcon, Users, ChevronLeft, Clock, Target, Edit2, Check, X, Coffee, Trophy, Square } from 'lucide-react';
 import BreathingCircle from './BreathingCircle';
 import JoinToasts from './JoinToasts';
 import { generateAvatarSVG } from '../utils/avatarUtils';
 import { CustomAuth } from '../utils/CustomAuth';
 import { formatStudyEndTime, localTimeToUtcEpoch, getClockHealth } from '../utils/clockDrift';
 import { generateMessageId } from '../data_exchange/messageId';
+import { terminateLiveRoom, TERMINATION_CODES } from '../utils/liveRoomTerminator';
 
 // ----------------------------------------------------------
 // MemberCard — individual member display with optional edit
@@ -281,6 +283,13 @@ const LiveStudyRoom = () => {
 
     // Edit state
     const [isEditingGoal, setIsEditingGoal] = useState(false);
+
+    // Exit panel state (honesty + goal-achieved)
+    const [showExitPanel, setShowExitPanel] = useState(false);
+    // 'studying' | 'honest' | 'dishonest' — null means not yet answered
+    const [honestyAnswer, setHonestyAnswer] = useState(null); // null | true | false
+    const [goalAnswer, setGoalAnswer] = useState(null);       // null | true | false
+    const [isTerminating, setIsTerminating] = useState(false);
 
     // Conflict resolution state
     const missedPingsRef = useRef({});     // { memberId: consecutiveMissCount }
@@ -576,11 +585,35 @@ const LiveStudyRoom = () => {
             }));
         });
 
+        // 1298: peer left normally (liveRoomTerminator NORMAL_LEAVE)
+        const removeLeave1298 = window.electron.on('live-study-leave-1298', (data) => {
+            const leavingMember = membersRef.current.find(m => m.id === data.userId)
+                || { userName: data.userName };
+            window.dispatchEvent(new CustomEvent('live-study-leave-1298', {
+                detail: { userId: data.userId, userName: leavingMember.userName }
+            }));
+            delete missedPingsRef.current[data.userId];
+            setMembers(prev => prev.filter(m => m.id !== data.userId));
+        });
+
+        // 1299: peer left after achieving their goal (liveRoomTerminator GOAL_ACHIEVED)
+        const removeLeave1299 = window.electron.on('live-study-leave-1299', (data) => {
+            const leavingMember = membersRef.current.find(m => m.id === data.userId)
+                || { userName: data.userName };
+            window.dispatchEvent(new CustomEvent('live-study-leave-1299', {
+                detail: { userId: data.userId, userName: leavingMember.userName }
+            }));
+            delete missedPingsRef.current[data.userId];
+            setMembers(prev => prev.filter(m => m.id !== data.userId));
+        });
+
         return () => {
             removeJoin();
             removePong();
             removeLeave();
             removeUpdate();
+            removeLeave1298();
+            removeLeave1299();
         };
     }, [addOrUpdateMember]);
 
@@ -657,9 +690,17 @@ const LiveStudyRoom = () => {
                         }));
                     }
 
-                    // Add phantom members we didn't know about
+                    // Add phantom members we didn't know about — also show join toast
                     for (const newMember of toAdd) {
                         addOrUpdateMember(newMember);
+                        // Fire join toast so the user sees "[dp] X Joined"
+                        window.dispatchEvent(new CustomEvent('live-study-join', {
+                            detail: {
+                                userId: newMember.id,
+                                userName: newMember.userName,
+                                goal: newMember.goal || null
+                            }
+                        }));
                     }
 
                     console.log(`[ConflictRes] Cycle ${messageId.slice(0,6)}: ${pongs.length} pongs, ${toRemove.length} removed, ${toAdd.length} added, ${Object.keys(toUpdate).length} updated`);
@@ -713,6 +754,17 @@ const LiveStudyRoom = () => {
         return () => window.removeEventListener('beforeunload', broadcastLeave);
     }, []);
 
+    // Window close interception: show the exit panel instead of hard-closing
+    // (main.cjs sends 'trigger-live-study-stop' for the X button; beforeunload
+    //  also fires for app-level closes — handled by the IPC listener below)
+    useEffect(() => {
+        if (!window.electron) return;
+        const removeTrigger = window.electron.on('trigger-live-study-stop', () => {
+            triggerExitPanel();
+        });
+        return () => removeTrigger();
+    }, [triggerExitPanel]);
+
     // Initialize Worker
     useEffect(() => {
         workerRef.current = new Worker(new URL('../workers/timer.worker.js', import.meta.url));
@@ -747,9 +799,30 @@ const LiveStudyRoom = () => {
     const handlePause = useCallback(() => { setIsActive(false); setIsPaused(true); }, []);
     const handleResume = useCallback(() => { setIsActive(true); setIsPaused(false); }, []);
 
-    const handleStop = useCallback(() => {
-        if (window.electron) window.electron.invoke('force-close-live-study-window');
-        else window.close();
+    // Show the exit panel — Stop button and window-close both route here
+    const triggerExitPanel = useCallback(() => {
+        setIsActive(false);
+        setIsPaused(true);
+        setHonestyAnswer(null);
+        setGoalAnswer(null);
+        setShowExitPanel(true);
+    }, []);
+
+    // Called when user finishes both panels and clicks Confirm
+    const confirmExit = useCallback(async (goalAchieved) => {
+        if (isTerminating) return;
+        setIsTerminating(true);
+        const code = goalAchieved ? TERMINATION_CODES.GOAL_ACHIEVED : TERMINATION_CODES.NORMAL_LEAVE;
+        await terminateLiveRoom(code);
+    }, [isTerminating]);
+
+    // Cancelled — resume
+    const cancelExit = useCallback(() => {
+        setShowExitPanel(false);
+        setHonestyAnswer(null);
+        setGoalAnswer(null);
+        setIsActive(true);
+        setIsPaused(false);
     }, []);
 
     const formatTime = (seconds) => {
@@ -941,12 +1014,22 @@ const LiveStudyRoom = () => {
                         {!isPaused && <div className="absolute inset-0 rounded-full border border-white/50 animate-ping opacity-20"></div>}
                     </button>
                 ) : (
-                    <button onClick={handlePause} className="group relative flex items-center justify-center w-16 h-16 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/10 shadow-2xl transition-all duration-300 hover:scale-105 active:scale-95" title="Pause Session">
-                        <Pause size={28} className="fill-white text-white" />
+                    // "Take a Break" replaces the old Pause circle
+                    <button
+                        onClick={handlePause}
+                        className="group relative flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 shadow-2xl transition-all duration-300 hover:scale-105 active:scale-95 text-white"
+                        title="Take a Break"
+                    >
+                        <Coffee size={18} className="text-white/80" />
+                        <span className="text-xs font-semibold tracking-widest uppercase text-white/80">Take a Break</span>
                     </button>
                 )}
-                <button onClick={handleStop} className="group relative flex items-center justify-center w-16 h-16 rounded-full bg-red-500/10 border border-red-500/20 backdrop-blur-md hover:bg-red-500/20 hover:border-red-500/40 hover:scale-105 active:scale-95 transition-all duration-300" title="Close Room">
-                    <div className="w-5 h-5 rounded-[4px] bg-red-400 group-hover:bg-red-300 shadow-[0_0_15px_rgba(248,113,113,0.4)] transition-all" />
+                <button
+                    onClick={triggerExitPanel}
+                    className="group relative flex items-center justify-center w-16 h-16 rounded-full bg-red-500/10 border border-red-500/20 backdrop-blur-md hover:bg-red-500/20 hover:border-red-500/40 hover:scale-105 active:scale-95 transition-all duration-300"
+                    title="Stop & Leave Room"
+                >
+                    <Square size={20} className="fill-red-400 text-red-400 group-hover:fill-red-300 group-hover:text-red-300 transition-all" />
                 </button>
             </div>
 
@@ -981,6 +1064,114 @@ const LiveStudyRoom = () => {
 
             <audio ref={audioRef} src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwJFHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBh1y0fDTgjMGHm7A7+OZUQ0PVqnn7bllHgU3k9jxy3IqBSN90fDaj0IJGGC17+ehUxELUp/i8adcGAg+ltryxHUpCCJ40fDajkAPE1+367NpIAU3ktjw0XQrBXnF8N+QQQYNW7Tp7KhabggvgtLvx3coBiFv0vDajkAOGWW57+CYUwwQU6bi8ql" />
             <JoinToasts />
+
+            {/* ============================================================
+                EXIT PANEL PORTAL
+                Two side-by-side cards:
+                  LEFT  — Honesty check ("Did I study honestly?")
+                  RIGHT — Goal check ("Did you achieve your room goal?")
+                Both must be answered before the Confirm button unlocks.
+                ============================================================ */}
+            {showExitPanel && createPortal(
+                <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+                    <div className="flex gap-4 max-w-2xl w-full px-6">
+
+                        {/* LEFT — Honesty Panel */}
+                        <div className="flex-1 bg-zinc-900/95 border border-zinc-700/60 rounded-2xl p-6 flex flex-col items-center text-center shadow-2xl">
+                            <div className="w-14 h-14 bg-green-500/10 rounded-full flex items-center justify-center mb-4">
+                                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-green-500">
+                                    <path d="M18 6L7 17l-5-5" />
+                                    <path d="m22 10l-7.5 7.5L13 16" />
+                                </svg>
+                            </div>
+                            <h3 className="text-lg font-bold text-white mb-1">Did I Study Honestly?</h3>
+                            <p className="text-xs text-zinc-400 mb-5 leading-relaxed">Were you genuinely focused during this session?</p>
+                            <div className="grid grid-cols-2 gap-2 w-full">
+                                <button
+                                    onClick={() => setHonestyAnswer(false)}
+                                    className={`py-2.5 rounded-xl text-sm font-medium transition-all border ${
+                                        honestyAnswer === false
+                                            ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-500/20'
+                                            : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:bg-zinc-700'
+                                    }`}
+                                >
+                                    No, I didn't
+                                </button>
+                                <button
+                                    onClick={() => setHonestyAnswer(true)}
+                                    className={`py-2.5 rounded-xl text-sm font-medium transition-all border ${
+                                        honestyAnswer === true
+                                            ? 'bg-green-600 border-green-500 text-white shadow-lg shadow-green-500/20'
+                                            : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:bg-zinc-700'
+                                    }`}
+                                >
+                                    Yes, I did
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* RIGHT — Goal Achieved Panel */}
+                        <div className="flex-1 bg-zinc-900/95 border border-zinc-700/60 rounded-2xl p-6 flex flex-col items-center text-center shadow-2xl">
+                            <div className="w-14 h-14 bg-yellow-500/10 rounded-full flex items-center justify-center mb-4">
+                                <Trophy size={26} className="text-yellow-400" />
+                            </div>
+                            <h3 className="text-lg font-bold text-white mb-1">Did you achieve your Study Room Goal?</h3>
+                            <p className="text-xs text-zinc-400 mb-5 leading-relaxed">
+                                {(() => {
+                                    try {
+                                        const s = JSON.parse(localStorage.getItem('orbit_live_study_state'));
+                                        return s?.goal ? `🎯 ${s.goal}` : 'Your session goal';
+                                    } catch { return 'Your session goal'; }
+                                })()}
+                            </p>
+                            <div className="grid grid-cols-2 gap-2 w-full">
+                                <button
+                                    onClick={() => setGoalAnswer(false)}
+                                    className={`py-2.5 rounded-xl text-sm font-medium transition-all border ${
+                                        goalAnswer === false
+                                            ? 'bg-zinc-600 border-zinc-500 text-white shadow-lg'
+                                            : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:bg-zinc-700'
+                                    }`}
+                                >
+                                    Not yet
+                                </button>
+                                <button
+                                    onClick={() => setGoalAnswer(true)}
+                                    className={`py-2.5 rounded-xl text-sm font-medium transition-all border ${
+                                        goalAnswer === true
+                                            ? 'bg-yellow-500 border-yellow-400 text-black shadow-lg shadow-yellow-500/20'
+                                            : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:bg-zinc-700'
+                                    }`}
+                                >
+                                    Yes! 🎉
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Action row */}
+                    <div className="absolute bottom-12 flex gap-3 items-center">
+                        <button
+                            onClick={cancelExit}
+                            className="px-6 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-full text-sm text-white/60 hover:text-white transition-all"
+                        >
+                            Resume Session
+                        </button>
+                        <button
+                            onClick={() => confirmExit(goalAnswer === true)}
+                            disabled={honestyAnswer === null || goalAnswer === null || isTerminating}
+                            className={`px-8 py-2.5 rounded-full text-sm font-bold tracking-wide transition-all ${
+                                honestyAnswer !== null && goalAnswer !== null && !isTerminating
+                                    ? 'bg-white text-black hover:bg-zinc-200 shadow-[0_0_30px_rgba(255,255,255,0.2)] hover:scale-105 active:scale-95'
+                                    : 'bg-white/10 text-white/30 cursor-not-allowed'
+                            }`}
+                        >
+                            {isTerminating ? 'Leaving...' : 'Confirm & Leave'}
+                        </button>
+                    </div>
+                </div>,
+                document.body
+            )}
         </div>
     );
 };

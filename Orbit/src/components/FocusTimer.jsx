@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Play, Pause, RotateCcw, Maximize2, Minimize2, X, Plus, Shield, Settings as SettingsIcon, Check, Globe, AlertCircle, Palette, Info, ChevronDown, Square, Clock, Edit2, AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Play, Pause, RotateCcw, Maximize2, Minimize2, X, Plus, Shield, Settings as SettingsIcon, Check, Globe, AlertCircle, Palette, Info, ChevronDown, Square, Clock, Edit2, AlertTriangle, ChevronLeft, ChevronRight, Coffee } from 'lucide-react';
 import { generateMessageId } from '../data_exchange/messageId';
 import { localTimeToUtcEpoch, formatStudyEndTime, initClockDriftService, getJoinerClockWarning } from '../utils/clockDrift';
 import { useOwnName } from '../hooks/useOwnName';
@@ -1694,15 +1694,20 @@ const FocusTimer = () => {
                 {/* Control Bar - Bottom Center */}
                 <div className="absolute bottom-12 left-1/2 -translate-x-1/2 z-40 flex items-center gap-6 animate-in slide-in-from-bottom-8 fade-in duration-700">
 
-                    {/* Play/Pause/Resume Toggle */}
+                    {/* Take a Break replaces the old Pause icon */}
                     {!isPaused ? (
                         <button
                             onClick={handlePause}
-                            disabled={!isActive} // Can only pause if active
-                            className={`group relative flex items-center justify-center w-16 h-16 rounded-full backdrop-blur-md border border-white/10 shadow-2xl transition-all duration-300 ${!isActive ? 'bg-white/5 opacity-50 cursor-not-allowed' : 'bg-white/10 hover:bg-white/20 hover:scale-105 active:scale-95'}`}
-                            title="Pause Session"
+                            disabled={!isActive}
+                            className={`group relative flex items-center gap-2 px-4 py-2.5 rounded-full backdrop-blur-md border border-white/10 shadow-2xl transition-all duration-300 ${
+                                !isActive
+                                    ? 'bg-white/5 opacity-50 cursor-not-allowed'
+                                    : 'bg-white/10 hover:bg-white/20 hover:scale-105 active:scale-95'
+                            }`}
+                            title="Take a Break"
                         >
-                            <Pause size={28} className="fill-white/80 text-white/80" />
+                            <Coffee size={18} className="text-white/80" />
+                            <span className="text-xs font-semibold tracking-widest uppercase text-white/80">Take a Break</span>
                         </button>
                     ) : (
                         <button
