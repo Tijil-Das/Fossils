@@ -3,6 +3,10 @@ import { Minus, X, Settings, Clock, Info } from 'lucide-react';
 
 import { getGameSettings, setGameSettings } from '../utils/store';
 import CloudBackground from './CloudBackground';
+import { useGameAccess } from '../hooks/useGameAccess';
+import { useGameTimer } from '../hooks/useGameTimer';
+import GameAccessBlocker from './GameAccessBlocker';
+import GameTimerDisplay from './GameTimerDisplay';
 
 // Adjust color brightness helper
 // Adjust color brightness helper (Kept for future theme expansion)
@@ -194,7 +198,11 @@ const DEFAULT_CONFIGS = {
     }
 };
 
-const EagleGame = memo(({ onGameReady, onGameActivityChange, remainingSeconds }) => {
+const EagleGame = memo(({ onGameReady, onGameActivityChange }) => {
+    const { initialGameplaySeconds, isStudySessionActive } = useGameAccess();
+    const [isGameReady, setIsGameReady] = useState(false);
+    const [isGameActive, setIsGameActive] = useState(false);
+    const { remainingSeconds, gameEnded } = useGameTimer(initialGameplaySeconds, isGameReady, isGameActive);
 
     const canvasRef = useRef(null);
     const animationIdRef = useRef(null);
@@ -220,19 +228,18 @@ const EagleGame = memo(({ onGameReady, onGameActivityChange, remainingSeconds })
     // New State for Settings
     const [showSettings, setShowSettings] = useState(false);
 
-    // Helper to report activity to parent (GameGate)
+    // Helper to report activity to parent and internal timer
     const reportActivity = useCallback((overrideState = null) => {
-        if (!onGameActivityChange) return;
-
+        let isActive = false;
         // If override provided, use it. Otherwise calculate.
         if (overrideState !== null) {
-            onGameActivityChange(overrideState);
-            return;
+            isActive = overrideState;
+        } else {
+            const state = gameStateRef.current;
+            isActive = state.gameStarted && !state.gameOver && !isPausedRef.current && !showSettings;
         }
-
-        const state = gameStateRef.current;
-        const isPlaying = state.gameStarted && !state.gameOver && !isPausedRef.current && !showSettings;
-        onGameActivityChange(isPlaying);
+        setIsGameActive(isActive);
+        if (onGameActivityChange) onGameActivityChange(isActive);
     }, [onGameActivityChange, showSettings]);
 
     // Report initial state (false)
@@ -557,6 +564,7 @@ const EagleGame = memo(({ onGameReady, onGameActivityChange, remainingSeconds })
         if (audioReady && framesReady && flappyImageRef.current && eaglePreviewRef.current) {
             console.log('All game assets loaded & ready!');
             if (typeof window.hideNoteLoader === 'function') window.hideNoteLoader();
+            setIsGameReady(true);
             if (onGameReady) onGameReady();
         }
     }, [audioReady, framesReady, onGameReady]);
@@ -1489,6 +1497,12 @@ const EagleGame = memo(({ onGameReady, onGameActivityChange, remainingSeconds })
         }
     }, []);
 
+    const isBlocked = isStudySessionActive || initialGameplaySeconds < 1 || gameEnded;
+
+    if (isBlocked) {
+        return <GameAccessBlocker isStudySessionActive={isStudySessionActive} gameEnded={gameEnded} />;
+    }
+
     return (
         <div style={{ width: '100vw', height: '100vh', overflow: 'hidden', position: 'relative' }}>
             {/* WebGL Cloud Background - rendered at z-index 0 */}
@@ -1514,9 +1528,7 @@ const EagleGame = memo(({ onGameReady, onGameActivityChange, remainingSeconds })
                     {/* Timer Display */}
                     <div className="flex items-center gap-2 pl-2">
                         <Clock size={14} className="text-zinc-500" />
-                        <span className={`font-mono text-sm font-bold ${remainingSeconds < 30 ? 'text-red-400 animate-pulse' : 'text-zinc-400'}`}>
-                            {remainingSeconds !== undefined ? `${Math.floor(remainingSeconds / 60)}:${Math.floor(remainingSeconds % 60).toString().padStart(2, '0')}` : '--:--'}
-                        </span>
+                        <GameTimerDisplay remainingSeconds={remainingSeconds} />
                     </div>
                     <div className="flex items-center gap-1">
                         <button

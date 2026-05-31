@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2, Brain, Settings2, LayoutTemplate, Loader2, UserPlus } from 'lucide-react';
+import { ArrowLeft, Check, User, Clock, Database, Trash2, Save, Download, Upload, AlertTriangle, Palette, Users, Plus, RefreshCw, ChevronDown, ChevronUp, Edit2, X, Cloud, UploadCloud, DownloadCloud, Play, Pause, Shield, Lock, Settings as SettingsIcon, Image as ImageIcon, TrendingUp, Key, CheckCircle2, Eye, EyeOff, Bot, MessageSquare, Globe, Zap, Paperclip, Send, Edit3, ListOrdered, Share2, Brain, Settings2, LayoutTemplate, Loader2, UserPlus, Coffee } from 'lucide-react';
 import ProfilePictureCropper from './ProfilePictureCropper';
 import PublishButton from './PublishButton';
 import UserFinder from './UserFinder';
@@ -23,7 +23,8 @@ import {
     getStreakSettings, setStreakSettings,
     getCustomModels, setCustomModels,
     getCustomModelPriority, setCustomModelPriority,
-    getModelChangeAction, setModelChangeAction as saveModelChangeAction
+    getModelChangeAction, setModelChangeAction as saveModelChangeAction,
+    getHydrationSettings, setHydrationSettings
 } from '../utils/store';
 import { useUIStore } from '../utils/uiStore';
 import { useTransferStore } from '../store/transferStore';
@@ -426,6 +427,7 @@ const Settings = ({
     }, [hasNavChange, autoScrollNav]);
 
     const [streakSettings, setStreakSettingsState] = useState(getStreakSettings);
+    const [hydration, setHydrationState] = useState(() => getHydrationSettings());
 
     const [modelChangeAction, setModelChangeAction] = useState(() => getModelChangeAction());
     const [probeModels, setProbeModels] = useState(true);
@@ -2289,6 +2291,161 @@ const Settings = ({
                                         <p className="text-xs text-zinc-500 mt-2 ml-1 italic">(Streak resets if daily goal isn't met by 11:59 PM)</p>
                                     </div>
                                 </div>
+                            </div>
+
+                            {/* Study Hydration Section */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <div className="flex items-center justify-between mb-4">
+                                    <div className="flex items-center gap-3">
+                                        <div className="p-3 bg-blue-500/10 rounded-lg text-blue-400">
+                                            <Coffee size={24} />
+                                        </div>
+                                        <div>
+                                            <h2 className="text-xl font-semibold text-white">Study Hydration</h2>
+                                            <p className="text-sm text-secondary">Keep your brain hydrated with regular water reminders.</p>
+                                        </div>
+                                    </div>
+                                    {/* Toggle Switch */}
+                                    <button
+                                        onClick={async () => {
+                                            const newEnabled = !hydration.enabled;
+                                            const updated = { ...hydration, enabled: newEnabled };
+                                            setHydrationState(updated);
+                                            setHydrationSettings(updated);
+                                            showStatus(newEnabled ? 'Hydration reminders enabled!' : 'Hydration reminders disabled');
+                                            
+                                            if (newEnabled) {
+                                                if ('Notification' in window) {
+                                                    const perm = await Notification.requestPermission();
+                                                    if (perm === 'granted') {
+                                                        showStatus('Notification permission granted!');
+                                                    } else {
+                                                        showStatus('Enable notifications to receive system alerts.');
+                                                    }
+                                                }
+                                            }
+                                        }}
+                                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${hydration.enabled ? 'bg-blue-600' : 'bg-zinc-700'}`}
+                                    >
+                                        <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${hydration.enabled ? 'translate-x-6' : 'translate-x-1'}`} />
+                                    </button>
+                                </div>
+
+                                {hydration.enabled && (
+                                    <div className="mt-6 pt-6 border-t border-zinc-800 space-y-6 animate-in fade-in slide-in-from-top-2 duration-300 text-left">
+                                        {/* Remind Interval */}
+                                        <div className="flex items-center justify-between flex-wrap gap-4">
+                                            <div>
+                                                <h3 className="text-sm font-medium text-white">Reminder Interval</h3>
+                                                <p className="text-xs text-secondary mt-0.5">How often you want to be reminded to drink water.</p>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <input
+                                                    type="number"
+                                                    min="1"
+                                                    max="1440"
+                                                    value={hydration.interval}
+                                                    onChange={(e) => {
+                                                        const val = Math.max(1, Math.min(1440, parseInt(e.target.value) || 40));
+                                                        const updated = { ...hydration, interval: val };
+                                                        setHydrationState(updated);
+                                                        setHydrationSettings(updated);
+                                                    }}
+                                                    className="w-20 px-3 py-1.5 bg-black border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-center text-sm font-bold text-white"
+                                                />
+                                                <span className="text-sm text-secondary font-medium">Minutes</span>
+                                            </div>
+                                        </div>
+
+                                        {/* Custom Message */}
+                                        <div className="space-y-2">
+                                            <div>
+                                                <h3 className="text-sm font-medium text-white">Custom Reminder Message</h3>
+                                                <p className="text-xs text-secondary mt-0.5">The message shown in the notification box.</p>
+                                            </div>
+                                            <input
+                                                type="text"
+                                                value={hydration.message}
+                                                maxLength={100}
+                                                onChange={(e) => {
+                                                    const updated = { ...hydration, message: e.target.value };
+                                                    setHydrationState(updated);
+                                                    setHydrationSettings(updated);
+                                                }}
+                                                className="w-full px-4 py-2 bg-black border border-zinc-700 rounded-lg focus:outline-none focus:border-primary text-sm text-white"
+                                                placeholder="Time for a Sip! Keep your Brain Hydrated"
+                                            />
+                                        </div>
+
+                                        {/* Pop-up Duration Mode */}
+                                        <div className="space-y-3">
+                                            <div>
+                                                <h3 className="text-sm font-medium text-white">Pop-up Duration Mode</h3>
+                                                <p className="text-xs text-secondary mt-0.5">Choose how the reminder is dismissed when shown in-app.</p>
+                                            </div>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                {/* Option 1: Auto-Dismiss */}
+                                                <button
+                                                    onClick={() => {
+                                                        const updated = { ...hydration, durationMode: 1 };
+                                                        setHydrationState(updated);
+                                                        setHydrationSettings(updated);
+                                                    }}
+                                                    className={`p-4 rounded-xl border-2 transition-all text-left flex flex-col gap-2 ${hydration.durationMode === 1
+                                                        ? 'border-blue-500 bg-blue-500/10'
+                                                        : 'border-zinc-800 hover:border-zinc-700 bg-black/20'}`}
+                                                >
+                                                    <div className="flex items-center gap-2">
+                                                        <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${hydration.durationMode === 1 ? 'border-blue-500 bg-blue-500' : 'border-zinc-600'}`}>
+                                                            {hydration.durationMode === 1 && <span className="w-1.5 h-1.5 bg-white rounded-full" />}
+                                                        </div>
+                                                        <span className="text-sm font-semibold text-white">Show and Auto-Dismiss</span>
+                                                    </div>
+                                                    <p className="text-xs text-zinc-400 pl-6 leading-relaxed">Show the reminder and automatically hide it after a set duration.</p>
+                                                    {hydration.durationMode === 1 && (
+                                                        <div className="mt-2 pl-6 flex items-center gap-2 animate-in fade-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
+                                                            <span className="text-xs text-secondary">Dismiss after:</span>
+                                                            <input
+                                                                type="number"
+                                                                min="1"
+                                                                max="300"
+                                                                value={hydration.dismissSeconds}
+                                                                onChange={(e) => {
+                                                                    const val = Math.max(1, Math.min(300, parseInt(e.target.value) || 10));
+                                                                    const updated = { ...hydration, dismissSeconds: val };
+                                                                    setHydrationState(updated);
+                                                                    setHydrationSettings(updated);
+                                                                }}
+                                                                className="w-16 px-2 py-1 bg-black border border-zinc-700 rounded focus:outline-none focus:border-primary text-center text-xs font-bold text-white"
+                                                            />
+                                                            <span className="text-xs text-secondary">seconds</span>
+                                                        </div>
+                                                    )}
+                                                </button>
+
+                                                {/* Option 2: Persistent */}
+                                                <button
+                                                    onClick={() => {
+                                                        const updated = { ...hydration, durationMode: 2 };
+                                                        setHydrationState(updated);
+                                                        setHydrationSettings(updated);
+                                                    }}
+                                                    className={`p-4 rounded-xl border-2 transition-all text-left flex flex-col gap-2 ${hydration.durationMode === 2
+                                                        ? 'border-blue-500 bg-blue-500/10'
+                                                        : 'border-zinc-800 hover:border-zinc-700 bg-black/20'}`}
+                                                >
+                                                    <div className="flex items-center gap-2">
+                                                        <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${hydration.durationMode === 2 ? 'border-blue-500 bg-blue-500' : 'border-zinc-600'}`}>
+                                                            {hydration.durationMode === 2 && <span className="w-1.5 h-1.5 bg-white rounded-full" />}
+                                                        </div>
+                                                        <span className="text-sm font-semibold text-white">Show until I Close the Message</span>
+                                                    </div>
+                                                    <p className="text-xs text-zinc-400 pl-6 leading-relaxed">Stay on-screen until you explicitly close the card or click outside.</p>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
                             {/* Connect Phone Section */}

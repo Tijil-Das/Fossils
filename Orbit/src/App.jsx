@@ -8,7 +8,7 @@ import NoteLoadingScreen from './components/NoteLoadingScreen';
 // ... (rest of imports are fine, skip to line 94)
 
 
-import { getTheme, getNavbarMode, initMusicDefaults, updateStreak } from './utils/store';
+import { getTheme, getNavbarMode, initMusicDefaults, updateStreak, getHydrationSettings, getHydrationLastShow, setHydrationLastShow } from './utils/store';
 import { MusicProvider } from './contexts/MusicProvider';
 import { useMusic } from './contexts/MusicContext';
 import { syncOwnName, setCachedOwnName } from './utils/ownNameManager';
@@ -23,6 +23,7 @@ import { useFileShareNotifications } from './hooks/useFileShareNotifications';
 import { useNostrSignals } from './hooks/useNostrSignals';
 import { AgentContext } from './lib/agent/AgentContext';
 import { initOrbitAPI } from './lib/agent/OrbitAPI';
+import { Droplet, X } from 'lucide-react';
 import { CustomAuth } from './utils/CustomAuth';
 import {
   LIVE_STUDY_STATE_KEY,
@@ -61,7 +62,6 @@ const Notebooks = lazy(() => import('./components/Notebooks'));
 const NoteEditor = lazy(() => import('./components/NoteEditor'));
 const NoteEditor_Basic = lazy(() => import('./components/NoteEditor_Basic'));
 const EagleGame = lazy(() => import('./components/EagleGame'));
-const GameGate = lazy(() => import('./components/GameGate'));
 const GameSection = lazy(() => import('./components/GameSection'));
 const TicTacToe = lazy(() => import('./components/TicTacToe'));
 import GeminiChat from './components/GeminiChat';
@@ -158,7 +158,7 @@ function WindowContent() {
 
   if (isInitiallyNoteWindow) {
     return (
-      <div className="h-screen w-screen bg-black overflow-hidden" style={{ color: theme.fontColor || '#ffffff' }}>
+      <div className="h-screen w-screen bg-black overflow-hidden relative" style={{ color: theme.fontColor || '#ffffff' }}>
         <Suspense fallback={<NoteLoadingScreen />}>
           {initialNoteData ? (
             <ErrorBoundary>
@@ -172,6 +172,7 @@ function WindowContent() {
             <div className="p-4 text-red-500">Error: Note Data Missing</div>
           )}
         </Suspense>
+        <HydrationWatcher />
       </div>
     );
   }
@@ -182,20 +183,22 @@ function WindowContent() {
       ipcRenderer.send('close-pdf-window');
     };
     return (
-      <div className="h-screen w-screen bg-zinc-900 overflow-hidden" style={{ color: theme.fontColor || '#ffffff' }}>
+      <div className="h-screen w-screen bg-zinc-900 overflow-hidden relative" style={{ color: theme.fontColor || '#ffffff' }}>
         <Suspense fallback={<PDFLoadingScreen />}>
           <PDFReader book={initialPdfBook} onClose={handleCloseBook} isPDFWindow={true} />
         </Suspense>
+        <HydrationWatcher />
       </div>
     );
   }
 
   if (isGameWindow) {
     return (
-      <div className="h-screen w-screen bg-black overflow-hidden">
+      <div className="h-screen w-screen bg-black overflow-hidden relative">
         <Suspense fallback={<LoadingSpinner />}>
-          <GameGate GameComponent={EagleGame} />
+          <EagleGame />
         </Suspense>
+        <HydrationWatcher />
       </div>
     );
   }
@@ -208,6 +211,7 @@ function WindowContent() {
         <Suspense fallback={<LoadingSpinner />}>
           <FocusTimer />
         </Suspense>
+        <HydrationWatcher />
       </div>
     );
   }
@@ -220,6 +224,7 @@ function WindowContent() {
         <Suspense fallback={<LoadingSpinner />}>
           <LiveStudyRoom />
         </Suspense>
+        <HydrationWatcher />
       </div>
     );
   }
@@ -889,6 +894,7 @@ function MainAppContent() {
     <div className="h-screen w-screen bg-background overflow-hidden flex flex-col" style={{ backgroundColor: theme.background, color: theme.fontColor || '#ffffff' }}>
       <div className="flex-1 flex overflow-hidden relative">
         <NotificationManager />
+        <HydrationWatcher />
         <FileShareToast
           shares={incomingShares}
           userId={authProfile?.id}
@@ -1084,6 +1090,135 @@ function MainAppContent() {
                 </div>
             </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function HydrationWatcher() {
+  const [settings, setSettings] = useState(null);
+  const [showAlert, setShowAlert] = useState(false);
+  const popupRef = useRef(null);
+
+  // 1. Initial boot setup and checking loop
+  useEffect(() => {
+    const initWatcher = async () => {
+      try {
+        const appStartTime = await window.electron.invoke('get-app-start-time');
+        const lastShow = getHydrationLastShow();
+        if (lastShow < appStartTime) {
+          setHydrationLastShow(Date.now());
+        }
+      } catch (err) {
+        console.error('Failed to align app start time for hydration:', err);
+      }
+    };
+
+    initWatcher();
+
+    // 2. Active Focus heartbeat (every 1 second)
+    const heartbeatInterval = setInterval(() => {
+      if (document.hasFocus()) {
+        localStorage.setItem('orbit_last_focus_heartbeat', Date.now().toString());
+      }
+    }, 1000);
+
+    // 3. Hydration interval check (every 2 seconds)
+    const checkInterval = setInterval(() => {
+      const currentSettings = getHydrationSettings();
+      if (!currentSettings || !currentSettings.enabled) return;
+
+      setSettings(currentSettings);
+
+      const now = Date.now();
+      const lastShow = getHydrationLastShow();
+      const intervalMs = currentSettings.interval * 60 * 1000;
+
+      if (now - lastShow >= intervalMs) {
+        if (document.hasFocus()) {
+          setHydrationLastShow(now);
+          setShowAlert(true);
+        } else {
+          const lastFocusHeartbeat = parseInt(localStorage.getItem('orbit_last_focus_heartbeat') || '0');
+          if (now - lastFocusHeartbeat > 2500) {
+            const lockKey = `orbit_hydration_lock_${Math.floor(lastShow / 1000)}`;
+            if (!localStorage.getItem(lockKey)) {
+              localStorage.setItem(lockKey, 'locked');
+              setHydrationLastShow(now);
+              if (window.electron && window.electron.showNotification) {
+                window.electron.showNotification('Orbit', currentSettings.message);
+              }
+            }
+          }
+        }
+      }
+    }, 2000);
+
+    return () => {
+      clearInterval(heartbeatInterval);
+      clearInterval(checkInterval);
+    };
+  }, []);
+
+  // 4. Click outside closing logic
+  useEffect(() => {
+    if (!showAlert) return;
+
+    const handleOutsideClick = (e) => {
+      if (popupRef.current && !popupRef.current.contains(e.target)) {
+        setShowAlert(false);
+      }
+    };
+
+    const clickTimer = setTimeout(() => {
+      document.addEventListener('click', handleOutsideClick);
+    }, 100);
+
+    return () => {
+      clearTimeout(clickTimer);
+      document.removeEventListener('click', handleOutsideClick);
+    };
+  }, [showAlert]);
+
+  // 5. Option 1 Auto-Dismiss timer
+  useEffect(() => {
+    if (!showAlert || !settings) return;
+    if (settings.durationMode !== 1) return;
+
+    const autoDismissTimer = setTimeout(() => {
+      setShowAlert(false);
+    }, (settings.dismissSeconds || 10) * 1000);
+
+    return () => clearTimeout(autoDismissTimer);
+  }, [showAlert, settings]);
+
+  if (!showAlert || !settings) return null;
+
+  return (
+    <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[99999] w-full max-w-sm px-4 animate-in fade-in slide-in-from-top-4 duration-300">
+      <div 
+        ref={popupRef}
+        className="bg-zinc-950/80 backdrop-blur-xl border border-blue-500/30 shadow-[0_0_20px_rgba(59,130,246,0.15)] rounded-2xl p-4 flex items-center gap-4 transition-all"
+      >
+        <div className="relative shrink-0 w-12 h-12 flex items-center justify-center bg-blue-500/10 rounded-xl border border-blue-500/20 overflow-hidden">
+          <Droplet className="text-blue-400 animate-bounce relative z-10" size={24} />
+          <span className="absolute inset-0 bg-blue-500/5 animate-pulse" />
+          <span className="absolute bottom-0 left-0 right-0 h-3 bg-blue-500/20 rounded-b-xl animate-pulse" style={{ animationDuration: '3s' }} />
+        </div>
+
+        <div className="flex-1 min-w-0">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-blue-400">Study Hydration</h4>
+          <p className="text-sm font-medium text-white mt-0.5 leading-snug truncate-2-lines">
+            {settings.message}
+          </p>
+        </div>
+
+        <button 
+          onClick={() => setShowAlert(false)}
+          className="shrink-0 p-1.5 hover:bg-white/10 rounded-xl text-zinc-400 hover:text-white transition-colors"
+        >
+          <X size={16} />
+        </button>
       </div>
     </div>
   );

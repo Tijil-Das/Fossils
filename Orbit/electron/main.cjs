@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog, globalShortcut, shell, protocol, net } = require('electron');
 const path = require('path');
+const appStartTime = Date.now();
 
 // Prevent native Electron crash/error dialogs for network errors and uncaught exceptions
 process.on('uncaughtException', (error) => {
@@ -360,6 +361,10 @@ ipcMain.handle('clear-session', async () => {
 
 ipcMain.handle('get-device-id', () => {
     return getOrCreateMachineId();
+});
+
+ipcMain.handle('get-app-start-time', () => {
+    return appStartTime;
 });
 
 let phoneServer = null;

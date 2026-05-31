@@ -255,7 +255,14 @@ export const DEFAULT_ACCOUNT_CONFIG = {
         ]
     },
     general: {
-        navbarMode: 'fixed' // 'fixed' or 'auto-hide'
+        navbarMode: 'fixed', // 'fixed' or 'auto-hide'
+        hydration: {
+            enabled: false,
+            interval: 40,
+            message: "Time for a Sip! Keep your Brain Hydrated",
+            durationMode: 1, // 1: Auto-Dismiss, 2: Until Closed
+            dismissSeconds: 10
+        }
     },
     focus: {
         themeColor: '#eb6e46', // R:235, G:110, B:70

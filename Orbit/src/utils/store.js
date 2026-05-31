@@ -131,6 +131,9 @@ export const initAccountStore = (accountName) => {
         if (!stores.general.get('navbarMode')) {
             stores.general.set('navbarMode', DEFAULT_ACCOUNT_CONFIG.general.navbarMode);
         }
+        if (!stores.general.get('hydration')) {
+            stores.general.set('hydration', DEFAULT_ACCOUNT_CONFIG.general.hydration);
+        }
         // Initialize Time Rules
         if (!stores.general.get('timeRules')) {
             stores.general.set('timeRules', { gameSecondsPerStudyMinute: 6 });
@@ -2362,3 +2365,13 @@ export const clearCache = async () => {
 
 export const getNavbarMode = () => stores.general?.get('navbarMode') || 'fixed';
 export const setNavbarMode = (mode) => stores.general?.set('navbarMode', mode);
+
+export const getHydrationSettings = () => {
+    const current = stores.general?.get('hydration');
+    return { ...DEFAULT_ACCOUNT_CONFIG.general.hydration, ...current };
+};
+export const setHydrationSettings = (settings) => stores.general?.set('hydration', settings);
+
+export const getHydrationLastShow = () => stores.general?.get('hydrationLastShow') || 0;
+export const setHydrationLastShow = (timestamp) => stores.general?.set('hydrationLastShow', timestamp);
+
