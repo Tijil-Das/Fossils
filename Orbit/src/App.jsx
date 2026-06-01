@@ -459,11 +459,12 @@ function MainAppContent() {
       fetchProfile();
 
       // Setup realtime subscription
+      const db = supabaseWithJwt(authSession.access_token);
       if (realtimeChannelRef.current) {
-        supabase.removeChannel(realtimeChannelRef.current);
+        db.removeChannel(realtimeChannelRef.current);
       }
       
-      const channel = supabase
+      const channel = db
         .channel('profile-changes')
         .on('postgres_changes', {
           event: '*',
@@ -482,7 +483,8 @@ function MainAppContent() {
     return () => {
       isSubscribed = false;
       if (realtimeChannelRef.current) {
-        supabase.removeChannel(realtimeChannelRef.current);
+        const db = authSession?.access_token ? supabaseWithJwt(authSession.access_token) : null;
+        if (db) db.removeChannel(realtimeChannelRef.current);
         realtimeChannelRef.current = null;
       }
     };
