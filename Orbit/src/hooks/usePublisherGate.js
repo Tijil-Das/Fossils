@@ -38,7 +38,7 @@ export function usePublisherGate() {
     try {
       // 1. Guard: reject expired or missing session before any DB call
       const session = await CustomAuth.getValidSession();
-      if (!session) {
+      if (!session || CustomAuth.isExpired()) {
         setGateError('Session expired. Please sign in to your Orbit account again.');
         setGateState('idle');
         return;
@@ -108,7 +108,7 @@ export function usePublisherGate() {
     try {
       // Guard: authSession.access_token must still be valid
       const session = await CustomAuth.getValidSession();
-      if (!session) {
+      if (!session || CustomAuth.isExpired()) {
         setGateError('Session expired. Please sign in again.');
         return;
       }
@@ -148,7 +148,7 @@ export function usePublisherGate() {
     try {
       // Guard: authSession.access_token must still be valid
       const session = await CustomAuth.getValidSession();
-      if (!session) {
+      if (!session || CustomAuth.isExpired()) {
         setGateError('Session expired. Please sign in again.');
         return;
       }

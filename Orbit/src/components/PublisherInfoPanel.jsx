@@ -15,7 +15,7 @@ export default function PublisherInfoPanel({ publisherId, publisherName, onClose
             try {
                 // Guard: reject expired or missing session before DB call
                 const session = await CustomAuth.getValidSession();
-                if (!session) {
+                if (!session || CustomAuth.isExpired()) {
                     if (isMounted) setError('Session expired. Please sign in again.');
                     return;
                 }

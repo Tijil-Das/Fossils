@@ -416,7 +416,7 @@ function MainAppContent() {
       const fetchProfile = async () => {
         // Guard: reject expired or missing session before any DB call
         const session = await CustomAuth.getValidSession();
-        if (!session) {
+        if (!session || CustomAuth.isExpired()) {
           // getValidSession() already fired SIGNED_OUT — app will show login screen
           setAuthStatus('idle');
           return;

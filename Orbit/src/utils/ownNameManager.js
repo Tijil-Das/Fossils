@@ -1,4 +1,5 @@
 import { supabaseWithJwt } from './supabaseWithJwt';
+import { CustomAuth } from './CustomAuth';
 
 const CACHE_KEY_NAME = 'orbit_own_name';
 const CACHE_KEY_TIME = 'orbit_own_name_fetched_at';
@@ -24,11 +25,14 @@ export function setCachedOwnName(newName) {
 /**
  * Syncs the own name based on the 72-hour rule, or if forced by an event.
  * @param {string} userId
- * @param {object} authSession - The CustomAuth session object containing access_token
+ * @param {object} authSession - Deprecated/ignored, we fetch fresh session via CustomAuth
  * @param {string} eventType - 'sign_in', 'name_change', or 'periodic'
  */
 export async function syncOwnName(userId, authSession, eventType = 'periodic') {
-    if (!userId || !authSession?.access_token) return getCachedOwnName();
+    const session = await CustomAuth.getValidSession();
+    if (!session || CustomAuth.isExpired()) {
+        return null;
+    }
 
     const now = Date.now();
     const lastFetchStr = localStorage.getItem(CACHE_KEY_TIME);
@@ -38,7 +42,7 @@ export async function syncOwnName(userId, authSession, eventType = 'periodic') {
     if (eventType === 'sign_in' || eventType === 'name_change' || isExpired) {
         try {
             console.log(`[OwnNameManager] Fetching latest name from cloud. Trigger: ${eventType}`);
-            const db = supabaseWithJwt(authSession.access_token);
+            const db = supabaseWithJwt(session.access_token);
             const { data, error } = await db
                 .from('users')
                 .select('name')
@@ -56,10 +60,10 @@ export async function syncOwnName(userId, authSession, eventType = 'periodic') {
         }
     }
 
-    // Fallback to currently cached name, or authSession metadata if completely missing
+    // Fallback to currently cached name, or session metadata if completely missing
     let currentName = localStorage.getItem(CACHE_KEY_NAME);
     if (!currentName) {
-        currentName = authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || 'Orbit Member';
+        currentName = session?.user?.user_metadata?.full_name || session?.user?.user_metadata?.name || 'Orbit Member';
         setCachedOwnName(currentName);
     }
     

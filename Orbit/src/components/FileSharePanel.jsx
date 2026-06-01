@@ -67,7 +67,7 @@ export default function FileSharePanel({ authProfile, recipientIds, onClose }) {
     try {
       // Guard: reject expired or missing session before any DB call
       const session = await CustomAuth.getValidSession();
-      if (!session) {
+      if (!session || CustomAuth.isExpired()) {
         setShareState('idle');
         setShareError('Session expired. Please sign in to Orbit again to share files.');
         return;

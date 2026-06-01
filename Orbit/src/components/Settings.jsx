@@ -295,7 +295,7 @@ const Settings = ({
         try {
             // Guard: reject expired or missing session before any DB call
             const session = await CustomAuth.getValidSession();
-            if (!session) {
+            if (!session || CustomAuth.isExpired()) {
                 showStatus("Session expired. Please sign in again.");
                 return;
             }

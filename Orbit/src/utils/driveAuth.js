@@ -15,7 +15,7 @@ export async function connectGoogleDriveCore() {
     // 1. Ensure user is logged in and session is valid
     const session = await CustomAuth.getValidSession();
 
-    if (!session) {
+    if (!session || CustomAuth.isExpired()) {
       throw new Error("You must be logged into Orbit to publish resources.");
     }
 
