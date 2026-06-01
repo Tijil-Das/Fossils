@@ -1,4 +1,3 @@
-import { supabase } from '../supabaseClient';
 import { CustomAuth } from './CustomAuth';
 
 // A singleton module to cache the deeply verified user ID

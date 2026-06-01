@@ -2,7 +2,8 @@
 
 import { consumeDelta, hasMeaningfulData, consumeSocialDelta, hasSocialData } from './interestDelta'
 import { getResolvedUserId } from './resourceLibrarySession'
-import { supabase } from '../supabaseClient'
+import { CustomAuth } from './CustomAuth'
+import { supabaseWithJwt } from './supabaseWithJwt'
 
 export async function syncInterestProfile() {
   if (!hasMeaningfulData()) return { skipped: true }
@@ -31,9 +32,15 @@ export async function syncInterestProfile() {
       if (Object.keys(payload.resourceUpdates).length > 0) {
           try {
               let rpcCalls = 0;
+              const session = await CustomAuth.getValidSession();
+              const db = session ? supabaseWithJwt(session.access_token) : null;
+              if (!db) {
+                  console.warn('[Interest Sync] No valid session for Supabase RPC');
+                  return { synced: false, error: 'No valid session' };
+              }
               for (const [resourceId, stats] of Object.entries(payload.resourceUpdates)) {
                   if (stats.views !== 0 || stats.likes !== 0 || stats.dislikes !== 0) {
-                      const { error: rpcErr } = await supabase.rpc('increment_resource_stats', {
+                      const { error: rpcErr } = await db.rpc('increment_resource_stats', {
                           p_resource_id: resourceId,
                           p_view_inc: stats.views || 0,
                           p_like_inc: stats.likes || 0,

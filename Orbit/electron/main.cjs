@@ -908,14 +908,16 @@ ipcMain.handle('get-nostr-keys', async () => {
 });
 
 // Derive another user's (or device's) Nostr public key purely locally.
-// We get the secret salt from orbit-tokens.enc.json (minted on login).
+// We get the secret salt from orbit-tokens.enc.json (minted on login)
+// via tokenManager.getDecryptedNostrSalt() — NOT from vaultManager (tokens.enc
+// never has nostr_salt written into it; that key only lives in orbit-tokens.enc.json).
 const _nostrPubkeyCache = new Map();
 ipcMain.handle('get-nostr-pubkey-for-user', async (_event, { jwt, userId, deviceId = null }) => {
     const cacheKey = deviceId ? `${userId}:device:${deviceId}` : userId;
     if (_nostrPubkeyCache.has(cacheKey)) return _nostrPubkeyCache.get(cacheKey);
 
-    const nostr = vaultManager.getNostr();
-    const salt = nostr?.salt || null;
+    const { getDecryptedNostrSalt } = require('./tokenManager.cjs');
+    const salt = getDecryptedNostrSalt();
     if (!salt) {
         throw new Error('[Main] Nostr salt not available. Please log out and log back in to sync the salt.');
     }

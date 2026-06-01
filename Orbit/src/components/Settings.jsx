@@ -6,7 +6,7 @@ import UserFinder from './UserFinder';
 import FileSharePanel from './FileSharePanel';
 import QRCode from 'qrcode';
 import { resolveModelPriorities } from '../utils/modelPriority.js';
-import { supabase } from '../supabaseClient';
+
 import { supabaseWithJwt } from '../utils/supabaseWithJwt';
 import { CustomAuth } from '../utils/CustomAuth';
 import {

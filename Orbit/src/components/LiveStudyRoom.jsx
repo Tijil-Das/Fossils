@@ -967,17 +967,6 @@ const LiveStudyRoom = () => {
         return () => window.removeEventListener('beforeunload', broadcastLeave);
     }, []);
 
-    // Window close interception: show the exit panel instead of hard-closing
-    // (main.cjs sends 'trigger-live-study-stop' for the X button; beforeunload
-    //  also fires for app-level closes — handled by the IPC listener below)
-    useEffect(() => {
-        if (!window.electron) return;
-        const removeTrigger = window.electron.on('trigger-live-study-stop', () => {
-            triggerExitPanel();
-        });
-        return () => removeTrigger();
-    }, [triggerExitPanel]);
-
     // Initialize Worker
     useEffect(() => {
         workerRef.current = new Worker(new URL('../workers/timer.worker.js', import.meta.url));
@@ -1124,6 +1113,17 @@ const LiveStudyRoom = () => {
         setGoalAnswer(null);
         setShowExitPanel(true);
     }, []);
+
+    // Window close interception: show the exit panel instead of hard-closing
+    // (main.cjs sends 'trigger-live-study-stop' for the X button; beforeunload
+    //  also fires for app-level closes — handled by the IPC listener below)
+    useEffect(() => {
+        if (!window.electron) return;
+        const removeTrigger = window.electron.on('trigger-live-study-stop', () => {
+            triggerExitPanel();
+        });
+        return () => removeTrigger();
+    }, [triggerExitPanel]);
 
     // Called when user finishes both panels and clicks Confirm
     const confirmExit = useCallback(async (goalAchieved) => {

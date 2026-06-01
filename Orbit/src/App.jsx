@@ -14,7 +14,6 @@ import { useMusic } from './contexts/MusicContext';
 import { syncOwnName, setCachedOwnName } from './utils/ownNameManager';
 import { setResolvedUserId } from './utils/resourceLibrarySession';
 import { useTransferStore } from './store/transferStore';
-import { supabase } from './supabaseClient';
 import { getTrueUtcEpoch } from './utils/clockDrift';
 import { supabaseWithJwt } from './utils/supabaseWithJwt';
 import NotificationManager from './components/NotificationManager';

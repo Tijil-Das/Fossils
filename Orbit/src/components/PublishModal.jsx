@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Upload, X, ImageIcon, CheckCircle2, AlertCircle } from 'lucide-react';
-import { supabase } from '../supabaseClient';
 import { CustomAuth } from '../utils/CustomAuth';
 import { connectGoogleDrive } from '../utils/driveAuth';
 import { useUIStore } from '../utils/uiStore';

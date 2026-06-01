@@ -12,7 +12,6 @@ const pool = new SimplePool();
 
 // ── Key helpers (all IPC — no salt in binary) ─────────────────────────────────
 
-import { supabase } from '../../supabaseClient.js';
 import { CustomAuth } from '../../utils/CustomAuth.js';
 
 /**
