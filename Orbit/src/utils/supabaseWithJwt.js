@@ -17,9 +17,9 @@
 
 import { createClient } from '@supabase/supabase-js';
 
-// eslint-disable-next-line no-undef
-const SUPABASE_URL = 'https://wqpkigvdbxuzpjthnkyv.supabase.co';
-const SUPABASE_ANON_KEY = (typeof __ORBIT_SUPABASE_ANON_KEY__ !== 'undefined' && __ORBIT_SUPABASE_ANON_KEY__) ? __ORBIT_SUPABASE_ANON_KEY__ : 'dummy-anon-key';
+// Get dynamically from the main process where they are stored securely in the DPAPI vault
+const SUPABASE_URL = window.electron.ipcRenderer.sendSync('get-supabase-url');
+const SUPABASE_ANON_KEY = window.electron.ipcRenderer.sendSync('get-supabase-anon-key');
 
 let cachedClient = null;
 let cachedJwt = null;

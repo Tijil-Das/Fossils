@@ -60,8 +60,11 @@ export async function runDriftCheck() {
         if (!res.ok) throw new Error('Server time fetch failed');
 
         const json = await res.json();
-        // timeapi returns an ISO string we can parse
-        const serverMs = new Date(json.dateTime).getTime();
+        // timeapi returns dateTime WITHOUT a timezone suffix (e.g. "2026-06-01T09:00:42.099"),
+        // which means new Date() interprets it as LOCAL time, not UTC — causing a massive fake
+        // drift for non-UTC users (e.g. IST +5:30 would show ~19800s ahead). Appending 'Z'
+        // explicitly forces UTC parsing, which is what we actually want.
+        const serverMs = new Date(json.dateTime + 'Z').getTime();
         const rtt = t1 - t0;
         const estimatedServerNow = serverMs + (rtt / 2);
         const driftMs = t1 - estimatedServerNow; // positive = local is ahead
