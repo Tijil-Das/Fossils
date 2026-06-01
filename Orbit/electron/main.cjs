@@ -5610,7 +5610,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     description: description?.trim() || null,
                     drive_id: driveFileId,
                     category: category,
-                    resource_tags: tags
+                    tags: Array.isArray(tags) ? tags.join(',') : tags
                 })
                 .select('id')
                 .single();

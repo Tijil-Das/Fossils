@@ -4,7 +4,7 @@ import { getTheme } from '../utils/store';
 import PublishButton from './PublishButton';
 import { getResolvedUserId } from '../utils/resourceLibrarySession';
 import { getOrbitStreamUrl } from '../utils/driveUtils';
-import { startTracking, stopTracking, recordView, recordDownload, recordLike, recordDislike, recordFollow, recordUnfollow, revertLike, revertDislike } from '../utils/interestDelta';
+import { startTracking, stopTracking, recordView, recordDownload, recordLike, recordDislike, recordFollow, recordUnfollow, revertLike, revertDislike, peekDelta } from '../utils/interestDelta';
 import { startSyncScheduler, stopSyncScheduler, flushSync } from '../utils/interestSyncScheduler';
 import { reScoreWithQuery } from '../utils/feedScorer';
 import { resourceSearchCache } from '../utils/resourceSearchCache';
@@ -433,6 +433,8 @@ export default function ResourceLibrary() {
                 setLoadState(STATES.FETCHING_FEED);
                 setErrorMsg(null);
                 nextCursorRef.current = null;
+                // Pre-fetch delta before ranking first page
+                await window.electron.invoke('feed:fetch-delta');
             } else {
                 isLoadingNextPageRef.current = true;
             }
@@ -440,77 +442,17 @@ export default function ResourceLibrary() {
             const uid = await getResolvedUserId();
             if (!uid) throw new Error('Not authenticated');
 
-            // feedResult.servedFromCache = true  → cooldown active, local data is fresh
-            // feedResult.servedFromCache = false → full cloud fetch just completed
-            const feedResult = await window.electron.invoke('feed:fetch-page', {
-                userId: uid,
-                page:   page,
-                cursor: nextCursorRef.current
-            });
-            if (!feedResult.success) throw new Error(feedResult.error || 'Feed fetch failed');
-
-            nextCursorRef.current = feedResult.nextCursor || null;
-            const servedFromCache = feedResult.servedFromCache === true;
-
-            // ── Cooldown path ────────────────────────────────────────────────
-            if (servedFromCache && page === 1) {
-                console.log('[ResourceLibrary] Feed cooldown active — serving from local cache.');
-
-                const localResult = await window.electron.invoke('feed:get-local-results', {
-                    limit:  RESOURCE_LIBRARY_PAGE_SIZE,
-                    offset: 0,
-                });
-                if (!localResult.success) throw new Error(localResult.error || 'Local DB read failed');
-
-                const cachedResources = localResult.items || [];
-                if (cachedResources.length > 0) {
-                    setResources(cachedResources);
-                    setDisplayResources(cachedResources);
-                    setThumbnailsReady(true);
-                    setLoadState(STATES.READY);
-
-                    // Thumbnails — only fetch what is not already in memory state
-                    setThumbnails(prev => {
-                        const missing = cachedResources.map(r => r.id).filter(id => !prev[id]);
-                        if (missing.length > 0) {
-                            window.electron.invoke('get-resource-thumbnails', { uuids: missing })
-                                .then(res => {
-                                    if (res?.success && res.thumbnails) {
-                                        setThumbnails(t => ({ ...t, ...res.thumbnails }));
-                                    }
-                                }).catch(() => {});
-                        }
-                        return prev;
-                    });
-
-                    // Publisher photos — local-first via userDpFetcher + userNameFetcher
-                    const pubIds = [...new Set(cachedResources.map(r => r.publisher_id).filter(Boolean))];
-                    if (pubIds.length > 0) {
-                        window.electron.invoke('get-publisher-photos', { publisherIds: pubIds })
-                            .then(res => {
-                                if (res?.success && res.photos) setPublisherPhotos(prev => ({ ...prev, ...res.photos }));
-                            }).catch(() => {});
-                    }
-                } else {
-                    // Empty session_feed despite cooldown flag — load state to READY so spinner goes away
-                    setLoadState(STATES.READY);
-                }
-
-                isLoadingNextPageRef.current = false;
-                return;
-            }
-
-            // ── Full cloud-fetch path ────────────────────────────────────────
-            if (page === 1) {
-                setThumbnailsReady(false);
-                setPublisherPhotos({});
-            }
-
-            // Fetch from local SQLite session layer (just written by feedEngine)
-            const localResult = await window.electron.invoke('feed:get-local-results', {
+            // Pass local interests for personalization
+            const localDelta = peekDelta();
+            
+            const localResult = await window.electron.invoke('feed:get-ranked-page', {
                 limit:  RESOURCE_LIBRARY_PAGE_SIZE,
                 offset: (page - 1) * RESOURCE_LIBRARY_PAGE_SIZE,
+                tagWeights: localDelta.tag_weights || {},
+                pubAffinity: localDelta.pub_affinity || {},
+                categoryWeights: localDelta.category_weights || {}
             });
+            
             if (!localResult.success) throw new Error(localResult.error || 'Local DB read failed');
 
             const loadedResources = localResult.items || [];
@@ -538,6 +480,8 @@ export default function ResourceLibrary() {
             
             if (page === 1) {
                 setLoadState(STATES.FETCHING_THUMBNAILS);
+                setThumbnailsReady(false);
+                setPublisherPhotos({});
             }
 
             // Phase 4: Batch thumbnail fetch
@@ -554,6 +498,12 @@ export default function ResourceLibrary() {
                 setLoadState(STATES.READY);
             }
             
+            // Check if there are more resources available locally
+            if (localResult.total && ((page - 1) * RESOURCE_LIBRARY_PAGE_SIZE + loadedResources.length) < localResult.total) {
+                nextCursorRef.current = 'has_more';
+            } else {
+                nextCursorRef.current = null;
+            }
             isLoadingNextPageRef.current = false;
 
             // Phase 5: Publisher photos (non-blocking)
@@ -585,13 +535,22 @@ export default function ResourceLibrary() {
     // ── Infinite Scroll ────────────────────────────────────────────────────────
     const handleScroll = useCallback((e) => {
         const { scrollTop, clientHeight, scrollHeight } = e.target;
-        // Trigger at 70% scroll depth
+        
+        // Pagination trigger
         if (scrollHeight - scrollTop - clientHeight < scrollHeight * 0.3) {
-            if (!isLoadingNextPageRef.current && nextCursorRef.current && activeTab === 'feed') {
-                loadFeed(2); // Page 2+ to trigger pagination
+            if (!isLoadingNextPageRef.current && nextCursorRef.current === 'has_more' && activeTab === 'feed') {
+                const nextPage = Math.floor(resources.length / RESOURCE_LIBRARY_PAGE_SIZE) + 1;
+                loadFeed(nextPage);
             }
         }
-    }, [loadFeed, activeTab]);
+        
+        // 80% Prefetch trigger
+        if (scrollHeight - scrollTop - clientHeight < scrollHeight * 0.2) {
+            if (activeTab === 'feed') {
+                window.electron.invoke('feed:maybe-prefetch').catch(() => {});
+            }
+        }
+    }, [loadFeed, activeTab, resources.length]);
 
     // ── Search — FTS via Supabase (resources:search IPC) ──────────────────────
     const handleSearchChange = (e) => {

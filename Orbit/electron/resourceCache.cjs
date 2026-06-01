@@ -167,6 +167,7 @@ function getDb() {
     `);
 
     // Migration guards
+    try { _db.exec(`ALTER TABLE resources ADD COLUMN tags TEXT`); } catch (_) {}
     try { _db.exec(`ALTER TABLE resources ADD COLUMN thumbnail_index INTEGER`); } catch (_) {}
     try { _db.exec(`ALTER TABLE resources ADD COLUMN created_at TEXT`); } catch (_) {}
     try { _db.exec(`ALTER TABLE resources ADD COLUMN likes INTEGER NOT NULL DEFAULT 0`); } catch (_) {}

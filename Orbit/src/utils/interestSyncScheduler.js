@@ -9,6 +9,7 @@ let _timer = null
 let _socialTimer = null
 let _lastSyncAt = 0
 let _lastSocialSyncAt = 0
+let _isSyncing = false
 
 export function startSyncScheduler() {
   if (_timer) return // already running
@@ -17,6 +18,13 @@ export function startSyncScheduler() {
 
   _timer = setInterval(_maybeSyncNow, SYNC_INTERVAL_MS)
   _socialTimer = setInterval(_maybeSyncSocialNow, SOCIAL_SYNC_INTERVAL_MS)
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', flushSync)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushSync()
+    })
+  }
 }
 
 export function stopSyncScheduler() {
@@ -33,6 +41,8 @@ export async function flushSync() {
 }
 
 async function _maybeSyncNow() {
+  if (_isSyncing) return
+  _isSyncing = true
   try {
     const result = await syncInterestProfile()
     if (result && result.synced) _lastSyncAt = Date.now()
@@ -41,6 +51,8 @@ async function _maybeSyncNow() {
     // but it WAS consumed if it threw after consumeDelta().
     // Next cycle will sync fresh delta. Acceptable tradeoff.
     console.warn('Interest sync failed:', err)
+  } finally {
+    _isSyncing = false
   }
 }
 

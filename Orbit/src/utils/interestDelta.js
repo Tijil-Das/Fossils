@@ -127,26 +127,34 @@ function _applyResourceSignals(resource, weight) {
   // Tag weights
   let tags = resource.tags;
   if (typeof tags === 'string') {
-    try { tags = JSON.parse(tags); } catch (e) { tags = []; }
+    tags = tags.split(',').map(t => t.trim()).filter(Boolean);
   }
 
   if (Array.isArray(tags)) {
     for (const tag of tags) {
-      _delta.tag_weights[tag] = (_delta.tag_weights[tag] || 0) + weight
+      const current = _delta.tag_weights[tag] || 0
+      _delta.tag_weights[tag] = Math.max(-100, Math.min(100, current + weight))
     }
   }
 
   // Publisher affinity
   if (resource.publisher_id) {
-    _delta.pub_affinity[resource.publisher_id] =
-      (_delta.pub_affinity[resource.publisher_id] || 0) + weight
+    const currentPub = _delta.pub_affinity[resource.publisher_id] || 0
+    _delta.pub_affinity[resource.publisher_id] = Math.max(-100, Math.min(100, currentPub + weight))
   }
 
   // Category weights
   if (resource.category) {
-    _delta.category_weights[resource.category] =
-      (_delta.category_weights[resource.category] || 0) + weight
+    const currentCat = _delta.category_weights[resource.category] || 0
+    _delta.category_weights[resource.category] = Math.max(-100, Math.min(100, currentCat + weight))
   }
+
+  // Pin interacted resource in SQLite to prevent eviction
+  try {
+    if (typeof window !== 'undefined' && window.electron) {
+      window.electron.invoke('feed:mark-interacted', { resourceId: resource.id }).catch(() => {})
+    }
+  } catch(e) {}
 
   // Freshness sample — how old is this resource in days
   if (resource.published_at) {

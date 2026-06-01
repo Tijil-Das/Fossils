@@ -65,12 +65,23 @@ function initLocalSessionDb() {
         try { sessionDb.exec(`ALTER TABLE session_feed ADD COLUMN tags TEXT`); } catch (_) {}
         try { sessionDb.exec(`ALTER TABLE session_feed ADD COLUMN global_score REAL DEFAULT 0`); } catch (_) {}
         try { sessionDb.exec(`ALTER TABLE session_feed ADD COLUMN updated_at TEXT`); } catch (_) {}
+        try { sessionDb.exec(`ALTER TABLE session_feed ADD COLUMN interacted INTEGER NOT NULL DEFAULT 0`); } catch (_) {}
         // Drop legacy columns if they exist (SQLite doesn't support DROP COLUMN before 3.35 — zero them out)
         try { sessionDb.exec(`UPDATE session_feed SET final_score = NULL WHERE final_score IS NOT NULL`); } catch (_) {}
         try { sessionDb.exec(`UPDATE session_feed SET stats_fetched_at = 0 WHERE stats_fetched_at > 0`); } catch (_) {}
         try { sessionDb.exec(`CREATE INDEX IF NOT EXISTS idx_sf_global_score ON session_feed(global_score DESC)`); } catch (_) {}
 
-        console.log('[FeedEngine] Local SQLite session_feed.db initialized.');
+        // Task 2: Persist sync cursor
+        try {
+            sessionDb.exec(`CREATE TABLE IF NOT EXISTS sync_cursor (id INTEGER PRIMARY KEY CHECK (id = 1), global_score REAL, updated_at TEXT)`);
+            const row = sessionDb.prepare(`SELECT global_score, updated_at FROM sync_cursor WHERE id = 1`).get();
+            if (row) {
+                _syncCursor.global_score = row.global_score;
+                _syncCursor.updated_at = row.updated_at;
+            }
+        } catch (_) {}
+
+        console.log('[FeedEngine] Local session_feed database ready. Cap:', FEED_LOCAL_CACHE_CAP);
 
         // Restore last sync timestamp from persistent snapshot
         const snap = resourceCache.getFeedSnapshot();
@@ -106,6 +117,85 @@ async function getTursoSFClient() {
 }
 
 // ============================================
+// PRIVATE: First-Install Bootstrap
+// ============================================
+
+async function _executeWithRetry(turso, queryObj, maxRetries = 3) {
+    let attempt = 0;
+    while (attempt < maxRetries) {
+        try {
+            return await turso.execute(queryObj);
+        } catch (err) {
+            attempt++;
+            if (attempt >= maxRetries) throw err;
+            const backoff = Math.pow(2, attempt) * 500;
+            console.warn(`[FeedEngine] Turso query failed (attempt ${attempt}/${maxRetries}). Retrying in ${backoff}ms...`);
+            await new Promise(r => setTimeout(r, backoff));
+        }
+    }
+}
+
+async function _bootstrapInterestsIfEmpty(turso) {
+    try {
+        if (!sessionDb) return;
+        const { c } = sessionDb.prepare('SELECT COUNT(*) as c FROM session_feed').get();
+        if (c > 0) return; // Not a first install, table is not empty
+
+        const jwt = vaultManager.getJWT();
+        if (!jwt) return;
+        const payload = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
+        const userId = payload.sub;
+        if (!userId) return;
+
+        console.log('[FeedEngine] session_feed is empty on startup. Bootstrapping user interests...');
+
+        const interestRes = await turso.execute({
+            sql: `SELECT tag, weight FROM user_interests WHERE user_id = ?`,
+            args: [userId]
+        });
+        
+        const categoryRes = await turso.execute({
+            sql: `SELECT category, weight FROM category_preferences WHERE user_id = ?`,
+            args: [userId]
+        });
+
+        const profile = { tag_weights: {}, category_weights: {} };
+        for (const row of interestRes.rows) {
+            if (row.tag) profile.tag_weights[row.tag] = row.weight;
+        }
+        for (const row of categoryRes.rows) {
+            if (row.category) profile.category_weights[row.category] = row.weight;
+        }
+
+        const script = `
+            try {
+                if (localStorage.getItem('orbit_interest_bootstrapped_${userId}')) return;
+                
+                const STORAGE_KEY = 'orbit_pending_interest_delta';
+                let _delta = { tag_weights: {}, pub_affinity: {}, category_weights: {}, resource_updates: {}, rating_samples: [], age_samples: [], views: 0, downloads: 0 };
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) _delta = { ..._delta, ...JSON.parse(saved) };
+                
+                // Merge in bootstrapped values (local takes precedence if somehow existing)
+                _delta.tag_weights = Object.assign(${JSON.stringify(profile.tag_weights)}, _delta.tag_weights || {});
+                _delta.category_weights = Object.assign(${JSON.stringify(profile.category_weights)}, _delta.category_weights || {});
+                
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(_delta));
+                localStorage.setItem('orbit_interest_bootstrapped_${userId}', 'true');
+                console.log('[InterestDelta] Bootstrapped local interest store from Turso.');
+            } catch(e) {}
+        `;
+        
+        const windows = require('electron').BrowserWindow.getAllWindows();
+        for (const win of windows) {
+            win.webContents.executeJavaScript(script).catch(() => {});
+        }
+    } catch (err) {
+        console.warn('[FeedEngine] Failed to bootstrap interests:', err.message);
+    }
+}
+
+// ============================================
 // PRIVATE: Delta Fetch from Turso
 // ============================================
 
@@ -119,6 +209,11 @@ async function getTursoSFClient() {
  * @returns {{ count: number, skipped: boolean }}
  */
 async function _executeDeltaFetch(turso) {
+    if (_isDeltaFetchInFlight) {
+        console.log(`[FeedEngine] Delta fetch already in flight, skipping redundant call.`);
+        return { count: 0, skipped: true };
+    }
+    
     const now = Math.floor(Date.now() / 1000);
     const cooldownActive = (now - _lastSyncTimestamp) < FEED_COOLDOWN_SECONDS;
 
@@ -129,6 +224,9 @@ async function _executeDeltaFetch(turso) {
         return { count: 0, skipped: true };
     }
 
+    _isDeltaFetchInFlight = true;
+    try {
+
     // Convert last sync unix timestamp to ISO string for Turso query
     const sinceIso = _lastSyncTimestamp > 0
         ? new Date(_lastSyncTimestamp * 1000).toISOString()
@@ -136,21 +234,31 @@ async function _executeDeltaFetch(turso) {
 
     console.log(`[FeedEngine] Firing delta fetch. Since: ${sinceIso}, Limit: ${FEED_DELTA_LIMIT}`);
 
-    const result = await turso.execute({
-        sql: `SELECT id, title, description, category, publisher_id, drive_id,
-                     tags, global_score, likes, dislikes, views, created_at, updated_at
-              FROM resources
-              WHERE updated_at > ?
-              ORDER BY global_score DESC
-              LIMIT ?`,
-        args: [sinceIso, FEED_DELTA_LIMIT],
+    let sql = `SELECT id, title, description, category, publisher_id, drive_id,
+                      tags, global_score, likes, dislikes, views, created_at, updated_at
+               FROM resources
+               WHERE updated_at > ?`;
+    let args = [sinceIso];
+
+    if (_syncCursor.global_score !== null) {
+        sql += ` AND (global_score < ? OR (global_score = ? AND updated_at < ?))`;
+        args.push(_syncCursor.global_score, _syncCursor.global_score, _syncCursor.updated_at);
+    }
+    
+    sql += ` ORDER BY global_score DESC, updated_at DESC LIMIT ?`;
+    args.push(FEED_DELTA_LIMIT);
+
+    const result = await _executeWithRetry(turso, {
+        sql: sql,
+        args: args,
     });
 
     const rows = result.rows;
     console.log(`[FeedEngine] Delta fetch returned ${rows.length} row(s).`);
 
     if (rows.length === 0) {
-        // Nothing new — still update timestamp so cooldown resets
+        _syncCursor = { global_score: null, updated_at: null };
+        try { sessionDb.exec(`DELETE FROM sync_cursor WHERE id = 1`); } catch (_) {}
         _lastSyncTimestamp = now;
         resourceCache.saveFeedSnapshot([], now);
         return { count: 0, skipped: false };
@@ -199,7 +307,7 @@ async function _executeDeltaFetch(turso) {
         upsertMany(rows);
         console.log(`[FeedEngine] Upserted ${rows.length} item(s) into local session_feed.`);
 
-        // Evict lowest global_score rows when over cap
+        // Evict lowest global_score rows when over cap, excluding interacted
         const { count } = sessionDb.prepare(`SELECT COUNT(*) as count FROM session_feed`).get();
         if (count > FEED_LOCAL_CACHE_CAP) {
             const excess = count - FEED_LOCAL_CACHE_CAP;
@@ -207,6 +315,7 @@ async function _executeDeltaFetch(turso) {
                 DELETE FROM session_feed
                 WHERE id IN (
                     SELECT id FROM session_feed
+                    WHERE interacted = 0
                     ORDER BY global_score ASC
                     LIMIT ?
                 )
@@ -231,11 +340,25 @@ async function _executeDeltaFetch(turso) {
         resourceCache.saveResourceMetaBatch(metaRows);
     }
 
-    // Persist new sync timestamp
-    _lastSyncTimestamp = now;
-    resourceCache.saveFeedSnapshot([], now); // IDs not tracked anymore; timestamp is the key
+    if (rows.length === FEED_DELTA_LIMIT) {
+        // More items might exist, save cursor for next prefetch
+        const last = rows[rows.length - 1];
+        _syncCursor = { global_score: last.global_score, updated_at: last.updated_at };
+        try { 
+            sessionDb.prepare(`INSERT OR REPLACE INTO sync_cursor (id, global_score, updated_at) VALUES (1, ?, ?)`).run(_syncCursor.global_score, _syncCursor.updated_at);
+        } catch (_) {}
+    } else {
+        // We reached the end of the updates
+        _syncCursor = { global_score: null, updated_at: null };
+        try { sessionDb.exec(`DELETE FROM sync_cursor WHERE id = 1`); } catch (_) {}
+        _lastSyncTimestamp = now;
+        resourceCache.saveFeedSnapshot([], now);
+    }
 
     return { count: rows.length, skipped: false };
+    } finally {
+        _isDeltaFetchInFlight = false;
+    }
 }
 
 // ============================================
@@ -311,11 +434,14 @@ function initFeedEngine() {
             const turso = await getTursoClient();
             if (!turso) return { success: false, error: 'Turso client not configured' };
 
+            // First-install bootstrap check (runs silently before fetch)
+            await _bootstrapInterestsIfEmpty(turso);
+
             const result = await _executeDeltaFetch(turso);
             return { success: true, ...result };
         } catch (err) {
-            console.error('[FeedEngine] Error in feed:fetch-delta:', err);
-            return { success: false, error: err.message };
+            console.warn('[FeedEngine] Delta fetch completely failed, falling back to local cache. Error:', err.message);
+            return { success: true, count: 0, skipped: true };
         }
     });
 
@@ -391,8 +517,6 @@ function initFeedEngine() {
     });
 
     // ── feed:get-snapshot ────────────────────────────────────────────────────
-    // Returns cooldown state and local cache size so the renderer can decide
-    // whether to call feed:fetch-delta on mount or serve from local.
     ipcMain.handle('feed:get-snapshot', () => {
         try {
             const now = Math.floor(Date.now() / 1000);
