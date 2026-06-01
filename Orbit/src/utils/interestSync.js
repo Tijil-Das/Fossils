@@ -21,7 +21,7 @@ export async function syncInterestProfile() {
   }
 
   try {
-      console.log(`[Interest Sync] Firing 30-second batch to Main Process. Tags: ${Object.keys(payload.tagWeights).length}, Pubs: ${Object.keys(payload.pubAffinity).length}`);
+      console.log(`[Interest Sync] Firing 40-minute batch to Main Process. Tags: ${Object.keys(payload.tagWeights).length}, Pubs: ${Object.keys(payload.pubAffinity).length}`);
       const res = await window.electron.invoke('feed:sync-interests', payload);
       if (!res.success) {
           console.warn('[Interest Sync] Turso sync failed via IPC:', res.error);

@@ -25,14 +25,18 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
         const textWrapper = textWrapperRef.current;
         if (!container || !textWrapper || !blockRef.current) return;
         
-        const containerRect = container.getBoundingClientRect();
-        const blockRect = blockRef.current.getBoundingClientRect();
+        const scrollLeft = container.scrollLeft;
+        const clientWidth = container.clientWidth;
         
-        const visibleLeft = Math.max(blockRect.left, containerRect.left);
-        const visibleRight = Math.min(blockRect.right, containerRect.right);
+        const trackOffset = 32; // px-8 padding in the parent scrollable container
+        const blockLeft = trackOffset + leftPx;
+        const blockWidth = widthPx;
+        
+        const visibleLeft = Math.max(blockLeft, scrollLeft);
+        const visibleRight = Math.min(blockLeft + blockWidth, scrollLeft + clientWidth);
         
         if (visibleLeft < visibleRight) {
-            const wrapperLeft = visibleLeft - blockRect.left;
+            const wrapperLeft = visibleLeft - blockLeft;
             const wrapperWidth = visibleRight - visibleLeft;
             
             if (wrapperWidth < 50) {
@@ -47,7 +51,7 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
         } else {
             textWrapper.style.display = 'none';
         }
-    }, []);
+    }, [leftPx, widthPx]);
 
     // Handle scroll listener to float text elements dynamically
     useEffect(() => {

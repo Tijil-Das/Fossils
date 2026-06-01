@@ -58,10 +58,11 @@
  * │   WARMUP_DEBOUNCE_MS                 │ 60 000   │ vaultManager.cjs          │
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ FEED ENGINE                          │          │                           │
- * │   SESSION_FEED_MAX_ROWS              │   500    │ feedEngine.cjs            │
  * │   USER_INTERESTS_MAX_TAGS            │    50    │ feedEngine.cjs            │
- * │   FEED_INTEREST_SNAPSHOT_TAGS        │    20    │ feedEngine.cjs            │
- * │   FEED_FRESHNESS_DAYS                │  90 days │ feedEngine.cjs            │
+ * │   FEED_COOLDOWN_SECONDS              │ 9 900 s  │ feedEngine.cjs            │
+ * │   FEED_LOCAL_CACHE_CAP               │ 150 000  │ feedEngine.cjs            │
+ * │   FEED_PREFETCH_THRESHOLD            │   0.80   │ feedEngine.cjs (renderer) │
+ * │   FEED_DELTA_LIMIT                   │    50    │ feedEngine.cjs            │
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ AGENT                                │          │                           │
  * │   AGENT_MAX_LOOPS                    │    15    │ agent/AgentLoop.cjs       │
@@ -274,13 +275,6 @@ const WARMUP_DEBOUNCE_MS = 60_000;
 // ── Feed Engine (feedEngine.cjs) ──────────────────────────────────────────────
 
 /**
- * Maximum rows kept in the local session_feed SQLite table.
- * The Smart Local Janitor evicts the lowest-scoring items when this is exceeded.
- * Higher cap = more items available for offline browsing; more disk use.
- */
-const SESSION_FEED_MAX_ROWS = 500;
-
-/**
  * Maximum interest tags stored per user in the Turso user_interests table.
  * After each sync, tags beyond this limit (lowest weight) are deleted.
  * Keeps per-user Turso row count bounded and feed queries fast.
@@ -288,35 +282,33 @@ const SESSION_FEED_MAX_ROWS = 500;
 const USER_INTERESTS_MAX_TAGS = 50;
 
 /**
- * Top-N tags taken from the interest snapshot to drive the personalized feed query.
- * The snapshot may contain up to USER_INTERESTS_MAX_TAGS; only the top N
- * are passed into the WITH clause to keep the query parameter count reasonable.
+ * Minimum gap (seconds) between successive Turso delta fetches.
+ * Within this window, feed:fetch-delta is blocked and the feed is served
+ * entirely from local session_feed. 165 minutes = 9 900 s.
+ * Raise for less cloud traffic; lower for fresher feeds.
  */
-const FEED_INTEREST_SNAPSHOT_TAGS = 20;
+const FEED_COOLDOWN_SECONDS = 165 * 60;  // 9 900 s
 
 /**
- * Only resources created within this many days are eligible for the personalized feed.
- * Items older than this are filtered out in the scored_results WHERE clause.
- * Lower = fresher feed, fewer results; higher = more results, older content.
+ * Hard cap on the number of rows kept in the local session_feed SQLite table.
+ * When exceeded after an upsert batch, the lowest global_score rows are evicted.
+ * 1.5 lakh rows ≈ 150 000. Adjust based on expected disk budget.
  */
-const FEED_FRESHNESS_DAYS = 90;
+const FEED_LOCAL_CACHE_CAP = 150_000;
 
 /**
- * Minimum age (seconds) of the last Turso cloud feed fetch before a new fetch
- * is allowed. Within this window `feed:fetch-page` page=1 serves entirely from
- * local SQLite (session_feed + resource-cache.db) — no Turso round-trip.
- * 45 minutes = 2700 s. Raise for less cloud traffic; lower for fresher feeds.
+ * Scroll-depth fraction (0–1) at which the renderer triggers a silent prefetch.
+ * 0.80 means "when the user has scrolled through 80% of locally cached items,
+ * silently call feed:maybe-prefetch to start the next delta pull in the background".
  */
-const FEED_COOLDOWN_SECONDS = 45 * 60;   // 2700 s
+const FEED_PREFETCH_THRESHOLD = 0.80;
 
 /**
- * Maximum age (seconds) of a resource's cached stats (likes / dislikes / views)
- * before they are considered stale. When the feed cooldown is active, stale stats
- * are re-fetched from Turso so engagement numbers stay reasonably current even
- * when the full feed cloud pull is suppressed.
- * Matches FEED_COOLDOWN_SECONDS so both thresholds align.
+ * Maximum number of rows returned per Turso delta fetch query.
+ * Turso returns resources WHERE updated_at > last_sync_timestamp
+ * ORDER BY global_score DESC LIMIT FEED_DELTA_LIMIT.
  */
-const STATS_STALE_SECONDS = 45 * 60;     // 2700 s
+const FEED_DELTA_LIMIT = 50;
 
 // ── Agent (AgentLoop.cjs) ────────────────────────────────────────────────────
 
@@ -617,12 +609,11 @@ module.exports = {
     // Vault manager
     WARMUP_DEBOUNCE_MS,
     // Feed engine
-    SESSION_FEED_MAX_ROWS,
     USER_INTERESTS_MAX_TAGS,
-    FEED_INTEREST_SNAPSHOT_TAGS,
-    FEED_FRESHNESS_DAYS,
     FEED_COOLDOWN_SECONDS,
-    STATS_STALE_SECONDS,
+    FEED_LOCAL_CACHE_CAP,
+    FEED_PREFETCH_THRESHOLD,
+    FEED_DELTA_LIMIT,
     // Agent
     AGENT_MAX_LOOPS,
     // Gemini

@@ -91,12 +91,14 @@ function getDb() {
             drive_id        TEXT,
             publisher_id    TEXT,
             thumbnail_index INTEGER,
-            created_at      TEXT,                 -- ISO publish date from D1/Supabase
+            created_at      TEXT,                 -- ISO publish date from Turso
             cached_at       INTEGER NOT NULL DEFAULT (unixepoch()),
             likes           INTEGER NOT NULL DEFAULT 0,
             dislikes        INTEGER NOT NULL DEFAULT 0,
             views           INTEGER NOT NULL DEFAULT 0,
-            stats_fetched_at INTEGER NOT NULL DEFAULT 0  -- unix epoch; 0 = never fetched
+            stats_fetched_at INTEGER NOT NULL DEFAULT 0,  -- unix epoch; 0 = never fetched
+            global_score    REAL    NOT NULL DEFAULT 0,   -- precomputed by Deno cron
+            updated_at      TEXT                          -- ISO; used for delta-fetch cursor
         );
         CREATE INDEX IF NOT EXISTS idx_rc_cached_at       ON resources(cached_at);
         CREATE INDEX IF NOT EXISTS idx_rc_stats_fetched   ON resources(stats_fetched_at);
@@ -171,6 +173,8 @@ function getDb() {
     try { _db.exec(`ALTER TABLE resources ADD COLUMN dislikes INTEGER NOT NULL DEFAULT 0`); } catch (_) {}
     try { _db.exec(`ALTER TABLE resources ADD COLUMN views INTEGER NOT NULL DEFAULT 0`); } catch (_) {}
     try { _db.exec(`ALTER TABLE resources ADD COLUMN stats_fetched_at INTEGER NOT NULL DEFAULT 0`); } catch (_) {}
+    try { _db.exec(`ALTER TABLE resources ADD COLUMN global_score REAL NOT NULL DEFAULT 0`); } catch (_) {}
+    try { _db.exec(`ALTER TABLE resources ADD COLUMN updated_at TEXT`); } catch (_) {}
     try { _db.exec(`CREATE INDEX IF NOT EXISTS idx_rc_stats_fetched ON resources(stats_fetched_at)`); } catch (_) {}
     // Drop old thumbnail_blob column data (column may still exist on old DBs — zero it out to free space)
     try { _db.exec(`UPDATE resources SET thumbnail_blob = NULL WHERE thumbnail_blob IS NOT NULL`); } catch (_) {}
@@ -277,9 +281,11 @@ function _pruneResourcesCache() {
  * Saves full resource metadata from Turso (search result or fetch-by-ids).
  * Does NOT overwrite existing stats (likes/dislikes/views/stats_fetched_at)
  * so a prior stats fetch is not wiped by a metadata-only upsert.
+ * Accepts global_score and updated_at from the new Turso schema.
  *
  * @param {Array<object>} rows  — each: { id, title, description, category, publisher_id, created_at,
- *                                        likes?, dislikes?, views?, thumbnail_index? }
+ *                                        likes?, dislikes?, views?, thumbnail_index?,
+ *                                        global_score?, updated_at? }
  */
 function saveResourceMetaBatch(rows) {
     if (!rows || rows.length === 0) return;
@@ -289,8 +295,8 @@ function saveResourceMetaBatch(rows) {
     const stmt = db.prepare(`
         INSERT INTO resources
             (id, title, description, category, publisher_id, created_at, cached_at,
-             likes, dislikes, views, stats_fetched_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             likes, dislikes, views, stats_fetched_at, global_score, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             title            = COALESCE(excluded.title,        title),
             description      = COALESCE(excluded.description,  description),
@@ -298,6 +304,9 @@ function saveResourceMetaBatch(rows) {
             publisher_id     = COALESCE(excluded.publisher_id, publisher_id),
             created_at       = COALESCE(excluded.created_at,   created_at),
             cached_at        = excluded.cached_at,
+            global_score     = CASE WHEN excluded.global_score > 0
+                                    THEN excluded.global_score ELSE global_score END,
+            updated_at       = COALESCE(excluded.updated_at, updated_at),
             -- Only update stats if the incoming row actually has stats (stats_fetched_at > 0)
             likes            = CASE WHEN excluded.stats_fetched_at > 0
                                     THEN excluded.likes    ELSE likes    END,
@@ -324,6 +333,8 @@ function saveResourceMetaBatch(rows) {
                 hasStats ? (r.dislikes || 0) : 0,
                 hasStats ? (r.views    || 0) : 0,
                 hasStats ? now : 0,
+                r.global_score  || 0,
+                r.updated_at    || null,
             );
         }
     });

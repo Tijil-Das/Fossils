@@ -114,46 +114,94 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         const color = typeof overrideColor === 'string' ? overrideColor : 'bg-blue-600';
         
         const sorted = [...blocks].sort((a, b) => a.startTime - b.startTime);
-        const defaultDuration = 90 * 60000; // 90 mins (1.5 hours)
+        const maxDuration = 90 * 60000; // 90 mins (1.5 hours)
+        const minDuration = 5 * 60000;  // 5 mins minimum threshold for squeezed block
+        
         let foundStartTime = null;
+        let foundDuration = maxDuration;
 
         if (sorted.length === 0) {
-            if (endTime.getTime() - startTime.getTime() >= defaultDuration) {
+            const totalAvail = endTime.getTime() - startTime.getTime();
+            if (totalAvail >= minDuration) {
                 foundStartTime = new Date(startTime);
+                foundDuration = Math.min(maxDuration, totalAvail);
             }
         } else {
-            // Find the recently used block
             const targetBlock = lastInteractedBlockId ? sorted.find(b => b.id === lastInteractedBlockId) : null;
             
-            // 1. Try to place to the right of the recently used block
+            // --- SEARCH 1: Search for gaps of size >= maxDuration in priority order ---
+            
+            // 1. Right of target block
             if (targetBlock) {
                 const idx = sorted.findIndex(b => b.id === targetBlock.id);
                 const currentEnd = targetBlock.endTime;
                 const nextStart = (idx === sorted.length - 1) ? endTime : sorted[idx + 1].startTime;
-                if (nextStart.getTime() - currentEnd.getTime() >= defaultDuration) {
+                const gap = nextStart.getTime() - currentEnd.getTime();
+                if (gap >= maxDuration) {
                     foundStartTime = new Date(currentEnd);
+                    foundDuration = maxDuration;
                 }
             }
 
-            // 2. If not found, check the timeline start (before the first block)
+            // 2. Before first block
             if (!foundStartTime) {
-                if (sorted[0].startTime.getTime() - startTime.getTime() >= defaultDuration) {
+                const gap = sorted[0].startTime.getTime() - startTime.getTime();
+                if (gap >= maxDuration) {
                     foundStartTime = new Date(startTime);
+                    foundDuration = maxDuration;
                 }
             }
 
-            // 3. If still not found, check the gaps to the right of each block chronologically
+            // 3. Gaps after each block chronologically
             if (!foundStartTime) {
                 for (let i = 0; i < sorted.length; i++) {
-                    // If this is the targetBlock, we already checked its right side
-                    if (targetBlock && sorted[i].id === targetBlock.id) {
-                        continue;
-                    }
+                    if (targetBlock && sorted[i].id === targetBlock.id) continue;
                     const currentEnd = sorted[i].endTime;
                     const nextStart = (i === sorted.length - 1) ? endTime : sorted[i + 1].startTime;
-                    if (nextStart.getTime() - currentEnd.getTime() >= defaultDuration) {
+                    const gap = nextStart.getTime() - currentEnd.getTime();
+                    if (gap >= maxDuration) {
                         foundStartTime = new Date(currentEnd);
+                        foundDuration = maxDuration;
                         break;
+                    }
+                }
+            }
+
+            // --- SEARCH 2: Squeezing fallback: search for first priority gap >= minDuration ---
+            if (!foundStartTime) {
+                // 1. Right of target block
+                if (targetBlock) {
+                    const idx = sorted.findIndex(b => b.id === targetBlock.id);
+                    const currentEnd = targetBlock.endTime;
+                    const nextStart = (idx === sorted.length - 1) ? endTime : sorted[idx + 1].startTime;
+                    const gap = nextStart.getTime() - currentEnd.getTime();
+                    if (gap >= minDuration) {
+                        foundStartTime = new Date(currentEnd);
+                        foundDuration = gap;
+                    }
+                }
+
+                // 2. Before first block
+                if (!foundStartTime) {
+                    const gap = sorted[0].startTime.getTime() - startTime.getTime();
+                    if (gap >= minDuration) {
+                        foundStartTime = new Date(startTime);
+                        foundDuration = gap;
+                    }
+                }
+
+                // 3. Gaps after each block chronologically
+                if (!foundStartTime) {
+                    for (let i = 0; i < sorted.length; i++) {
+                        if (targetBlock && sorted[i].id === targetBlock.id) continue;
+                        const currentEnd = sorted[i].endTime;
+                        const nextStart = (i === sorted.length - 1) ? endTime : sorted[i + 1].startTime;
+                        const gap = nextStart.getTime() - currentEnd.getTime();
+                        if (gap >= minDuration) {
+                            foundStartTime = new Date(currentEnd);
+                            foundDuration = gap;
+                            break;
+                        }
                     }
                 }
             }
@@ -165,7 +213,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         }
 
         const newStartTime = foundStartTime;
-        const newEndTime = new Date(newStartTime.getTime() + defaultDuration);
+        const newEndTime = new Date(newStartTime.getTime() + foundDuration);
 
         // Auto-scroll to center the new block inside the viewport
         const minutesFromStart = (newStartTime.getTime() - startTime.getTime()) / 60000;
@@ -173,7 +221,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         
         if (containerRef.current) {
             const viewportWidth = containerRef.current.clientWidth;
-            const blockWidthPx = (defaultDuration / 60000) * scale;
+            const blockWidthPx = (foundDuration / 60000) * scale;
             const scrollLeftTarget = targetX + (blockWidthPx / 2) - viewportWidth / 2;
             
             containerRef.current.scrollTo({
