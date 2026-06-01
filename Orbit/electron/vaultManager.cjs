@@ -107,9 +107,19 @@ function getNostr() {
         return {
             privateKeyHex: t.nostr.privateKeyHex,
             publicKeyHex:  t.nostr.publicKeyHex  || '',
-            salt:          t.nostr_salt           || '',
+            salt:          t.salt                 || '',
         };
     });
+}
+
+/**
+ * getNostrSalt()
+ * Reads the nostr_salt directly from the vault, independent of whether
+ * nostr keys are present. Used for peer public-key derivation.
+ * @returns {string | null}
+ */
+function getNostrSalt() {
+    return _read(t => t.salt || null);
 }
 
 /**
@@ -275,6 +285,7 @@ module.exports = {
     getSupabaseUrl,
     getTursoConfig,
     getNostr,
+    getNostrSalt,
     getJWT,
     isSessionValid,
     warmup,

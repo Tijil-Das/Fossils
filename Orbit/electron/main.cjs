@@ -908,16 +908,23 @@ ipcMain.handle('get-nostr-keys', async () => {
 });
 
 // Derive another user's (or device's) Nostr public key purely locally.
-// We get the secret salt from orbit-tokens.enc.json (minted on login)
-// via tokenManager.getDecryptedNostrSalt() — NOT from vaultManager (tokens.enc
-// never has nostr_salt written into it; that key only lives in orbit-tokens.enc.json).
+// nostr_salt is written to tokens.enc at login by the sign-in CF Worker.
+// We read it via vaultManager.getNostrSalt() which targets tokens.enc directly.
+// As a fallback, also try tokenManager.getDecryptedNostrSalt() (orbit-tokens.enc.json).
 const _nostrPubkeyCache = new Map();
 ipcMain.handle('get-nostr-pubkey-for-user', async (_event, { jwt, userId, deviceId = null }) => {
     const cacheKey = deviceId ? `${userId}:device:${deviceId}` : userId;
     if (_nostrPubkeyCache.has(cacheKey)) return _nostrPubkeyCache.get(cacheKey);
 
-    const { getDecryptedNostrSalt } = require('./tokenManager.cjs');
-    const salt = getDecryptedNostrSalt();
+    // Primary: tokens.enc (written by sign-in CF Worker)
+    let salt = vaultManager.getNostrSalt();
+    // Fallback: orbit-tokens.enc.json (written by token-minter Worker, if it includes salt)
+    if (!salt) {
+        try {
+            const { getDecryptedNostrSalt } = require('./tokenManager.cjs');
+            salt = getDecryptedNostrSalt();
+        } catch (_) {}
+    }
     if (!salt) {
         throw new Error('[Main] Nostr salt not available. Please log out and log back in to sync the salt.');
     }
