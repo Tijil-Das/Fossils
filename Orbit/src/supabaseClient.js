@@ -13,7 +13,7 @@ import { createClient } from '@supabase/supabase-js';
  * doesn't appear in git history.
  */
 
-import { createClient } from '@supabase/supabase-js';
+
 
 // Get dynamically from the main process where they are stored securely in the DPAPI vault
 const SUPABASE_URL = window.electron.ipcRenderer.sendSync('get-supabase-url');
