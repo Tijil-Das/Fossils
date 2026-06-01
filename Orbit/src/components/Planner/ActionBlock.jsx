@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
 
 const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onUpdate, onContextMenu, onInteract }) => {
     const blockRef = useRef(null);
@@ -17,6 +17,56 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
     
     const leftPx = minutesFromStart * scale;
     const widthPx = durationMinutes * scale;
+
+    const textWrapperRef = useRef(null);
+
+    const updatePosition = useCallback(() => {
+        const container = blockRef.current?.closest('.overflow-x-auto');
+        const textWrapper = textWrapperRef.current;
+        if (!container || !textWrapper || !blockRef.current) return;
+        
+        const containerRect = container.getBoundingClientRect();
+        const blockRect = blockRef.current.getBoundingClientRect();
+        
+        const visibleLeft = Math.max(blockRect.left, containerRect.left);
+        const visibleRight = Math.min(blockRect.right, containerRect.right);
+        
+        if (visibleLeft < visibleRight) {
+            const wrapperLeft = visibleLeft - blockRect.left;
+            const wrapperWidth = visibleRight - visibleLeft;
+            
+            if (wrapperWidth < 50) {
+                textWrapper.style.display = 'none';
+            } else {
+                textWrapper.style.display = 'flex';
+                textWrapper.style.position = 'absolute';
+                textWrapper.style.left = `${wrapperLeft}px`;
+                textWrapper.style.width = `${wrapperWidth}px`;
+                textWrapper.style.boxSizing = 'border-box';
+            }
+        } else {
+            textWrapper.style.display = 'none';
+        }
+    }, []);
+
+    // Handle scroll listener to float text elements dynamically
+    useEffect(() => {
+        const container = blockRef.current?.closest('.overflow-x-auto');
+        if (!container) return;
+        
+        const handleScroll = () => {
+            requestAnimationFrame(updatePosition);
+        };
+        
+        container.addEventListener('scroll', handleScroll);
+        
+        // Update position in next animation frame to ensure DOM layout is committed
+        requestAnimationFrame(updatePosition);
+        
+        return () => {
+            container.removeEventListener('scroll', handleScroll);
+        };
+    }, [leftPx, widthPx, isDragging, updatePosition]);
 
     const handlePointerDown = (e, type) => {
         e.stopPropagation();
@@ -191,11 +241,15 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
             </div>
 
             {/* Content */}
-            <div className="h-full px-3 py-2 overflow-hidden pointer-events-none flex flex-col justify-center items-center text-center select-none">
-                <div className="text-white font-semibold text-sm whitespace-nowrap truncate drop-shadow-md">
+            <div 
+                ref={textWrapperRef}
+                className="absolute top-0 bottom-0 px-6 py-2 overflow-hidden pointer-events-none flex flex-col justify-center items-center text-center select-none box-border w-full"
+                style={{ display: widthPx < 50 ? 'none' : 'flex' }}
+            >
+                <div className="text-white font-semibold text-sm whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1">
                     {block.title}
                 </div>
-                <div className="text-blue-100/80 text-xs font-medium whitespace-nowrap drop-shadow-md">
+                <div className="text-blue-100/80 text-xs font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1">
                     {formatTime(block.startTime)} - {formatTime(block.endTime)}
                 </div>
             </div>

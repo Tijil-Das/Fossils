@@ -9,11 +9,10 @@ const Planner = () => {
 
     const handlePlanForToday = () => {
         const now = new Date();
-        const endOfDay = new Date();
-        endOfDay.setHours(23, 59, 59, 999);
+        const endOfPlan = new Date(now.getTime() + 8 * 60 * 60000); // Exactly 8 hours duration
         
         setPlanStartTime(now);
-        setPlanEndTime(endOfDay);
+        setPlanEndTime(endOfPlan);
         setIsPlanning(true);
     };
 

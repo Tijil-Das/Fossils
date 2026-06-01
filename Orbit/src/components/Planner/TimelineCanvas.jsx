@@ -1,19 +1,30 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import ActionBlock from './ActionBlock';
-import { Plus } from 'lucide-react';
+import { Plus, AlertCircle } from 'lucide-react';
 
-// Default scaling: 10 pixels per minute
-const DEFAULT_PIXELS_PER_MINUTE = 10;
+// Default scaling: 3 pixels per minute
+const DEFAULT_PIXELS_PER_MINUTE = 3;
 const MIN_SCALE = 1;
 const MAX_SCALE = 50;
 const TRACK_HEIGHT = 180;
 
 const TimelineCanvas = ({ startTime, endTime }) => {
     const containerRef = useRef(null);
+    const outerRef = useRef(null);
     const [scale, setScale] = useState(DEFAULT_PIXELS_PER_MINUTE);
     const [blocks, setBlocks] = useState([]);
     const [contextMenu, setContextMenu] = useState(null); // { x: number, y: number, blockId: string }
     const [lastInteractedBlockId, setLastInteractedBlockId] = useState(null); // ID of recently clicked/dragged/edited block
+    const [warningMessage, setWarningMessage] = useState(null);
+
+    // Automatically clear warning message after 4 seconds
+    useEffect(() => {
+        if (!warningMessage) return;
+        const timer = setTimeout(() => {
+            setWarningMessage(null);
+        }, 4000);
+        return () => clearTimeout(timer);
+    }, [warningMessage]);
 
     // Dismiss context menu on click-away
     useEffect(() => {
@@ -98,9 +109,12 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         }
     }, [handleWheel]);
 
-    const handleAddBlock = () => {
+    const handleAddBlock = (overrideTitle = 'New Action', overrideColor = 'bg-blue-600') => {
+        const title = typeof overrideTitle === 'string' ? overrideTitle : 'New Action';
+        const color = typeof overrideColor === 'string' ? overrideColor : 'bg-blue-600';
+        
         const sorted = [...blocks].sort((a, b) => a.startTime - b.startTime);
-        const defaultDuration = 30 * 60000; // 30 mins
+        const defaultDuration = 90 * 60000; // 90 mins (1.5 hours)
         let foundStartTime = null;
 
         if (sorted.length === 0) {
@@ -146,7 +160,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         }
 
         if (!foundStartTime) {
-            alert("Please make some free space for a new action block insertion");
+            setWarningMessage("Please make some free space for a new action block insertion");
             return;
         }
 
@@ -172,10 +186,10 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         setTimeout(() => {
             const newBlock = {
                 id: `block-${Date.now()}`,
-                title: 'New Action',
+                title: title,
                 startTime: newStartTime,
                 endTime: newEndTime,
-                color: 'bg-blue-600'
+                color: color
             };
             setBlocks(prev => {
                 const newList = [...prev, newBlock];
@@ -251,11 +265,26 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     };
 
     const handleBlockContextMenu = (e, blockId) => {
-        const container = containerRef.current;
-        if (!container) return;
-        const rect = container.getBoundingClientRect();
-        const x = e.clientX - rect.left + container.scrollLeft;
-        const y = e.clientY - rect.top;
+        const outer = outerRef.current;
+        if (!outer) return;
+        const rect = outer.getBoundingClientRect();
+        let x = e.clientX - rect.left;
+        let y = e.clientY - rect.top;
+        
+        // Clamp coordinates so context menu doesn't overflow container bounds
+        const menuWidth = 256;  // w-64 is 256px
+        const menuHeight = 260; // Estimated height including custom duplicate options
+        
+        if (x + menuWidth > rect.width) {
+            x = rect.width - menuWidth - 16;
+        }
+        if (y + menuHeight > rect.height) {
+            y = rect.height - menuHeight - 16;
+        }
+        
+        x = Math.max(16, x);
+        y = Math.max(16, y);
+        
         setContextMenu({ x, y, blockId });
         setLastInteractedBlockId(blockId); // note recently interacted block!
     };
@@ -312,7 +341,24 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     rulerMarks.push(endTime);
 
     return (
-        <div className="h-full flex flex-col bg-zinc-950 overflow-hidden relative">
+        <div ref={outerRef} className="h-full flex flex-col bg-zinc-950 overflow-hidden relative">
+            <style dangerouslySetInnerHTML={{__html: `
+                @keyframes slideInDown {
+                    from { transform: translate(-50%, -20px); opacity: 0; }
+                    to { transform: translate(-50%, 0); opacity: 1; }
+                }
+                .animate-toast-in {
+                    animation: slideInDown 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+                }
+            `}} />
+
+            {warningMessage && (
+                <div className="absolute top-6 left-1/2 -translate-x-1/2 z-50 bg-red-950/90 backdrop-blur-md border border-red-500/30 text-red-200 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 animate-toast-in text-sm font-semibold tracking-wide select-none">
+                    <AlertCircle size={16} className="text-red-400 shrink-0 animate-bounce" />
+                    <span>{warningMessage}</span>
+                </div>
+            )}
+
             {/* Header / Tools */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800/60 bg-zinc-950/80 backdrop-blur-md z-20">
                 <div>
@@ -320,7 +366,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                     <p className="text-xs text-zinc-400 mt-0.5">Scroll to navigate • Ctrl + Scroll to zoom</p>
                 </div>
                 <button
-                    onClick={handleAddBlock}
+                    onClick={() => handleAddBlock()}
                     className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold flex items-center gap-2 transition-all shadow-lg shadow-blue-900/20"
                 >
                     <Plus size={16} /> Add Action Block
@@ -396,81 +442,95 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                     );
                                 })}
                             </div>
-
-                            {/* Absolute Context Menu */}
-                            {contextMenu && (() => {
-                                const block = blocks.find(b => b.id === contextMenu.blockId);
-                                if (!block) return null;
-                                return (
-                                    <div 
-                                        className="absolute bg-zinc-950/95 border border-zinc-800/80 text-white rounded-xl shadow-2xl p-2.5 w-48 z-40 flex flex-col gap-2 animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md"
-                                        style={{ 
-                                            left: `${contextMenu.x}px`, 
-                                            top: `${contextMenu.y}px` 
-                                        }}
-                                        onClick={(e) => e.stopPropagation()}
-                                    >
-                                        <div className="flex flex-col gap-0.5">
-                                            <span className="text-[9px] text-zinc-400 font-semibold uppercase tracking-wider">Action Name</span>
-                                            <input 
-                                                type="text"
-                                                defaultValue={block.title}
-                                                className="w-full bg-zinc-900 border border-zinc-800 rounded-md px-1.5 py-0.5 text-white text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-500"
-                                                onChange={(e) => {
-                                                    updateBlock(block.id, { title: e.target.value });
-                                                }}
-                                            />
-                                        </div>
-
-                                        <div className="grid grid-cols-2 gap-1.5">
-                                            <div className="flex flex-col gap-0.5">
-                                                <span className="text-[9px] text-zinc-400 font-semibold uppercase tracking-wider">Start</span>
-                                                <input 
-                                                    type="time" 
-                                                    defaultValue={dateToTimeString24(block.startTime)}
-                                                    className="w-full bg-zinc-900 border border-zinc-800 rounded-md px-1.5 py-0.5 text-white text-[10px] focus:outline-none focus:ring-1 focus:ring-blue-500 [color-scheme:dark]"
-                                                    onChange={(e) => {
-                                                        const newStart = timeString24ToDate(e.target.value, block.startTime);
-                                                        if (block.endTime > newStart) {
-                                                            updateBlock(block.id, { startTime: newStart });
-                                                        }
-                                                    }}
-                                                />
-                                            </div>
-                                            <div className="flex flex-col gap-0.5">
-                                                <span className="text-[9px] text-zinc-400 font-semibold uppercase tracking-wider">End</span>
-                                                <input 
-                                                    type="time" 
-                                                    defaultValue={dateToTimeString24(block.endTime)}
-                                                    className="w-full bg-zinc-900 border border-zinc-800 rounded-md px-1.5 py-0.5 text-white text-[10px] focus:outline-none focus:ring-1 focus:ring-blue-500 [color-scheme:dark]"
-                                                    onChange={(e) => {
-                                                        const newEnd = timeString24ToDate(e.target.value, block.endTime);
-                                                        if (newEnd > block.startTime) {
-                                                            updateBlock(block.id, { endTime: newEnd });
-                                                        }
-                                                    }}
-                                                />
-                                            </div>
-                                        </div>
-                                        
-                                        <div className="h-px bg-zinc-800 my-0.5" />
-                                        
-                                        <button 
-                                            onClick={() => {
-                                                handleDeleteBlock(block.id);
-                                                setContextMenu(null);
-                                            }}
-                                            className="w-full px-1.5 py-1 text-left hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-md text-[11px] font-semibold transition-colors"
-                                        >
-                                            Delete Block
-                                        </button>
-                                    </div>
-                                );
-                            })()}
                         </div>
                     </div>
                 </div>
             </div>
+
+            {/* Absolute Context Menu (hoisted to the root container level to prevent overflow clipping) */}
+            {contextMenu && (() => {
+                const block = blocks.find(b => b.id === contextMenu.blockId);
+                if (!block) return null;
+                return (
+                    <div 
+                        className="absolute bg-zinc-950/95 border border-zinc-800/90 text-white rounded-2xl shadow-2xl p-4 w-64 z-50 flex flex-col gap-3.5 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl"
+                        style={{ 
+                            left: `${contextMenu.x}px`, 
+                            top: `${contextMenu.y}px` 
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex flex-col gap-1.5">
+                            <span className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">Action Name</span>
+                            <input 
+                                type="text"
+                                defaultValue={block.title}
+                                className="w-full bg-zinc-900 border border-zinc-800/80 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all font-medium"
+                                onChange={(e) => {
+                                    updateBlock(block.id, { title: e.target.value });
+                                }}
+                            />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <div className="flex flex-col gap-1.5">
+                                <span className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">Start Time</span>
+                                <input 
+                                    type="time" 
+                                    defaultValue={dateToTimeString24(block.startTime)}
+                                    className="w-full bg-zinc-900 border border-zinc-800/80 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all [color-scheme:dark] font-medium"
+                                    onChange={(e) => {
+                                        const newStart = timeString24ToDate(e.target.value, block.startTime);
+                                        if (block.endTime > newStart) {
+                                            updateBlock(block.id, { startTime: newStart });
+                                        }
+                                    }}
+                                />
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                                <span className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">End Time</span>
+                                <input 
+                                    type="time" 
+                                    defaultValue={dateToTimeString24(block.endTime)}
+                                    className="w-full bg-zinc-900 border border-zinc-800/80 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all [color-scheme:dark] font-medium"
+                                    onChange={(e) => {
+                                        const newEnd = timeString24ToDate(e.target.value, block.endTime);
+                                        if (newEnd > block.startTime) {
+                                            updateBlock(block.id, { endTime: newEnd });
+                                        }
+                                    }}
+                                />
+                            </div>
+                        </div>
+                        
+                        <div className="h-px bg-zinc-800/60 my-1" />
+                        
+                        <div className="flex flex-col gap-1">
+                            <button 
+                                onClick={() => {
+                                    handleAddBlock(block.title, block.color);
+                                    setContextMenu(null);
+                                }}
+                                className="w-full px-3 py-2 text-left hover:bg-zinc-800/60 hover:text-white text-zinc-300 rounded-xl text-sm font-semibold transition-all flex items-center gap-2"
+                            >
+                                <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                                Duplicate Block
+                            </button>
+                            
+                            <button 
+                                onClick={() => {
+                                    handleDeleteBlock(block.id);
+                                    setContextMenu(null);
+                                }}
+                                className="w-full px-3 py-2 text-left hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-xl text-sm font-semibold transition-all flex items-center gap-2"
+                            >
+                                <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                                Delete Block
+                            </button>
+                        </div>
+                    </div>
+                );
+            })()}
         </div>
     );
 };
