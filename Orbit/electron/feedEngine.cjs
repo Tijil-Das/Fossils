@@ -225,22 +225,24 @@ function initFeedEngine() {
                 console.log(`[FeedEngine] Fetching Interest Snapshot for user ${userId}`);
                 const snapshotResult = await turso.execute({
                     sql: `
-                        SELECT 'interest' as type, tag, weight, NULL as category, NULL as publisher_id 
-                        FROM user_interests 
-                        WHERE user_id = ? 
-                        ORDER BY weight DESC LIMIT 50
-
+                        SELECT * FROM (
+                            SELECT 'interest' as type, tag, weight, NULL as category, NULL as publisher_id 
+                            FROM user_interests 
+                            WHERE user_id = ? 
+                            ORDER BY weight DESC LIMIT 50
+                        )
                         UNION ALL
-
-                        SELECT 'follow' as type, NULL, NULL, NULL, publisher_id 
-                        FROM user_follows 
-                        WHERE user_id = ? LIMIT 500
-
+                        SELECT * FROM (
+                            SELECT 'follow' as type, NULL, NULL, NULL, publisher_id 
+                            FROM user_follows 
+                            WHERE user_id = ? LIMIT 500
+                        )
                         UNION ALL
-
-                        SELECT 'category' as type, NULL, NULL, category, score 
-                        FROM category_preferences 
-                        WHERE user_id = ? LIMIT 50;
+                        SELECT * FROM (
+                            SELECT 'category' as type, NULL, NULL, category, score 
+                            FROM category_preferences 
+                            WHERE user_id = ? LIMIT 50
+                        );
                     `,
                     args: [userId, userId, userId]
                 });
@@ -288,7 +290,8 @@ function initFeedEngine() {
                     SELECT * FROM (
                         SELECT
                             r.id, r.title, r.description, r.category,
-                            r.publisher_id, r.drive_id, r.tags,
+                            r.publisher_id, r.drive_id,
+                            (SELECT GROUP_CONCAT(tag) FROM resource_tags WHERE resource_id = r.id) as tags,
                             r.likes, r.dislikes, r.views, r.created_at,
                         (COALESCE(tc.trending_score, 0) * (1.0 + (CAST(COALESCE(r.likes, 0) AS REAL) - COALESCE(r.dislikes, 0)) / (COALESCE(r.likes, 0) + COALESCE(r.dislikes, 0) + 10)) / (LOG10(ABS(JULIANDAY('now') - JULIANDAY(r.created_at)) + 1.1) * 2.3025)) as final_score
                         FROM resources r
@@ -335,7 +338,8 @@ function initFeedEngine() {
                     SELECT * FROM (
                         SELECT 
                             r.id, r.title, r.description, r.category,
-                            r.publisher_id, r.drive_id, r.tags,
+                            r.publisher_id, r.drive_id,
+                            (SELECT GROUP_CONCAT(tag) FROM resource_tags WHERE resource_id = r.id) as tags,
                             r.likes, r.dislikes, r.views, r.created_at,
                             (
                                 (
@@ -398,7 +402,8 @@ function initFeedEngine() {
                     SELECT * FROM (
                         SELECT
                             r.id, r.title, r.description, r.category,
-                            r.publisher_id, r.drive_id, r.tags,
+                            r.publisher_id, r.drive_id,
+                            (SELECT GROUP_CONCAT(tag) FROM resource_tags WHERE resource_id = r.id) as tags,
                             r.likes, r.dislikes, r.views, r.created_at,
                             (COALESCE(tc.trending_score, 0) / (LOG10(ABS(JULIANDAY('now') - JULIANDAY(r.created_at)) + 1.1) * 2.3025)) as final_score
                         FROM resources r
@@ -567,7 +572,7 @@ function initFeedEngine() {
                     const placeholders = missingIds.map(() => '?').join(', ');
                     const result = await turso.execute({
                         sql:  `SELECT id, title, description, category, publisher_id,
-                                      drive_id, tags, likes, dislikes, views, created_at
+                                      drive_id, (SELECT GROUP_CONCAT(tag) FROM resource_tags WHERE resource_id = resources.id) as tags, likes, dislikes, views, created_at
                                FROM resources WHERE id IN (${placeholders})`,
                         args: missingIds.map(id => Number(id)),
                     });
