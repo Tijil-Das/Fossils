@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 
-const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onUpdate, onContextMenu }) => {
+const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onUpdate, onContextMenu, onInteract }) => {
     const blockRef = useRef(null);
     // Internal state for dragging
     const [isDragging, setIsDragging] = useState(false);
@@ -8,6 +8,8 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
     const [dragStartMouseX, setDragStartMouseX] = useState(0);
     const [originalStartTime, setOriginalStartTime] = useState(null);
     const [originalEndTime, setOriginalEndTime] = useState(null);
+    const [originalScrollLeft, setOriginalScrollLeft] = useState(0);
+    const latestPointerXRef = useRef(0);
 
     // Position calculations directly from props
     const minutesFromStart = (block.startTime - timelineStart) / 60000;
@@ -22,15 +24,88 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
         setIsDragging(true);
         setDragType(type);
         setDragStartMouseX(e.clientX);
+        latestPointerXRef.current = e.clientX;
         setOriginalStartTime(block.startTime);
         setOriginalEndTime(block.endTime);
+        
+        const container = blockRef.current?.closest('.overflow-x-auto');
+        const startScroll = container ? container.scrollLeft : 0;
+        setOriginalScrollLeft(startScroll);
+        
+        onInteract();
     };
 
     useEffect(() => {
         if (!isDragging) return;
 
+        let animationFrameId;
+
+        // Auto-scroll loop
+        const tick = () => {
+            const scrollContainer = blockRef.current?.closest('.overflow-x-auto');
+            if (scrollContainer) {
+                const rect = scrollContainer.getBoundingClientRect();
+                const mouseX = latestPointerXRef.current;
+                
+                let scrollSpeed = 0;
+                const threshold = 60; // pixels proximity to trigger scroll
+                
+                if (mouseX < rect.left + threshold) {
+                    const distance = rect.left + threshold - mouseX;
+                    scrollSpeed = -Math.min(15, Math.max(2, (distance / threshold) * 12));
+                } else if (mouseX > rect.right - threshold) {
+                    const distance = mouseX - (rect.right - threshold);
+                    scrollSpeed = Math.min(15, Math.max(2, (distance / threshold) * 12));
+                }
+                
+                if (scrollSpeed !== 0) {
+                    const prevScroll = scrollContainer.scrollLeft;
+                    scrollContainer.scrollLeft += scrollSpeed;
+                    const actualDiff = scrollContainer.scrollLeft - prevScroll;
+                    
+                    if (Math.abs(actualDiff) > 0.01) {
+                        const currentScrollLeft = scrollContainer.scrollLeft;
+                        const deltaX = (mouseX - dragStartMouseX) + (currentScrollLeft - originalScrollLeft);
+                        const deltaMinutes = deltaX / scale;
+                        const deltaMs = deltaMinutes * 60000;
+                        
+                        let newStart = originalStartTime;
+                        let newEnd = originalEndTime;
+                        
+                        if (dragType === 'body') {
+                            newStart = new Date(originalStartTime.getTime() + deltaMs);
+                            newEnd = new Date(originalEndTime.getTime() + deltaMs);
+                        } else if (dragType === 'left') {
+                            newStart = new Date(originalStartTime.getTime() + deltaMs);
+                            if (newEnd.getTime() - newStart.getTime() < 5 * 60000) {
+                                newStart = new Date(newEnd.getTime() - 5 * 60000);
+                            }
+                        } else if (dragType === 'right') {
+                            newEnd = new Date(originalEndTime.getTime() + deltaMs);
+                            if (newEnd.getTime() - newStart.getTime() < 5 * 60000) {
+                                newEnd = new Date(newStart.getTime() + 5 * 60000);
+                            }
+                        }
+                        
+                        onUpdate({
+                            startTime: newStart,
+                            endTime: newEnd
+                        });
+                    }
+                }
+            }
+            animationFrameId = requestAnimationFrame(tick);
+        };
+
+        animationFrameId = requestAnimationFrame(tick);
+
         const handlePointerMove = (e) => {
-            const deltaX = e.clientX - dragStartMouseX;
+            latestPointerXRef.current = e.clientX;
+            
+            const container = blockRef.current?.closest('.overflow-x-auto');
+            const currentScroll = container ? container.scrollLeft : originalScrollLeft;
+            
+            const deltaX = (e.clientX - dragStartMouseX) + (currentScroll - originalScrollLeft);
             const deltaMinutes = deltaX / scale;
             const deltaMs = deltaMinutes * 60000;
 
@@ -42,13 +117,11 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
                 newEnd = new Date(originalEndTime.getTime() + deltaMs);
             } else if (dragType === 'left') {
                 newStart = new Date(originalStartTime.getTime() + deltaMs);
-                // Minimum duration 5 mins
                 if (newEnd.getTime() - newStart.getTime() < 5 * 60000) {
                     newStart = new Date(newEnd.getTime() - 5 * 60000);
                 }
             } else if (dragType === 'right') {
                 newEnd = new Date(originalEndTime.getTime() + deltaMs);
-                // Minimum duration 5 mins
                 if (newEnd.getTime() - newStart.getTime() < 5 * 60000) {
                     newEnd = new Date(newStart.getTime() + 5 * 60000);
                 }
@@ -69,10 +142,11 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
         window.addEventListener('pointerup', handlePointerUp);
 
         return () => {
+            cancelAnimationFrame(animationFrameId);
             window.removeEventListener('pointermove', handlePointerMove);
             window.removeEventListener('pointerup', handlePointerUp);
         };
-    }, [isDragging, dragType, dragStartMouseX, scale, originalStartTime, originalEndTime, onUpdate]);
+    }, [isDragging, dragType, dragStartMouseX, scale, originalStartTime, originalEndTime, originalScrollLeft, onUpdate]);
 
     const formatTime = (date) => {
         return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

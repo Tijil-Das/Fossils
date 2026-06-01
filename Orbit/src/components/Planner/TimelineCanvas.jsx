@@ -13,7 +13,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     const [scale, setScale] = useState(DEFAULT_PIXELS_PER_MINUTE);
     const [blocks, setBlocks] = useState([]);
     const [contextMenu, setContextMenu] = useState(null); // { x: number, y: number, blockId: string }
-    const [editingBlockTimes, setEditingBlockTimes] = useState(null); // block object
+    const [lastInteractedBlockId, setLastInteractedBlockId] = useState(null); // ID of recently clicked/dragged/edited block
 
     // Dismiss context menu on click-away
     useEffect(() => {
@@ -99,87 +99,68 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     }, [handleWheel]);
 
     const handleAddBlock = () => {
-        // Find first free space of at least 30 mins, then 15 mins, then largest gap
-        let defaultDuration = 30 * 60000; // 30 mins
-        let gapStart = null;
-        let gapDuration = defaultDuration;
-
         const sorted = [...blocks].sort((a, b) => a.startTime - b.startTime);
+        const defaultDuration = 30 * 60000; // 30 mins
+        let foundStartTime = null;
 
-        // Function to find a gap of a given size
-        const findGap = (sizeMs) => {
-            let current = new Date(startTime);
-            for (let b of sorted) {
-                if (b.startTime.getTime() - current.getTime() >= sizeMs) {
-                    return current;
-                }
-                if (b.endTime > current) {
-                    current = new Date(b.endTime);
-                }
+        if (sorted.length === 0) {
+            if (endTime.getTime() - startTime.getTime() >= defaultDuration) {
+                foundStartTime = new Date(startTime);
             }
-            if (endTime.getTime() - current.getTime() >= sizeMs) {
-                return current;
-            }
-            return null;
-        };
-
-        // Try 30 mins
-        let foundStart = findGap(30 * 60000);
-        if (foundStart) {
-            gapStart = foundStart;
-            gapDuration = 30 * 60000;
         } else {
-            // Try 15 mins
-            foundStart = findGap(15 * 60000);
-            if (foundStart) {
-                gapStart = foundStart;
-                gapDuration = 15 * 60000;
-            } else {
-                // Find the largest gap
-                let largestGapMs = 0;
-                let largestGapStart = null;
-                let current = new Date(startTime);
-                
-                for (let b of sorted) {
-                    const gap = b.startTime.getTime() - current.getTime();
-                    if (gap > largestGapMs) {
-                        largestGapMs = gap;
-                        largestGapStart = new Date(current);
-                    }
-                    if (b.endTime > current) {
-                        current = new Date(b.endTime);
-                    }
+            // Find the recently used block
+            const targetBlock = lastInteractedBlockId ? sorted.find(b => b.id === lastInteractedBlockId) : null;
+            
+            // 1. Try to place to the right of the recently used block
+            if (targetBlock) {
+                const idx = sorted.findIndex(b => b.id === targetBlock.id);
+                const currentEnd = targetBlock.endTime;
+                const nextStart = (idx === sorted.length - 1) ? endTime : sorted[idx + 1].startTime;
+                if (nextStart.getTime() - currentEnd.getTime() >= defaultDuration) {
+                    foundStartTime = new Date(currentEnd);
                 }
-                const finalGap = endTime.getTime() - current.getTime();
-                if (finalGap > largestGapMs) {
-                    largestGapMs = finalGap;
-                    largestGapStart = new Date(current);
-                }
+            }
 
-                // Minimum size for a block is 5 mins
-                if (largestGapMs >= 5 * 60000) {
-                    gapStart = largestGapStart;
-                    gapDuration = Math.min(largestGapMs, 30 * 60000);
+            // 2. If not found, check the timeline start (before the first block)
+            if (!foundStartTime) {
+                if (sorted[0].startTime.getTime() - startTime.getTime() >= defaultDuration) {
+                    foundStartTime = new Date(startTime);
+                }
+            }
+
+            // 3. If still not found, check the gaps to the right of each block chronologically
+            if (!foundStartTime) {
+                for (let i = 0; i < sorted.length; i++) {
+                    // If this is the targetBlock, we already checked its right side
+                    if (targetBlock && sorted[i].id === targetBlock.id) {
+                        continue;
+                    }
+                    const currentEnd = sorted[i].endTime;
+                    const nextStart = (i === sorted.length - 1) ? endTime : sorted[i + 1].startTime;
+                    if (nextStart.getTime() - currentEnd.getTime() >= defaultDuration) {
+                        foundStartTime = new Date(currentEnd);
+                        break;
+                    }
                 }
             }
         }
 
-        if (!gapStart) {
-            alert("No available free space left on the timeline!");
+        if (!foundStartTime) {
+            alert("Please make some free space for a new action block insertion");
             return;
         }
 
-        const newStartTime = gapStart;
-        const newEndTime = new Date(gapStart.getTime() + gapDuration);
+        const newStartTime = foundStartTime;
+        const newEndTime = new Date(newStartTime.getTime() + defaultDuration);
 
-        // First scroll to the target horizontal position inside the viewport
+        // Auto-scroll to center the new block inside the viewport
         const minutesFromStart = (newStartTime.getTime() - startTime.getTime()) / 60000;
         const targetX = minutesFromStart * scale;
         
         if (containerRef.current) {
             const viewportWidth = containerRef.current.clientWidth;
-            // Center the gap in the viewport (gap start position + half of gap width - half of viewport width)
-            const scrollLeftTarget = targetX + (gapDuration * scale / 2) - viewportWidth / 2;
+            const blockWidthPx = (defaultDuration / 60000) * scale;
+            const scrollLeftTarget = targetX + (blockWidthPx / 2) - viewportWidth / 2;
             
             containerRef.current.scrollTo({
                 left: Math.max(0, scrollLeftTarget),
@@ -196,12 +177,19 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                 endTime: newEndTime,
                 color: 'bg-blue-600'
             };
-            setBlocks(prev => [...prev, newBlock].sort((a, b) => a.startTime - b.startTime));
+            setBlocks(prev => {
+                const newList = [...prev, newBlock];
+                newList.sort((a, b) => a.startTime - b.startTime);
+                return newList;
+            });
+            // Mark the new block as the most recently interacted with one!
+            setLastInteractedBlockId(newBlock.id);
         }, 500);
     };
 
     const updateBlock = (id, updates) => {
         let updatedBlocks = blocks.map(b => b.id === id ? { ...b, ...updates } : b);
+        setLastInteractedBlockId(id); // note recently interacted block!
         
         // Sort chronologically
         updatedBlocks.sort((a, b) => a.startTime - b.startTime);
@@ -269,10 +257,14 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         const x = e.clientX - rect.left + container.scrollLeft;
         const y = e.clientY - rect.top;
         setContextMenu({ x, y, blockId });
+        setLastInteractedBlockId(blockId); // note recently interacted block!
     };
 
     const handleDeleteBlock = (blockId) => {
         setBlocks(blocks.filter(b => b.id !== blockId));
+        if (lastInteractedBlockId === blockId) {
+            setLastInteractedBlockId(null);
+        }
     };
 
     const dateToTimeString24 = (date) => {
@@ -380,6 +372,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                         trackWidth={timelineWidth}
                                         onUpdate={(updates) => updateBlock(block.id, updates)}
                                         onContextMenu={handleBlockContextMenu}
+                                        onInteract={() => setLastInteractedBlockId(block.id)}
                                     />
                                 ))}
                             </div>
@@ -396,7 +389,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                             style={{ left: `${x}px`, transform: 'translateX(-50%)' }}
                                         >
                                             <div className="w-px h-2 bg-zinc-800" />
-                                            <div className="text-[10px] text-zinc-500 font-medium mt-1 bg-zinc-950/80 px-1.5 py-0.5 rounded select-none">
+                                            <div className="text-[10px] text-zinc-500 font-medium mt-1 select-none whitespace-nowrap">
                                                 {formatRulerTime(date)}
                                             </div>
                                         </div>
@@ -405,118 +398,78 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                             </div>
 
                             {/* Absolute Context Menu */}
-                            {contextMenu && (
-                                <div 
-                                    className="absolute bg-zinc-900 border border-zinc-800 text-white rounded-xl shadow-2xl py-1.5 w-48 z-40"
-                                    style={{ 
-                                        left: `${contextMenu.x}px`, 
-                                        top: `${contextMenu.y}px` 
-                                    }}
-                                    onClick={(e) => e.stopPropagation()}
-                                >
-                                    <button 
-                                        onClick={() => {
-                                            const block = blocks.find(b => b.id === contextMenu.blockId);
-                                            setEditingBlockTimes(block);
-                                            setContextMenu(null);
+                            {contextMenu && (() => {
+                                const block = blocks.find(b => b.id === contextMenu.blockId);
+                                if (!block) return null;
+                                return (
+                                    <div 
+                                        className="absolute bg-zinc-950/95 border border-zinc-800/80 text-white rounded-xl shadow-2xl p-2.5 w-48 z-40 flex flex-col gap-2 animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md"
+                                        style={{ 
+                                            left: `${contextMenu.x}px`, 
+                                            top: `${contextMenu.y}px` 
                                         }}
-                                        className="w-full px-4 py-2 text-left hover:bg-zinc-800 text-sm font-medium transition-colors"
+                                        onClick={(e) => e.stopPropagation()}
                                     >
-                                        Edit Block Times
-                                    </button>
-                                    <div className="h-px bg-zinc-800 my-1" />
-                                    <button 
-                                        onClick={() => {
-                                            handleDeleteBlock(contextMenu.blockId);
-                                            setContextMenu(null);
-                                        }}
-                                        className="w-full px-4 py-2 text-left hover:bg-red-950/40 hover:text-red-400 text-red-500 text-sm font-medium transition-colors"
-                                    >
-                                        Delete Block
-                                    </button>
-                                </div>
-                            )}
+                                        <div className="flex flex-col gap-0.5">
+                                            <span className="text-[9px] text-zinc-400 font-semibold uppercase tracking-wider">Action Name</span>
+                                            <input 
+                                                type="text"
+                                                defaultValue={block.title}
+                                                className="w-full bg-zinc-900 border border-zinc-800 rounded-md px-1.5 py-0.5 text-white text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                                onChange={(e) => {
+                                                    updateBlock(block.id, { title: e.target.value });
+                                                }}
+                                            />
+                                        </div>
+
+                                        <div className="grid grid-cols-2 gap-1.5">
+                                            <div className="flex flex-col gap-0.5">
+                                                <span className="text-[9px] text-zinc-400 font-semibold uppercase tracking-wider">Start</span>
+                                                <input 
+                                                    type="time" 
+                                                    defaultValue={dateToTimeString24(block.startTime)}
+                                                    className="w-full bg-zinc-900 border border-zinc-800 rounded-md px-1.5 py-0.5 text-white text-[10px] focus:outline-none focus:ring-1 focus:ring-blue-500 [color-scheme:dark]"
+                                                    onChange={(e) => {
+                                                        const newStart = timeString24ToDate(e.target.value, block.startTime);
+                                                        if (block.endTime > newStart) {
+                                                            updateBlock(block.id, { startTime: newStart });
+                                                        }
+                                                    }}
+                                                />
+                                            </div>
+                                            <div className="flex flex-col gap-0.5">
+                                                <span className="text-[9px] text-zinc-400 font-semibold uppercase tracking-wider">End</span>
+                                                <input 
+                                                    type="time" 
+                                                    defaultValue={dateToTimeString24(block.endTime)}
+                                                    className="w-full bg-zinc-900 border border-zinc-800 rounded-md px-1.5 py-0.5 text-white text-[10px] focus:outline-none focus:ring-1 focus:ring-blue-500 [color-scheme:dark]"
+                                                    onChange={(e) => {
+                                                        const newEnd = timeString24ToDate(e.target.value, block.endTime);
+                                                        if (newEnd > block.startTime) {
+                                                            updateBlock(block.id, { endTime: newEnd });
+                                                        }
+                                                    }}
+                                                />
+                                            </div>
+                                        </div>
+                                        
+                                        <div className="h-px bg-zinc-800 my-0.5" />
+                                        
+                                        <button 
+                                            onClick={() => {
+                                                handleDeleteBlock(block.id);
+                                                setContextMenu(null);
+                                            }}
+                                            className="w-full px-1.5 py-1 text-left hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-md text-[11px] font-semibold transition-colors"
+                                        >
+                                            Delete Block
+                                        </button>
+                                    </div>
+                                );
+                            })()}
                         </div>
                     </div>
                 </div>
-
-                {/* Edit Time Modal */}
-                {editingBlockTimes && (
-                    <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center animate-in fade-in duration-200">
-                        <div 
-                            className="bg-zinc-900 border border-zinc-800 p-6 rounded-2xl w-96 shadow-2xl flex flex-col gap-4"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <h3 className="text-lg font-bold text-white tracking-tight">Edit Action</h3>
-                            
-                            <div className="flex flex-col gap-1.5">
-                                <label className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">Title</label>
-                                <input 
-                                    type="text"
-                                    defaultValue={editingBlockTimes.title}
-                                    id="edit-block-title"
-                                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2 text-white text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
-                                />
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">Start Time</label>
-                                    <input 
-                                        type="time" 
-                                        defaultValue={dateToTimeString24(editingBlockTimes.startTime)}
-                                        id="edit-block-start"
-                                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2 text-white text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 [color-scheme:dark]"
-                                    />
-                                </div>
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">End Time</label>
-                                    <input 
-                                        type="time" 
-                                        defaultValue={dateToTimeString24(editingBlockTimes.endTime)}
-                                        id="edit-block-end"
-                                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2 text-white text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 [color-scheme:dark]"
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="flex justify-end gap-3 mt-2">
-                                <button 
-                                    onClick={() => setEditingBlockTimes(null)}
-                                    className="px-4 py-2 hover:bg-zinc-800 text-zinc-300 rounded-xl text-sm font-semibold transition-colors"
-                                >
-                                    Cancel
-                                </button>
-                                <button 
-                                    onClick={() => {
-                                        const newTitle = document.getElementById('edit-block-title').value;
-                                        const newStartStr = document.getElementById('edit-block-start').value;
-                                        const newEndStr = document.getElementById('edit-block-end').value;
-                                        
-                                        if (newStartStr && newEndStr) {
-                                            const newStart = timeString24ToDate(newStartStr, editingBlockTimes.startTime);
-                                            const newEnd = timeString24ToDate(newEndStr, editingBlockTimes.endTime);
-                                            
-                                            if (newEnd > newStart) {
-                                                updateBlock(editingBlockTimes.id, { 
-                                                    title: newTitle, 
-                                                    startTime: newStart, 
-                                                    endTime: newEnd 
-                                                });
-                                                setEditingBlockTimes(null);
-                                            } else {
-                                                alert("End time must be after start time");
-                                            }
-                                        }
-                                    }}
-                                    className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold transition-colors shadow-lg shadow-blue-900/20"
-                                >
-                                    Save
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                )}
             </div>
         </div>
     );
