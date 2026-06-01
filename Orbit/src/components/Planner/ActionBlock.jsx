@@ -110,12 +110,14 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
     return (
         <div 
             ref={blockRef}
-            className={\`absolute top-2 bottom-2 rounded-lg shadow-md border \${
+            className={`absolute rounded-xl shadow-lg border ${
                 isDragging ? 'opacity-90 z-10 cursor-grabbing ring-2 ring-white/20' : 'opacity-100 hover:ring-1 hover:ring-white/10 cursor-grab hover:z-10'
-            } transition-opacity\`}
+            } transition-opacity`}
             style={{ 
-                left: \`\${leftPx}px\`, 
-                width: \`\${Math.max(widthPx, 10)}px\`,
+                left: `${leftPx}px`, 
+                width: `${Math.max(widthPx, 10)}px`,
+                top: '48px',
+                bottom: '12px',
                 backgroundColor: '#2563eb', // bg-blue-600 equivalent
                 borderColor: '#1d4ed8'
             }}

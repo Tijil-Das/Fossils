@@ -6,7 +6,7 @@ import { Plus } from 'lucide-react';
 const DEFAULT_PIXELS_PER_MINUTE = 10;
 const MIN_SCALE = 1;
 const MAX_SCALE = 50;
-const TRACK_HEIGHT = 160;
+const TRACK_HEIGHT = 180;
 
 const TimelineCanvas = ({ startTime, endTime }) => {
     const containerRef = useRef(null);
@@ -17,7 +17,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     const totalMinutes = Math.floor((endTime - startTime) / 60000);
     const timelineWidth = totalMinutes * scale;
 
-    // Handle Zoom (Ctrl + Scroll)
+    // Handle Zoom (Ctrl + Scroll) and Horizontal Scroll (Normal Scroll)
     const handleWheel = useCallback((e) => {
         if (e.ctrlKey) {
             e.preventDefault(); // Prevent browser zoom
@@ -47,6 +47,12 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                         containerRef.current.scrollLeft = newScrollX;
                     }
                 });
+            }
+        } else {
+            // Normal scroll wheel movement scrolls the canvas horizontally
+            if (containerRef.current) {
+                e.preventDefault();
+                containerRef.current.scrollLeft += e.deltaY;
             }
         }
     }, [scale]);
@@ -109,16 +115,26 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     };
 
     // Helper: format time for the ruler
-    const formatRulerTime = (minutesFromStart) => {
-        const d = new Date(startTime.getTime() + minutesFromStart * 60000);
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const formatRulerTime = (date) => {
+        return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     };
 
     // Generate Ruler Marks (every 30 mins or 15 mins depending on zoom)
+    // Aligning consequent marks to standard absolute times (e.g. 1:00 AM, 1:30 AM, 2:00 AM)
     const intervalMinutes = scale > 15 ? 15 : (scale < 3 ? 60 : 30);
-    const rulerMarks = [];
-    for (let i = 0; i <= totalMinutes; i += intervalMinutes) {
-        rulerMarks.push(i);
+    const rulerMarks = [startTime]; // always include the exact starting time first
+
+    const tempDate = new Date(startTime);
+    tempDate.setMinutes(0, 0, 0); // start at the beginning of the current hour
+    while (tempDate < endTime) {
+        if (tempDate > startTime) {
+            const diffMinutes = (tempDate.getTime() - startTime.getTime()) / 60000;
+            // Skip the first tick if it's too close to the start time (less than 12 minutes)
+            if (diffMinutes >= 12) {
+                rulerMarks.push(new Date(tempDate));
+            }
+        }
+        tempDate.setMinutes(tempDate.getMinutes() + intervalMinutes);
     }
 
     return (
@@ -127,7 +143,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
             <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800/60 bg-zinc-950/80 backdrop-blur-md z-20">
                 <div>
                     <h2 className="text-xl font-bold text-white tracking-tight">Today's Timeline</h2>
-                    <p className="text-xs text-zinc-400 mt-0.5">Ctrl + Scroll to zoom</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Scroll to navigate • Ctrl + Scroll to zoom</p>
                 </div>
                 <button
                     onClick={handleAddBlock}
@@ -137,57 +153,74 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                 </button>
             </div>
 
-            {/* Scrollable Canvas Container */}
-            <div 
-                ref={containerRef}
-                className="flex-1 overflow-auto relative custom-scrollbar"
-                style={{
-                    // Dotted matrix background
-                    backgroundImage: 'radial-gradient(circle, #ffffff15 1px, transparent 1px)',
-                    backgroundSize: '20px 20px',
-                    backgroundPosition: '0 0'
-                }}
-            >
-                {/* Timeline Content Wrapper */}
-                <div 
-                    className="relative py-12 px-8 min-h-full flex flex-col"
-                    style={{ width: \`\${timelineWidth + 64}px\` }} // 64px padding offset
-                >
-                    {/* Time Ruler Axis */}
-                    <div className="relative h-8 mb-4 border-b border-zinc-800">
-                        {rulerMarks.map(minutes => {
-                            const x = minutes * scale;
-                            return (
-                                <div 
-                                    key={minutes} 
-                                    className="absolute top-0 flex flex-col items-center"
-                                    style={{ left: \`\${x}px\`, transform: 'translateX(-50%)' }}
-                                >
-                                    <div className="text-[10px] text-zinc-500 font-medium mb-1 bg-zinc-950/80 px-1 rounded">
-                                        {formatRulerTime(minutes)}
-                                    </div>
-                                    <div className="w-px h-2 bg-zinc-700" />
-                                </div>
-                            );
-                        })}
+            {/* Main Viewport Container (Fits exactly on screen) */}
+            <div className="flex-1 flex flex-col justify-center items-center p-8 overflow-hidden bg-zinc-950">
+                
+                {/* Fixed Canvas Card */}
+                <div className="w-full max-w-7xl bg-zinc-900/20 border border-zinc-800/60 rounded-2xl p-8 flex flex-col shadow-2xl relative overflow-hidden backdrop-blur-sm">
+                    
+                    {/* Free Time Label centered in visible area */}
+                    <div className="absolute top-[64px] left-1/2 -translate-x-1/2 pointer-events-none select-none z-20">
+                        <span className="text-sm font-semibold text-zinc-500/70">
+                            Free Time
+                        </span>
                     </div>
 
-                    {/* The Track */}
+                    {/* Scrollable Timeline Viewport */}
                     <div 
-                        className="relative rounded-lg border border-zinc-800/40 bg-zinc-900/20 shadow-inner"
-                        style={{ height: \`\${TRACK_HEIGHT}px\`, width: \`\${timelineWidth}px\` }}
+                        ref={containerRef}
+                        className="w-full overflow-x-auto overflow-y-hidden custom-scrollbar pb-2"
                     >
-                        {blocks.map(block => (
-                            <ActionBlock
-                                key={block.id}
-                                block={block}
-                                scale={scale}
-                                timelineStart={startTime}
-                                timelineEnd={endTime}
-                                trackWidth={timelineWidth}
-                                onUpdate={(updates) => updateBlock(block.id, updates)}
-                            />
-                        ))}
+                        {/* Scrollable Track Content (Scales with zoom) */}
+                        <div 
+                            className="relative flex flex-col py-4 px-8"
+                            style={{ width: `${timelineWidth + 64}px`, minWidth: '100%' }}
+                        >
+                            {/* The Track */}
+                            <div 
+                                className="relative rounded-2xl border border-zinc-800 bg-zinc-950/40 shadow-2xl overflow-hidden"
+                                style={{ 
+                                    height: `${TRACK_HEIGHT}px`, 
+                                    width: '100%',
+                                    backgroundImage: 'radial-gradient(circle, #ffffff25 1px, transparent 1px)',
+                                    backgroundSize: '20px 20px',
+                                    backgroundPosition: '0 0'
+                                }}
+                            >
+
+                                {blocks.map(block => (
+                                    <ActionBlock
+                                        key={block.id}
+                                        block={block}
+                                        scale={scale}
+                                        timelineStart={startTime}
+                                        timelineEnd={endTime}
+                                        trackWidth={timelineWidth}
+                                        onUpdate={(updates) => updateBlock(block.id, updates)}
+                                    />
+                                ))}
+                            </div>
+
+                            {/* Time Ruler Axis (below the track) */}
+                            <div className="relative h-8 mt-4 border-t border-zinc-800/60 w-full">
+                                {rulerMarks.map(date => {
+                                    const minutesFromStart = (date.getTime() - startTime.getTime()) / 60000;
+                                    const x = minutesFromStart * scale;
+                                    return (
+                                        <div 
+                                            key={date.getTime()} 
+                                            className="absolute top-0 flex flex-col items-center"
+                                            style={{ left: `${x}px`, transform: 'translateX(-50%)' }}
+                                        >
+                                            <div className="w-px h-2 bg-zinc-800" />
+                                            <div className="text-[10px] text-zinc-500 font-medium mt-1 bg-zinc-950/80 px-1.5 py-0.5 rounded select-none">
+                                                {formatRulerTime(date)}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
