@@ -1,29 +1,17 @@
 import React, { useRef, useState, useEffect } from 'react';
 
-const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onUpdate }) => {
+const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onUpdate, onContextMenu }) => {
     const blockRef = useRef(null);
-    
-    // Internal state for smooth dragging before committing to parent
+    // Internal state for dragging
     const [isDragging, setIsDragging] = useState(false);
     const [dragType, setDragType] = useState(null); // 'body', 'left', 'right'
     const [dragStartMouseX, setDragStartMouseX] = useState(0);
     const [originalStartTime, setOriginalStartTime] = useState(null);
     const [originalEndTime, setOriginalEndTime] = useState(null);
-    
-    const [localStartTime, setLocalStartTime] = useState(block.startTime);
-    const [localEndTime, setLocalEndTime] = useState(block.endTime);
 
-    // Sync from props if not dragging
-    useEffect(() => {
-        if (!isDragging) {
-            setLocalStartTime(block.startTime);
-            setLocalEndTime(block.endTime);
-        }
-    }, [block.startTime, block.endTime, isDragging]);
-
-    // Position calculations
-    const minutesFromStart = (localStartTime - timelineStart) / 60000;
-    const durationMinutes = (localEndTime - localStartTime) / 60000;
+    // Position calculations directly from props
+    const minutesFromStart = (block.startTime - timelineStart) / 60000;
+    const durationMinutes = (block.endTime - block.startTime) / 60000;
     
     const leftPx = minutesFromStart * scale;
     const widthPx = durationMinutes * scale;
@@ -34,8 +22,8 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
         setIsDragging(true);
         setDragType(type);
         setDragStartMouseX(e.clientX);
-        setOriginalStartTime(localStartTime);
-        setOriginalEndTime(localEndTime);
+        setOriginalStartTime(block.startTime);
+        setOriginalEndTime(block.endTime);
     };
 
     useEffect(() => {
@@ -52,46 +40,29 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
             if (dragType === 'body') {
                 newStart = new Date(originalStartTime.getTime() + deltaMs);
                 newEnd = new Date(originalEndTime.getTime() + deltaMs);
-                
-                // Bounds checking
-                if (newStart < timelineStart) {
-                    const offset = timelineStart.getTime() - newStart.getTime();
-                    newStart = timelineStart;
-                    newEnd = new Date(newEnd.getTime() + offset);
-                }
-                if (newEnd > timelineEnd) {
-                    const offset = newEnd.getTime() - timelineEnd.getTime();
-                    newEnd = timelineEnd;
-                    newStart = new Date(newStart.getTime() - offset);
-                }
             } else if (dragType === 'left') {
                 newStart = new Date(originalStartTime.getTime() + deltaMs);
-                if (newStart < timelineStart) newStart = timelineStart;
                 // Minimum duration 5 mins
                 if (newEnd.getTime() - newStart.getTime() < 5 * 60000) {
                     newStart = new Date(newEnd.getTime() - 5 * 60000);
                 }
             } else if (dragType === 'right') {
                 newEnd = new Date(originalEndTime.getTime() + deltaMs);
-                if (newEnd > timelineEnd) newEnd = timelineEnd;
                 // Minimum duration 5 mins
                 if (newEnd.getTime() - newStart.getTime() < 5 * 60000) {
                     newEnd = new Date(newStart.getTime() + 5 * 60000);
                 }
             }
 
-            setLocalStartTime(newStart);
-            setLocalEndTime(newEnd);
+            onUpdate({
+                startTime: newStart,
+                endTime: newEnd
+            });
         };
 
         const handlePointerUp = () => {
             setIsDragging(false);
             setDragType(null);
-            // Commit to parent
-            onUpdate({
-                startTime: localStartTime,
-                endTime: localEndTime
-            });
         };
 
         window.addEventListener('pointermove', handlePointerMove);
@@ -101,18 +72,28 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
             window.removeEventListener('pointermove', handlePointerMove);
             window.removeEventListener('pointerup', handlePointerUp);
         };
-    }, [isDragging, dragType, dragStartMouseX, scale, originalStartTime, originalEndTime, timelineStart, timelineEnd, localStartTime, localEndTime, onUpdate]);
+    }, [isDragging, dragType, dragStartMouseX, scale, originalStartTime, originalEndTime, onUpdate]);
 
     const formatTime = (date) => {
         return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     };
 
     return (
-        <div 
-            ref={blockRef}
-            className={`absolute rounded-xl shadow-lg border ${
-                isDragging ? 'opacity-90 z-10 cursor-grabbing ring-2 ring-white/20' : 'opacity-100 hover:ring-1 hover:ring-white/10 cursor-grab hover:z-10'
-            } transition-opacity`}
+        <>
+            <style dangerouslySetInnerHTML={{__html: `
+                @keyframes blockZoomIn {
+                    from { transform: scale(0.6); opacity: 0; }
+                    to { transform: scale(1); opacity: 1; }
+                }
+                .animate-block-zoom {
+                    animation: blockZoomIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+                }
+            `}} />
+            <div 
+                ref={blockRef}
+                className={`absolute rounded-xl shadow-lg border animate-block-zoom ${
+                    isDragging ? 'opacity-90 z-10 cursor-grabbing ring-2 ring-white/20' : 'opacity-100 hover:ring-1 hover:ring-white/10 cursor-grab hover:z-10'
+                } transition-opacity`}
             style={{ 
                 left: `${leftPx}px`, 
                 width: `${Math.max(widthPx, 10)}px`,
@@ -122,6 +103,10 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
                 borderColor: '#1d4ed8'
             }}
             onPointerDown={(e) => handlePointerDown(e, 'body')}
+            onContextMenu={(e) => {
+                e.preventDefault();
+                onContextMenu(e, block.id);
+            }}
         >
             {/* Left Resize Handle */}
             <div 
@@ -132,12 +117,12 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
             </div>
 
             {/* Content */}
-            <div className="h-full px-3 py-2 overflow-hidden pointer-events-none flex flex-col justify-center select-none">
+            <div className="h-full px-3 py-2 overflow-hidden pointer-events-none flex flex-col justify-center items-center text-center select-none">
                 <div className="text-white font-semibold text-sm whitespace-nowrap truncate drop-shadow-md">
                     {block.title}
                 </div>
                 <div className="text-blue-100/80 text-xs font-medium whitespace-nowrap drop-shadow-md">
-                    {formatTime(localStartTime)} - {formatTime(localEndTime)}
+                    {formatTime(block.startTime)} - {formatTime(block.endTime)}
                 </div>
             </div>
 
@@ -149,7 +134,8 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
                 <div className="absolute right-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
             </div>
         </div>
-    );
+    </>
+);
 };
 
 export default ActionBlock;
