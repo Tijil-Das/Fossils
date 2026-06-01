@@ -13,13 +13,16 @@ import { createClient } from '@supabase/supabase-js';
  * doesn't appear in git history.
  */
 
-// eslint-disable-next-line no-undef
-const SUPABASE_URL      = 'https://wqpkigvdbxuzpjthnkyv.supabase.co';
-// eslint-disable-next-line no-undef
-const SUPABASE_ANON_KEY = (typeof __ORBIT_SUPABASE_ANON_KEY__ !== 'undefined' && __ORBIT_SUPABASE_ANON_KEY__) ? __ORBIT_SUPABASE_ANON_KEY__ : 'dummy-anon-key';
+import { createClient } from '@supabase/supabase-js';
+
+// Get dynamically from the main process where they are stored securely in the DPAPI vault
+const SUPABASE_URL = window.electron.ipcRenderer.sendSync('get-supabase-url');
+const SUPABASE_ANON_KEY = window.electron.ipcRenderer.sendSync('get-supabase-anon-key');
 
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-    console.error('[supabaseClient] Missing Supabase config — check public/Credentials.env contains SUPABASE_URL and SUPABASE_ANON_KEY.');
+    console.warn('[supabaseClient] Supabase config not yet available (user not logged in). Dynamic fetch will be used when needed.');
 }
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// We still export a client for existing imports, but it might be initialized with dummy values 
+// if accessed before login. If true dynamic behavior is needed, use supabaseWithJwt instead.
+export const supabase = createClient(SUPABASE_URL || 'https://dummy.supabase.co', SUPABASE_ANON_KEY || 'dummy-anon-key');

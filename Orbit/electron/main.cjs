@@ -6901,6 +6901,14 @@ import('../src/data_exchange/index.js').then(({ startReceiver, onData, sendData 
         }
     });
 
+    ipcMain.on('get-supabase-url', (event) => {
+        event.returnValue = vaultManager.getSupabaseUrl();
+    });
+
+    ipcMain.on('get-supabase-anon-key', (event) => {
+        event.returnValue = vaultManager.getSupabaseAnonKey();
+    });
+
 }).catch(err => {
     console.error('[Main] Failed to initialize data exchange:', err);
 });

@@ -41,7 +41,7 @@
 
 const DRIFT_THRESHOLD_SECONDS = 60;
 const RECHECK_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
-const SERVER_URL = 'https://worldtimeapi.org/api/ip';
+const SERVER_URL = 'https://timeapi.io/api/Time/current/zone?timeZone=UTC';
 
 let _recheckTimer = null;
 
@@ -60,8 +60,8 @@ export async function runDriftCheck() {
         if (!res.ok) throw new Error('Server time fetch failed');
 
         const json = await res.json();
-        // worldtimeapi returns unixtime in seconds
-        const serverMs = json.unixtime * 1000;
+        // timeapi returns an ISO string we can parse
+        const serverMs = new Date(json.dateTime).getTime();
         const rtt = t1 - t0;
         const estimatedServerNow = serverMs + (rtt / 2);
         const driftMs = t1 - estimatedServerNow; // positive = local is ahead
