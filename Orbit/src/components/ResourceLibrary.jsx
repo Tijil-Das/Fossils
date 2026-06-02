@@ -767,15 +767,7 @@ export default function ResourceLibrary() {
                 }
             `}</style>
 
-            {/* ── Network Gate Overlay ── */}
-            {(netState === 'checking' || netState === 'offline' || netState === 'lost') && (
-                <div
-                    className="fixed inset-0 z-[200] flex flex-col items-center justify-center"
-                    style={{ backgroundColor: 'rgba(8,8,10,0.97)', backdropFilter: 'blur(20px)' }}
-                >
-                    <NetworkGate sessionId={NET_SESSION} netState={netState} />
-                </div>
-            )}
+
 
             {/* ── Resource Viewer Overlay ── */}
             {activeResource && (() => {
@@ -805,7 +797,18 @@ export default function ResourceLibrary() {
                 );
             })()}
 
-            <div className="resource-library-container flex flex-col h-full text-white" style={{ backgroundColor: libBg }}>
+            <div className="resource-library-container relative flex flex-col h-full text-white" style={{ backgroundColor: libBg }}>
+
+                {/* ── Network Gate ── scoped to content area, navbar stays accessible */}
+                {(netState === 'checking' || netState === 'offline' || netState === 'lost') && (
+                    <div
+                        className="absolute inset-0 z-50 flex flex-col items-center justify-center"
+                        style={{ backgroundColor: 'rgba(8,8,10,0.96)', backdropFilter: 'blur(18px)' }}
+                    >
+                        <NetworkGate sessionId={NET_SESSION} netState={netState} />
+                    </div>
+                )}
+
                 {/* Header */}
                 <div className="h-14 px-6 border-b border-zinc-800 flex items-center justify-between">
                     <div className="w-20" />

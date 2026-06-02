@@ -47,18 +47,24 @@ const { exec } = require('child_process');
 const util = require('util');
 const execAsync = util.promisify(exec);
 
-const POLL_INTERVAL_MS = 25_000;
-const PROBE_HOST       = '1.1.1.1';
-const PROBE_PORT       = 443;
-const PROBE_TIMEOUT_MS = 3_000;
+const POLL_INTERVAL_MS      = 25_000; // regular connected-session poll
+const GATE_POLL_INTERVAL_MS = 10_000; // faster auto-recovery check when offline
+const PROBE_HOST            = '1.1.1.1';
+const PROBE_PORT            = 443;
+const PROBE_TIMEOUT_MS      = 3_000;
 
 // ── Session Registry ──────────────────────────────────────────────────────────
 const _sessions = new Map();
-let _sharedIntervalId = null;
+let _sharedIntervalId = null; // 25s poller — active when sessions in 'poll' phase
+let _gateIntervalId   = null; // 10s poller — active when sessions in 'gate' phase (auto-recovery)
 let _probeInFlight    = false;
 let _mainWindow       = null;
 
 // ── Internet Probe ────────────────────────────────────────────────────────────
+/**
+ * Raw TCP SYN to 1.1.1.1:443, 3-second timeout.
+ * Used for the initial gate check and explicit retries.
+ */
 function _probeInternet() {
     return new Promise((resolve) => {
         const socket = new tcpNet.Socket();
@@ -74,6 +80,31 @@ function _probeInternet() {
         socket.on('error',   () => finish(false));
         socket.on('timeout', () => finish(false));
     });
+}
+
+/**
+ * Lightweight two-stage probe used by background pollers.
+ *
+ * Stage 1 — net.isOnline() [~0ms, no I/O]:
+ *   Reads OS network-stack state synchronously.
+ *   If false → definitely no route exists; skip TCP entirely.
+ *   If true  → adapter is up (may or may not have internet) → run stage 2.
+ *
+ * Why not just always use net.isOnline()?
+ *   It returns true when a WiFi adapter is connected to a router with no
+ *   upstream internet, or when virtual adapters (Hyper-V/WSL) are active.
+ *   Stage 2 catches those false-positives.
+ *
+ * Why not just always use TCP?
+ *   When completely offline (no adapter), TCP costs an unnecessary socket
+ *   allocation + OS rejection. The pre-screen eliminates that.
+ */
+async function _probeInternetFast() {
+    try {
+        const { net: electronNet } = require('electron');
+        if (!electronNet.isOnline()) return false; // fast-path: definitely offline
+    } catch { /* electron not available in test env — fall through to TCP */ }
+    return _probeInternet(); // verify actual internet reachability
 }
 
 // ── Network Status (all physical adapters) ────────────────────────────────────
@@ -280,7 +311,7 @@ function _ensurePollerRunning() {
 
         _probeInFlight = true;
         try {
-            const online = await _probeInternet();
+            const online = await _probeInternetFast(); // pre-screened, skips TCP if OS says no route
             if (!online) {
                 console.log(`[NetworkMonitor] Lost. Notifying ${pollingSessions.length} session(s).`);
                 _disarmPoller();
@@ -308,7 +339,58 @@ function _syncPoller() {
     if (anyPolling) _ensurePollerRunning(); else _disarmPoller();
 }
 
-// ── Gate ──────────────────────────────────────────────────────────────────────
+// ── Gate Auto-Recovery Poller ─────────────────────────────────────────────────
+/**
+ * Runs every 10s while any session is in 'gate' phase.
+ * Auto-pushes net:online the moment internet comes back — no Retry click needed.
+ * Shares the same _probeInFlight guard with the regular poller.
+ */
+function _ensureGatePollerRunning() {
+    if (_gateIntervalId !== null) return;
+
+    _gateIntervalId = setInterval(async () => {
+        const gateSessions = [];
+        for (const [id, s] of _sessions) {
+            if (s.phase === 'gate') gateSessions.push(id);
+        }
+        if (gateSessions.length === 0) { _disarmGatePoller(); return; }
+        if (_probeInFlight) return;
+
+        _probeInFlight = true;
+        try {
+            const online = await _probeInternetFast(); // pre-screened, skips TCP if OS says no route
+            if (online) {
+                console.log(`[NetworkMonitor] Auto-detected internet. Notifying ${gateSessions.length} session(s).`);
+                _disarmGatePoller();
+                for (const sessionId of gateSessions) {
+                    const s = _sessions.get(sessionId);
+                    if (s && s.phase === 'gate') {
+                        s.phase = 'poll';
+                        _send('net:online', { sessionId });
+                    }
+                }
+                _syncPoller(); // arm regular 25s poller now sessions are online
+            }
+            // Still offline — keep gate poller ticking
+        } finally { _probeInFlight = false; }
+    }, GATE_POLL_INTERVAL_MS);
+
+    console.log(`[NetworkMonitor] Gate auto-recovery poller armed (${GATE_POLL_INTERVAL_MS / 1000}s).`);
+}
+
+function _disarmGatePoller() {
+    if (_gateIntervalId !== null) {
+        clearInterval(_gateIntervalId);
+        _gateIntervalId = null;
+        console.log('[NetworkMonitor] Gate poller disarmed.');
+    }
+}
+
+function _syncGatePoller() {
+    const anyGating = [..._sessions.values()].some(s => s.phase === 'gate');
+    if (anyGating) _ensureGatePollerRunning(); else _disarmGatePoller();
+}
+
 async function _runGate(sessionId) {
     if (!_sessions.has(sessionId)) return;
     const session = _sessions.get(sessionId);
@@ -322,10 +404,12 @@ async function _runGate(sessionId) {
         _send('net:online', { sessionId });
         console.log(`[NetworkMonitor] Online. Session: ${sessionId}`);
         _syncPoller();
+        _syncGatePoller(); // disarm gate poller if no more offline sessions
     } else {
         _send('net:offline', { sessionId });
         console.log(`[NetworkMonitor] Offline. Session: ${sessionId}.`);
         _syncPoller();
+        _syncGatePoller(); // arm 10s auto-recovery poller
     }
 }
 
@@ -342,6 +426,7 @@ function stop(sessionId) {
     _sessions.delete(sessionId);
     console.log(`[NetworkMonitor] Session stopped: ${sessionId}`);
     _syncPoller();
+    _syncGatePoller();
 }
 
 function openNetworkSettings() {
@@ -361,6 +446,7 @@ function initNetworkMonitor(ipcMain, mainWindow) {
     mainWindow.on('closed', () => {
         if (_mainWindow === mainWindow) _mainWindow = null;
         _disarmPoller();
+        _disarmGatePoller();
         _sessions.clear();
     });
 
