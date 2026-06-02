@@ -44,6 +44,7 @@ function initLocalSessionDb() {
             CREATE TABLE IF NOT EXISTS session_feed (
                 id           TEXT    PRIMARY KEY,
                 publisher_id TEXT,
+                drive_id     TEXT,
                 category     TEXT,
                 description  TEXT,
                 title        TEXT,
@@ -55,21 +56,25 @@ function initLocalSessionDb() {
                 created_at   DATETIME,
                 updated_at   TEXT
             );
-
-            CREATE INDEX IF NOT EXISTS idx_sf_global_score  ON session_feed(global_score DESC);
-            CREATE INDEX IF NOT EXISTS idx_sf_created_at    ON session_feed(created_at DESC);
-            CREATE INDEX IF NOT EXISTS idx_sf_publisher_id  ON session_feed(publisher_id);
         `);
 
         // Migration guards for existing installs
         try { sessionDb.exec(`ALTER TABLE session_feed ADD COLUMN tags TEXT`); } catch (_) {}
         try { sessionDb.exec(`ALTER TABLE session_feed ADD COLUMN global_score REAL DEFAULT 0`); } catch (_) {}
         try { sessionDb.exec(`ALTER TABLE session_feed ADD COLUMN updated_at TEXT`); } catch (_) {}
+        try { sessionDb.exec(`ALTER TABLE session_feed ADD COLUMN drive_id TEXT`); } catch (_) {}
         try { sessionDb.exec(`ALTER TABLE session_feed ADD COLUMN interacted INTEGER NOT NULL DEFAULT 0`); } catch (_) {}
+        
         // Drop legacy columns if they exist (SQLite doesn't support DROP COLUMN before 3.35 — zero them out)
         try { sessionDb.exec(`UPDATE session_feed SET final_score = NULL WHERE final_score IS NOT NULL`); } catch (_) {}
         try { sessionDb.exec(`UPDATE session_feed SET stats_fetched_at = 0 WHERE stats_fetched_at > 0`); } catch (_) {}
-        try { sessionDb.exec(`CREATE INDEX IF NOT EXISTS idx_sf_global_score ON session_feed(global_score DESC)`); } catch (_) {}
+
+        // Now create indices safely after columns are guaranteed to exist
+        sessionDb.exec(`
+            CREATE INDEX IF NOT EXISTS idx_sf_global_score  ON session_feed(global_score DESC);
+            CREATE INDEX IF NOT EXISTS idx_sf_created_at    ON session_feed(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_sf_publisher_id  ON session_feed(publisher_id);
+        `);
 
         // Task 2: Persist sync cursor
         try {
