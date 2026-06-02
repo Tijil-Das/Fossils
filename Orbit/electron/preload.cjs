@@ -145,8 +145,26 @@ window.networkMonitor = {
     retry: (sessionId) => ipcRenderer.invoke('net:retry', { sessionId }),
     /** One-off check — returns { online: bool }. */
     check: ()          => ipcRenderer.invoke('net:check'),
-    /** Open OS network/WiFi settings page. */
+    /** Open OS network/WiFi settings page (fallback). */
     openSettings: ()   => ipcRenderer.invoke('net:open-settings'),
+
+    /**
+     * In-app network management — covers WiFi, Ethernet, USB tethering,
+     * Bluetooth PAN, Mobile Broadband. No external settings app needed.
+     *
+     * networkStatus()           – All physical adapters + saved WiFi profiles.
+     *                             { adapters: [{name, description, status, type}],
+     *                               savedWifiProfiles: string[] }
+     *                             type: 'wifi'|'ethernet'|'usb'|'bluetooth'|'cellular'|'other'
+     *                             status: 'Up'|'Disconnected'|'Disabled'
+     * adapterEnable(name)       – Enable any disabled adapter by name in-app.
+     *                             Returns { ok, error? }
+     * wifiConnect(profileName)  – Connect to a saved WiFi profile in-app.
+     *                             Returns { ok, online?, error? }
+     */
+    networkStatus: ()            => ipcRenderer.invoke('net:network-status'),
+    adapterEnable: (adapterName) => ipcRenderer.invoke('net:adapter-enable', { adapterName }),
+    wifiConnect:   (profileName) => ipcRenderer.invoke('net:wifi-connect',   { profileName }),
 
     /**
      * Subscribe to network events. Returns a cleanup function.

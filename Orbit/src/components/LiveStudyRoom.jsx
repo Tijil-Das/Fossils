@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Play, Pause, Palette, Settings as SettingsIcon, Users, ChevronLeft, Clock, Target, Edit2, Check, X, Coffee, Trophy, Square } from 'lucide-react';
 import BreathingCircle from './BreathingCircle';
 import JoinToasts from './JoinToasts';
+import NetworkGate from './NetworkGate';
 import StudyDurationPanel from './StudyDurationPanel';
 import { generateAvatarSVG } from '../utils/avatarUtils';
 import { CustomAuth } from '../utils/CustomAuth';
@@ -1230,7 +1231,7 @@ const LiveStudyRoom = () => {
 
     const myMember = members.find(m => m.isMe);
 
-    // -- Network gate overlay: blocks room while offline --
+    // -- Network gate: blocks room while offline --
     if (netState === 'checking' || netState === 'offline' || netState === 'lost') {
         return (
             <div
@@ -1238,41 +1239,7 @@ const LiveStudyRoom = () => {
                 style={generateGradientStyle(focusColor)}
             >
                 <BreathingCircle isPaused />
-                {netState === 'checking' && (
-                    <>
-                        <div className="w-8 h-8 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        <p className="text-white/60 text-sm font-medium tracking-wide">Checking connection…</p>
-                    </>
-                )}
-                {(netState === 'offline' || netState === 'lost') && (
-                    <>
-                        <div className="flex flex-col items-center gap-2 text-center">
-                            <span className="text-5xl">📡</span>
-                            <p className="text-white font-semibold text-lg tracking-wide">
-                                {netState === 'lost' ? 'Connection Lost' : 'No Internet Connection'}
-                            </p>
-                            <p className="text-white/40 text-xs max-w-xs">
-                                {netState === 'lost'
-                                    ? 'Your internet dropped. Re-enable it to rejoin the room.'
-                                    : 'The Live Study Room requires internet to broadcast your presence to other members.'}
-                            </p>
-                        </div>
-                        <div className="flex flex-col gap-2 w-56">
-                            <button
-                                onClick={() => window.networkMonitor?.openSettings()}
-                                className="w-full py-3 rounded-2xl bg-white text-black text-sm font-bold hover:bg-zinc-100 transition-all"
-                            >
-                                Open Network Settings
-                            </button>
-                            <button
-                                onClick={() => window.networkMonitor?.retry(NET_SESSION)}
-                                className="w-full py-3 rounded-2xl bg-white/10 border border-white/20 text-white text-sm font-medium hover:bg-white/20 transition-all"
-                            >
-                                I'm Back Online — Retry
-                            </button>
-                        </div>
-                    </>
-                )}
+                <NetworkGate sessionId={NET_SESSION} netState={netState} />
             </div>
         );
     }

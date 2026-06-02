@@ -3,35 +3,38 @@
 /**
  * networkMonitor.cjs
  * ─────────────────────────────────────────────────────────────────────────────
- * Lightweight, resource-minimal internet connectivity monitor for Orbit.
+ * Internet connectivity monitor + in-app network manager for Orbit.
  *
- * Architecture
- * ────────────
- *   start(sessionId)   – Begin a named monitoring session.
- *                        1. Async real internet probe (TCP to 1.1.1.1:443).
- *                        2. If online  → emits 'net:online'.
- *                           If offline → emits 'net:offline'.
- *                        3. A single shared 25s interval probes for all active
- *                           sessions simultaneously (one probe call regardless
- *                           of how many sessions are running).
+ * Probe: TCP SYN to 1.1.1.1:443, 3-second timeout.
+ *   Real internet check — not adapter state. Works regardless of medium.
  *
- *   stop(sessionId)    – Tear down a named session. Shared poller disarmed
- *                        when the last session stops.
- *
- * Why not net.isOnline()?
- * ───────────────────────
- * Electron's net.isOnline() only checks whether a network *adapter* is active.
- * It returns true even when connected to a WiFi router with no internet.
- * We use a real TCP SYN to 1.1.1.1:443 (Cloudflare) with a 3-second timeout
- * instead — zero DNS overhead, zero TLS, just verifies actual reachability.
+ * Network management (Windows):
+ *   - Enumerates ALL physical adapters (WiFi, Ethernet, USB tethering,
+ *     Bluetooth PAN, Mobile Broadband) via `Get-NetAdapter -Physical`.
+ *   - Enables any disabled adapter by name via PowerShell / netsh fallback.
+ *   - For WiFi: also lists saved profiles for one-click in-app connect.
  *
  * IPC Channels
  * ────────────
- *   net:start          { sessionId }  → { ok }
- *   net:stop           { sessionId }  → { ok }
- *   net:retry          { sessionId }  → { ok, online }
- *   net:open-settings  (none)         → void
- *   net:check          (none)         → { online }
+ *   net:start           { sessionId }           → { ok }
+ *   net:stop            { sessionId }           → { ok }
+ *   net:retry           { sessionId }           → { ok, online }
+ *   net:check           (none)                  → { online }
+ *   net:open-settings   (none)                  → void
+ *   net:network-status  (none)                  → NetworkStatus
+ *   net:adapter-enable  { adapterName }         → { ok, error? }
+ *   net:wifi-connect    { profileName }         → { ok, online?, error? }
+ *
+ * NetworkStatus shape:
+ *   {
+ *     adapters: [{
+ *       name: string,
+ *       description: string,
+ *       status: 'Up'|'Disconnected'|'Disabled'|'NotPresent',
+ *       type: 'wifi'|'ethernet'|'usb'|'bluetooth'|'cellular'|'other'
+ *     }],
+ *     savedWifiProfiles: string[]
+ *   }
  *
  * Push events → renderer:
  *   net:online   { sessionId }
@@ -39,43 +42,33 @@
  *   net:lost     { sessionId }
  */
 
-const net = require('net'); // Node's net, not Electron's
+const tcpNet = require('net');
+const { exec } = require('child_process');
+const util = require('util');
+const execAsync = util.promisify(exec);
 
-const POLL_INTERVAL_MS   = 25_000; // 25 seconds between polls
-const PROBE_HOST         = '1.1.1.1'; // Cloudflare — reliable, no DNS needed
-const PROBE_PORT         = 443;
-const PROBE_TIMEOUT_MS   = 3_000;  // 3 second TCP connect timeout
+const POLL_INTERVAL_MS = 25_000;
+const PROBE_HOST       = '1.1.1.1';
+const PROBE_PORT       = 443;
+const PROBE_TIMEOUT_MS = 3_000;
 
 // ── Session Registry ──────────────────────────────────────────────────────────
-// Map<sessionId: string, { phase: 'gate' | 'poll' }>
 const _sessions = new Map();
-
-// ── Shared global poller ──────────────────────────────────────────────────────
 let _sharedIntervalId = null;
-let _probeInFlight    = false; // debounce: only one probe at a time
+let _probeInFlight    = false;
+let _mainWindow       = null;
 
-// Cached reference to the main BrowserWindow
-let _mainWindow = null;
-
-// ── Core: real internet probe ─────────────────────────────────────────────────
-/**
- * TCP connect to 1.1.1.1:443 with a 3s timeout.
- * Resolves true  = internet reachable.
- * Resolves false = no route / timeout / refused.
- * No DNS, no TLS, no HTTP — just a SYN/ACK check.
- */
+// ── Internet Probe ────────────────────────────────────────────────────────────
 function _probeInternet() {
     return new Promise((resolve) => {
-        const socket = new net.Socket();
+        const socket = new tcpNet.Socket();
         let settled = false;
-
         const finish = (result) => {
             if (settled) return;
             settled = true;
             socket.destroy();
             resolve(result);
         };
-
         socket.setTimeout(PROBE_TIMEOUT_MS);
         socket.connect(PROBE_PORT, PROBE_HOST, () => finish(true));
         socket.on('error',   () => finish(false));
@@ -83,13 +76,194 @@ function _probeInternet() {
     });
 }
 
-// ── Core: safe IPC push ───────────────────────────────────────────────────────
+// ── Network Status (all physical adapters) ────────────────────────────────────
+/**
+ * Returns all physical adapters (WiFi, Ethernet, USB tethering,
+ * Bluetooth PAN, Mobile Broadband) plus saved WiFi profiles.
+ * Works on Windows via Get-NetAdapter -Physical.
+ */
+async function _getNetworkStatus() {
+    if (process.platform !== 'win32') {
+        return { adapters: [], savedWifiProfiles: [] };
+    }
+
+    const [adapterResult, profileResult] = await Promise.allSettled([
+        // Get all physical adapters as JSON — one PowerShell call covers all types
+        execAsync(
+            `powershell -NoProfile -Command "Get-NetAdapter -Physical | Select-Object Name,Status,InterfaceDescription,PhysicalMediaType | ConvertTo-Json -Compress"`,
+            { timeout: 8000 }
+        ),
+        // Saved WiFi profiles
+        execAsync('netsh wlan show profiles', { timeout: 5000 }),
+    ]);
+
+    // ── Parse adapters ────────────────────────────────────────────────────────
+    let adapters = [];
+    if (adapterResult.status === 'fulfilled') {
+        try {
+            const raw = adapterResult.value.stdout.trim();
+            let parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed)) parsed = [parsed]; // single result
+
+            adapters = parsed
+                .filter(a => a.Status !== 'Not Present' && a.Status !== 'NotPresent')
+                .map(a => ({
+                    name:        a.Name        || 'Unknown',
+                    description: a.InterfaceDescription || '',
+                    status:      _normaliseStatus(a.Status),
+                    type:        _classifyAdapter(a.InterfaceDescription, a.PhysicalMediaType),
+                }));
+        } catch {}
+    }
+
+    // Fallback: parse `netsh interface show interface` if PowerShell failed
+    if (adapters.length === 0) {
+        adapters = await _getAdaptersNetsh();
+    }
+
+    // ── Parse saved WiFi profiles ─────────────────────────────────────────────
+    let savedWifiProfiles = [];
+    const hasWifi = adapters.some(a => a.type === 'wifi');
+    if (hasWifi && profileResult.status === 'fulfilled') {
+        const matches = [...profileResult.value.stdout.matchAll(/All User Profile\s+:\s+(.+)/g)];
+        savedWifiProfiles = matches.map(m => m[1].trim()).filter(Boolean);
+    }
+
+    return { adapters, savedWifiProfiles };
+}
+
+/** Normalise PowerShell Status strings to consistent values */
+function _normaliseStatus(raw) {
+    const s = (raw || '').toLowerCase().replace(/\s/g, '');
+    if (s === 'up')           return 'Up';
+    if (s === 'disabled')     return 'Disabled';
+    if (s === 'disconnected') return 'Disconnected';
+    if (s === 'notpresent')   return 'NotPresent';
+    return raw || 'Unknown';
+}
+
+/**
+ * Classify adapter type from description + PhysicalMediaType.
+ * PhysicalMediaType strings from Windows: '802.11', 'Native 802.11',
+ * '802.3', 'Bluetooth', 'WirelessWan', etc.
+ */
+function _classifyAdapter(description, mediaType) {
+    const d = (description || '').toLowerCase();
+    const m = (mediaType   || '').toLowerCase();
+
+    if (m.includes('802.11') || m.includes('native 802.11') ||
+        d.includes('wi-fi')  || d.includes('wifi') || d.includes('wireless lan') ||
+        d.includes('wlan')) {
+        return 'wifi';
+    }
+    if (m.includes('wirelesswan') || m.includes('wireless wan') ||
+        d.includes('mobile broadband') || d.includes('cellular') ||
+        d.includes('lte') || d.includes('5g') || d.includes('mbb')) {
+        return 'cellular';
+    }
+    if (m.includes('bluetooth') || d.includes('bluetooth')) {
+        return 'bluetooth';
+    }
+    if (d.includes('rndis') || d.includes('usb ethernet') ||
+        d.includes('usb tether') || d.includes('android') ||
+        (d.includes('usb') && (d.includes('network') || d.includes('sharing')))) {
+        return 'usb';
+    }
+    if (m.includes('802.3') || d.includes('ethernet') || d.includes('gigabit') ||
+        d.includes('fast ethernet') || d.includes('realtek pcie') ||
+        d.includes('intel ethernet') || d.includes('network adapter')) {
+        return 'ethernet';
+    }
+    return 'other';
+}
+
+/** Fallback: parse netsh interface show interface (no PowerShell required) */
+async function _getAdaptersNetsh() {
+    try {
+        const { stdout } = await execAsync('netsh interface show interface', { timeout: 5000 });
+        const lines = stdout.split('\n').slice(3); // skip header rows
+        const adapters = [];
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            // Columns: Admin State | State | Type | Interface Name
+            const parts = trimmed.split(/\s{2,}/);
+            if (parts.length < 4) continue;
+            const [adminState, state, type, ...nameParts] = parts;
+            const name = nameParts.join(' ').trim();
+            if (type === 'Loopback' || type === 'Tunnel') continue; // skip virtual
+
+            let status = 'Unknown';
+            if (adminState === 'Disabled') status = 'Disabled';
+            else if (state === 'Connected') status = 'Up';
+            else if (state === 'Disconnected') status = 'Disconnected';
+
+            adapters.push({
+                name,
+                description: name,
+                status,
+                type: _classifyAdapter(name, ''),
+            });
+        }
+        return adapters;
+    } catch {
+        return [];
+    }
+}
+
+// ── Adapter Enable (all types) ────────────────────────────────────────────────
+/**
+ * Enable any disabled adapter by name.
+ * Tries PowerShell first (works without admin on most hardware),
+ * then falls back to netsh (may need admin for some adapters).
+ */
+async function _enableAdapter(adapterName) {
+    if (!adapterName) return { ok: false, error: 'No adapter name provided.' };
+
+    // Try PowerShell Enable-NetAdapter (usually works without elevation)
+    try {
+        await execAsync(
+            `powershell -NoProfile -Command "Enable-NetAdapter -Name '${adapterName.replace(/'/g, "''")}' -Confirm:$false"`,
+            { timeout: 8000 }
+        );
+        await _sleep(1500);
+        return { ok: true };
+    } catch {}
+
+    // Fallback: netsh interface set interface
+    try {
+        await execAsync(
+            `netsh interface set interface "${adapterName}" admin=enabled`,
+            { timeout: 6000 }
+        );
+        await _sleep(1500);
+        return { ok: true };
+    } catch (e) {
+        return { ok: false, error: 'Could not enable adapter. Try Network Settings.' };
+    }
+}
+
+// ── WiFi Connect (saved profiles) ─────────────────────────────────────────────
+async function _connectWifiProfile(profileName) {
+    try {
+        await execAsync(`netsh wlan connect name="${profileName}"`, { timeout: 6000 });
+        await _sleep(5000); // give connection time to establish
+        const online = await _probeInternet();
+        return { ok: true, online };
+    } catch (e) {
+        return { ok: false, error: e.message };
+    }
+}
+
+function _sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ── IPC Push ──────────────────────────────────────────────────────────────────
 function _send(channel, payload) {
     try {
         if (_mainWindow && !_mainWindow.isDestroyed()) {
             _mainWindow.webContents.send(channel, payload);
         }
-    } catch { /* window mid-destruction */ }
+    } catch {}
 }
 
 // ── Shared Poller ─────────────────────────────────────────────────────────────
@@ -97,39 +271,28 @@ function _ensurePollerRunning() {
     if (_sharedIntervalId !== null) return;
 
     _sharedIntervalId = setInterval(async () => {
-        // Collect sessions in 'poll' phase
         const pollingSessions = [];
-        for (const [id, session] of _sessions) {
-            if (session.phase === 'poll') pollingSessions.push(id);
+        for (const [id, s] of _sessions) {
+            if (s.phase === 'poll') pollingSessions.push(id);
         }
-
         if (pollingSessions.length === 0) { _disarmPoller(); return; }
-
-        // Guard: skip if a probe is already running (can't happen in 25s but be safe)
         if (_probeInFlight) return;
-        _probeInFlight = true;
 
+        _probeInFlight = true;
         try {
             const online = await _probeInternet();
             if (!online) {
-                console.log(`[NetworkMonitor] Connection lost. Notifying ${pollingSessions.length} session(s).`);
+                console.log(`[NetworkMonitor] Lost. Notifying ${pollingSessions.length} session(s).`);
                 _disarmPoller();
                 for (const sessionId of pollingSessions) {
                     const s = _sessions.get(sessionId);
-                    if (s) {
-                        s.phase = 'gate';
-                        _send('net:lost', { sessionId });
-                        _runGate(sessionId); // async, event-driven from here
-                    }
+                    if (s) { s.phase = 'gate'; _send('net:lost', { sessionId }); _runGate(sessionId); }
                 }
             }
-            // Online → do nothing, sessions stay in 'poll'
-        } finally {
-            _probeInFlight = false;
-        }
+        } finally { _probeInFlight = false; }
     }, POLL_INTERVAL_MS);
 
-    console.log(`[NetworkMonitor] Shared poller armed (every ${POLL_INTERVAL_MS / 1000}s, probing ${PROBE_HOST}:${PROBE_PORT}).`);
+    console.log(`[NetworkMonitor] Shared poller armed (${POLL_INTERVAL_MS / 1000}s).`);
 }
 
 function _disarmPoller() {
@@ -142,24 +305,16 @@ function _disarmPoller() {
 
 function _syncPoller() {
     const anyPolling = [..._sessions.values()].some(s => s.phase === 'poll');
-    if (anyPolling) _ensurePollerRunning();
-    else            _disarmPoller();
+    if (anyPolling) _ensurePollerRunning(); else _disarmPoller();
 }
 
-// ── Phase 1: Gate ─────────────────────────────────────────────────────────────
-/**
- * Run the real internet probe for one session.
- * Async — result is delivered via IPC push event.
- */
+// ── Gate ──────────────────────────────────────────────────────────────────────
 async function _runGate(sessionId) {
     if (!_sessions.has(sessionId)) return;
-
     const session = _sessions.get(sessionId);
     session.phase = 'gate';
 
     const online = await _probeInternet();
-
-    // Session may have been stopped() while the probe was in flight
     if (!_sessions.has(sessionId)) return;
 
     if (online) {
@@ -170,19 +325,16 @@ async function _runGate(sessionId) {
     } else {
         _send('net:offline', { sessionId });
         console.log(`[NetworkMonitor] Offline. Session: ${sessionId}.`);
-        _syncPoller(); // may disarm if this was last polling session
+        _syncPoller();
     }
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────
 function start(sessionId) {
-    if (_sessions.has(sessionId)) {
-        console.log(`[NetworkMonitor] Session already active: ${sessionId}`);
-        return;
-    }
+    if (_sessions.has(sessionId)) return;
     _sessions.set(sessionId, { phase: 'gate' });
     console.log(`[NetworkMonitor] Starting session: ${sessionId}`);
-    _runGate(sessionId); // fire-and-forget, result delivered via IPC push
+    _runGate(sessionId);
 }
 
 function stop(sessionId) {
@@ -195,8 +347,7 @@ function stop(sessionId) {
 function openNetworkSettings() {
     const { shell } = require('electron');
     if (process.platform === 'win32') {
-        shell.openExternal('ms-settings:network-wifi').catch(() =>
-            shell.openExternal('ms-settings:network').catch(() => {}));
+        shell.openExternal('ms-settings:network').catch(() => {});
     } else if (process.platform === 'darwin') {
         shell.openExternal('x-apple.systempreferences:com.apple.preference.network').catch(() => {});
     } else {
@@ -207,7 +358,6 @@ function openNetworkSettings() {
 // ── IPC Registration ──────────────────────────────────────────────────────────
 function initNetworkMonitor(ipcMain, mainWindow) {
     _mainWindow = mainWindow;
-
     mainWindow.on('closed', () => {
         if (_mainWindow === mainWindow) _mainWindow = null;
         _disarmPoller();
@@ -226,32 +376,28 @@ function initNetworkMonitor(ipcMain, mainWindow) {
         return { ok: true };
     });
 
-    // Re-runs gate check after user enables internet
     ipcMain.handle('net:retry', async (_e, { sessionId } = {}) => {
         if (!sessionId) return { ok: false, error: 'Missing sessionId' };
         if (!_sessions.has(sessionId)) return { ok: false, error: 'Unknown session' };
-
         const session = _sessions.get(sessionId);
         if (session.phase === 'poll') return { ok: true, online: true };
 
         const online = await _probeInternet();
-        if (!_sessions.has(sessionId)) return { ok: false, error: 'Session stopped during probe' };
-
-        if (online) {
-            session.phase = 'poll';
-            _send('net:online', { sessionId });
-            _syncPoller();
-        } else {
-            _send('net:offline', { sessionId });
-        }
+        if (!_sessions.has(sessionId)) return { ok: false, error: 'Session stopped' };
+        if (online) { session.phase = 'poll'; _send('net:online', { sessionId }); _syncPoller(); }
+        else         { _send('net:offline', { sessionId }); }
         return { ok: true, online };
     });
 
-    ipcMain.handle('net:open-settings', () => { openNetworkSettings(); });
+    ipcMain.handle('net:check',         async () => ({ online: await _probeInternet() }));
+    ipcMain.handle('net:open-settings',       () => { openNetworkSettings(); });
 
-    ipcMain.handle('net:check', async () => {
-        const online = await _probeInternet();
-        return { online };
+    // Network management
+    ipcMain.handle('net:network-status', async ()                        => _getNetworkStatus());
+    ipcMain.handle('net:adapter-enable', async (_e, { adapterName } = {}) => _enableAdapter(adapterName));
+    ipcMain.handle('net:wifi-connect',   async (_e, { profileName }  = {}) => {
+        if (!profileName) return { ok: false, error: 'Missing profileName' };
+        return _connectWifiProfile(profileName);
     });
 
     console.log('[NetworkMonitor] IPC handlers registered.');

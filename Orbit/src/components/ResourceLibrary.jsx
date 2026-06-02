@@ -13,6 +13,7 @@ import ProfileDebugPanel from './ProfileDebugPanel';
 import ResourceViewer from './ResourceViewer';
 import SearchResultsGrid from './SearchResultsGrid';
 import PublisherFinder from './PublisherFinder';
+import NetworkGate from './NetworkGate';
 import {
     RESOURCE_LIBRARY_PAGE_SIZE,
     RESOURCE_CARD_MAX_WIDTH,
@@ -768,44 +769,11 @@ export default function ResourceLibrary() {
 
             {/* ── Network Gate Overlay ── */}
             {(netState === 'checking' || netState === 'offline' || netState === 'lost') && (
-                <div className="fixed inset-0 z-[200] flex flex-col items-center justify-center gap-5"
-                    style={{ backgroundColor: 'rgba(10,10,10,0.97)', backdropFilter: 'blur(16px)' }}
+                <div
+                    className="fixed inset-0 z-[200] flex flex-col items-center justify-center"
+                    style={{ backgroundColor: 'rgba(8,8,10,0.97)', backdropFilter: 'blur(20px)' }}
                 >
-                    {netState === 'checking' && (
-                        <>
-                            <Loader2 size={36} className="animate-spin text-zinc-400" />
-                            <p className="text-zinc-300 text-sm font-medium">Checking connection…</p>
-                        </>
-                    )}
-                    {(netState === 'offline' || netState === 'lost') && (
-                        <>
-                            <div className="flex flex-col items-center gap-2 text-center">
-                                <span className="text-4xl">📡</span>
-                                <p className="text-white font-semibold text-base">
-                                    {netState === 'lost' ? 'Connection lost' : 'No internet connection'}
-                                </p>
-                                <p className="text-zinc-500 text-xs max-w-xs">
-                                    {netState === 'lost'
-                                        ? 'Your internet dropped. Enable it to continue browsing the Resource Library.'
-                                        : 'The Resource Library requires an internet connection to sync the latest resources.'}
-                                </p>
-                            </div>
-                            <div className="flex flex-col gap-2 w-56">
-                                <button
-                                    onClick={() => window.networkMonitor?.openSettings()}
-                                    className="w-full py-2.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-all"
-                                >
-                                    Open Network Settings
-                                </button>
-                                <button
-                                    onClick={() => window.networkMonitor?.retry(NET_SESSION)}
-                                    className="w-full py-2.5 rounded-xl bg-zinc-800 border border-zinc-700 text-zinc-300 text-sm font-medium hover:bg-zinc-700 transition-all"
-                                >
-                                    Retry Connection
-                                </button>
-                            </div>
-                        </>
-                    )}
+                    <NetworkGate sessionId={NET_SESSION} netState={netState} />
                 </div>
             )}
 
