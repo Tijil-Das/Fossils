@@ -217,27 +217,14 @@ Serves cold-start lists, category affinities, interest synchronizations, and tai
   SELECT id, likes, dislikes, views FROM resources WHERE id IN (?, ?, ...)
   ```
 
-### `feed:fetch-page` Interest Snapshot Fetch
+### Local Bootstrapping Snapshot Fetch
 - **File:** [feedEngine.cjs](file:///c:/Users/tijil/.gemini/antigravity-ide/scratch/Orbit/electron/feedEngine.cjs)
-- **Purpose:** Pulls an interest snapshot (weights, follows, category preferences) on page 1 fetch.
+- **Purpose:** Pulls an interest snapshot on page 1 fetch (now consolidated into user_interests).
 - **Query:**
   ```sql
-  SELECT 'interest' as type, tag, weight, NULL as category, NULL as publisher_id 
+  SELECT tag, weight, last_updated 
   FROM user_interests 
   WHERE user_id = ? 
-  ORDER BY weight DESC LIMIT 50
-
-  UNION ALL
-
-  SELECT 'follow' as type, NULL, NULL, NULL, publisher_id 
-  FROM user_follows 
-  WHERE user_id = ? LIMIT 500
-
-  UNION ALL
-
-  SELECT 'category' as type, NULL, NULL, category, score 
-  FROM category_preferences 
-  WHERE user_id = ? LIMIT 50;
   ```
 
 ### `feed:sync-interests` Batch Synchronization
@@ -245,22 +232,11 @@ Serves cold-start lists, category affinities, interest synchronizations, and tai
 - **Purpose:** Performs a high-performance batch upload of tag weights, follows, categories, and resource updates.
 - **Queries:**
   ```sql
-  -- 1. Tag Weights Upsert
+  -- 1. Tag Weights Upsert (now includes 'pub:' for follows and 'cat:' for categories)
   INSERT INTO user_interests (user_id, tag, weight) 
   VALUES (?, ?, ?) 
   ON CONFLICT(user_id, tag) 
   DO UPDATE SET weight = (user_interests.weight * 0.9) + excluded.weight;
-
-  -- 2. Publisher Follows Upsert
-  INSERT INTO user_follows (user_id, publisher_id) 
-  VALUES (?, ?) 
-  ON CONFLICT(user_id, publisher_id) DO NOTHING;
-
-  -- 3. Category Score Upsert
-  INSERT INTO category_preferences (user_id, category, score) 
-  VALUES (?, ?, ?) 
-  ON CONFLICT(user_id, category) 
-  DO UPDATE SET score = (category_preferences.score * 0.9) + excluded.score;
 
   -- 4. Resource Analytics Stats Increment
   UPDATE resources 
@@ -282,15 +258,8 @@ Serves cold-start lists, category affinities, interest synchronizations, and tai
 
 ### `feed:get-raw-profile` Metrics Fetch
 - **File:** [feedEngine.cjs](file:///c:/Users/tijil/.gemini/antigravity-ide/scratch/Orbit/electron/feedEngine.cjs)
-- **Purpose:** Fetches raw preference and engagement metrics for profile telemetry.
-- **Query:**
-  ```sql
-  SELECT 'interest' as type, tag as key, weight as val FROM user_interests WHERE user_id = ?
-  UNION ALL
-  SELECT 'category' as type, category as key, score as val FROM category_preferences WHERE user_id = ?
-  UNION ALL
-  SELECT 'follow' as type, publisher_id as key, 1.0 as val FROM user_follows WHERE user_id = ?
-  ```
+- **Purpose:** Fetches raw preference and engagement metrics for profile telemetry (Now local-only passthrough, no Turso DB hit).
+- **Note:** Previously hit DB, now entirely handled in-memory from React's `interestDelta.js`.
 
 ---
 

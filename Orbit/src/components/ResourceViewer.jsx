@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import ResourcePDFViewer from './ResourcePDFViewer';
 import PublisherInfoPanel from './PublisherInfoPanel';
+import { recordViewComplete } from '../utils/interestDelta';
 
 const { ipcRenderer } = window.require('electron');
 
@@ -158,8 +159,20 @@ export default function ResourceViewer({
 
     const dl = useDownload(resource, downloadRecord);
     const [showPublisherPanel, setShowPublisherPanel] = useState(false);
+    const mountTimeRef = useRef(Date.now());
 
     const userReaction = userReactions[resource?.id] || null;
+
+    // Report time spent when closed
+    useEffect(() => {
+        const start = mountTimeRef.current;
+        return () => {
+            const duration = Date.now() - start;
+            if (resource) {
+                recordViewComplete(resource, duration, 0); // 0 maxScrollDepth as it's hard to track in native embed
+            }
+        };
+    }, [resource]);
 
     // For PDFs: auto-trigger download when viewer opens (if not already downloaded)
     useEffect(() => {

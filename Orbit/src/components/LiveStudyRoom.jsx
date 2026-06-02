@@ -368,6 +368,14 @@ const LiveStudyRoom = () => {
     const audioRef = useRef(null);
     const pingIntervalRef = useRef(null);
 
+    // -- Network monitor gate -----------------------------------------------
+    // 'checking' → waiting for first probe result
+    // 'online'   → connected, room is active
+    // 'offline'  → no internet on initial gate
+    // 'lost'     → dropped mid-session
+    const NET_SESSION = 'live-room';
+    const [netState, setNetState] = useState('checking');
+
     // Keep ref in sync so callbacks can read latest members without stale closures
     useEffect(() => { membersRef.current = members; }, [members]);
 
@@ -428,6 +436,35 @@ const LiveStudyRoom = () => {
         };
 
         return () => removeJoinRelay();
+    }, []);
+
+    // ------------------------------------------------------------------
+    // Network monitor: start on mount, stop on unmount
+    // ------------------------------------------------------------------
+    useEffect(() => {
+        if (!window.networkMonitor) return;
+
+        const cleanups = [
+            window.networkMonitor.on('net:online',  ({ sessionId }) => {
+                if (sessionId !== NET_SESSION) return;
+                setNetState('online');
+            }),
+            window.networkMonitor.on('net:offline', ({ sessionId }) => {
+                if (sessionId !== NET_SESSION) return;
+                setNetState('offline');
+            }),
+            window.networkMonitor.on('net:lost',    ({ sessionId }) => {
+                if (sessionId !== NET_SESSION) return;
+                setNetState('lost');
+            }),
+        ];
+
+        window.networkMonitor.start(NET_SESSION);
+
+        return () => {
+            window.networkMonitor.stop(NET_SESSION);
+            cleanups.forEach(fn => fn());
+        };
     }, []);
 
     // ------------------------------------------------------------------
@@ -1192,6 +1229,53 @@ const LiveStudyRoom = () => {
     };
 
     const myMember = members.find(m => m.isMe);
+
+    // -- Network gate overlay: blocks room while offline --
+    if (netState === 'checking' || netState === 'offline' || netState === 'lost') {
+        return (
+            <div
+                className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 text-white"
+                style={generateGradientStyle(focusColor)}
+            >
+                <BreathingCircle isPaused />
+                {netState === 'checking' && (
+                    <>
+                        <div className="w-8 h-8 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        <p className="text-white/60 text-sm font-medium tracking-wide">Checking connection…</p>
+                    </>
+                )}
+                {(netState === 'offline' || netState === 'lost') && (
+                    <>
+                        <div className="flex flex-col items-center gap-2 text-center">
+                            <span className="text-5xl">📡</span>
+                            <p className="text-white font-semibold text-lg tracking-wide">
+                                {netState === 'lost' ? 'Connection Lost' : 'No Internet Connection'}
+                            </p>
+                            <p className="text-white/40 text-xs max-w-xs">
+                                {netState === 'lost'
+                                    ? 'Your internet dropped. Re-enable it to rejoin the room.'
+                                    : 'The Live Study Room requires internet to broadcast your presence to other members.'}
+                            </p>
+                        </div>
+                        <div className="flex flex-col gap-2 w-56">
+                            <button
+                                onClick={() => window.networkMonitor?.openSettings()}
+                                className="w-full py-3 rounded-2xl bg-white text-black text-sm font-bold hover:bg-zinc-100 transition-all"
+                            >
+                                Open Network Settings
+                            </button>
+                            <button
+                                onClick={() => window.networkMonitor?.retry(NET_SESSION)}
+                                className="w-full py-3 rounded-2xl bg-white/10 border border-white/20 text-white text-sm font-medium hover:bg-white/20 transition-all"
+                            >
+                                I'm Back Online — Retry
+                            </button>
+                        </div>
+                    </>
+                )}
+            </div>
+        );
+    }
 
     return (
         <div

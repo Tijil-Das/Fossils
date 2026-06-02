@@ -177,6 +177,7 @@ const accPwd = require('./accountPassword.cjs');
 const resourceCache = require('./resourceCache.cjs');
 const { checkOllamaInstalled, checkOllamaRunning, startOllamaServe, killAndRestartOllamaServe, getInstalledModels, getOllamaGpuInfo, pullModel, chatStream } = require('./ollama.cjs');
 const { initFeedEngine } = require('./feedEngine.cjs');
+const { initNetworkMonitor } = require('./networkMonitor.cjs');
 
 const vaultManager = require('./vaultManager.cjs');
 const {
@@ -2998,6 +2999,11 @@ app.whenReady().then(async () => {
     // Create main window
     createWindow();
 
+    // Register network monitor IPC handlers
+    if (mainWindow) {
+        initNetworkMonitor(ipcMain, mainWindow);
+    }
+
     // Silent update check on startup — delayed 15s to keep boot ultra-lightweight
     setTimeout(() => {
         checkInternetAndUpdate();
@@ -5602,15 +5608,22 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             // â”€â”€ Step: Supabase INSERT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             progress(STEPS.dbInsert, 'Registering resourceâ€¦', 'active');
 
+            const now = new Date().toISOString();
             const { data: resourceData, error: insertError } = await userSupabase
                 .from('resources')
                 .insert({
+                    id: uuid,
                     publisher_id: publisherId,
                     title: title.trim(),
                     description: description?.trim() || null,
                     drive_id: driveFileId,
                     category: category,
-                    tags: Array.isArray(tags) ? tags.join(',') : tags
+                    tags: Array.isArray(tags) ? tags.join(',') : tags,
+                    likes: 0,
+                    dislikes: 0,
+                    views: 0,
+                    created_at: now,
+                    updated_at: now
                 })
                 .select('id')
                 .single();
@@ -5624,8 +5637,6 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                 }
                 throw new Error(`Database insert failed: ${insertError.message}`);
             }
-
-            // Tags are inserted directly into the resources table as an array now
 
             const thumbnailIndex = resourceData.id;
             progress(STEPS.dbInsert, 'Resource registered ✓', 'done');

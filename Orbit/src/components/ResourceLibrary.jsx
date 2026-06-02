@@ -4,7 +4,7 @@ import { getTheme } from '../utils/store';
 import PublishButton from './PublishButton';
 import { getResolvedUserId } from '../utils/resourceLibrarySession';
 import { getOrbitStreamUrl } from '../utils/driveUtils';
-import { startTracking, stopTracking, recordView, recordDownload, recordLike, recordDislike, recordFollow, recordUnfollow, revertLike, revertDislike, peekDelta } from '../utils/interestDelta';
+import { startTracking, stopTracking, recordView, recordFastScroll, recordDownload, recordLike, recordDislike, recordFollow, recordUnfollow, revertLike, revertDislike, peekDelta } from '../utils/interestDelta';
 import { startSyncScheduler, stopSyncScheduler, flushSync } from '../utils/interestSyncScheduler';
 import { reScoreWithQuery } from '../utils/feedScorer';
 import { resourceSearchCache } from '../utils/resourceSearchCache';
@@ -339,6 +339,14 @@ export default function ResourceLibrary() {
     const [loadState, setLoadState] = useState(STATES.IDLE);
     const [errorMsg, setErrorMsg]   = useState(null);
 
+    // ── Network monitor gate ───────────────────────────────────────────────────
+    // 'checking' → waiting for first net:online/offline
+    // 'online'   → normal operation
+    // 'offline'  → initial gate: no internet
+    // 'lost'     → dropped mid-session
+    const NET_SESSION = 'resource-library';
+    const [netState, setNetState] = useState('checking');
+
     const [resources, setResources]               = useState([]);
     const [displayResources, setDisplayResources] = useState([]);
     const [thumbnails, setThumbnails]             = useState({});
@@ -402,23 +410,62 @@ export default function ResourceLibrary() {
         return () => { flushSync(); stopTracking(); stopSyncScheduler(); };
     }, []);
 
+    // ── Network monitor: start on mount, stop on unmount ──────────────────────
+    useEffect(() => {
+        if (!window.networkMonitor) return;
+
+        const cleanups = [
+            window.networkMonitor.on('net:online',  ({ sessionId }) => {
+                if (sessionId !== NET_SESSION) return;
+                setNetState('online');
+            }),
+            window.networkMonitor.on('net:offline', ({ sessionId }) => {
+                if (sessionId !== NET_SESSION) return;
+                setNetState('offline');
+            }),
+            window.networkMonitor.on('net:lost',    ({ sessionId }) => {
+                if (sessionId !== NET_SESSION) return;
+                setNetState('lost');
+            }),
+        ];
+
+        window.networkMonitor.start(NET_SESSION);
+
+        return () => {
+            window.networkMonitor.stop(NET_SESSION);
+            cleanups.forEach(fn => fn());
+        };
+    }, []);
+
     // ── View tracking observer ─────────────────────────────────────────────────
     useEffect(() => {
         getResolvedUserId().then(id => { resolvedUidRef.current = id; }).catch(console.error);
 
         const observer = new IntersectionObserver((entries) => {
             entries.forEach(entry => {
-                if (!entry.isIntersecting) return;
                 const resourceId = entry.target.dataset.resourceId;
                 const userId = resolvedUidRef.current;
                 if (!resourceId || !userId || viewedThisSession.current.has(resourceId)) return;
 
-                viewedThisSession.current.add(resourceId);
-                const resource = resources.find(r => r.id === resourceId);
-                if (resource) recordView(resource);
+                if (entry.isIntersecting) {
+                    entry.target.dataset.enterTime = Date.now();
+                } else {
+                    const enterTime = entry.target.dataset.enterTime;
+                    if (enterTime) {
+                        const duration = Date.now() - parseInt(enterTime, 10);
+                        const resource = resources.find(r => r.id === resourceId);
+                        
+                        viewedThisSession.current.add(resourceId);
+                        observer.unobserve(entry.target);
 
-                window.electron.invoke('log-resource-event', { userId, resourceId, eventType: 'view' }).catch(console.error);
-                observer.unobserve(entry.target);
+                        if (duration < 800) {
+                            if (resource) recordFastScroll(resource);
+                        } else {
+                            if (resource) recordView(resource);
+                            window.electron.invoke('log-resource-event', { userId, resourceId, eventType: 'view' }).catch(console.error);
+                        }
+                    }
+                }
             });
         }, { threshold: 0.5 });
 
@@ -530,7 +577,8 @@ export default function ResourceLibrary() {
         }
     }, []);
 
-    useEffect(() => { loadFeed(1); }, [loadFeed]);
+    // Only kick off the feed once internet is confirmed available
+    useEffect(() => { if (netState === 'online') loadFeed(1); }, [netState, loadFeed]);
 
     // ── Infinite Scroll ────────────────────────────────────────────────────────
     const handleScroll = useCallback((e) => {
@@ -717,6 +765,49 @@ export default function ResourceLibrary() {
                     100% { transform: translateX(100%); }
                 }
             `}</style>
+
+            {/* ── Network Gate Overlay ── */}
+            {(netState === 'checking' || netState === 'offline' || netState === 'lost') && (
+                <div className="fixed inset-0 z-[200] flex flex-col items-center justify-center gap-5"
+                    style={{ backgroundColor: 'rgba(10,10,10,0.97)', backdropFilter: 'blur(16px)' }}
+                >
+                    {netState === 'checking' && (
+                        <>
+                            <Loader2 size={36} className="animate-spin text-zinc-400" />
+                            <p className="text-zinc-300 text-sm font-medium">Checking connection…</p>
+                        </>
+                    )}
+                    {(netState === 'offline' || netState === 'lost') && (
+                        <>
+                            <div className="flex flex-col items-center gap-2 text-center">
+                                <span className="text-4xl">📡</span>
+                                <p className="text-white font-semibold text-base">
+                                    {netState === 'lost' ? 'Connection lost' : 'No internet connection'}
+                                </p>
+                                <p className="text-zinc-500 text-xs max-w-xs">
+                                    {netState === 'lost'
+                                        ? 'Your internet dropped. Enable it to continue browsing the Resource Library.'
+                                        : 'The Resource Library requires an internet connection to sync the latest resources.'}
+                                </p>
+                            </div>
+                            <div className="flex flex-col gap-2 w-56">
+                                <button
+                                    onClick={() => window.networkMonitor?.openSettings()}
+                                    className="w-full py-2.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-all"
+                                >
+                                    Open Network Settings
+                                </button>
+                                <button
+                                    onClick={() => window.networkMonitor?.retry(NET_SESSION)}
+                                    className="w-full py-2.5 rounded-xl bg-zinc-800 border border-zinc-700 text-zinc-300 text-sm font-medium hover:bg-zinc-700 transition-all"
+                                >
+                                    Retry Connection
+                                </button>
+                            </div>
+                        </>
+                    )}
+                </div>
+            )}
 
             {/* ── Resource Viewer Overlay ── */}
             {activeResource && (() => {

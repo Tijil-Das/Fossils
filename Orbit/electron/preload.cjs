@@ -107,8 +107,60 @@ window.electron = {
      * Opens the picker again and appends to an existing list.
      * Returns { canceled, files: [{filePath, fileName, fileSize}] }.
      */
-    pickMoreFiles: () => ipcRenderer.invoke('dialog:pick-files'),
+    pickMoreFiles: (payload) => ipcRenderer.invoke('dialog:pick-files', payload),
 };
+
+/**
+ * Network Monitor Bridge
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Controls the lightweight internet connectivity monitor (networkMonitor.cjs).
+ *
+ * start(sessionId)        – Begin monitoring for a named session (e.g. 'live-room').
+ *                           Immediately checks connectivity:
+ *                             • Online  → 'net:online' event fires.
+ *                             • Offline → 'net:offline' event fires; call openSettings()
+ *                               then retry() after user enables internet.
+ *
+ * stop(sessionId)         – Stop monitoring and clean up all resources.
+ *
+ * retry(sessionId)        – Called after user enables internet. Re-runs the gate check.
+ *                           Resolves { ok, online }.
+ *
+ * check()                 – One-off connectivity probe. Returns { online: bool }.
+ *
+ * openSettings()          – Opens OS network/WiFi settings from within the app.
+ *
+ * Events (subscribe via on/off):
+ *   'net:online'          { sessionId } – Internet available. Start your main process.
+ *   'net:offline'         { sessionId } – No internet. Show "enable internet" UI.
+ *   'net:lost'            { sessionId } – Connection dropped mid-session.
+ *   'net:restored'        (not emitted; gate re-runs via retry() instead)
+ */
+window.networkMonitor = {
+    /** Start monitoring for a session. */
+    start: (sessionId) => ipcRenderer.invoke('net:start', { sessionId }),
+    /** Stop monitoring and release all resources for a session. */
+    stop:  (sessionId) => ipcRenderer.invoke('net:stop',  { sessionId }),
+    /** Re-run the connectivity gate after user enables internet. */
+    retry: (sessionId) => ipcRenderer.invoke('net:retry', { sessionId }),
+    /** One-off check — returns { online: bool }. */
+    check: ()          => ipcRenderer.invoke('net:check'),
+    /** Open OS network/WiFi settings page. */
+    openSettings: ()   => ipcRenderer.invoke('net:open-settings'),
+
+    /**
+     * Subscribe to network events. Returns a cleanup function.
+     * channel: 'net:online' | 'net:offline' | 'net:lost'
+     */
+    on: (channel, callback) => {
+        const allowed = ['net:online', 'net:offline', 'net:lost'];
+        if (!allowed.includes(channel)) return () => {};
+        const sub = (_event, data) => callback(data);
+        ipcRenderer.on(channel, sub);
+        return () => ipcRenderer.removeListener(channel, sub);
+    },
+};
+
 
 /**
  * Notifications DB Bridge

@@ -150,39 +150,48 @@ async function _bootstrapInterestsIfEmpty(turso) {
         console.log('[FeedEngine] session_feed is empty on startup. Bootstrapping user interests...');
 
         const interestRes = await turso.execute({
-            sql: `SELECT tag, weight FROM user_interests WHERE user_id = ?`,
+            sql: `SELECT tag, weight, last_updated FROM user_interests WHERE user_id = ?`,
             args: [userId]
         });
-        
-        const categoryRes = await turso.execute({
-            sql: `SELECT category, weight FROM category_preferences WHERE user_id = ?`,
-            args: [userId]
-        });
+        // category_preferences is deprecated and merged into user_interests with 'cat:' prefix
 
-        const profile = { tag_weights: {}, category_weights: {} };
+        const profile = { tag_weights: {}, category_weights: {}, tag_timestamps: {}, pub_affinity: {} };
         for (const row of interestRes.rows) {
-            if (row.tag) profile.tag_weights[row.tag] = row.weight;
-        }
-        for (const row of categoryRes.rows) {
-            if (row.category) profile.category_weights[row.category] = row.weight;
+            if (row.tag) {
+                if (row.tag.startsWith('pub:')) {
+                    const pubId = row.tag.slice(4);
+                    profile.pub_affinity[pubId] = row.weight;
+                } else if (row.tag.startsWith('cat:')) {
+                    const catName = row.tag.slice(4);
+                    profile.category_weights[catName] = row.weight;
+                } else {
+                    profile.tag_weights[row.tag] = row.weight;
+                    if (row.last_updated) {
+                        const parsed = new Date(row.last_updated).getTime();
+                        if (!isNaN(parsed)) profile.tag_timestamps[row.tag] = parsed;
+                    }
+                }
+            }
         }
 
         const script = `
             try {
                 if (localStorage.getItem('orbit_interest_bootstrapped_${userId}')) return;
                 
-                const STORAGE_KEY = 'orbit_pending_interest_delta';
-                let _delta = { tag_weights: {}, pub_affinity: {}, category_weights: {}, resource_updates: {}, rating_samples: [], age_samples: [], views: 0, downloads: 0 };
-                const saved = localStorage.getItem(STORAGE_KEY);
-                if (saved) _delta = { ..._delta, ...JSON.parse(saved) };
+                const PROFILE_KEY = 'orbit_user_profile';
+                let _profile = { tag_weights: {}, pub_affinity: {}, category_weights: {}, tag_timestamps: {} };
+                const savedProfile = localStorage.getItem(PROFILE_KEY);
+                if (savedProfile) _profile = { ..._profile, ...JSON.parse(savedProfile) };
                 
                 // Merge in bootstrapped values (local takes precedence if somehow existing)
-                _delta.tag_weights = Object.assign(${JSON.stringify(profile.tag_weights)}, _delta.tag_weights || {});
-                _delta.category_weights = Object.assign(${JSON.stringify(profile.category_weights)}, _delta.category_weights || {});
+                _profile.tag_weights = Object.assign(${JSON.stringify(profile.tag_weights)}, _profile.tag_weights || {});
+                _profile.tag_timestamps = Object.assign(${JSON.stringify(profile.tag_timestamps)}, _profile.tag_timestamps || {});
+                _profile.category_weights = Object.assign(${JSON.stringify(profile.category_weights)}, _profile.category_weights || {});
+                _profile.pub_affinity = Object.assign(${JSON.stringify(profile.pub_affinity)}, _profile.pub_affinity || {});
                 
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(_delta));
+                localStorage.setItem(PROFILE_KEY, JSON.stringify(_profile));
                 localStorage.setItem('orbit_interest_bootstrapped_${userId}', 'true');
-                console.log('[InterestDelta] Bootstrapped local interest store from Turso.');
+                console.log('[InterestDelta] Bootstrapped local permanent profile from Turso.');
             } catch(e) {}
         `;
         
@@ -626,24 +635,25 @@ function initFeedEngine() {
                 });
             }
 
-            // 2. Upsert Publisher Affinity (simple insert-or-ignore; follows handled separately)
-            for (const [pubId] of Object.entries(pubAffinity)) {
+            // 2. Upsert Publisher Affinity (now inside user_interests as pub:...)
+            for (const [pubId, weight] of Object.entries(pubAffinity)) {
                 queries.push({
-                    sql: `INSERT INTO user_follows (user_id, publisher_id)
-                          VALUES (?, ?)
-                          ON CONFLICT(user_id, publisher_id) DO NOTHING`,
-                    args: [userId, pubId]
+                    sql: `INSERT INTO user_interests (user_id, tag, weight)
+                          VALUES (?, ?, ?)
+                          ON CONFLICT(user_id, tag)
+                          DO UPDATE SET weight = (user_interests.weight * 0.9) + excluded.weight`,
+                    args: [userId, `pub:${pubId}`, weight]
                 });
             }
 
-            // 3. Upsert Categories (decay-weighted)
+            // 3. Upsert Categories (decay-weighted, merged into user_interests as cat:...)
             for (const [cat, score] of Object.entries(categories)) {
                 queries.push({
-                    sql: `INSERT INTO category_preferences (user_id, category, score)
+                    sql: `INSERT INTO user_interests (user_id, tag, weight)
                           VALUES (?, ?, ?)
-                          ON CONFLICT(user_id, category)
-                          DO UPDATE SET score = (category_preferences.score * 0.9) + excluded.score`,
-                    args: [userId, cat, score]
+                          ON CONFLICT(user_id, tag)
+                          DO UPDATE SET weight = (user_interests.weight * 0.9) + excluded.weight`,
+                    args: [userId, `cat:${cat}`, score]
                 });
             }
 
@@ -665,15 +675,32 @@ function initFeedEngine() {
                 await turso.batch(queries);
             }
 
-            // 5. Enforce tag cap per user
+            // 5. Enforce tag cap per user (Normal tags)
             await turso.execute({
                 sql: `DELETE FROM user_interests
                       WHERE user_id = ?
+                      AND tag NOT LIKE 'pub:%'
                       AND tag NOT IN (
                           SELECT tag FROM user_interests
                           WHERE user_id = ?
+                          AND tag NOT LIKE 'pub:%'
                           ORDER BY weight DESC
                           LIMIT ${USER_INTERESTS_MAX_TAGS}
+                      )`,
+                args: [userId, userId]
+            });
+
+            // 6. Enforce publisher cap per user (Max 6)
+            await turso.execute({
+                sql: `DELETE FROM user_interests
+                      WHERE user_id = ?
+                      AND tag LIKE 'pub:%'
+                      AND tag NOT IN (
+                          SELECT tag FROM user_interests
+                          WHERE user_id = ?
+                          AND tag LIKE 'pub:%'
+                          ORDER BY weight DESC
+                          LIMIT 6
                       )`,
                 args: [userId, userId]
             });
