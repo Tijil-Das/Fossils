@@ -66,7 +66,7 @@ export function initOrbitAPI(deps) {
     /**
      * Navigate to a section of the app.
      * Views: 'dashboard' | 'notebook' | 'music' | 'planner' | 'library' |
-     *        'settings' | 'analytics' | 'study' | 'syllabus' | 'game' | 'unwind'
+     *        'settings' | 'analytics' | 'study' | 'syllabus' | 'game' | 'unwind' | 'sharing'
      */
     navigate(view) {
       _deps.navigate?.(view);

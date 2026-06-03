@@ -51,6 +51,7 @@ const FocusTimer = lazy(() => import('./components/FocusTimer'));
 const LiveStudyRoom = lazy(() => import('./components/LiveStudyRoom'));
 const Library = lazy(() => import('./components/Library'));
 const ResourceLibrary = lazy(() => import('./components/ResourceLibrary'));
+const Sharing = lazy(() => import('./components/Sharing'));
 const PDFReader = lazy(() => import('./components/PDFReader'));
 const Analytics = lazy(() => import('./components/Analytics'));
 const Settings = lazy(() => import('./components/Settings'));
@@ -923,6 +924,7 @@ function MainAppContent() {
             {currentView === 'planner' && <Planner />}
             {currentView === 'library' && <Library onOpenBook={handleOpenBook} />}
             {currentView === 'resource-library' && <ResourceLibrary />}
+            {currentView === 'sharing' && <Sharing />}
             {currentView === 'notebook' && <Notebooks />}
             {/* Unwind Section Split into Game and Music */}
             {currentView === 'game' && <GameSection onNavigate={setCurrentView} />}

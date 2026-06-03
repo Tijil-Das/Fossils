@@ -194,8 +194,7 @@ const {
 const { fetchUserDp, fetchUserDpBatch } = require('./userDpFetcher.cjs');
 const { fetchUserName, fetchUserNameBatch } = require('./userNameFetcher.cjs');
 
-// Initialize Feed Engine
-initFeedEngine();
+// Feed Engine will be initialized after app is ready
 
 // ============================================
 // TURSO DISCOVERY DB (User -> Devices)
@@ -2010,6 +2009,9 @@ app.whenReady().then(async () => {
 
     // Initialize global resource cache (shared across all accounts)
     resourceCache.initResourceCache(app);
+
+    // Initialize Feed Engine (must happen after resource cache is initialized)
+    initFeedEngine();
 
     // Start 10-hour Drive health-check routine (expire/reconcile shared + backup files)
     const { startOrbitRoutine } = require('./orbitRoutine.cjs');
