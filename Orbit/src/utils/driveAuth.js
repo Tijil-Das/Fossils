@@ -53,7 +53,7 @@ export async function connectGoogleDriveCore() {
       );
 
     if (upsertError) {
-      throw new Error("Database Error: " + upsertError.message);
+      throw new Error(`Database Error saving Drive tokens: ${upsertError.message}`);
     }
 
     useUIStore.getState().setHasDriveTokens(true);
@@ -62,6 +62,8 @@ export async function connectGoogleDriveCore() {
 
   } catch (error) {
     console.error('[driveAuth] Error:', error);
+    // Dispatch an error event so App.jsx / callers can surface the error to the user
+    window.dispatchEvent(new CustomEvent('orbit-drive-auth-error', { detail: { message: error.message } }));
     return false;
   } finally {
     // Hide the global UI spinner

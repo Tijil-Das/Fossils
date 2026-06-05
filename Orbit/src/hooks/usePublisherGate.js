@@ -52,8 +52,8 @@ export function usePublisherGate() {
         .from('users')
         .select(`
           id, name, email, publisher_approval,
-          publisher_tokens ( user_id ),
-          publisher_profile ( publisher_id )
+          publisher_tokens!fk_publisher_tokens_users ( user_id ),
+          publisher_profile!fk_publisher_profile_users ( publisher_id )
         `)
         .eq('id', uid)
         .maybeSingle();
@@ -66,12 +66,47 @@ export function usePublisherGate() {
       useUIStore.getState().setHasDriveTokens(hasDriveToken);
 
       if (!hasDriveToken) {
-        // Reset gate so no modal shows behind the drive auth spinner
-        setGateState('idle');
         // connectGoogleDriveCore dispatches 'orbit-drive-auth-started/finished'
         // which causes App.jsx to show the full-screen spinner.
-        // After it completes, the user clicks Publish again.
-        connectGoogleDriveCore();
+        setGateState('idle');
+        const driveSuccess = await connectGoogleDriveCore();
+        if (!driveSuccess) {
+          setGateError('Google Drive authorization failed or was cancelled. Please try again.');
+          setGateState('idle');
+          return;
+        }
+        // Drive auth succeeded — automatically re-run the full gate check
+        // so the user doesn't have to click Publish again
+        // Re-fetch to confirm tokens are now saved
+        const { data: refreshed, error: refreshErr } = await db
+          .from('users')
+          .select(`
+            id, name, email, publisher_approval,
+            publisher_tokens!fk_publisher_tokens_users ( user_id ),
+            publisher_profile!fk_publisher_profile_users ( publisher_id )
+          `)
+          .eq('id', uid)
+          .maybeSingle();
+
+        if (refreshErr) throw refreshErr;
+        setAuthProfile(refreshed);
+
+        const nowHasToken = refreshed?.publisher_tokens?.length > 0;
+        useUIStore.getState().setHasDriveTokens(nowHasToken);
+
+        if (!nowHasToken) {
+          setGateError('Drive authorization completed but tokens could not be saved. Please try again.');
+          setGateState('idle');
+          return;
+        }
+
+        // Continue through the rest of the gate checks with refreshed data
+        if (!refreshed || refreshed.publisher_approval !== true) {
+          setGateState('publisher-note');
+          return;
+        }
+        const hasPublisherProfileNow = !!refreshed?.publisher_profile;
+        setGateState(hasPublisherProfileNow ? 'ready' : 'publisher-form');
         return;
       }
 
@@ -92,7 +127,7 @@ export function usePublisherGate() {
       // All gates passed!
       setGateState('ready');
     } catch (err) {
-      console.error('[usePublisherGate] triggerPublish error:', err);
+      console.error('[usePublisherGate] triggerPublish error:', err, 'url:', window.electron?.ipcRenderer?.sendSync?.('get-supabase-url'), 'message:', err?.message, 'details:', err?.details, 'hint:', err?.hint);
       setGateError(err.message || 'Something went wrong.');
       setGateState('idle');
     }

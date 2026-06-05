@@ -23,6 +23,8 @@ let sessionDb = null;
 // Unix epoch of the last successful Turso delta fetch.
 // Persisted across sessions via the feed_session_snapshot singleton in resource-cache.db.
 let _lastSyncTimestamp = 0;
+let _isDeltaFetchInFlight = false;
+let _syncCursor = { global_score: null, updated_at: null };
 
 function initLocalSessionDb() {
     try {
@@ -180,24 +182,26 @@ async function _bootstrapInterestsIfEmpty(turso) {
         }
 
         const script = `
-            try {
-                if (localStorage.getItem('orbit_interest_bootstrapped_${userId}')) return;
-                
-                const PROFILE_KEY = 'orbit_user_profile';
-                let _profile = { tag_weights: {}, pub_affinity: {}, category_weights: {}, tag_timestamps: {} };
-                const savedProfile = localStorage.getItem(PROFILE_KEY);
-                if (savedProfile) _profile = { ..._profile, ...JSON.parse(savedProfile) };
-                
-                // Merge in bootstrapped values (local takes precedence if somehow existing)
-                _profile.tag_weights = Object.assign(${JSON.stringify(profile.tag_weights)}, _profile.tag_weights || {});
-                _profile.tag_timestamps = Object.assign(${JSON.stringify(profile.tag_timestamps)}, _profile.tag_timestamps || {});
-                _profile.category_weights = Object.assign(${JSON.stringify(profile.category_weights)}, _profile.category_weights || {});
-                _profile.pub_affinity = Object.assign(${JSON.stringify(profile.pub_affinity)}, _profile.pub_affinity || {});
-                
-                localStorage.setItem(PROFILE_KEY, JSON.stringify(_profile));
-                localStorage.setItem('orbit_interest_bootstrapped_${userId}', 'true');
-                console.log('[InterestDelta] Bootstrapped local permanent profile from Turso.');
-            } catch(e) {}
+            (function() {
+                try {
+                    if (localStorage.getItem('orbit_interest_bootstrapped_${userId}')) return;
+                    
+                    const PROFILE_KEY = 'orbit_user_profile';
+                    let _profile = { tag_weights: {}, pub_affinity: {}, category_weights: {}, tag_timestamps: {} };
+                    const savedProfile = localStorage.getItem(PROFILE_KEY);
+                    if (savedProfile) _profile = { ..._profile, ...JSON.parse(savedProfile) };
+                    
+                    // Merge in bootstrapped values (local takes precedence if somehow existing)
+                    _profile.tag_weights = Object.assign(${JSON.stringify(profile.tag_weights)}, _profile.tag_weights || {});
+                    _profile.tag_timestamps = Object.assign(${JSON.stringify(profile.tag_timestamps)}, _profile.tag_timestamps || {});
+                    _profile.category_weights = Object.assign(${JSON.stringify(profile.category_weights)}, _profile.category_weights || {});
+                    _profile.pub_affinity = Object.assign(${JSON.stringify(profile.pub_affinity)}, _profile.pub_affinity || {});
+                    
+                    localStorage.setItem(PROFILE_KEY, JSON.stringify(_profile));
+                    localStorage.setItem('orbit_interest_bootstrapped_${userId}', 'true');
+                    console.log('[InterestDelta] Bootstrapped local permanent profile from Turso.');
+                } catch(e) {}
+            })();
         `;
         
         const windows = require('electron').BrowserWindow.getAllWindows();

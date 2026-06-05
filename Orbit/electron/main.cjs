@@ -2422,9 +2422,15 @@ app.whenReady().then(async () => {
                     if (code) {
                         try {
                             const axios = require('axios');
+                            const { getEnv } = require('./env.cjs');
+                            const { loadSecret } = require('./secretVault.cjs');
+                            
+                            const clientId = getEnv().GOOGLE_CLIENT_ID;
+                            const clientSecret = loadSecret('google_client_secret') || process.env.GOOGLE_CLIENT_SECRET;
+
                             const tokenResponse = await axios.post("https://oauth2.googleapis.com/token", new URLSearchParams({
-                                client_id: '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com',
-                                client_secret: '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',
+                                client_id: clientId,
+                                client_secret: clientSecret,
                                 code: code,
                                 grant_type: 'authorization_code',
                                 redirect_uri: dynamicRedirectUri
@@ -2453,16 +2459,16 @@ app.whenReady().then(async () => {
                 serverPort = tempServer.address().port;
                 const dynamicRedirectUri = `http://127.0.0.1:${serverPort}`;
 
-                // Hardcoded Client ID for Orbit Google Drive Integration
-                const clientId = '321122994240-jnd4emq1ad0pe1lugl8l9ihh9cbuushu.apps.googleusercontent.com';
+                // Dynamically fetch Client ID for Orbit Google Drive Integration
+                const { getEnv } = require('./env.cjs');
+                const clientId = getEnv().GOOGLE_CLIENT_ID;
 
                 const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?` +
                     `client_id=${clientId}&` +
                     `redirect_uri=${encodeURIComponent(dynamicRedirectUri)}&` +
                     `response_type=code&` +
                     `scope=${encodeURIComponent('https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata')}&` +
-                    `access_type=offline&` +
-                    `prompt=consent` +
+                    `access_type=offline` +
                     (userEmail ? `&login_hint=${encodeURIComponent(userEmail)}` : '');
 
                 shell.openExternal(authUrl);
