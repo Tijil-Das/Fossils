@@ -1,0 +1,32 @@
+# Caddyfile
+#
+# Caddy automatically obtains and renews a TLS certificate from Let's Encrypt.
+# All you need is:
+#   1. A domain/subdomain pointing to your VPS IP (A record in your DNS)
+#   2. Port 80 and 443 open in the firewall (the setup guide covers this)
+#
+# Replace "api.yourdomain.com" with your actual subdomain.
+# That's the ONLY change you need to make to this file.
+
+api.yourdomain.com {
+    # Forward all traffic to the local Fastify server
+    reverse_proxy 127.0.0.1:3000
+
+    # Security headers
+    header {
+        # Don't leak server info
+        -Server
+        # Prevent clickjacking
+        X-Frame-Options "DENY"
+        # Prevent MIME sniffing
+        X-Content-Type-Options "nosniff"
+        # Only allow HTTPS
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    }
+
+    # Log requests (helps with debugging)
+    log {
+        output file /var/log/caddy/orbit-access.log
+        format json
+    }
+}
