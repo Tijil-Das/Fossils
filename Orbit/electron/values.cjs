@@ -30,12 +30,12 @@
  * │   USER_DP_TTL_DAYS                   │  5 days  │ userDpFetcher.cjs         │
  * │   USER_DP_MAX_SIZE                   │  150 px  │ userDpFetcher.cjs         │
  * │   USER_DP_WEBP_QUALITY               │    85    │ userDpFetcher.cjs         │
- * │   USER_DP_MAX_BYTES                  │ 100 000  │ userDpFetcher.cjs         │
+ * │   USER_DP_MAX_BYTES                  │  4 608   │ userDpFetcher.cjs         │
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ OWN ACCOUNT DP                       │          │                           │
  * │   OWN_DP_MAX_SIZE                    │  150 px  │ profilePictureManager.cjs │
  * │   OWN_DP_WEBP_QUALITY                │    85    │ profilePictureManager.cjs │
- * │   OWN_DP_MAX_BYTES                   │ 100 000  │ profilePictureManager.cjs │
+ * │   OWN_DP_MAX_BYTES                   │  4 608   │ profilePictureManager.cjs │
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ PUBLISHER PHOTOS                     │          │                           │
  * │   PUBLISHER_PHOTO_SIZE               │   32 px  │ main.cjs (get-publisher)  │
@@ -154,11 +154,11 @@ const USER_DP_MAX_SIZE = 150;
 const USER_DP_WEBP_QUALITY = 85;
 
 /**
- * Soft byte ceiling (100 KB) for user DP WebP uploads to Turso.
+ * Soft byte ceiling (4.5 KB) for user DP WebP uploads to Turso.
  * At 150 px this is rarely triggered, but the loop handles corner cases
  * (e.g. highly detailed photos or images with transparency).
  */
-const USER_DP_MAX_BYTES = 100_000;
+const USER_DP_MAX_BYTES = 4_608;
 
 // ── Own Account DP (profilePictureManager.cjs) ────────────────────────────────
 
@@ -171,14 +171,14 @@ const OWN_DP_MAX_SIZE = 150;
 
 /**
  * Initial WebP quality for compressing the user's own DP before Turso upload.
- * Quality loops down to 30 if output exceeds OWN_DP_MAX_BYTES (100 KB).
+ * Quality loops down to 30 if output exceeds OWN_DP_MAX_BYTES (4.5 KB).
  */
 const OWN_DP_WEBP_QUALITY = 85;
 
 /**
  * Soft byte ceiling for the user's own DP WebP. Matches USER_DP_MAX_BYTES.
  */
-const OWN_DP_MAX_BYTES = 100_000;
+const OWN_DP_MAX_BYTES = 4_608;
 
 // ── Publisher Account Photos (resourceCache.cjs) ──────────────────────────────
 
