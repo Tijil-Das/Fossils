@@ -28,7 +28,7 @@
   },
   "type": "module",
   "scripts": {
-    "dev": "concurrently \"vite\" \"wait-on tcp:5174 && cross-env NODE_ENV=development electron .\"",
+    "dev": "concurrently -k -s first \"vite\" \"wait-on http://localhost:5174 && electron .\"",
     "build": "vite build",
     "electron:build": "vite build && electron-builder --publish always",
     "electron:build:dry": "vite build && electron-builder --publish never",

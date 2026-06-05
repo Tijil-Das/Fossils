@@ -1140,104 +1140,103 @@ async function executeAccountAction(type, accountName, newName = null, options =
 let currentAccount = globalStore.get('currentAccount') || 'Account 1';
 
 let mainWindow = null;
+let currentProgress = 0;
+const loadingMilestones = require('./loadingMilestones.cjs');
+
+function emitProgress(milestoneId) {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const milestone = loadingMilestones.find(m => m.id === milestoneId);
+    if (milestone) {
+        currentProgress += milestone.weight;
+        console.log(`[${Date.now()}] [Milestone] ${milestoneId} - ${currentProgress}%`);
+        mainWindow.webContents.send('loading:progress', {
+            id: milestone.id,
+            label: milestone.label,
+            percent: currentProgress
+        });
+    }
+}
+
 let updaterIntervalId = null;
 let isCheckingForUpdates = false;
 let isDownloadingUpdate = false;
 let pdfWindowsByBookId = new Map(); // Track PDF windows by book ID for single window focus
 
-function createWindow() {
+function createWindow(options = { initialSplash: false }) {
     // Load saved state
     const savedState = globalStore.get('windowState');
     const savedMaximized = globalStore.get('windowMaximized'); // true, false, or undefined (first run)
-
-    // Default to unmaximized on first run (if savedMaximized is undefined)
     const shouldStartMaximized = savedMaximized === undefined ? false : savedMaximized;
 
-    const windowOptions = {
-        width: savedState?.width || 1200,
-        height: savedState?.height || 800,
-        x: savedState?.x,
-        y: savedState?.y,
-        minWidth: 800,
-        minHeight: 600,
-        webPreferences: {
-            nodeIntegration: true,
-            contextIsolation: false,
-            preload: path.join(__dirname, 'preload.cjs'),
-            webSecurity: false
-        },
-        icon: path.join(__dirname, '../public/Orbit_Logo.ico'),
-        frame: true,
-        titleBarStyle: 'hidden',
-        titleBarOverlay: {
-            color: '#000000',
-            symbolColor: '#ffffff',
-            height: 32
-        },
-        backgroundColor: '#000000',
-        show: false,
-        title: 'Orbit',
-    };
+    if (!mainWindow || mainWindow.isDestroyed()) {
+        const windowOptions = {
+            width: savedState?.width || 1200,
+            height: savedState?.height || 800,
+            x: savedState?.x,
+            y: savedState?.y,
+            minWidth: 800,
+            minHeight: 600,
+            webPreferences: {
+                nodeIntegration: true,
+                contextIsolation: false,
+                preload: path.join(__dirname, 'preload.cjs'),
+                webSecurity: false
+            },
+            icon: path.join(__dirname, '../public/Orbit_Logo.ico'),
+            frame: true,
+            titleBarStyle: 'hidden',
+            titleBarOverlay: {
+                color: '#000000',
+                symbolColor: '#ffffff',
+                height: 32
+            },
+            backgroundColor: '#0d0d0d',
+            show: false,
+            skipTaskbar: true,
+            opacity: 0,
+            title: 'Orbit',
+        };
 
-    mainWindow = new BrowserWindow(windowOptions);
+        mainWindow = new BrowserWindow(windowOptions);
+        mainWindow.setSkipTaskbar(true);
+        mainWindow.minimize();
 
-    // IPC listener for dynamic title bar styling
-    ipcMain.on('update-title-bar-overlay', (event, { color, symbolColor }) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.setTitleBarOverlay({ color, symbolColor });
-        }
-    });
-
-    if (isDev) {
-        mainWindow.loadURL('http://localhost:5174');
-    } else {
-        mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
-    }
-
-    // FORCE QUIT on main window close (Standard behavior for this app)
-    // FORCE QUIT on main window close (Standard behavior for this app)
-    mainWindow.on('close', async (e) => {
-        // Safety Check: If blocking is active, we MUST stop it first.
-        if (focusManager && focusManager.getIsBlocking()) {
-            e.preventDefault(); // Pause close
-
-            // If we are already Force Closing (e.g. from File Menu Exit), we might skip?
-            // But actually, we need to restore DNS even then.
-
-            try {
-                await focusManager.stopFocusMode();
-                // If successful, proceed to close
-                mainWindow.destroy(); // Bypass further checks
-                app.quit();
-            } catch (err) {
-                console.error('[Main] Failed to stop blocking on close:', err);
-                dialog.showErrorBox(
-                    'Cannot Close Application',
-                    'You must grant Admin Permission to restore your internet connection before closing.\n\nChanges cannot be reverted without approval.'
-                );
-                // We do NOT destroy/quit, keeping app alive
+        // IPC listener for dynamic title bar styling
+        ipcMain.on('update-title-bar-overlay', (event, { color, symbolColor }) => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.setTitleBarOverlay({ color, symbolColor });
             }
-            return;
-        }
-    });
+        });
 
-    mainWindow.on('closed', () => {
-        console.log('[Main] MainWindow closed event. Forcing app.quit()...');
-        mainWindow = null;
-        app.quit();
-    });
+        // FORCE QUIT on main window close
+        mainWindow.on('close', async (e) => {
+            if (focusManager && focusManager.getIsBlocking()) {
+                e.preventDefault();
+                try {
+                    await focusManager.stopFocusMode();
+                    mainWindow.destroy();
+                    app.quit();
+                } catch (err) {
+                    console.error('[Main] Failed to stop blocking on close:', err);
+                    dialog.showErrorBox(
+                        'Cannot Close Application',
+                        'You must grant Admin Permission to restore your internet connection before closing.'
+                    );
+                }
+                return;
+            }
+        });
 
-    mainWindow.once('ready-to-show', () => {
-        if (shouldStartMaximized) {
-            mainWindow.maximize();
-        }
-        mainWindow.show();
-    });
+        mainWindow.on('closed', () => {
+            console.log('[Main] MainWindow closed event. Forcing app.quit()...');
+            mainWindow = null;
+            app.quit();
+        });
 
-    // Save Window State Logic
-    let saveTimeout;
-    const saveState = () => {
-        if (!mainWindow.isDestroyed()) {
+        // Save Window State Logic
+        let saveTimeout;
+        const saveState = () => {
+            if (!mainWindow || mainWindow.isDestroyed()) return;
             const isMax = mainWindow.isMaximized();
             globalStore.set('windowMaximized', isMax);
 
@@ -1245,18 +1244,84 @@ function createWindow() {
                 const bounds = mainWindow.getBounds();
                 globalStore.set('windowState', bounds);
             }
+        };
+
+        const debouncedSave = () => {
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(saveState, 500);
+        };
+
+        mainWindow.on('resize', debouncedSave);
+        mainWindow.on('move', debouncedSave);
+        mainWindow.on('maximize', saveState);
+        mainWindow.on('unmaximize', saveState);
+    }
+
+    if (options.initialSplash) {
+        return new Promise((resolve) => {
+            mainWindow.webContents.once('did-finish-load', () => {
+                mainWindow.show();
+                resolve();
+            });
+            mainWindow.loadFile(path.join(__dirname, 'loading.html'));
+        });
+    } else {
+        emitProgress('window:ready');
+
+        // Create temporary splash window to show loading.html
+        const splashWindow = new BrowserWindow({
+            width: savedState?.width || 1200,
+            height: savedState?.height || 800,
+            x: savedState?.x,
+            y: savedState?.y,
+            frame: true,
+            titleBarStyle: 'hidden',
+            titleBarOverlay: { color: '#000000', symbolColor: '#ffffff', height: 32 },
+            backgroundColor: '#0d0d0d',
+            icon: path.join(__dirname, '../public/Orbit_Logo.ico'),
+            webPreferences: {
+                nodeIntegration: true,
+                contextIsolation: false,
+                preload: path.join(__dirname, 'preload.cjs'),
+                webSecurity: false
+            },
+            show: true
+        });
+
+        splashWindow.loadFile(path.join(__dirname, 'loading.html'));
+
+        // Load the actual app in the main window invisibly
+        if (isDev) {
+            mainWindow.loadURL('http://localhost:5174');
+        } else {
+            mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
         }
-    };
 
-    const debouncedSave = () => {
-        clearTimeout(saveTimeout);
-        saveTimeout = setTimeout(saveState, 500);
-    };
+        mainWindow.webContents.once('did-finish-load', () => {
+            console.log('[HW] app pre-warmed, triggering exit animation');
+            splashWindow.webContents.send('loading:hide');
 
-    mainWindow.on('resize', debouncedSave);
-    mainWindow.on('move', debouncedSave);
-    mainWindow.on('maximize', saveState);
-    mainWindow.on('unmaximize', saveState);
+            const safetyTimer = setTimeout(() => {
+                console.log('[TRANS-SAFETY] loading:hidden never received, forcing show');
+                mainWindow.setBounds(splashWindow.getBounds());
+                if (shouldStartMaximized) mainWindow.maximize();
+                else mainWindow.show();
+                splashWindow.close();
+            }, 10000);
+
+            ipcMain.once('loading:hidden', () => {
+                clearTimeout(safetyTimer);
+                console.log('[TRANS2] loading:hidden received, swapping windows');
+                mainWindow.setSkipTaskbar(false);
+                mainWindow.setOpacity(1);
+                if (mainWindow.isMinimized()) mainWindow.restore();
+                mainWindow.setBounds(splashWindow.getBounds());
+                if (shouldStartMaximized) mainWindow.maximize();
+                else mainWindow.show();
+                splashWindow.destroy(); // using destroy instead of close per user request
+            });
+        });
+    }
 }
 
 // Global Exit Handlers
@@ -2004,18 +2069,48 @@ ipcMain.handle('system:getCapability', async () => {
 
 
 app.whenReady().then(async () => {
-    // Validate stored session before any window opens
-    vaultManager.warmup();
+    const appData = app.getPath('appData');
+    if (appData.includes('\\roaming') || appData.includes('\\Roaming')) {
+        app.setPath('userData', path.join(appData, 'Orbit'));
+    }
 
-    // Initialize global resource cache (shared across all accounts)
-    resourceCache.initResourceCache(app);
+    // Initialize global store now that app is ready
+    globalStore = new Store({
+        name: 'global',
+        cwd: 'Data'
+    });
 
-    // Initialize Feed Engine (must happen after resource cache is initialized)
-    initFeedEngine();
+    createWindow({ initialSplash: true })
+        .then(async () => {
+            console.log(`[${Date.now()}] Background initialization started`);
 
-    // Start 10-hour Drive health-check routine (expire/reconcile shared + backup files)
-    const { startOrbitRoutine } = require('./orbitRoutine.cjs');
-    startOrbitRoutine();
+    try {
+        vaultManager.warmup();
+    } catch (e) {
+        console.error(`[${Date.now()}] Error in vaultManager.warmup:`, e);
+    }
+    emitProgress('db:init');
+
+    try {
+        resourceCache.initResourceCache(app);
+    } catch (e) {
+        console.error(`[${Date.now()}] Error in resourceCache.initResourceCache:`, e);
+    }
+    emitProgress('cache:init');
+
+    try {
+        initFeedEngine();
+    } catch (e) {
+        console.error(`[${Date.now()}] Error in initFeedEngine:`, e);
+    }
+
+    try {
+        const { startOrbitRoutine } = require('./orbitRoutine.cjs');
+        startOrbitRoutine();
+    } catch (e) {
+        console.error(`[${Date.now()}] Error in startOrbitRoutine:`, e);
+    }
+    emitProgress('modules:load');
 
     // =========================================================================
     // ORBIT-STREAM CUSTOM PROTOCOL
@@ -2658,17 +2753,6 @@ app.whenReady().then(async () => {
     });
 
 
-    const appData = app.getPath('appData');
-    if (appData.includes('\\roaming') || appData.includes('\\Roaming')) {
-        app.setPath('userData', path.join(appData, 'Orbit'));
-    }
-
-    // Initialize global store now that app is ready
-    globalStore = new Store({
-        name: 'global',
-        cwd: 'Data'
-    });
-
     // ————————————————————————————————————————————————————————————————————————————————————————————————————
     const getAccount = () => globalStore.get('currentAccount') || 'Account 1';
     const getKnownAccounts = () => globalStore.get('knownAccounts') || [getAccount()];
@@ -2942,6 +3026,7 @@ app.whenReady().then(async () => {
             throw error;
         }
     }
+    emitProgress('network:check');
 
     // Double-flag conflict resolution: prioritize pending update over cache wipe
     if (globalStore.get('updatePending')) {
@@ -2984,7 +3069,7 @@ app.whenReady().then(async () => {
                 }
             });
 
-            splashWindow.loadFile(path.join(__dirname, '../public/updating.html'));
+            await splashWindow.loadFile(path.join(__dirname, '../public/updating.html'));
 
             splashWindow.once('ready-to-show', () => {
                 splashWindow.show();
@@ -3004,8 +3089,9 @@ app.whenReady().then(async () => {
         await wipeUpdateCache().catch(console.error);
     }
 
-    // Create main window
-    createWindow();
+    emitProgress('window:create');
+    // Navigate main window to app
+    createWindow({ initialSplash: false });
 
     // Register network monitor IPC handlers
     if (mainWindow) {
@@ -3028,6 +3114,10 @@ app.whenReady().then(async () => {
             }
         });
     }
+
+    }).catch(err => {
+        console.error(`[${Date.now()}] Boot error:`, err);
+    });
 
     // FCM Background Fallback: The Deno Backend may push to the OS tray.
     // Ensure the renderer doesn't receive duplicate events via the old proxy,
