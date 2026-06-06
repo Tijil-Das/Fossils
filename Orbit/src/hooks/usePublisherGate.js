@@ -66,7 +66,7 @@ export function usePublisherGate() {
 
       // 4. Check publisher_approval
       if (!data || data.publisher_approval !== true) {
-        setGateState('publisher-note');
+        setGateState('publisher-form');
         return;
       }
 

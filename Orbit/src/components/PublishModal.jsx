@@ -4,6 +4,7 @@ import { CustomAuth } from '../utils/CustomAuth';
 import { connectGoogleDrive } from '../utils/driveAuth';
 import { useUIStore } from '../utils/uiStore';
 import TaxonomyPicker from './TaxonomyPicker';
+import { isGoogleDrive, GOOGLE_DRIVE_ACCOUNT_COUNT } from '../config/storage';
 
 const THUMBNAIL_MAX_WIDTH  = 267;
 const THUMBNAIL_MAX_HEIGHT = 160;
@@ -189,6 +190,8 @@ export default function PublishModal({ isOpen, onClose }) {
                 publisherTokens,
                 publisherId:    authSession.user.id,
                 accessToken:    authSession.access_token,
+                isGoogleDrive,
+                googleDriveAccountCount: GOOGLE_DRIVE_ACCOUNT_COUNT,
             });
 
             // If the IPC returned an error before any progress events were sent,

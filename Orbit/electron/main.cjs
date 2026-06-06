@@ -5512,92 +5512,76 @@ ipcMain.handle('dialog:openImageFile', async () => {
 // ============================================
 // UNIFIED PUBLISH HANDLER
 // ============================================
-ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, title, description, category, tags, publisherTokens, publisherId, accessToken }) => {
+ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, title, description, category, tags, publisherTokens, publisherId, accessToken, isGoogleDrive, googleDriveAccountCount }) => {
     const { randomUUID } = require('crypto');
-    const { uploadThumbnail, deleteThumbnail } = require('./thumbnailManager.cjs');
     const { google } = require('googleapis');
-    const axios = require('axios');
     const fs = require('fs');
     const path = require('path');
-    const { getOrCreateFolder } = require('./drive.cjs');
+    const { loadSecret } = require('./secretVault.cjs');
 
     const env = getEnv();
     const OAUTH_CLIENT_ID = env.PRIMARY_GOOGLE_CLIENT_ID || '';
     if (!OAUTH_CLIENT_ID) {
         return { success: false, error: 'Missing PRIMARY_GOOGLE_CLIENT_ID in Credentials.env.' };
     }
-    const MAX_RETRIES = GEMINI_MAX_RETRIES; // Drive token refresh retries (same limit as API call retries)
 
-    const SUPABASE_URL = vaultManager.getSupabaseUrl() ? vaultManager.getSupabaseUrl().replace(/\/$/, '') : null;
-    const SUPABASE_ANON_KEY = vaultManager.getSupabaseAnonKey();
+    // --- Determine Google Drive credentials based on mode ---
+    let actualTokens = null;
+    let publishFolderId = null;
 
-    // --- Authenticated Supabase Client ---
-    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-        return { success: false, error: 'Supabase URL or Anon Key is missing. Check your credentials.' };
-    }
-    const userSupabase = createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-        global: { headers: { Authorization: `Bearer ${accessToken}` } }
-    });
-
-    // --- Validate credentials ---
-    let actualTokens = publisherTokens;
-    if (!actualTokens?.access_token) {
-        const { data: dbTokens } = await userSupabase
-            .from('publisher_tokens')
-            .select('drive_access_token, drive_refresh_token, token_expiry')
-            .eq('user_id', publisherId)
-            .maybeSingle();
-
-        if (dbTokens) {
-            actualTokens = {
-                access_token: dbTokens.drive_access_token,
-                refresh_token: dbTokens.drive_refresh_token,
-                token_expiry: dbTokens.token_expiry
-            };
+    if (isGoogleDrive) {
+        const { generateRandomInt } = require('./random.cjs');
+        const y = generateRandomInt(googleDriveAccountCount || 5);
+        
+        const cfAccountId = loadSecret('cloudflare_account_id');
+        const cfDbId = loadSecret('cloudflare_d1_database_id');
+        const cfApiToken = loadSecret('cloudflare_api_token');
+        
+        if (!cfAccountId || !cfDbId || !cfApiToken) {
+            return { success: false, error: 'Missing Cloudflare API tokens for D1 Drive Mode.' };
         }
+
+        try {
+            // Using D1 HTTP API to fetch drive tokens
+            const queryRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/d1/database/${cfDbId}/query`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${cfApiToken}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    params: [String(y)],
+                    sql: "SELECT refresh_token, access_token, folder_id FROM google_credentials WHERE account_id = ?;"
+                })
+            });
+            const d1Response = await queryRes.json();
+            if (!d1Response.success || !d1Response.result?.[0]?.results?.length) {
+                return { success: false, error: `Failed to fetch Drive credentials for account ${y} from D1.` };
+            }
+            const row = d1Response.result[0].results[0];
+            actualTokens = {
+                access_token: row.access_token,
+                refresh_token: row.refresh_token
+            };
+            publishFolderId = row.folder_id;
+        } catch (err) {
+            return { success: false, error: 'Error querying D1: ' + err.message };
+        }
+    } else {
+        return { success: false, error: 'Publishing is currently only configured for Google Drive mode.' };
     }
 
-    if (!actualTokens?.access_token) {
-        return { success: false, error: 'No publisher credentials. Please reconnect Google Drive in Publish settings.' };
+    if (!actualTokens?.refresh_token || !publishFolderId) {
+        return { success: false, error: 'Incomplete credentials or folder configuration retrieved from D1.' };
     }
 
     // --- 1. Setup oAuth client with auto-refresh ---
     const oAuth = new google.auth.OAuth2(OAUTH_CLIENT_ID);
-
-    // Map actualTokens to OAuth2 credentials. 
-    // expiry_date expects a number (ms timestamp).
-    let expiryDate = null;
-    if (actualTokens.token_expiry) {
-        const d = new Date(actualTokens.token_expiry);
-        if (!isNaN(d.getTime())) expiryDate = d.getTime();
-    }
-
     oAuth.setCredentials({
         access_token: actualTokens.access_token,
-        refresh_token: actualTokens.refresh_token,
-        expiry_date: expiryDate
+        refresh_token: actualTokens.refresh_token
     });
 
-    // Save refreshed tokens back to Supabase so we don't have to refresh every time
-    oAuth.on('tokens', async (tokens) => {
-        console.log('[Publish] Google tokens refreshed automatically. Syncing to Supabase...');
-        try {
-            await userSupabase
-                .from('publisher_tokens')
-                .update({
-                    drive_access_token: tokens.access_token,
-                    token_expiry: tokens.expiry_date ? new Date(tokens.expiry_date).toISOString() : null,
-                    // Note: Google only sends refresh_token on first auth; it might be missing here.
-                    ...(tokens.refresh_token ? { drive_refresh_token: tokens.refresh_token } : {})
-                })
-                .eq('user_id', publisherId);
-            console.log('[Publish] Supabase tokens updated.');
-        } catch (err) {
-            console.error('[Publish] Failed to sync refreshed tokens to Supabase:', err.message || err);
-        }
-    });
-
-    // Trigger an explicit refresh check now to catch auth issues early
     let access_token = actualTokens.access_token;
     try {
         const tokenRes = await oAuth.getAccessToken();
@@ -5607,39 +5591,14 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     } catch (err) {
         console.error('[Publish] Initial token refresh check failed:', err.message);
         if (err.message.includes('invalid_grant') || err.message.includes('No access, refresh token')) {
-            return { success: false, error: 'Google Drive session expired. Please reconnect Google Drive in Publish settings.' };
+            return { success: false, error: 'Google Drive session expired for account D1.' };
         }
-        // Fallback: let the drive calls attempt with current credentials
     }
 
     const drive = google.drive({ version: 'v3', auth: oAuth });
 
-    // --- Resolve publish folder once ---
-    let publishFolderId;
-    try {
-        const orbitFolderId = await getOrCreateFolder(drive, 'Orbit', 'root');
-        publishFolderId = await getOrCreateFolder(drive, 'Published Resources', orbitFolderId);
-    } catch (err) {
-        if (err.message.includes('File not found')) {
-            console.warn('[Publish] Folder resolution failed (likely deleted). Retrying once after clearing cache...');
-            try {
-                const orbitFolderId = await getOrCreateFolder(drive, 'Orbit', 'root');
-                publishFolderId = await getOrCreateFolder(drive, 'Published Resources', orbitFolderId);
-            } catch (retryErr) {
-                return { success: false, error: 'Failed to resolve Google Drive folder on retry: ' + retryErr.message };
-            }
-        } else {
-            return { success: false, error: 'Failed to resolve Google Drive folder: ' + err.message };
-        }
-    }
-
     // --- Progress helpers ---
-    // Map logical roles to step numbers based on whether thumbnail is included
-    const STEPS = thumbnailPath
-        ? { prepare: 1, driveUpload: 2, dbInsert: 3, thumbUpload: 4, notify: 5, done: 6 }
-        : { prepare: 1, driveUpload: 2, dbInsert: 3, notify: 4, done: 5 };
-
-    // Derive total from STEPS so it always stays in sync
+    const STEPS = { prepare: 1, driveUpload: 2, done: 3 };
     const total = Math.max(...Object.values(STEPS));
 
     const progress = (step, message, status) => {
@@ -5650,218 +5609,68 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
         } catch (_) { /* renderer may have closed */ }
     };
 
-    // --- Retry loop (handles UUID collisions) ---
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-        const uuid = randomUUID();
-        let uploadedThumbnailCdnUrl = null;
-        let uploadedDriveFileId = null;
+    const uuid = randomUUID();
+    let uploadedDriveFileId = null;
 
+    try {
+        // ── Step: Prepare ──────────────────────────────────────────────────────────
+        progress(STEPS.prepare, 'Preparing your resource…', 'active');
+        progress(STEPS.prepare, 'Preparing your resource…', 'done');
+
+        // ── Step: Google Drive ─────────────────────────────────────────────────────
+        progress(STEPS.driveUpload, 'Uploading file to Google Drive…', 'active');
+        const extension = path.extname(filePath);
+        const driveFileName = extension ? `${uuid}${extension}` : uuid;
+        console.log(`[Publish] Uploading to Drive: ${driveFileName}`);
+
+        const uploadResponse = await drive.files.create({
+            requestBody: {
+                name: driveFileName,
+                parents: [publishFolderId],
+                appProperties: { orbitId: uuid }
+            },
+            media: { body: fs.createReadStream(filePath) },
+            fields: 'id',
+            uploadType: 'multipart'
+        });
+
+        const driveFileId = uploadResponse.data.id;
+        uploadedDriveFileId = driveFileId;
+        console.log(`[Publish] Drive upload complete. File ID: ${driveFileId}`);
+        progress(STEPS.driveUpload, 'File uploaded to Google Drive ✓', 'done');
+
+        // -- Step: Grant public reader permission (idempotent) ----------------------------
         try {
-            // ── Step: Prepare ──────────────────────────────────────────────────────────
-            progress(STEPS.prepare, 'Preparing your resource…', 'active');
-            // Preparation is synchronous; mark done before first async call
-            progress(STEPS.prepare, 'Preparing your resource…', 'done');
-
-            // ── Step: Google Drive ─────────────────────────────────────────────────────
-            progress(STEPS.driveUpload, 'Uploading file to Google Drive…', 'active');
-            const extension = path.extname(filePath);
-            const driveFileName = extension ? `${uuid}${extension}` : uuid;
-            console.log(`[Publish] Uploading to Drive: ${driveFileName}`);
-
-            const uploadResponse = await drive.files.create({
-                requestBody: {
-                    name: driveFileName,
-                    parents: [publishFolderId],
-                    appProperties: { orbitId: uuid }
-                },
-                media: { body: fs.createReadStream(filePath) },
-                fields: 'id',
-                uploadType: 'multipart'
+            const permListRes = await drive.permissions.list({
+                fileId: driveFileId,
+                fields: "permissions(id,type,role)",
             });
-
-            const driveFileId = uploadResponse.data.id;
-            uploadedDriveFileId = driveFileId;
-            console.log(`[Publish] Drive upload complete. File ID: ${driveFileId}`);
-            progress(STEPS.driveUpload, 'File uploaded to Google Drive ✓', 'done');
-
-            // -- Step: Grant public reader permission (idempotent) ----------------------------
-            // Allows any Orbit consumer to stream raw bytes via alt=media.
-            // Checks first to avoid redundant permission API calls.
-            try {
-                const permListRes = await drive.permissions.list({
+            const alreadyPublic = (permListRes.data.permissions || []).some(
+                p => p.type === "anyone" && p.role === "reader"
+            );
+            if (!alreadyPublic) {
+                await drive.permissions.create({
                     fileId: driveFileId,
-                    fields: "permissions(id,type,role)",
+                    requestBody: { role: "reader", type: "anyone" },
+                    fields: "id",
                 });
-                const alreadyPublic = (permListRes.data.permissions || []).some(
-                    p => p.type === "anyone" && p.role === "reader"
-                );
-                if (!alreadyPublic) {
-                    await drive.permissions.create({
-                        fileId: driveFileId,
-                        requestBody: { role: "reader", type: "anyone" },
-                        fields: "id",
-                    });
-                    console.log("[Publish] Set public reader permission on " + driveFileId + ".");
-                } else {
-                    console.log("[Publish] Public reader permission already exists on " + driveFileId + ".");
-                }
-            } catch (permErr) {
-                // Non-fatal: file is uploaded; streaming still works if file is public.
-                console.warn("[Publish] Failed to set public reader permission:", permErr.message);
+                console.log("[Publish] Set public reader permission on " + driveFileId + ".");
+            } else {
+                console.log("[Publish] Public reader permission already exists on " + driveFileId + ".");
             }
-
-            // â”€â”€ Step: Supabase INSERT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-            progress(STEPS.dbInsert, 'Registering resourceâ€¦', 'active');
-
-            const now = new Date().toISOString();
-            const { data: resourceData, error: insertError } = await userSupabase
-                .from('resources_orl')
-                .insert({
-                    id: uuid,
-                    publisher_id: publisherId,
-                    title: title.trim(),
-                    description: description?.trim() || null,
-                    drive_id: driveFileId,
-                    category: category,
-                    tags: Array.isArray(tags) ? tags.join(',') : tags,
-                    likes: 0,
-                    dislikes: 0,
-                    views: 0,
-                    created_at: now,
-                    updated_at: now
-                })
-                .select('id')
-                .single();
-
-            if (insertError) {
-                // 23505 = unique_violation (duplicate primary key)
-                if (insertError.code === '23505' && attempt < MAX_RETRIES) {
-                    console.log(`[Publish] UUID collision on attempt ${attempt + 1}, regenerating...`);
-                    await drive.files.delete({ fileId: uploadedDriveFileId }).catch(() => { });
-                    continue; // next iteration with a fresh UUID
-                }
-                throw new Error(`Database insert failed: ${insertError.message}`);
-            }
-
-            const thumbnailIndex = resourceData.id;
-            progress(STEPS.dbInsert, 'Resource registered ✓', 'done');
-
-            // ── Step: Thumbnail (conditional) ──────────────────────────────────────────
-            if (thumbnailPath) {
-                progress(STEPS.thumbUpload, 'Uploading thumbnail…', 'active');
-                console.log(`[Publish] Uploading thumbnail (attempt ${attempt + 1}) id=${thumbnailIndex}`);
-
-                try {
-                    await uploadThumbnail(thumbnailPath, thumbnailIndex);
-                    progress(STEPS.thumbUpload, 'Thumbnail uploaded ✓', 'done');
-                } catch (thumbError) {
-                    console.error('[Publish] Thumbnail upload failed, rolling back...', thumbError);
-                    await userSupabase.from('resources_orl').delete().eq('id', uuid);
-                    throw new Error(`Thumbnail upload failed: ${thumbError.message}`);
-                }
-            }
-
-
-            // â”€â”€ Step: Done â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-            console.log(`[Publish] Resource published successfully. ID: ${uuid}`);
-
-            // ── Step: Publisher Notification (Nostr) ──────────────────────────────────
-            try {
-                const { data: profile } = await userSupabase
-                    .from('users')
-                    .select('name')
-                    .eq('id', publisherId)
-                    .single();
-                const publisherName = profile?.name || 'A user';
-
-                const sfCfg = vaultManager.getTursoConfig('followers');
-                const sfUrl = sfCfg?.url || '';
-
-                if (!sfUrl) {
-                    console.log('[Publish] No Turso SF URL in vault; skipping follower notifications.');
-                    progress(STEPS.notify, 'Notification relay unavailable', 'done');
-                } else {
-                    const tursoSF = createTursoClient({ url: sfUrl, authToken: sfCfg?.token || '' });
-
-                    const countRes = await tursoSF.execute({
-                        sql: 'SELECT count FROM follower_count WHERE following_id = ?',
-                        args: [publisherId]
-                    });
-
-                    if (!(countRes.rows.length > 0 && countRes.rows[0].count > 0)) {
-                        progress(STEPS.notify, 'No followers to notify', 'done');
-                    } else {
-                        const followRes = await tursoSF.execute({
-                            sql: 'SELECT follower_id FROM follows WHERE following_id = ?',
-                            args: [publisherId]
-                        });
-                        const followerIds = followRes.rows.map(r => r.follower_id);
-
-                        if (followerIds.length === 0) {
-                            progress(STEPS.notify, 'No followers found', 'done');
-                        } else {
-                            const tursoDiscovery = getTursoDiscoveryClient();
-                            if (!tursoDiscovery) {
-                                progress(STEPS.notify, 'Discovery client unavailable', 'done');
-                            } else {
-                                const placeholders = followerIds.map(() => '?').join(',');
-                                const deviceRes = await tursoDiscovery.execute({
-                                    sql: `SELECT user_id, device_id FROM devices WHERE user_id IN (${placeholders})`,
-                                    args: followerIds
-                                });
-
-                                const receivers = deviceRes.rows.map(r => ({
-                                    userId: r.user_id,
-                                    deviceId: r.device_id
-                                }));
-
-                                if (receivers.length === 0) {
-                                    progress(STEPS.notify, 'No active follower devices', 'done');
-                                } else {
-                                    console.log(`[Publish] Broadcasting Nostr notification to ${receivers.length} follower devices.`);
-                                    progress(STEPS.notify, 'Notifying Followers about the Publish', 'active');
-                                    event.sender.send('send-publisher-notification', {
-                                        receivers,
-                                        sharePayload: {
-                                            type: 'publisher-notification',
-                                            message: `${publisherName} Published a Resource`,
-                                            publisher_id: publisherId,
-                                            publisher_name: publisherName,
-                                            resource_title: title.trim(),
-                                            resource_id: uuid
-                                        }
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (notifErr) {
-                console.warn('[Publish] Failed to send publisher notifications:', notifErr.message);
-            }
-
-            progress(STEPS.done, 'Resource published successfully!', 'done');
-            return { success: true };
-
-        } catch (err) {
-            // Non-collision error (or retries exhausted) â€” clean up and signal the renderer
-            console.error('[Publish] Error on attempt', attempt + 1, ':', err.message);
-            if (uploadedDriveFileId) await drive.files.delete({ fileId: uploadedDriveFileId }).catch(() => { });
-
-            // Determine error step conceptually. If the error came from thumbnail upload,
-            // we'll see "Thumbnail upload failed" string.
-            const isThumbErr = err.message.includes('Thumbnail upload failed');
-            const errorStep = isThumbErr ? STEPS.thumbUpload : (uploadedDriveFileId ? STEPS.dbInsert : STEPS.driveUpload);
-
-            progress(errorStep, err.message, 'error');
-
-            return { success: false, error: err.message };
+        } catch (permErr) {
+            console.warn("[Publish] Failed to set public reader permission:", permErr.message);
         }
-    }
 
-    const msg = 'Publish failed: max UUID collision retries exceeded.';
-    progress(STEPS.dbInsert, msg, 'error');
-    return { success: false, error: msg };
+        // --- Stop here as requested by user ---
+        progress(STEPS.done, 'Publish logic paused as requested.', 'done');
+        return { success: true, drive_id: uploadedDriveFileId, uuid };
+        
+    } catch (err) {
+        console.error('[Publish] Flow error:', err);
+        progress(STEPS.driveUpload, 'Upload failed.', 'error');
+        return { success: false, error: err.message };
+    }
 });
 
 // ============================================
