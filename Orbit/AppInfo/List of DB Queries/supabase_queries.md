@@ -179,7 +179,7 @@ Stores the detailed description and region tags for users registered as resource
 
 ---
 
-## 3. Resources Table (`resources`)
+## 3. Resources Table (`resources_orl`)
 
 Manages the resource repository containing public study books, planners, and syllabus catalogs.
 
@@ -189,7 +189,7 @@ Manages the resource repository containing public study books, planners, and syl
 - **Query:**
   ```javascript
   const { data: resourceData, error: insertError } = await userSupabase
-      .from('resources')
+      .from('resources_orl')
       .insert({
           publisher_id: publisherId,
           title: title.trim(),
@@ -208,7 +208,7 @@ Manages the resource repository containing public study books, planners, and syl
 - **Query:**
   ```javascript
   await userSupabase
-      .from('resources')
+      .from('resources_orl')
       .delete()
       .eq('id', uuid);
   ```

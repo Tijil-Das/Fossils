@@ -5708,7 +5708,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
 
             const now = new Date().toISOString();
             const { data: resourceData, error: insertError } = await userSupabase
-                .from('resources')
+                .from('resources_orl')
                 .insert({
                     id: uuid,
                     publisher_id: publisherId,
@@ -5749,7 +5749,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     progress(STEPS.thumbUpload, 'Thumbnail uploaded ✓', 'done');
                 } catch (thumbError) {
                     console.error('[Publish] Thumbnail upload failed, rolling back...', thumbError);
-                    await userSupabase.from('resources').delete().eq('id', uuid);
+                    await userSupabase.from('resources_orl').delete().eq('id', uuid);
                     throw new Error(`Thumbnail upload failed: ${thumbError.message}`);
                 }
             }
