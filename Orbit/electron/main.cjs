@@ -2260,9 +2260,9 @@ app.whenReady().then(async () => {
         };
 
         const env = getEnv();
-        const OAUTH_CLIENT_ID = env.GOOGLE_CLIENT_ID || '';
+        const OAUTH_CLIENT_ID = env.PRIMARY_GOOGLE_CLIENT_ID || '';
         if (!OAUTH_CLIENT_ID) {
-            console.error('[Download] Missing GOOGLE_CLIENT_ID in Credentials.env');
+            console.error('[Download] Missing PRIMARY_GOOGLE_CLIENT_ID in Credentials.env');
         }
 
         // -- Resolve file extension (may be updated once we know mimeType from response) --
@@ -2523,7 +2523,7 @@ app.whenReady().then(async () => {
                             const axios = require('axios');
                             const { getEnv } = require('./env.cjs');
                             
-                            const clientId = getEnv().GOOGLE_CLIENT_ID;
+                            const clientId = getEnv().PRIMARY_GOOGLE_CLIENT_ID;
 
                             const tokenResponse = await axios.post("https://oauth2.googleapis.com/token", new URLSearchParams({
                                 client_id: clientId,
@@ -2562,7 +2562,7 @@ app.whenReady().then(async () => {
 
                 // Dynamically fetch Client ID for Orbit Google Drive Integration
                 const { getEnv } = require('./env.cjs');
-                const clientId = getEnv().GOOGLE_CLIENT_ID;
+                const clientId = getEnv().PRIMARY_GOOGLE_CLIENT_ID;
 
                 const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?` +
                     `client_id=${clientId}&` +
@@ -5522,9 +5522,9 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     const { getOrCreateFolder } = require('./drive.cjs');
 
     const env = getEnv();
-    const OAUTH_CLIENT_ID = env.GOOGLE_CLIENT_ID || '';
+    const OAUTH_CLIENT_ID = env.PRIMARY_GOOGLE_CLIENT_ID || '';
     if (!OAUTH_CLIENT_ID) {
-        return { success: false, error: 'Missing GOOGLE_CLIENT_ID in Credentials.env.' };
+        return { success: false, error: 'Missing PRIMARY_GOOGLE_CLIENT_ID in Credentials.env.' };
     }
     const MAX_RETRIES = GEMINI_MAX_RETRIES; // Drive token refresh retries (same limit as API call retries)
 

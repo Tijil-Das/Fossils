@@ -19,7 +19,7 @@ const url        = require('url');
 const { shell }  = require('electron');
 const { getEnv } = require('./env.cjs');
 const { saveTokens, loadTokens, clearTokens } = require('./tokenVault.cjs');
-const { hasSecret, loadSecret, signJWT }       = require('./secretVault.cjs');
+const { hasSecret, loadSecret, signJWT, saveSecret } = require('./secretVault.cjs');
 
 // ── Success HTML shown in system browser after login ──────────────────────────
 const SUCCESS_HTML = `<!DOCTYPE html>
@@ -143,8 +143,8 @@ async function loginWithGoogle() {
     const env = getEnv();
     const CF_WORKER_URL = env.ORBIT_AUTH_CF_WORKER_URL || '';
 
-    if (!env.GOOGLE_CLIENT_ID) {
-        throw new Error('[OrbitAuth] Missing GOOGLE_CLIENT_ID in Credentials.env');
+    if (!env.PRIMARY_GOOGLE_CLIENT_ID) {
+        throw new Error('[OrbitAuth] Missing PRIMARY_GOOGLE_CLIENT_ID in Credentials.env');
     }
 
     const workerSecret = _getSecretWithFallback('orbit_worker_secret', 'ORBIT_WORKER_SECRET');
@@ -225,13 +225,19 @@ async function loginWithGoogle() {
                 }
 
                 const workerData = await workerRes.json();
-                const { jwt, email, name } = workerData;
+                const { jwt, email, name, secondary_google_client_id, secondary_google_client_secret } = workerData;
 
                 if (!jwt || !email) {
                     res.writeHead(500, { 'Content-Type': 'text/html' });
                     res.end(ERROR_HTML);
                     reject(new Error('[OrbitAuth] CF Worker returned incomplete session data'));
                     return;
+                }
+
+                // ── Save secondary credentials to developer secret vault ──────────
+                if (secondary_google_client_id && secondary_google_client_secret) {
+                    saveSecret('secondary_google_client_id', secondary_google_client_id);
+                    saveSecret('secondary_google_client_secret', secondary_google_client_secret);
                 }
 
                 // ── Save ALL tokens to encrypted vault (main process only) ─────
@@ -285,7 +291,7 @@ async function loginWithGoogle() {
             const redirectUri = `http://127.0.0.1:${port}`;
 
             const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-            authUrl.searchParams.set('client_id',     getEnv().GOOGLE_CLIENT_ID);
+            authUrl.searchParams.set('client_id',     getEnv().PRIMARY_GOOGLE_CLIENT_ID);
             authUrl.searchParams.set('redirect_uri',  redirectUri);
             authUrl.searchParams.set('response_type', 'code');
             authUrl.searchParams.set('scope',         'openid email profile');
@@ -397,6 +403,12 @@ async function rehydrateFromWorker() {
     const freshData = await workerRes.json();
     if (!freshData.jwt || !freshData.email) {
         throw new Error('[OrbitAuth] rehydrateFromWorker: CF Worker returned incomplete payload');
+    }
+
+    const { secondary_google_client_id, secondary_google_client_secret } = freshData;
+    if (secondary_google_client_id && secondary_google_client_secret) {
+        saveSecret('secondary_google_client_id', secondary_google_client_id);
+        saveSecret('secondary_google_client_secret', secondary_google_client_secret);
     }
 
     // ── 4. Overwrite vault — preserve google_refresh_token ───────────────────
