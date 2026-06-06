@@ -225,7 +225,7 @@ async function loginWithGoogle() {
                 }
 
                 const workerData = await workerRes.json();
-                const { jwt, email, name, secondary_google_client_id, secondary_google_client_secret } = workerData;
+                const { jwt, email, name, cloudflare_account_id, cloudflare_d1_database_id, cloudflare_api_token } = workerData;
 
                 if (!jwt || !email) {
                     res.writeHead(500, { 'Content-Type': 'text/html' });
@@ -234,10 +234,11 @@ async function loginWithGoogle() {
                     return;
                 }
 
-                // ── Save secondary credentials to developer secret vault ──────────
-                if (secondary_google_client_id && secondary_google_client_secret) {
-                    saveSecret('secondary_google_client_id', secondary_google_client_id);
-                    saveSecret('secondary_google_client_secret', secondary_google_client_secret);
+                // ── Save cloudflare D1 credentials to developer secret vault ──────────
+                if (cloudflare_account_id && cloudflare_d1_database_id && cloudflare_api_token) {
+                    saveSecret('cloudflare_account_id', cloudflare_account_id);
+                    saveSecret('cloudflare_d1_database_id', cloudflare_d1_database_id);
+                    saveSecret('cloudflare_api_token', cloudflare_api_token);
                 }
 
                 // ── Save ALL tokens to encrypted vault (main process only) ─────
@@ -405,10 +406,11 @@ async function rehydrateFromWorker() {
         throw new Error('[OrbitAuth] rehydrateFromWorker: CF Worker returned incomplete payload');
     }
 
-    const { secondary_google_client_id, secondary_google_client_secret } = freshData;
-    if (secondary_google_client_id && secondary_google_client_secret) {
-        saveSecret('secondary_google_client_id', secondary_google_client_id);
-        saveSecret('secondary_google_client_secret', secondary_google_client_secret);
+    const { cloudflare_account_id, cloudflare_d1_database_id, cloudflare_api_token } = freshData;
+    if (cloudflare_account_id && cloudflare_d1_database_id && cloudflare_api_token) {
+        saveSecret('cloudflare_account_id', cloudflare_account_id);
+        saveSecret('cloudflare_d1_database_id', cloudflare_d1_database_id);
+        saveSecret('cloudflare_api_token', cloudflare_api_token);
     }
 
     // ── 4. Overwrite vault — preserve google_refresh_token ───────────────────

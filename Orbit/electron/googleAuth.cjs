@@ -15,36 +15,87 @@ let _getAccount = () => 'Account 1';
 /** Called from main.cjs → app.whenReady before any auth ops. */
 function init(getAccountFn) { _getAccount = getAccountFn; }
 
-/** Per-account electron-store for OAuth tokens. */
-function _getStore(accountName) {
+const { loadSecret } = require('./secretVault.cjs');
+const { safeStorage } = require('electron');
+
+/** Paths for encrypted and legacy plaintext token files */
+function _getTokenPath(accountName) {
     const acct = accountName || _getAccount();
-    return new Store({
-        name: 'google-auth',
-        cwd: path.join(app.getPath('userData'), 'Data', acct),
-    });
+    return path.join(app.getPath('userData'), 'Data', acct, 'google-auth.enc');
+}
+function _getLegacyTokenPath(accountName) {
+    const acct = accountName || _getAccount();
+    return path.join(app.getPath('userData'), 'Data', acct, 'google-auth.json');
 }
 
-/** Migrate the old global google-auth.json into the current account's folder (once). */
+function getTokensSecure(accountName) {
+    const encPath = _getTokenPath(accountName);
+    const legacyPath = _getLegacyTokenPath(accountName);
+
+    // Silent migration from plaintext to AES-encrypted DPAPI vault
+    if (!fs.existsSync(encPath) && fs.existsSync(legacyPath)) {
+        try {
+            const raw = fs.readFileSync(legacyPath, 'utf8');
+            const data = JSON.parse(raw);
+            if (data.tokens) {
+                setTokensSecure(accountName, data.tokens);
+                fs.unlinkSync(legacyPath);
+                console.log('[GoogleAuth] Migrated tokens to encrypted vault for', accountName);
+                return data.tokens;
+            }
+        } catch (e) {
+            console.warn('[GoogleAuth] Failed to migrate plaintext tokens:', e.message);
+        }
+    }
+
+    if (!fs.existsSync(encPath)) return null;
+    try {
+        if (!safeStorage.isEncryptionAvailable()) return null;
+        const encrypted = fs.readFileSync(encPath);
+        const json = safeStorage.decryptString(encrypted);
+        return JSON.parse(json);
+    } catch (e) {
+        console.error('[GoogleAuth] Failed to decrypt tokens:', e.message);
+        return null;
+    }
+}
+
+function setTokensSecure(accountName, tokens) {
+    if (!safeStorage.isEncryptionAvailable()) return;
+    const encPath = _getTokenPath(accountName);
+    const json = JSON.stringify(tokens);
+    const encrypted = safeStorage.encryptString(json);
+    const dir = path.dirname(encPath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(encPath, encrypted);
+}
+
+function deleteTokensSecure(accountName) {
+    const encPath = _getTokenPath(accountName);
+    const legacyPath = _getLegacyTokenPath(accountName);
+    if (fs.existsSync(encPath)) fs.unlinkSync(encPath);
+    if (fs.existsSync(legacyPath)) fs.unlinkSync(legacyPath);
+}
+
+/** Migrate old global tokens from before multi-account support */
 function _migrateLegacyTokens() {
     try {
         const oldStore = new Store({ name: 'google-auth', cwd: app.getPath('userData') });
         const tokens = oldStore.get('tokens');
         if (!tokens) return;
+        
         const acct = _getAccount();
-        const newStore = _getStore(acct);
-        if (!newStore.get('tokens')) {
-            newStore.set('tokens', tokens);
-            console.log('[GoogleAuth] Migrated legacy tokens to account:', acct);
+        if (!getTokensSecure(acct)) {
+            setTokensSecure(acct, tokens);
+            console.log('[GoogleAuth] Migrated legacy global tokens to secure account vault:', acct);
         }
         oldStore.delete('tokens');
-    } catch { }
+    } catch (e) {
+        console.warn('[GoogleAuth] Legacy migration failed:', e.message);
+    }
 }
-
 const env = getEnv();
-const CLIENT_ID = env.PRIMARY_GOOGLE_CLIENT_ID || '';
-// GOOGLE_CLIENT_SECRET is NOT used anywhere on the local machine.
-// It lives exclusively in the Cloudflare Worker's environment variables.
-// All OAuth flows on the client use PKCE (no secret needed).
+const CLIENT_ID = env.SECONDARY_GOOGLE_CLIENT_ID || loadSecret('secondary_google_client_id') || env.PRIMARY_GOOGLE_CLIENT_ID || '';
 
 
 
@@ -330,13 +381,13 @@ function getOAuthClient(accountName) {
     const client = new google.auth.OAuth2(
         CLIENT_ID, undefined, undefined
     );
-    const savedTokens = _getStore(acct).get('tokens');
+    const savedTokens = getTokensSecure(acct);
     if (savedTokens) client.setCredentials(savedTokens);
 
     // Save tokens any time they refresh to avoid losing the session
     client.on('tokens', (tokens) => {
-        const currentParams = _getStore(acct).get('tokens') || {};
-        _getStore(acct).set('tokens', { ...currentParams, ...tokens });
+        const currentParams = getTokensSecure(acct) || {};
+        setTokensSecure(acct, { ...currentParams, ...tokens });
     });
 
     _clients[acct] = client;
@@ -414,16 +465,19 @@ function authenticateUser() {
 
                 if (code) {
                     // ── PKCE token exchange: code_verifier replaces client_secret ─
+                    const tokenParams = {
+                        code,
+                        client_id:     CLIENT_ID,
+                        code_verifier: codeVerifier, // inline — never stored to disk
+                        redirect_uri:  dynamicRedirectUri,
+                        grant_type:    'authorization_code',
+                    };
+                    // No client_secret needed due to PKCE verifier
+
                     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                        body: new URLSearchParams({
-                            code,
-                            client_id:     CLIENT_ID,
-                            code_verifier: codeVerifier, // inline — never stored to disk
-                            redirect_uri:  dynamicRedirectUri,
-                            grant_type:    'authorization_code',
-                        }).toString(),
+                        body: new URLSearchParams(tokenParams).toString(),
                     });
 
                     // Zero the verifier immediately after use
@@ -452,7 +506,7 @@ function authenticateUser() {
                     }
 
                     client.setCredentials(tokens);
-                    _getStore(acct).set('tokens', tokens);
+                    setTokensSecure(acct, tokens);
 
                     res.writeHead(302, { 'Location': 'https://orbit-software-site.pages.dev/auth-success' });
                     res.end();
@@ -566,7 +620,7 @@ async function logout(accountName) {
     const client = _clients[acct];
     if (client) client.setCredentials({});
     delete _clients[acct];
-    _getStore(acct).delete('tokens');
+    deleteTokensSecure(acct);
     return true;
 }
 
@@ -574,7 +628,7 @@ function saveTokens(accountName, tokens) {
     const acct = accountName || _getAccount();
     const client = getOAuthClient(acct);
     client.setCredentials(tokens);
-    _getStore(acct).set('tokens', tokens);
+    setTokensSecure(acct, tokens);
     return true;
 }
 
@@ -586,7 +640,7 @@ function saveTokens(accountName, tokens) {
 async function listLinkedAccounts(knownAccounts) {
     const results = [];
     for (const name of (knownAccounts || [])) {
-        const tokens = _getStore(name).get('tokens');
+        const tokens = getTokensSecure(name);
         if (!tokens) continue;
         // Try to get cached email without a network call
         let email = null;
@@ -614,10 +668,10 @@ async function listLinkedAccounts(knownAccounts) {
  * No password check here — caller must verify password before calling.
  */
 function copyTokensToCurrentAccount(fromAccount) {
-    const tokens = _getStore(fromAccount).get('tokens');
+    const tokens = getTokensSecure(fromAccount);
     if (!tokens) return false;
     const acct = _getAccount();
-    _getStore(acct).set('tokens', tokens);
+    setTokensSecure(acct, tokens);
     // Invalidate cached client so it reloads with new tokens
     delete _clients[acct];
     return true;
