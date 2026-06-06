@@ -147,14 +147,12 @@ async function loginWithGoogle() {
         throw new Error('[OrbitAuth] Missing GOOGLE_CLIENT_ID in Credentials.env');
     }
 
-    const googleSecret = _getSecretWithFallback('google_client_secret', 'GOOGLE_CLIENT_SECRET');
     const workerSecret = _getSecretWithFallback('orbit_worker_secret', 'ORBIT_WORKER_SECRET');
 
-    if (!googleSecret || !workerSecret) {
+    if (!workerSecret) {
         throw new Error(
-            '[OrbitAuth] Required secrets not found in DPAPI vault or process.env.\n' +
-            'Please run the setup script or set them as environment variables:\n' +
-            '  $env:GOOGLE_CLIENT_SECRET=\'your_google_secret\'\n' +
+            '[OrbitAuth] Required secret not found in DPAPI vault or process.env.\n' +
+            'Please run the setup script or set it as an environment variable:\n' +
             '  $env:ORBIT_WORKER_SECRET=\'your_worker_secret\'\n' +
             '  npx electron electron/setupSecrets.cjs'
         );
@@ -205,53 +203,24 @@ async function loginWithGoogle() {
                     return;
                 }
 
-                // ── Step 4: Exchange code for tokens ──────────────────────────
-                console.log('[OrbitAuth] Exchanging code for tokens...');
-                const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        code,
-                        client_id:     getEnv().GOOGLE_CLIENT_ID,
-                        client_secret: googleSecret, // Loaded with fallback, decrypted inline
-                        redirect_uri:  redirectUri,
-                        grant_type:    'authorization_code',
-                    }),
-                });
-
-                if (!tokenRes.ok) {
-                    const errText = await tokenRes.text();
-                    res.writeHead(500, { 'Content-Type': 'text/html' });
-                    res.end(ERROR_HTML);
-                    reject(new Error(`[OrbitAuth] Token exchange failed: ${errText}`));
-                    return;
-                }
-
-                const { id_token, access_token, refresh_token } = await tokenRes.json();
-
-                if (!id_token) {
-                    res.writeHead(500, { 'Content-Type': 'text/html' });
-                    res.end(ERROR_HTML);
-                    reject(new Error('[OrbitAuth] No id_token in token response'));
-                    return;
-                }
-
-                // ── Step 5: Send to Cloudflare Worker ─────────────────────────
-                console.log('[OrbitAuth] Sending tokens to CF Worker...');
+                // ── Step 4: Send code to CF Worker for exchange ────────────────
+                // The CF Worker holds the Google Client Secret securely and
+                // performs the token exchange on our behalf.
+                console.log('[OrbitAuth] Sending authorization code to CF Worker...');
                 const workerRes = await fetch(CF_WORKER_URL, {
                     method: 'POST',
                     headers: { 
                         'Content-Type': 'application/json',
                         'Authorization': `Bearer ${workerSecret}`
                     },
-                    body: JSON.stringify({ id_token, access_token, refresh_token }),
+                    body: JSON.stringify({ code, redirect_uri: redirectUri }),
                 });
 
                 if (!workerRes.ok) {
                     const errText = await workerRes.text();
                     res.writeHead(500, { 'Content-Type': 'text/html' });
                     res.end(ERROR_HTML);
-                    reject(new Error(`[OrbitAuth] CF Worker rejected tokens: ${errText}`));
+                    reject(new Error(`[OrbitAuth] CF Worker login failed: ${errText}`));
                     return;
                 }
 
@@ -272,7 +241,7 @@ async function loginWithGoogle() {
                 // re-fetch all CF Worker credentials later without user interaction.
                 saveTokens({
                     ...workerData,
-                    google_refresh_token: refresh_token || null,
+                    google_refresh_token: workerData.refresh_token || null,
                     expiresAt: Date.now() + 86400 * 1000, // 1 day
                 });
 
@@ -402,45 +371,22 @@ async function rehydrateFromWorker() {
         throw new Error('[OrbitAuth] rehydrateFromWorker: no google_refresh_token in vault — full re-login required');
     }
 
-    // ── 2. Resolve app secrets ────────────────────────────────────────────────
-    const googleSecret = _getSecretWithFallback('google_client_secret', 'GOOGLE_CLIENT_SECRET');
-    const workerSecret = _getSecretWithFallback('orbit_worker_secret',  'ORBIT_WORKER_SECRET');
-    if (!googleSecret || !workerSecret) {
-        throw new Error('[OrbitAuth] rehydrateFromWorker: required secrets missing from DPAPI vault');
+    // ── 2. Resolve worker secret ─────────────────────────────────────────────
+    const workerSecret = _getSecretWithFallback('orbit_worker_secret', 'ORBIT_WORKER_SECRET');
+    if (!workerSecret) {
+        throw new Error('[OrbitAuth] rehydrateFromWorker: orbit_worker_secret missing from DPAPI vault');
     }
 
-    // ── 3. Exchange refresh_token → fresh id_token + access_token ────────────
-    const googleRes = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-            client_id:     env.GOOGLE_CLIENT_ID,
-            client_secret: googleSecret,
-            refresh_token: storedRefreshToken,
-            grant_type:    'refresh_token',
-        }).toString(),
-    });
-
-    if (!googleRes.ok) {
-        const errText = await googleRes.text();
-        throw new Error(`[OrbitAuth] rehydrateFromWorker: Google token refresh failed: ${errText}`);
-    }
-
-    const { id_token, access_token } = await googleRes.json();
-    if (!id_token) throw new Error('[OrbitAuth] rehydrateFromWorker: Google did not return id_token');
-
-    // ── 4. POST fresh tokens to CF Worker ────────────────────────────────────
+    // ── 3. Send refresh_token to CF Worker ───────────────────────────────────
+    // The Worker holds the Google Client Secret and performs the token refresh
+    // on our behalf, then returns a complete fresh credential payload.
     const workerRes = await fetch(CF_WORKER_URL, {
         method: 'POST',
         headers: {
             'Content-Type':  'application/json',
             'Authorization': `Bearer ${workerSecret}`,
         },
-        body: JSON.stringify({
-            id_token,
-            access_token,
-            refresh_token: storedRefreshToken, // keep sending so Worker can store it
-        }),
+        body: JSON.stringify({ refresh_token: storedRefreshToken }),
     });
 
     if (!workerRes.ok) {
@@ -453,7 +399,7 @@ async function rehydrateFromWorker() {
         throw new Error('[OrbitAuth] rehydrateFromWorker: CF Worker returned incomplete payload');
     }
 
-    // ── 5. Overwrite vault — preserve google_refresh_token ───────────────────
+    // ── 4. Overwrite vault — preserve google_refresh_token ───────────────────
     // A refresh_token grant does not always return a new refresh_token, so we
     // keep the stored one unless the CF Worker explicitly provides a newer one.
     saveTokens({

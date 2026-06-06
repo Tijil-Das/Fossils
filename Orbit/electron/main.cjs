@@ -861,9 +861,9 @@ ipcMain.handle('dp:clear', async (_event, { userId, accountName }) => {
 
 
 // ── Custom Google OAuth Login (Orbit sovereign auth system) ──────────────────
-// Handles the full flow: local HTTP server → Google consent → token exchange
-// → CF Worker validation → { jwt, email, name } returned to renderer.
-// client_secret stays in the main process only.
+// Handles the full flow: local HTTP server → Google consent → auth code
+// → CF Worker (token exchange + validation) → { jwt, email, name } returned to renderer.
+// client_secret is held by the CF Worker only — never on the local machine.
 ipcMain.handle('orbit:google-login', async () => {
     try {
         const { loginWithGoogle, resetReloginFlag } = require('./orbitAuth.cjs');
@@ -2261,9 +2261,8 @@ app.whenReady().then(async () => {
 
         const env = getEnv();
         const OAUTH_CLIENT_ID = env.GOOGLE_CLIENT_ID || '';
-        const OAUTH_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''; // OS env var only
-        if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET) {
-            console.error('[Download] Missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET in Credentials.env');
+        if (!OAUTH_CLIENT_ID) {
+            console.error('[Download] Missing GOOGLE_CLIENT_ID in Credentials.env');
         }
 
         // -- Resolve file extension (may be updated once we know mimeType from response) --
@@ -2296,7 +2295,7 @@ app.whenReady().then(async () => {
                     try {
                         const r = await axios.post(
                             'https://oauth2.googleapis.com/token',
-                            new URLSearchParams({ client_id: OAUTH_CLIENT_ID, client_secret: OAUTH_CLIENT_SECRET, grant_type: 'refresh_token', refresh_token }).toString(),
+                            new URLSearchParams({ client_id: OAUTH_CLIENT_ID, grant_type: 'refresh_token', refresh_token }).toString(),
                             { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
                         );
                         access_token = r.data.access_token;
@@ -2304,7 +2303,7 @@ app.whenReady().then(async () => {
                         console.warn('[Download] Publisher token refresh failed:', e.message);
                     }
                 }
-                const oAuth = new google.auth.OAuth2(OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET);
+                const oAuth = new google.auth.OAuth2(OAUTH_CLIENT_ID);
                 oAuth.setCredentials({ access_token, refresh_token });
                 drive = google.drive({ version: 'v3', auth: oAuth });
             } else {
@@ -2484,6 +2483,11 @@ app.whenReady().then(async () => {
         return new Promise((resolve, reject) => {
             let serverPort;
 
+            // ── PKCE: generate verifier + challenge (memory-only) ─────────────
+            const crypto = require('crypto');
+            let codeVerifier = crypto.randomBytes(64).toString('base64url');
+            const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+
             const tempServer = http.createServer(async (req, res) => {
                 const reqUrl = req.url;
                 if (!reqUrl) return;
@@ -2518,14 +2522,12 @@ app.whenReady().then(async () => {
                         try {
                             const axios = require('axios');
                             const { getEnv } = require('./env.cjs');
-                            const { loadSecret } = require('./secretVault.cjs');
                             
                             const clientId = getEnv().GOOGLE_CLIENT_ID;
-                            const clientSecret = loadSecret('google_client_secret') || process.env.GOOGLE_CLIENT_SECRET;
 
                             const tokenResponse = await axios.post("https://oauth2.googleapis.com/token", new URLSearchParams({
                                 client_id: clientId,
-                                client_secret: clientSecret,
+                                code_verifier: codeVerifier,
                                 code: code,
                                 grant_type: 'authorization_code',
                                 redirect_uri: dynamicRedirectUri
@@ -2533,14 +2535,18 @@ app.whenReady().then(async () => {
                                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
                             });
 
+                            codeVerifier = null; // zero immediately after use
+
                             // Save tokens locally so getDriveClient() works!
                             googleAuth.saveTokens(getAccount(), tokenResponse.data);
 
                             resolve({ success: true, tokenData: tokenResponse.data });
                         } catch (err) {
+                            codeVerifier = null; // zero on error
                             reject(new Error("Failed to exchange token: " + (err.response?.data?.error_description || err.message)));
                         }
                     } else {
+                        codeVerifier = null; // zero on OAuth error
                         reject(new Error(error || 'Authentication denied'));
                     }
                 } else {
@@ -2563,7 +2569,9 @@ app.whenReady().then(async () => {
                     `redirect_uri=${encodeURIComponent(dynamicRedirectUri)}&` +
                     `response_type=code&` +
                     `scope=${encodeURIComponent('https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata')}&` +
-                    `access_type=offline` +
+                    `access_type=offline&` +
+                    `code_challenge=${codeChallenge}&` +
+                    `code_challenge_method=S256` +
                     (userEmail ? `&login_hint=${encodeURIComponent(userEmail)}` : '');
 
                 shell.openExternal(authUrl);
@@ -5515,9 +5523,8 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
 
     const env = getEnv();
     const OAUTH_CLIENT_ID = env.GOOGLE_CLIENT_ID || '';
-    const OAUTH_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''; // OS env var only
-    if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET) {
-        return { success: false, error: 'Missing Google credentials (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) in Credentials.env.' };
+    if (!OAUTH_CLIENT_ID) {
+        return { success: false, error: 'Missing GOOGLE_CLIENT_ID in Credentials.env.' };
     }
     const MAX_RETRIES = GEMINI_MAX_RETRIES; // Drive token refresh retries (same limit as API call retries)
 
@@ -5555,7 +5562,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     }
 
     // --- 1. Setup oAuth client with auto-refresh ---
-    const oAuth = new google.auth.OAuth2(OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET);
+    const oAuth = new google.auth.OAuth2(OAUTH_CLIENT_ID);
 
     // Map actualTokens to OAuth2 credentials. 
     // expiry_date expects a number (ms timestamp).

@@ -42,8 +42,9 @@ function _migrateLegacyTokens() {
 
 const env = getEnv();
 const CLIENT_ID = env.GOOGLE_CLIENT_ID || '';
-// GOOGLE_CLIENT_SECRET is NOT used here — Drive auth uses PKCE (no secret needed).
-// GOOGLE_CLIENT_SECRET is only used in orbitAuth.cjs for Orbit login token exchange.
+// GOOGLE_CLIENT_SECRET is NOT used anywhere on the local machine.
+// It lives exclusively in the Cloudflare Worker's environment variables.
+// All OAuth flows on the client use PKCE (no secret needed).
 
 
 
