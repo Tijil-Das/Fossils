@@ -44,6 +44,7 @@ Orbit user (using the Supabase login token the app already has).
 | `middleware/src/turso.js` | Manages the connection(s) to Turso |
 | `middleware/src/databases.js` | **Your main config** — add/remove databases and tables here |
 | `middleware/src/validate.js` | Safety check — blocks dangerous SQL before it reaches Turso |
+| `middleware/src/tokenRotator.js` | Automatically rotates Turso write tokens every 7 days |
 
 ---
 
@@ -163,7 +164,21 @@ This prevents your secrets and unnecessary files from being uploaded to GitHub.
 4. Do NOT check "Add a README" — leave everything else unchecked
 5. Click "Create repository"
 
-### Step 1.3 — Push your code to GitHub
+### Step 1.3 — Fill in your database name before pushing
+
+Before pushing to GitHub, open `middleware/src/databases.js` on your local
+machine and find this line:
+
+```js
+tursoDbName: 'your-actual-turso-db-name',
+```
+
+Replace `your-actual-turso-db-name` with your real Turso database name.
+To find it: Turso Dashboard → your database → the name shown at the top.
+It is also visible in the libsql URL — e.g. `libsql://orbit-main-myorg.turso.io`
+means the database name is `orbit-main`.
+
+### Step 1.4 — Push your code to GitHub
 
 Open a terminal on your local machine. Navigate to the folder that contains
 this guide, then go into the middleware folder:
@@ -432,19 +447,57 @@ LOG_LEVEL=info
 
 SUPABASE_JWT_SECRET=paste-your-supabase-jwt-secret-here
 
+TURSO_PLATFORM_TOKEN=paste-your-turso-platform-api-token-here
+TURSO_ORG=your-turso-org-slug
+TURSO_GROUP=default
+
 TURSO_URL_MAIN=libsql://your-actual-db-name.turso.io
 TURSO_TOKEN_MAIN=paste-your-turso-write-token-here
 ```
 
 Where to find each value:
+
 - `SUPABASE_JWT_SECRET` → Supabase Dashboard → Project Settings → API → JWT Secret
 - `TURSO_URL_MAIN` → Turso Dashboard → your DB → Connect → libsql URL
 - `TURSO_TOKEN_MAIN` → Turso Dashboard → your DB → Connect → Auth Token (write-enabled)
+  **This is only needed once.** After setup, the server rotates it automatically every 7 days
+  and updates this file itself. You never touch it again.
+- `TURSO_PLATFORM_TOKEN` → Turso Dashboard → top-right account menu → Settings → API Tokens
+  → Create new token. This is your **account-level** master token used to manage databases.
+  It is NOT a database token. You set it once and never change it.
+- `TURSO_ORG` → your Turso organization slug. Look at the URL when logged into Turso:
+  `https://app.turso.tech/YOUR-ORG-NAME` — that last part is your org slug.
+- `TURSO_GROUP` → the group your databases belong to. Usually `default` unless you created
+  a custom group. Check Turso Dashboard → Groups.
 
 When done: press `Ctrl+X`, then `Y`, then `Enter` to save and exit.
 
 > This file stays on the server only. Never copy it to your local machine or
 > share it anywhere.
+
+### Step 6.3b — Set the database name in databases.js
+
+Open `middleware/src/databases.js` on your **local machine** and find this line:
+
+```js
+tursoDbName: 'your-actual-turso-db-name',
+```
+
+Replace `your-actual-turso-db-name` with your real Turso database name.
+To find it: Turso Dashboard → your database → the name shown at the top
+(also visible in the URL: the part before your org in the libsql URL,
+e.g. `libsql://orbit-main-myorg.turso.io` → the database name is `orbit-main`).
+
+> **Note:** If you already pushed your code to GitHub in Part 1 before filling
+> this in, push the update now from your local machine:
+> ```bash
+> git add src/databases.js
+> git commit -m "set turso db name"
+> git push
+> ```
+> Then on the server run `git pull` from inside `~/orbit-middleware` before
+> continuing. If you haven't cloned the repo on the server yet, don't worry —
+> Step 6.1 does that and will get the latest version automatically.
 
 ### Step 6.4 — Create log directories
 
@@ -843,6 +896,35 @@ Shows live CPU and memory usage for each process. Press `q` to exit.
 | Electron gets `400 Unknown database` | Wrong db key | Key must exactly match an entry in `databases.js` |
 | Electron gets `400 Table not in allowed list` | New table not registered | Add table to `allowedTables` in `databases.js`, push, `git pull` + `pm2 reload` on server |
 | Electron gets `500` with a detail message | Turso rejected the write | `pm2 logs` — the `detail` field shows the exact Turso error |
+| pm2 logs shows `token rotation failed` | Turso Platform API call failed | Check `TURSO_PLATFORM_TOKEN`, `TURSO_ORG`, `TURSO_GROUP` in `.env`. The old token keeps working for up to 10 days while you fix it. |
+| pm2 logs shows `Automatic token rotation is DISABLED` | Platform token vars missing from `.env` | Add `TURSO_PLATFORM_TOKEN`, `TURSO_ORG`, `TURSO_GROUP` to `.env`, then `pm2 restart orbit-middleware` |
+
+---
+
+## Token rotation — how it works
+
+This is automatic. You do not need to do anything after initial setup.
+
+Every 7 days, for each configured database, the server:
+
+1. Calls Turso's Platform API to create a **new** write token (with a 10-day expiry)
+2. Swaps the live database client to use the new token **in memory** — immediately,
+   without stopping the server or dropping any requests
+3. Writes the new token to `.env` on disk so it survives a server restart
+4. Tells Turso to invalidate all old tokens for the database group
+
+The new token is created and put into use **before** the old ones are invalidated,
+so there is never a moment where the server has no valid token.
+
+If rotation fails for any reason (e.g. a network blip when contacting Turso's API),
+the server logs the error and keeps using the existing token. The old token was
+created with a 10-day expiry, and rotation runs every 7 days — so there are always
+3 days of overlap where the old token is still valid. The next rotation attempt
+will succeed and everything continues normally.
+
+The only token you manage manually is `TURSO_PLATFORM_TOKEN` — your Turso account
+API token. This is a long-lived management key, not a database write token. You
+set it once and forget it.
 
 ---
 
@@ -850,6 +932,9 @@ Shows live CPU and memory usage for each process. Press `q` to exit.
 
 - **Turso write tokens** live only in `/home/orbit/orbit-middleware/.env` on
   the server. Never in the Electron app. Never in git.
+- **Write tokens rotate automatically every 7 days** — the server creates a new
+  token, swaps to it without any downtime, and invalidates the old one. You never
+  touch them after initial setup.
 - **Every request is authenticated** using the user's own Supabase JWT — the
   same token the app already has from login. No extra secrets in the app.
 - **All SQL is validated** before reaching Turso — only INSERT, UPDATE, DELETE,
