@@ -5514,16 +5514,30 @@ ipcMain.handle('dialog:openImageFile', async () => {
 // ============================================
 ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, title, description, category, tags, publisherTokens, publisherId, accessToken, isGoogleDrive, googleDriveAccountCount }) => {
     const { randomUUID } = require('crypto');
+    const { uploadThumbnail, deleteThumbnail } = require('./thumbnailManager.cjs');
     const { google } = require('googleapis');
     const fs = require('fs');
     const path = require('path');
     const { loadSecret } = require('./secretVault.cjs');
+    const { createClient: createTursoClient } = require('@libsql/client');
 
     const env = getEnv();
     const OAUTH_CLIENT_ID = env.PRIMARY_GOOGLE_CLIENT_ID || '';
     if (!OAUTH_CLIENT_ID) {
         return { success: false, error: 'Missing PRIMARY_GOOGLE_CLIENT_ID in Credentials.env.' };
     }
+    const MAX_RETRIES = GEMINI_MAX_RETRIES; // Same limit as API call retries
+
+    const SUPABASE_URL = vaultManager.getSupabaseUrl() ? vaultManager.getSupabaseUrl().replace(/\/$/, '') : null;
+    const SUPABASE_ANON_KEY = vaultManager.getSupabaseAnonKey();
+
+    // --- Authenticated Supabase Client ---
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+        return { success: false, error: 'Supabase URL or Anon Key is missing. Check your credentials.' };
+    }
+    const userSupabase = createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        global: { headers: { Authorization: `Bearer ${accessToken}` } }
+    });
 
     // --- Determine Google Drive credentials based on mode ---
     let actualTokens = null;
@@ -5598,7 +5612,10 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
     const drive = google.drive({ version: 'v3', auth: oAuth });
 
     // --- Progress helpers ---
-    const STEPS = { prepare: 1, driveUpload: 2, done: 3 };
+    const STEPS = thumbnailPath
+        ? { prepare: 1, driveUpload: 2, thumbUpload: 3, dbInsert: 4, notify: 5, done: 6 }
+        : { prepare: 1, driveUpload: 2, dbInsert: 3, notify: 4, done: 5 };
+
     const total = Math.max(...Object.values(STEPS));
 
     const progress = (step, message, status) => {
@@ -5609,68 +5626,213 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
         } catch (_) { /* renderer may have closed */ }
     };
 
-    const uuid = randomUUID();
-    let uploadedDriveFileId = null;
+    // --- Retry loop (handles UUID collisions) ---
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        const uuid = randomUUID();
+        let uploadedDriveFileId = null;
+        let thumbnailUploaded = false;
 
-    try {
-        // ── Step: Prepare ──────────────────────────────────────────────────────────
-        progress(STEPS.prepare, 'Preparing your resource…', 'active');
-        progress(STEPS.prepare, 'Preparing your resource…', 'done');
-
-        // ── Step: Google Drive ─────────────────────────────────────────────────────
-        progress(STEPS.driveUpload, 'Uploading file to Google Drive…', 'active');
-        const extension = path.extname(filePath);
-        const driveFileName = extension ? `${uuid}${extension}` : uuid;
-        console.log(`[Publish] Uploading to Drive: ${driveFileName}`);
-
-        const uploadResponse = await drive.files.create({
-            requestBody: {
-                name: driveFileName,
-                parents: [publishFolderId],
-                appProperties: { orbitId: uuid }
-            },
-            media: { body: fs.createReadStream(filePath) },
-            fields: 'id',
-            uploadType: 'multipart'
-        });
-
-        const driveFileId = uploadResponse.data.id;
-        uploadedDriveFileId = driveFileId;
-        console.log(`[Publish] Drive upload complete. File ID: ${driveFileId}`);
-        progress(STEPS.driveUpload, 'File uploaded to Google Drive ✓', 'done');
-
-        // -- Step: Grant public reader permission (idempotent) ----------------------------
         try {
-            const permListRes = await drive.permissions.list({
-                fileId: driveFileId,
-                fields: "permissions(id,type,role)",
-            });
-            const alreadyPublic = (permListRes.data.permissions || []).some(
-                p => p.type === "anyone" && p.role === "reader"
-            );
-            if (!alreadyPublic) {
-                await drive.permissions.create({
-                    fileId: driveFileId,
-                    requestBody: { role: "reader", type: "anyone" },
-                    fields: "id",
-                });
-                console.log("[Publish] Set public reader permission on " + driveFileId + ".");
-            } else {
-                console.log("[Publish] Public reader permission already exists on " + driveFileId + ".");
-            }
-        } catch (permErr) {
-            console.warn("[Publish] Failed to set public reader permission:", permErr.message);
-        }
+            // ── Step: Prepare ──────────────────────────────────────────────────────────
+            progress(STEPS.prepare, 'Preparing your resource…', 'active');
+            progress(STEPS.prepare, 'Preparing your resource…', 'done');
 
-        // --- Stop here as requested by user ---
-        progress(STEPS.done, 'Publish logic paused as requested.', 'done');
-        return { success: true, drive_id: uploadedDriveFileId, uuid };
-        
-    } catch (err) {
-        console.error('[Publish] Flow error:', err);
-        progress(STEPS.driveUpload, 'Upload failed.', 'error');
-        return { success: false, error: err.message };
+            // ── Step: Google Drive ─────────────────────────────────────────────────────
+            progress(STEPS.driveUpload, 'Uploading file to Google Drive…', 'active');
+            const extension = path.extname(filePath);
+            const driveFileName = extension ? `${uuid}${extension}` : uuid;
+            console.log(`[Publish] Uploading to Drive: ${driveFileName}`);
+
+            const uploadResponse = await drive.files.create({
+                requestBody: {
+                    name: driveFileName,
+                    parents: [publishFolderId],
+                    appProperties: { orbitId: uuid }
+                },
+                media: { body: fs.createReadStream(filePath) },
+                fields: 'id',
+                uploadType: 'multipart'
+            });
+
+            const driveFileId = uploadResponse.data.id;
+            uploadedDriveFileId = driveFileId;
+            console.log(`[Publish] Drive upload complete. File ID: ${driveFileId}`);
+
+            // -- Step: Grant public reader permission ----------------------------
+            try {
+                const permListRes = await drive.permissions.list({
+                    fileId: driveFileId,
+                    fields: "permissions(id,type,role)",
+                });
+                const alreadyPublic = (permListRes.data.permissions || []).some(
+                    p => p.type === "anyone" && p.role === "reader"
+                );
+                if (!alreadyPublic) {
+                    await drive.permissions.create({
+                        fileId: driveFileId,
+                        requestBody: { role: "reader", type: "anyone" },
+                        fields: "id",
+                    });
+                }
+            } catch (permErr) {
+                console.warn("[Publish] Failed to set public reader permission:", permErr.message);
+            }
+            progress(STEPS.driveUpload, 'File uploaded to Google Drive ✓', 'done');
+
+            // ── Step: Thumbnail (conditional) ──────────────────────────────────────────
+            if (thumbnailPath) {
+                progress(STEPS.thumbUpload, 'Uploading thumbnail…', 'active');
+                try {
+                    await uploadThumbnail(thumbnailPath, uuid);
+                    thumbnailUploaded = true;
+                    progress(STEPS.thumbUpload, 'Thumbnail uploaded ✓', 'done');
+                } catch (thumbError) {
+                    console.error('[Publish] Thumbnail upload failed, rolling back...', thumbError);
+                    throw new Error(`Thumbnail upload failed: ${thumbError.message}`);
+                }
+            }
+
+            // ── Step: Supabase INSERT ──────────────────────────────────────────────────
+            progress(STEPS.dbInsert, 'Registering resource…', 'active');
+
+            const now = new Date().toISOString();
+            const { data: resourceData, error: insertError } = await userSupabase
+                .from('resources_orl')
+                .insert({
+                    id: uuid,
+                    publisher_id: publisherId,
+                    title: title.trim(),
+                    description: description?.trim() || null,
+                    drive_id: driveFileId,
+                    category: category,
+                    tags: Array.isArray(tags) ? tags.join(',') : tags,
+                    likes: 0,
+                    dislikes: 0,
+                    views: 0,
+                    created_at: now,
+                    updated_at: now
+                })
+                .select('id')
+                .single();
+
+            if (insertError) {
+                if (insertError.code === '23505' && attempt < MAX_RETRIES) {
+                    console.log(`[Publish] UUID collision on attempt ${attempt + 1}, regenerating...`);
+                    if (uploadedDriveFileId) await drive.files.delete({ fileId: uploadedDriveFileId }).catch(() => { });
+                    if (thumbnailUploaded) await deleteThumbnail(uuid).catch(() => { });
+                    continue; // next iteration with a fresh UUID
+                }
+                throw new Error(`Database insert failed: ${insertError.message}`);
+            }
+
+            progress(STEPS.dbInsert, 'Resource registered ✓', 'done');
+            console.log(`[Publish] Resource published successfully. ID: ${uuid}`);
+
+            // ── Step: Publisher Notification (Nostr) ──────────────────────────────────
+            try {
+                const { data: profile } = await userSupabase
+                    .from('users')
+                    .select('name')
+                    .eq('id', publisherId)
+                    .single();
+                const publisherName = profile?.name || 'A user';
+
+                const sfCfg = vaultManager.getTursoConfig('followers');
+                const sfUrl = sfCfg?.url || '';
+
+                if (!sfUrl) {
+                    console.log('[Publish] No Turso SF URL in vault; skipping follower notifications.');
+                    progress(STEPS.notify, 'Notification relay unavailable', 'done');
+                } else {
+                    const tursoSF = createTursoClient({ url: sfUrl, authToken: sfCfg?.token || '' });
+                    const countRes = await tursoSF.execute({
+                        sql: 'SELECT count FROM follower_count WHERE following_id = ?',
+                        args: [publisherId]
+                    });
+
+                    if (!(countRes.rows.length > 0 && countRes.rows[0].count > 0)) {
+                        progress(STEPS.notify, 'No followers to notify', 'done');
+                    } else {
+                        const followRes = await tursoSF.execute({
+                            sql: 'SELECT follower_id FROM follows WHERE following_id = ?',
+                            args: [publisherId]
+                        });
+                        const followerIds = followRes.rows.map(r => r.follower_id);
+
+                        if (followerIds.length === 0) {
+                            progress(STEPS.notify, 'No followers found', 'done');
+                        } else {
+                            const tursoDiscovery = getTursoDiscoveryClient();
+                            if (!tursoDiscovery) {
+                                progress(STEPS.notify, 'Discovery client unavailable', 'done');
+                            } else {
+                                const placeholders = followerIds.map(() => '?').join(',');
+                                const deviceRes = await tursoDiscovery.execute({
+                                    sql: `SELECT user_id, device_id FROM devices WHERE user_id IN (${placeholders})`,
+                                    args: followerIds
+                                });
+
+                                const receivers = deviceRes.rows.map(r => ({
+                                    userId: r.user_id,
+                                    deviceId: r.device_id
+                                }));
+
+                                if (receivers.length === 0) {
+                                    progress(STEPS.notify, 'No active follower devices', 'done');
+                                } else {
+                                    console.log(`[Publish] Broadcasting Nostr notification to ${receivers.length} follower devices.`);
+                                    progress(STEPS.notify, 'Notifying Followers about the Publish', 'active');
+                                    event.sender.send('send-publisher-notification', {
+                                        receivers,
+                                        sharePayload: {
+                                            type: 'publisher-notification',
+                                            message: `${publisherName} Published a Resource`,
+                                            publisher_id: publisherId,
+                                            publisher_name: publisherName,
+                                            resource_title: title.trim(),
+                                            resource_id: uuid
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (notifErr) {
+                console.warn('[Publish] Failed to send publisher notifications:', notifErr.message);
+            }
+
+            progress(STEPS.done, 'Resource published successfully!', 'done');
+            return { success: true, drive_id: uploadedDriveFileId, uuid };
+
+        } catch (err) {
+            // Non-collision error — rollback
+            console.error('[Publish] Error on attempt', attempt + 1, ':', err.message);
+            
+            // Rollback Drive file if uploaded
+            if (uploadedDriveFileId) {
+                console.log('[Publish] Rolling back Drive upload:', uploadedDriveFileId);
+                await drive.files.delete({ fileId: uploadedDriveFileId }).catch(() => { });
+            }
+            
+            // Rollback Thumbnail if uploaded
+            if (thumbnailUploaded) {
+                console.log('[Publish] Rolling back Thumbnail upload:', uuid);
+                await deleteThumbnail(uuid).catch(() => { });
+            }
+
+            const isThumbErr = err.message.includes('Thumbnail upload failed');
+            const errorStep = isThumbErr ? STEPS.thumbUpload : (uploadedDriveFileId ? STEPS.dbInsert : STEPS.driveUpload);
+
+            progress(errorStep, err.message, 'error');
+
+            return { success: false, error: err.message };
+        }
     }
+
+    const msg = 'Publish failed: max UUID collision retries exceeded.';
+    progress(STEPS.dbInsert, msg, 'error');
+    return { success: false, error: msg };
 });
 
 // ============================================
