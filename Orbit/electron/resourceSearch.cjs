@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * resourceSearch.cjs — Smart full-text search over the Supabase `resources` table.
+ * resourceSearch.cjs — Smart full-text search over the Supabase `resources_orl` table.
  *
  * Uses a stored Postgres function `search_resources(search_text TEXT)` (see
  * migrations/add_resources_fts.sql) which builds a weighted tsvector inline,
@@ -27,10 +27,10 @@ function _getSupabaseConfig() {
 // ── Module ────────────────────────────────────────────────────────────────────
 
 /**
- * Searches the Supabase `resources` table using full-text search.
+ * Searches the Supabase `resources_orl` table using full-text search.
  *
  * Internally calls the `search_resources` Postgres RPC function which:
- *   - Builds a weighted tsvector: title (A) | category (B) | description (C)
+ *   - Builds a weighted tsvector: title (A) | tags (B) | description (C)
  *   - Parses the query with websearch_to_tsquery('english', searchText)
  *   - Ranks results with ts_rank_cd
  *   - Filters to rows where rank >= max_rank * 0.25 (relative threshold)

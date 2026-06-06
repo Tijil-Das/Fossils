@@ -1,0 +1,21 @@
+create table public.reviews (
+  id uuid not null default gen_random_uuid (),
+  user_id uuid null,
+  name text not null,
+  avatar_url text null,
+  rating integer not null,
+  review_text text not null,
+  created_at timestamp with time zone null default now(),
+  helpful_count integer not null default 0,
+  not_helpful_count integer not null default 0,
+  updated_at timestamp with time zone null,
+  constraint reviews_pkey primary key (id),
+  constraint reviews_user_id_key unique (user_id),
+  constraint reviews_user_id_fkey foreign KEY (user_id) references auth.users (id) on delete CASCADE,
+  constraint reviews_rating_check check (
+    (
+      (rating >= 1)
+      and (rating <= 5)
+    )
+  )
+) TABLESPACE pg_default;
