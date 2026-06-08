@@ -898,11 +898,11 @@ const Settings = ({
                             <div 
                                 className="w-5 h-5 shrink-0"
                                 style={{
-                                    maskImage: 'url(/AI.svg)',
+                                    maskImage: 'url(./AI.svg)',
                                     maskRepeat: 'no-repeat',
                                     maskPosition: 'center',
                                     maskSize: 'contain',
-                                    WebkitMaskImage: 'url(/AI.svg)',
+                                    WebkitMaskImage: 'url(./AI.svg)',
                                     WebkitMaskRepeat: 'no-repeat',
                                     WebkitMaskPosition: 'center',
                                     WebkitMaskSize: 'contain',
@@ -929,7 +929,20 @@ const Settings = ({
                             onClick={() => setActiveTab('sharing')}
                             className={`w-full flex items-center gap-3 px-4 py-2.5 text-left border-l-2 transition-all whitespace-nowrap ${activeTab === 'sharing' ? 'bg-primary/10 text-primary border-primary' : 'text-zinc-500 border-transparent hover:bg-zinc-800/50 hover:text-zinc-300'}`}
                         >
-                            <Share2 size={18} className="shrink-0" />
+                            <div 
+                                className="w-5 h-5 shrink-0"
+                                style={{
+                                    maskImage: 'url(./Sharing.svg)',
+                                    maskRepeat: 'no-repeat',
+                                    maskPosition: 'center',
+                                    maskSize: 'contain',
+                                    WebkitMaskImage: 'url(./Sharing.svg)',
+                                    WebkitMaskRepeat: 'no-repeat',
+                                    WebkitMaskPosition: 'center',
+                                    WebkitMaskSize: 'contain',
+                                    backgroundColor: 'currentColor'
+                                }}
+                            />
                             Sharing
                         </button>
                         <button
@@ -3851,7 +3864,7 @@ const CloudBackupManager = ({ showStatus, googleDetection, setGoogleDetection, r
                                 onClick={handleConnect}
                                 className="px-6 py-2.5 bg-black hover:bg-zinc-900 border border-zinc-700/50 text-white font-medium rounded-full flex items-center justify-center gap-2 transition-colors flex-none"
                             >
-                                <img src="/Google_Drive.svg" alt="Google Drive" className="w-5 h-5 object-contain" />
+                                <img src="./Google_Drive.svg" alt="Google Drive" className="w-5 h-5 object-contain" />
                                 Connect to Google Drive
                             </button>
                         )}

@@ -130,7 +130,7 @@ const Navbar = memo(({ currentView, setCurrentView, mode = 'fixed', onToggleGemi
                             `}
                         >
                             <img 
-                                src="/Orbit Resource Library.svg" 
+                                src="./Orbit Resource Library.svg" 
                                 alt="Resource Library" 
                                 className={`w-5 h-5 ${currentView === 'resource-library' ? 'filter brightness-0 invert' : ''}`}
                             />
@@ -165,7 +165,7 @@ const Navbar = memo(({ currentView, setCurrentView, mode = 'fixed', onToggleGemi
                             `}
                         >
                             <img 
-                                src="/Sharing.svg" 
+                                src="./Sharing.svg" 
                                 alt="Sharing" 
                                 className={`w-5 h-5 transition-all duration-200 
                                     ${currentView === 'sharing' 
@@ -184,7 +184,7 @@ const Navbar = memo(({ currentView, setCurrentView, mode = 'fixed', onToggleGemi
                                     : 'opacity-0 -translate-x-2'
                                 }`}
                         >
-                            Sharing
+                            My Network
                         </div>
                     </div>
                 </div>

@@ -3,7 +3,7 @@ import { Search, Hash, ShieldAlert, Loader2, User, Check, AlertCircle, UserPlus,
 import { UserFinderService } from '../services/UserFinderService';
 import { getUserProfile } from '../utils/store';
 
-const MAX_SELECTION = 8;
+const DEFAULT_MAX_SELECTION = 8;
 
 /**
  * UserFinder — pure user picker.
@@ -12,8 +12,10 @@ const MAX_SELECTION = 8;
  *   authProfile           – logged-in user's profile (used to self-filter)
  *   onRecipientsSelected  – called with Array<userId> when "Share with N people"
  *                           is clicked; the parent handles the actual share flow.
+ *   maxSelection          - Maximum allowed selections (defaults to 8). If 1, selecting replaces instead of toggling.
+ *   minSelection          - Minimum required selections before confirm is allowed (defaults to 1).
  */
-export default function UserFinder({ authProfile, onRecipientsSelected }) {
+export default function UserFinder({ authProfile, onRecipientsSelected, maxSelection = DEFAULT_MAX_SELECTION, minSelection = 1 }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [isBrowsing, setIsBrowsing] = useState(true);
@@ -150,7 +152,15 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
         setMaxWarning(false);
         return next;
       }
-      if (next.size >= MAX_SELECTION) {
+      
+      // Single select mode: replace existing selection
+      if (maxSelection === 1) {
+        next.clear();
+        next.add(userId);
+        return next;
+      }
+
+      if (next.size >= maxSelection) {
         setMaxWarning(true);
         setTimeout(() => setMaxWarning(false), 2500);
         return prev;
@@ -181,6 +191,14 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
   });
 
   const hasSelection = selectedIds.size > 0;
+  
+  // Helper to get name of selected user in single-select mode
+  const getSingleSelectedName = () => {
+    if (selectedIds.size !== 1) return 'User';
+    const sId = [...selectedIds][0];
+    const user = visibleUsers.find(u => u.id === sId) || friends.find(u => u.id === sId);
+    return user?.name || 'User';
+  };
 
   return (
     <div className="flex items-center justify-center w-full h-full min-h-[600px]">
@@ -202,22 +220,22 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
           {hasSelection && (
             <div className="flex items-center gap-2 mb-3">
               <span className="text-xs text-indigo-300 font-semibold">
-                {selectedIds.size} / {MAX_SELECTION} selected
+                {selectedIds.size} / {maxSelection} selected
               </span>
               <div className="flex-1 h-1 bg-white/5 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-indigo-500 rounded-full transition-all duration-300"
-                  style={{ width: `${(selectedIds.size / MAX_SELECTION) * 100}%` }}
+                  style={{ width: `${(selectedIds.size / maxSelection) * 100}%` }}
                 />
               </div>
             </div>
           )}
 
           {/* Max warning */}
-          {maxWarning && (
+          {maxWarning && maxSelection > 1 && (
             <div className="flex items-center gap-2 mb-3 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs font-medium">
               <AlertCircle size={13} className="flex-shrink-0" />
-              Maximum {MAX_SELECTION} receivers allowed
+              Maximum {maxSelection} receivers allowed
             </div>
           )}
 
@@ -404,12 +422,21 @@ export default function UserFinder({ authProfile, onRecipientsSelected }) {
         {/* Sticky Footer — confirm selection */}
         {hasSelection && (
           <div className="px-6 pb-6 pt-3 bg-gradient-to-t from-[#0a0a0c] to-transparent border-t border-white/[0.04]">
-            <button
-              onClick={() => onRecipientsSelected && onRecipientsSelected([...selectedIds])}
-              className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl font-semibold text-sm transition-all shadow-lg bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white shadow-indigo-500/20"
-            >
-              Continue with {selectedIds.size} {selectedIds.size === 1 ? 'person' : 'people'} →
-            </button>
+            {selectedIds.size < minSelection ? (
+              <div className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl font-semibold text-sm transition-all bg-white/10 text-white/50 cursor-not-allowed">
+                Select {minSelection - selectedIds.size} more...
+              </div>
+            ) : (
+              <button
+                onClick={() => onRecipientsSelected && onRecipientsSelected([...selectedIds])}
+                className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl font-semibold text-sm transition-all shadow-lg bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white shadow-indigo-500/20"
+              >
+                {maxSelection === 1 
+                  ? `Confirm ${getSingleSelectedName()}` 
+                  : `Continue with ${selectedIds.size} ${selectedIds.size === 1 ? 'person' : 'people'} →`
+                }
+              </button>
+            )}
           </div>
         )}
 
