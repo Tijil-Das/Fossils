@@ -68,6 +68,7 @@
     "katex": "^0.16.40",
     "keytar": "^7.9.0",
     "lucide-react": "^0.555.0",
+    "luxon": "^3.7.2",
     "music-metadata": "^11.10.3",
     "network": "^0.7.0",
     "nostr-tools": "^2.23.3",

@@ -2069,6 +2069,13 @@ ipcMain.handle('system:getCapability', async () => {
 
 
 app.whenReady().then(async () => {
+    console.log(`[${Date.now()}] Background initialization started`);
+
+    // Warm up wallClock caches
+    import('../src/wallClock.js')
+        .then(module => module.getWallClockTime())
+        .catch(err => console.error("Failed to load wallClock.js for warmup:", err));
+
     const appData = app.getPath('appData');
     if (appData.includes('\\roaming') || appData.includes('\\Roaming')) {
         app.setPath('userData', path.join(appData, 'Orbit'));
