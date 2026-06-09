@@ -4,6 +4,7 @@ import UserFinder from './UserFinder';
 import { getUserProfile } from '../utils/store';
 import { getWallClockTime } from '../wallClock.js';
 import ProfilePictureCropper from './ProfilePictureCropper';
+import GroupInterface from './GroupInterface';
 
 const Sharing = () => {
     const [showAddMenu, setShowAddMenu] = useState(false);
@@ -22,6 +23,9 @@ const Sharing = () => {
     const [groupName, setGroupName] = useState('');
     const [groupDp, setGroupDp] = useState(null);
     const [showCropper, setShowCropper] = useState(false);
+
+    // Active Group UI State
+    const [activeGroup, setActiveGroup] = useState(null);
 
     const authProfile = getUserProfile();
 
@@ -219,7 +223,11 @@ const Sharing = () => {
                     </div>
                 ) : (
                     groups.map(g => (
-                        <div key={g.groupId} className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex flex-col gap-3 hover:border-emerald-500/30 transition-colors cursor-pointer group">
+                        <div 
+                            key={g.groupId} 
+                            onClick={() => setActiveGroup(g)}
+                            className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex flex-col gap-3 hover:border-emerald-500/30 transition-colors cursor-pointer group"
+                        >
                             <div className="flex items-center gap-3">
                                 <div className="w-10 h-10 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
                                     <Users size={18} className="text-emerald-400" />
@@ -345,6 +353,12 @@ const Sharing = () => {
                     initialImage={null}
                 />
             )}
+
+            {/* Active Group Interface */}
+            <GroupInterface 
+                group={activeGroup} 
+                onClose={() => setActiveGroup(null)} 
+            />
 
             {/* Fullscreen Loader */}
             {loading && (
