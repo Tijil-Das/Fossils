@@ -38,7 +38,9 @@ import {
   P2P_MEMBER_LEAVE_GOAL_ACHIEVED,
   P2P_BREAK_START,
   P2P_BREAK_END,
-  P2P_DAY_RESET
+  P2P_DAY_RESET,
+  P2P_CALL_PRESENCE_PROBE,
+  P2P_CALL_PRESENCE_REPLY
 } from './utils/values.js';
 
 
@@ -849,6 +851,29 @@ function MainAppContent() {
             } catch (e) {
               console.error('[P2P] Error handling 1302 DAY_RESET:', e);
             }
+          } else if (payload.data.code === P2P_CALL_PRESENCE_PROBE) {
+            // CALL_PRESENCE_PROBE (1303): A friend is scanning to see who is online for a call.
+            // Always reply immediately — being able to receive this message means we are online.
+            // Use .then() because the outer onP2PData callback is synchronous (not async).
+            const probeFrom = payload.from;
+            const probeMessageId = payload.data.messageId;
+            CustomAuth.getValidSession().then((session) => {
+              const userId = session?.user?.id || null;
+              const userName = session?.user?.user_metadata?.full_name ||
+                               session?.user?.user_metadata?.name ||
+                               session?.user?.email?.split('@')[0] ||
+                               'Orbit User';
+              window.electron.sendP2PData({
+                target: probeFrom,
+                data: {
+                  code: P2P_CALL_PRESENCE_REPLY,
+                  messageId: probeMessageId,
+                  userId,
+                  userName,
+                },
+                sender: activeDeviceId
+              }).catch(e => console.warn('[P2P] Failed to send 1304 CALL_PRESENCE_REPLY:', e));
+            }).catch(e => console.warn('[P2P] Could not get session for presence reply:', e));
           }
         });
 

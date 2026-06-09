@@ -237,3 +237,33 @@ export const P2P_BREAK_START = 1300;
 export const P2P_BREAK_END = 1301;
 export const P2P_DAY_RESET = 1302;
 
+// ── Call Presence Probe (My Network → "Find online friends") ─────────────────
+
+/**
+ * Sent to all friends to ask if they are currently online/reachable.
+ * Payload: { code: 1303, messageId: string }
+ */
+export const P2P_CALL_PRESENCE_PROBE = 1303;
+
+/**
+ * Reply to a presence probe, confirming the friend is online.
+ * Payload: { code: 1304, messageId: string, userId: string, userName: string }
+ */
+export const P2P_CALL_PRESENCE_REPLY = 1304;
+
+// ── Call Protocol Codes ───────────────────────────────────────────────────────
+
+/** Caller sends a call invite. Payload: { code, callId, callerUserId, callerName, callerDeviceId, type: 'video'|'audio' } */
+export const P2P_CALL_OFFER = 2000;
+
+/** Callee accepts. Payload: { code, callId } */
+export const P2P_CALL_ANSWER = 2001;
+
+/** Callee rejects. Payload: { code, callId } */
+export const P2P_CALL_REJECT = 2002;
+
+/** Either side ends the call. Payload: { code, callId } */
+export const P2P_CALL_HANGUP = 2003;
+
+/** Relay of a SimplePeer WebRTC signal object. Payload: { code, callId, signal: {...} } */
+export const P2P_WEBRTC_SIGNAL = 2004;

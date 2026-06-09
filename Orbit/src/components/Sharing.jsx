@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, MessageSquarePlus, Users, X, Loader2, User, ImageIcon } from 'lucide-react';
+import { Plus, MessageSquarePlus, Users, X, Loader2, User, ImageIcon, Phone } from 'lucide-react';
 import UserFinder from './UserFinder';
+import OnlineFriendsPanel from './OnlineFriendsPanel';
 import { getUserProfile } from '../utils/store';
 import { getWallClockTime } from '../wallClock.js';
 import ProfilePictureCropper from './ProfilePictureCropper';
@@ -16,6 +17,9 @@ const Sharing = () => {
     const [chats, setChats] = useState([]);
     const [groups, setGroups] = useState([]);
     const [userNames, setUserNames] = useState({});
+
+    // Call panel state
+    const [showCallPanel, setShowCallPanel] = useState(false);
 
     // Group Details State
     const [showGroupDetails, setShowGroupDetails] = useState(false);
@@ -149,40 +153,63 @@ const Sharing = () => {
         }
     };
 
+    // Called when user clicks Call or Video inside the online-friends panel
+    const handleCallFriend = (friend, callType) => {
+        // TODO: initiate WebRTC call with friend.deviceId, friend.userId, callType ('audio' | 'video')
+        // This will be wired to callManager.initiateCall(...) in the next phase.
+        console.log(`[Call] Initiating ${callType} call to`, friend.userName, '| deviceId:', friend.deviceId);
+    };
+
     return (
         <div className="p-8 max-w-7xl mx-auto text-white relative h-full overflow-y-auto">
             {/* Header */}
             <div className="flex items-center justify-between mb-8">
                 <h1 className="text-3xl font-bold">My Network</h1>
                 
-                <div className="relative">
-                    <button 
-                        onClick={() => setShowAddMenu(!showAddMenu)}
-                        className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-xl transition-colors font-medium shadow-lg shadow-indigo-500/20"
+                <div className="flex items-center gap-3">
+                    {/* Start a Call button */}
+                    <button
+                        id="start-call-btn"
+                        onClick={() => setShowCallPanel(true)}
+                        className="flex items-center gap-2 bg-emerald-600/15 hover:bg-emerald-600/25
+                                   border border-emerald-500/25 hover:border-emerald-500/40
+                                   text-emerald-400 hover:text-emerald-300
+                                   px-4 py-2 rounded-xl transition-all font-medium text-sm
+                                   shadow-lg shadow-emerald-500/5"
                     >
-                        <Plus size={18} />
-                        Add
+                        <Phone size={15} />
+                        Start a Call
                     </button>
 
-                    {/* Add Dropdown Menu */}
-                    {showAddMenu && (
-                        <div className="absolute top-full right-0 mt-2 w-56 bg-[#131118] border border-white/10 rounded-xl shadow-2xl py-2 z-50 animate-in fade-in slide-in-from-top-2">
-                            <button 
-                                onClick={handleCreateChat}
-                                className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-white/5 transition-colors text-sm font-medium"
-                            >
-                                <MessageSquarePlus size={16} className="text-indigo-400" />
-                                Create a new chat
-                            </button>
-                            <button 
-                                onClick={handleCreateGroup}
-                                className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-white/5 transition-colors text-sm font-medium"
-                            >
-                                <Users size={16} className="text-emerald-400" />
-                                Create a new group
-                            </button>
-                        </div>
-                    )}
+                    <div className="relative">
+                        <button 
+                            onClick={() => setShowAddMenu(!showAddMenu)}
+                            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-xl transition-colors font-medium shadow-lg shadow-indigo-500/20"
+                        >
+                            <Plus size={18} />
+                            Add
+                        </button>
+
+                        {/* Add Dropdown Menu */}
+                        {showAddMenu && (
+                            <div className="absolute top-full right-0 mt-2 w-56 bg-[#131118] border border-white/10 rounded-xl shadow-2xl py-2 z-50 animate-in fade-in slide-in-from-top-2">
+                                <button 
+                                    onClick={handleCreateChat}
+                                    className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-white/5 transition-colors text-sm font-medium"
+                                >
+                                    <MessageSquarePlus size={16} className="text-indigo-400" />
+                                    Create a new chat
+                                </button>
+                                <button 
+                                    onClick={handleCreateGroup}
+                                    className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-white/5 transition-colors text-sm font-medium"
+                                >
+                                    <Users size={16} className="text-emerald-400" />
+                                    Create a new group
+                                </button>
+                            </div>
+                        )}
+                    </div>
                 </div>
             </div>
 
@@ -359,6 +386,14 @@ const Sharing = () => {
                 group={activeGroup} 
                 onClose={() => setActiveGroup(null)} 
             />
+
+            {/* Online Friends / Call Panel */}
+            {showCallPanel && (
+                <OnlineFriendsPanel
+                    onClose={() => setShowCallPanel(false)}
+                    onCallFriend={handleCallFriend}
+                />
+            )}
 
             {/* Fullscreen Loader */}
             {loading && (
