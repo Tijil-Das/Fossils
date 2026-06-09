@@ -193,6 +193,7 @@ const {
 } = require('./values.cjs');
 const { fetchUserDp, fetchUserDpBatch } = require('./userDpFetcher.cjs');
 const { fetchUserName, fetchUserNameBatch } = require('./userNameFetcher.cjs');
+const { initNetworkingIpc } = require('./networkingIpc.cjs');
 
 // Feed Engine will be initialized after app is ready
 
