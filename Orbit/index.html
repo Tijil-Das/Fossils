@@ -14,6 +14,8 @@
   <script src="https://js.puter.com/v2/"></script>
 
   <script>
+    window.global = window;
+    
     // Detect note window and animation index from URL
     window.__IS_NOTE_WINDOW__ = window.location.search.indexOf('noteData=') !== -1;
     window.__IS_GAME_WINDOW__ = window.location.search.indexOf('game=true') !== -1;

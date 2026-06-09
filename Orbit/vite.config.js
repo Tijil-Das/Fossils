@@ -24,7 +24,8 @@ if (existsSync(envPath)) {
 export default defineConfig(({ mode }) => {
   return {
     define: {
-      __ORBIT_SUPABASE_ANON_KEY__: JSON.stringify(envVars.SUPABASE_ANON_KEY || 'dummy-anon-key')
+      __ORBIT_SUPABASE_ANON_KEY__: JSON.stringify(envVars.SUPABASE_ANON_KEY || 'dummy-anon-key'),
+      global: 'window'
     },
     plugins: [
     react(),
