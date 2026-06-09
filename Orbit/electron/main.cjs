@@ -5510,7 +5510,8 @@ ipcMain.handle('read-file-as-base64', async (event, { filePath }) => {
 ipcMain.handle('dialog:openFile', async () => {
     const result = await dialog.showOpenDialog({
         properties: ['openFile'],
-        title: 'Select File to Publish'
+        title: 'Select File to Publish',
+        filters: [{ name: 'Supported Documents', extensions: ['md', 'docx', 'pdf'] }]
     });
     if (result.canceled) return null;
     return result.filePaths[0];
@@ -5533,6 +5534,7 @@ ipcMain.handle('dialog:openImageFile', async () => {
 ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, title, description, category, tags, publisherTokens, publisherId, accessToken, isGoogleDrive, googleDriveAccountCount }) => {
     const { randomUUID } = require('crypto');
     const { uploadThumbnail, deleteThumbnail } = require('./thumbnailManager.cjs');
+    const { twoStageCompress } = require('./compressor.cjs');
     const { google } = require('googleapis');
     const fs = require('fs');
     const path = require('path');
@@ -5653,11 +5655,18 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
         try {
             // ── Step: Prepare ──────────────────────────────────────────────────────────
             progress(STEPS.prepare, 'Preparing your resource…', 'active');
+            let finalFilePath = filePath;
+            try {
+                progress(STEPS.prepare, 'Compressing file...', 'active');
+                finalFilePath = await twoStageCompress(filePath, uuid);
+            } catch (compErr) {
+                console.warn('[Publish] Compression failed, proceeding with original:', compErr.message);
+            }
             progress(STEPS.prepare, 'Preparing your resource…', 'done');
 
             // ── Step: Google Drive ─────────────────────────────────────────────────────
             progress(STEPS.driveUpload, 'Uploading file to Google Drive…', 'active');
-            const extension = path.extname(filePath);
+            const extension = path.extname(finalFilePath);
             const driveFileName = extension ? `${uuid}${extension}` : uuid;
             console.log(`[Publish] Uploading to Drive: ${driveFileName}`);
 
@@ -5667,12 +5676,15 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     parents: [publishFolderId],
                     appProperties: { orbitId: uuid }
                 },
-                media: { body: fs.createReadStream(filePath) },
+                media: { body: fs.createReadStream(finalFilePath) },
                 fields: 'id',
                 uploadType: 'multipart'
             });
 
             const driveFileId = uploadResponse.data.id;
+            if (finalFilePath !== filePath && fs.existsSync(finalFilePath)) {
+                fs.unlinkSync(finalFilePath);
+            }
             uploadedDriveFileId = driveFileId;
             console.log(`[Publish] Drive upload complete. File ID: ${driveFileId}`);
 
@@ -5827,6 +5839,11 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
             // Non-collision error — rollback
             console.error('[Publish] Error on attempt', attempt + 1, ':', err.message);
             
+            // Cleanup temp file
+            if (typeof finalFilePath !== 'undefined' && finalFilePath !== filePath && fs.existsSync(finalFilePath)) {
+                fs.unlinkSync(finalFilePath);
+            }
+
             // Rollback Drive file if uploaded
             if (uploadedDriveFileId) {
                 console.log('[Publish] Rolling back Drive upload:', uploadedDriveFileId);
