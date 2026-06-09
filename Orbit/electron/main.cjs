@@ -772,6 +772,17 @@ const { getEnv } = require('./env.cjs');
 
 const env = getEnv();
 
+// Expose TURN/STUN config to the renderer (read from public/Credentials.env)
+ipcMain.handle('get-turn-config', () => {
+    return {
+        stunUrl:    env.TURN_STUN_URL    || 'stun:stun.relay.metered.ca:80',
+        turnUrlUdp: env.TURN_URL_UDP     || '',
+        turnUrlTcp: env.TURN_URL_TCP     || '',
+        username:   env.TURN_USERNAME    || '',
+        credential: env.TURN_CREDENTIAL  || '',
+    };
+});
+
 // Expose ONLY the anon key + URL to the renderer
 ipcMain.handle('get-supabase-config', () => {
     const url = vaultManager.getSupabaseUrl();
@@ -6979,7 +6990,7 @@ ipcMain.handle('quit-and-install', () => {
 
 // Initialize Data Exchange Receiver and P2P IPC Handlers
 global.nodeRequire = require;
-import('../src/data_exchange/index.js').then(({ startReceiver, onData, sendData }) => {
+import('../src/data_exchange/index.js').then(({ startReceiver, onData, sendData, openPersistentConnection, closePersistentConnection }) => {
     const deviceId = getOrCreateMachineId();
     if (deviceId) {
         try {
@@ -7001,6 +7012,31 @@ import('../src/data_exchange/index.js').then(({ startReceiver, onData, sendData 
             return { success: true };
         } catch (err) {
             throw err;
+        }
+    });
+
+    // ── Call Signaling: Persistent Hyperswarm socket ─────────────────────────
+    ipcMain.handle('call:send-signal', async (event, { target, data, sender }) => {
+        try {
+            const handle = await openPersistentConnection(target, sender, (envelope) => {
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('call:receive-signal', envelope);
+                }
+            });
+            handle.send(data);
+            return { success: true };
+        } catch (err) {
+            console.error('[Call] call:send-signal error:', err.message);
+            throw err;
+        }
+    });
+
+    ipcMain.handle('call:hangup', async (event, { target }) => {
+        try {
+            closePersistentConnection(target);
+            return { success: true };
+        } catch (err) {
+            return { success: false, error: err.message };
         }
     });
 

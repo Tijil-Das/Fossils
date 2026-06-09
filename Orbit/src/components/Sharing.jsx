@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Plus, MessageSquarePlus, Users, X, Loader2, User, ImageIcon, Phone } from 'lucide-react';
 import UserFinder from './UserFinder';
 import OnlineFriendsPanel from './OnlineFriendsPanel';
+import callManager from '../call/callManager';
 import { getUserProfile } from '../utils/store';
 import { getWallClockTime } from '../wallClock.js';
 import ProfilePictureCropper from './ProfilePictureCropper';
@@ -153,11 +154,14 @@ const Sharing = () => {
         }
     };
 
-    // Called when user clicks Call or Video inside the online-friends panel
+    // Called when user clicks 📞 or 🎥 inside the online-friends panel
     const handleCallFriend = (friend, callType) => {
-        // TODO: initiate WebRTC call with friend.deviceId, friend.userId, callType ('audio' | 'video')
-        // This will be wired to callManager.initiateCall(...) in the next phase.
-        console.log(`[Call] Initiating ${callType} call to`, friend.userName, '| deviceId:', friend.deviceId);
+        callManager.initiateCall(
+            friend.deviceId,
+            friend.userId,
+            friend.userName,
+            callType   // 'audio' | 'video'
+        ).catch(e => console.error('[Call] initiateCall failed:', e));
     };
 
     return (

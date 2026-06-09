@@ -1,5 +1,5 @@
 import { startReceiver as _startReceiver, stopReceiver as _stopReceiver, onData as _onData, offData as _offData, isReceiving } from './receiver.js';
-import { sendData as _sendData } from './sender.js';
+import { sendData as _sendData, openPersistentConnection as _openPersistent, closePersistentConnection as _closePersistent } from './sender.js';
 
 /**
  * Starts listening for incoming connections.
@@ -36,6 +36,17 @@ export const offData = _offData;
  * @returns {Promise<void>}
  */
 export const sendData = _sendData;
+
+/**
+ * Opens a durable Hyperswarm connection for WebRTC signaling.
+ * The socket stays alive until closePersistentConnection() is called.
+ */
+export const openPersistentConnection = _openPersistent;
+
+/**
+ * Closes and destroys the persistent connection to a given peer.
+ */
+export const closePersistentConnection = _closePersistent;
 
 /**
  * Returns the current active state of both swarms.

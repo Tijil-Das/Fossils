@@ -67,6 +67,8 @@ const EagleGame = lazy(() => import('./components/EagleGame'));
 const GameSection = lazy(() => import('./components/GameSection'));
 const TicTacToe = lazy(() => import('./components/TicTacToe'));
 import GeminiChat from './components/GeminiChat';
+import CallOverlay from './components/CallOverlay';
+import callManager from './call/callManager';
 
 import ModelPicker from './components/ai/ModelPicker';
 import { useOllamaSetup } from './hooks/useOllamaSetup';
@@ -590,6 +592,9 @@ function MainAppContent() {
         isInitialized = true;
         console.log('[P2P] Live Study discovery IPC receiver started on:', deviceId);
 
+        // Initialize call manager so incoming calls work from startup
+        callManager.init(deviceId);
+
         // Global handler for discovery probes
         cleanupP2PData = window.electron.onP2PData((payload) => {
           if (!payload || !payload.data) return;
@@ -922,6 +927,7 @@ function MainAppContent() {
       <div className="flex-1 flex overflow-hidden relative">
         <NotificationManager />
         <HydrationWatcher />
+        <CallOverlay />
         <FileShareToast
           shares={incomingShares}
           userId={authProfile?.id}

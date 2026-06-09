@@ -340,6 +340,25 @@ window.updater = {
     onError:           (cb) => { const s = (_e, d) => cb(d); ipcRenderer.on('updater:error',               s); return () => ipcRenderer.removeListener('updater:error',               s); },
 };
 
+/**
+ * Call Signaling Bridge
+ * Uses a persistent Hyperswarm socket (not the fire-and-forget sendData).
+ * sendSignal – relay WebRTC signal data to target peer
+ * hangup     – close the persistent socket for a target
+ * onSignal   – subscribe to incoming call signals; returns cleanup fn
+ */
+window.orbitCall = {
+    sendSignal: (payload) => ipcRenderer.invoke('call:send-signal', payload),
+    hangup: (target)      => ipcRenderer.invoke('call:hangup', { target }),
+    onSignal: (cb) => {
+        const sub = (_event, data) => cb(data);
+        ipcRenderer.on('call:receive-signal', sub);
+        return () => ipcRenderer.removeListener('call:receive-signal', sub);
+    },
+    /** Returns the STUN/TURN server config from public/Credentials.env */
+    getTurnConfig: () => ipcRenderer.invoke('get-turn-config'),
+};
+
 window.addEventListener('DOMContentLoaded', () => {
     const replaceText = (selector, text) => {
         const element = document.getElementById(selector);
