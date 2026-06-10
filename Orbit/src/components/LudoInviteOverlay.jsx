@@ -16,57 +16,59 @@ export function LudoInviteOverlay({ invite, onAccept, onReject }) {
 
   return (
     <div
-      className="fixed inset-0 z-[9996] flex items-center justify-center"
-      style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)' }}
+      className="fixed inset-0 z-[9996] flex items-center justify-center p-4"
+      style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(12px)' }}
     >
       <div
-        className="max-w-xs w-full mx-4 rounded-2xl p-7 text-center"
+        className="max-w-sm w-full mx-auto rounded-[2rem] p-8 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-300 relative overflow-hidden"
         style={{
-          background: '#161A22',
-          border: '1px solid rgba(16,185,129,0.3)',
-          color: '#ECF0F1',
-          boxShadow: '0 25px 60px rgba(0,0,0,0.6)',
+          background: 'rgba(22, 26, 34, 0.95)',
+          border: '1px solid rgba(255,255,255,0.1)',
         }}
       >
-        {/* Icon */}
-        <div
-          className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-4"
-          style={{
-            background: 'rgba(16,185,129,0.12)',
-            border: '1px solid rgba(16,185,129,0.3)',
-          }}
-        >
-          <Dices size={28} color="#10b981" />
-        </div>
+        <div className="absolute top-0 right-0 w-40 h-40 bg-emerald-500/20 blur-3xl rounded-full"></div>
+        <div className="relative z-10">
+          {/* Icon */}
+          <div className="relative inline-block mb-6">
+            <div className="absolute inset-0 bg-emerald-500/30 blur-xl rounded-full animate-pulse"></div>
+            <div
+              className="w-20 h-20 rounded-[1.5rem] flex items-center justify-center relative z-10 shadow-lg"
+              style={{
+                background: 'linear-gradient(135deg, rgba(16,185,129,0.2), rgba(39,174,96,0.2))',
+                border: '1px solid rgba(16,185,129,0.4)',
+              }}
+            >
+              <Dices size={40} className="text-emerald-400 drop-shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
+            </div>
+          </div>
 
-        <h3 className="text-lg font-bold mb-1">Ludo Invite</h3>
-        <p className="text-sm mb-5" style={{ color: '#7F8C8D' }}>
-          <strong style={{ color: '#ECF0F1' }}>{invite.remoteName}</strong> is
-          challenging you to a Ludo game!
-          <br />
-          You'll play as{' '}
-          <strong style={{ color: '#a6e3a1' }}>🟢 Green</strong>.
-        </p>
+          <h3 className="text-3xl font-black mb-2 text-white tracking-tight">Ludo Invite</h3>
+          <p className="text-sm font-medium mb-8 text-zinc-400 leading-relaxed">
+            <strong className="text-white text-base">{invite.remoteName}</strong> is
+            challenging you to a match!<br />
+            You'll play as <strong className="text-emerald-400">🟢 Green</strong>.
+          </p>
 
-        <div className="flex gap-3">
-          <button
-            onClick={onAccept}
-            className="flex-1 py-3 rounded-xl font-semibold text-sm transition-all hover:opacity-90"
-            style={{ background: '#10b981', color: '#fff' }}
-          >
-            Accept 🎲
-          </button>
-          <button
-            onClick={onReject}
-            className="flex-1 py-3 rounded-xl font-medium text-sm transition-all hover:opacity-80"
-            style={{
-              background: 'rgba(255,255,255,0.06)',
-              color: '#7F8C8D',
-              border: '1px solid #1E2530',
-            }}
-          >
-            Decline
-          </button>
+          <div className="flex gap-4">
+            <button
+              onClick={onAccept}
+              className="flex-1 py-4 rounded-2xl font-bold text-sm transition-all hover:scale-[1.02] active:scale-95 shadow-lg shadow-emerald-500/20"
+              style={{ background: 'linear-gradient(135deg, #10b981, #059669)', color: '#fff' }}
+            >
+              Accept 🎲
+            </button>
+            <button
+              onClick={onReject}
+              className="flex-1 py-4 rounded-2xl font-bold text-sm transition-all hover:bg-white/10 active:scale-95"
+              style={{
+                background: 'rgba(255,255,255,0.05)',
+                color: '#a1a1aa',
+                border: '1px solid rgba(255,255,255,0.1)',
+              }}
+            >
+              Decline
+            </button>
+          </div>
         </div>
       </div>
     </div>

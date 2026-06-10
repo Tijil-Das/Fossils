@@ -77,6 +77,17 @@ function getActiveProvider() {
 // ── Provider-agnostic key retrieval ───────────────────────────────────────────
 async function getApiKeyForActiveProvider() {
     const provider = getActiveProvider();
+    if (provider === 'puter') {
+        const globalStore = new Store({ name: 'orbit-global' });
+        const token = globalStore.get('puter_auth_token');
+        if (!token) {
+            const msg = 'Not signed into Puter. Please sign in via Settings → AI Centre.';
+            const err = new Error(msg);
+            err.structured = { friendly: msg, raw: msg };
+            throw err;
+        }
+        return token;
+    }
     if (provider === 'gemini') {
         return keyManager.getApiKey(); // throws if not set
     }
@@ -2024,9 +2035,15 @@ const CHESS_TOOLS_GEMINI = [
 ipcMain.handle('chess:ai-move', async (_, { fen, legalMoves, recentMoves }) => {
     try {
         const provider = getActiveProvider();
-        const providerCfg = getProvider(provider);
+        let providerCfg = getProvider(provider);
+        if (provider === 'puter') {
+            providerCfg = { id: 'puter', name: 'Puter', baseURL: 'https://api.puter.com/puterai/openai/v1', format: 'openai' };
+        }
         const apiKey = await getApiKeyForActiveProvider();
-        const model = getActiveModel();
+        let model = getActiveModel();
+        if (provider === 'puter' && model.startsWith('puter:')) {
+            model = model.replace(/^puter:/, '');
+        }
 
         const userMessage = [
             `FEN: ${fen}`,
@@ -2200,9 +2217,15 @@ const LUDO_TOOLS_GEMINI = [
 ipcMain.handle('ludo:ai-move', async (_, { gameState, color, diceRoll, legalMoves }) => {
     try {
         const provider = getActiveProvider();
-        const providerCfg = getProvider(provider);
+        let providerCfg = getProvider(provider);
+        if (provider === 'puter') {
+            providerCfg = { id: 'puter', name: 'Puter', baseURL: 'https://api.puter.com/puterai/openai/v1', format: 'openai' };
+        }
         const apiKey = await getApiKeyForActiveProvider();
-        const model = getActiveModel();
+        let model = getActiveModel();
+        if (provider === 'puter' && model.startsWith('puter:')) {
+            model = model.replace(/^puter:/, '');
+        }
 
         const userMessage = [
             `You are playing as ${color}.`,

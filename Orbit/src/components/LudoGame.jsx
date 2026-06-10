@@ -744,55 +744,53 @@ export default function LudoGame({ onNavigate }) {
 
   if (!gameMode) {
     return (
-      <div className="h-full w-full flex items-center justify-center" style={{ background: U.bg }}>
-        <div className="max-w-lg w-full mx-4" style={{ color: U.textPri }}>
-          <div className="text-center mb-8">
-            <Dices size={36} color={U.accent} className="mx-auto mb-3" />
-            <h1 className="text-3xl font-bold mb-1">Ludo</h1>
-            <p className="text-sm" style={{ color: U.textSec }}>Choose your mode to start playing</p>
+      <div className="h-full w-full flex items-center justify-center relative overflow-hidden bg-zinc-950">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_var(--tw-gradient-stops))] from-indigo-900/10 via-zinc-950 to-zinc-950"></div>
+        <div className="max-w-xl w-full mx-4 relative z-10">
+          <div className="text-center mb-10">
+            <div className="inline-flex p-4 rounded-3xl bg-white/5 border border-white/10 mb-6 shadow-2xl shadow-indigo-900/20">
+              <Dices size={42} color={U.accent} />
+            </div>
+            <h1 className="text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white to-white/60 mb-2 tracking-tight">Ludo Classic</h1>
+            <p className="text-sm text-zinc-400 font-medium">Select your preferred game mode</p>
           </div>
 
           {gameResult && (
-            <div className="mb-6 px-4 py-3 rounded-xl text-center text-sm"
-              style={{ background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.3)', color: U.accent }}>
+            <div className="mb-8 px-5 py-4 rounded-2xl text-center text-sm font-medium animate-in slide-in-from-bottom-4"
+              style={{ background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', color: U.accent }}>
               {gameResult}
             </div>
           )}
 
-          <div className="flex gap-4 mb-4">
+          <div className="flex gap-4 mb-6">
             {/* vs AI */}
             <button
               onClick={() => { setGameResult(null); setGameState(createInitialState()); setGameMode('ai'); }}
-              className="flex-1 group relative rounded-2xl p-6 text-center transition-all duration-300 hover:scale-105 hover:shadow-2xl"
-              style={{ background: U.panel, border: `1px solid ${U.border}` }}>
-              <div className="w-14 h-14 rounded-xl flex items-center justify-center mx-auto mb-4 transition-colors"
-                style={{ background: 'rgba(52,152,219,0.1)', border: '1px solid rgba(52,152,219,0.25)' }}>
-                <Cpu size={28} color="#3498DB" />
+              className="flex-1 group relative rounded-3xl p-8 text-center transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] border border-white/5 bg-white/5 hover:bg-white/10">
+              <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-5 transition-all group-hover:scale-110 shadow-lg shadow-blue-500/20"
+                style={{ background: 'linear-gradient(135deg, rgba(52,152,219,0.2), rgba(41,128,185,0.2))', border: '1px solid rgba(52,152,219,0.3)' }}>
+                <Cpu size={32} color="#3498DB" />
               </div>
-              <h3 className="font-bold text-base mb-1">vs AI</h3>
-              <p className="text-xs" style={{ color: U.textSec }}>4-player · 3 Agentic opponents</p>
+              <h3 className="font-bold text-lg text-white mb-2">vs AI</h3>
+              <p className="text-xs text-zinc-400 leading-relaxed">4-player free-for-all<br/>3 Agentic AI opponents</p>
             </button>
 
             {/* vs Friend */}
             <button
               onClick={() => { setGameResult(null); setGameMode('friend'); setFriendStep('pick'); }}
-              className="flex-1 group relative rounded-2xl p-6 text-center transition-all duration-300 hover:scale-105 hover:shadow-2xl"
-              style={{ background: U.panel, border: `1px solid ${U.border}` }}>
-              <div className="absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-                style={{ background: 'rgba(16,185,129,0.03)' }} />
-              <div className="w-14 h-14 rounded-xl flex items-center justify-center mx-auto mb-4 transition-colors"
-                style={{ background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.25)' }}>
-                <Users size={28} color={U.accent} />
+              className="flex-1 group relative rounded-3xl p-8 text-center transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] border border-white/5 bg-white/5 hover:bg-white/10">
+              <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-5 transition-all group-hover:scale-110 shadow-lg shadow-emerald-500/20"
+                style={{ background: 'linear-gradient(135deg, rgba(16,185,129,0.2), rgba(39,174,96,0.2))', border: '1px solid rgba(16,185,129,0.3)' }}>
+                <Users size={32} color={U.accent} />
               </div>
-              <h3 className="font-bold text-base mb-1">vs Friend</h3>
-              <p className="text-xs" style={{ color: U.textSec }}>Live 1v1 via Hyperswarm P2P</p>
+              <h3 className="font-bold text-lg text-white mb-2">Play a Friend</h3>
+              <p className="text-xs text-zinc-400 leading-relaxed">Pro Live 1v1 Multiplayer<br/>via Hyperswarm P2P</p>
             </button>
           </div>
 
           <button onClick={() => onNavigate('game')}
-            className="w-full mt-3 py-2 rounded-xl text-sm transition-all hover:opacity-70"
-            style={{ color: U.textSec }}>
-            ← Back to Games
+            className="w-full mt-4 py-3 rounded-2xl text-sm font-medium transition-all hover:bg-white/5 text-zinc-500 hover:text-zinc-300">
+            ← Back to App Gallery
           </button>
         </div>
       </div>
@@ -823,36 +821,33 @@ export default function LudoGame({ onNavigate }) {
   // RENDER — ACTIVE GAME (AI or Friend)
   // ══════════════════════════════════════════════════════════════════════════════
 
-  return (
-    <div className="h-full w-full flex overflow-hidden" style={{ background: U.bg, color: U.textPri, fontFamily: 'Inter, system-ui, sans-serif' }}>
+    <div className="h-full w-full flex overflow-hidden bg-zinc-950 font-sans text-white relative">
 
       {/* ── Sidebar ── */}
-      <div className="w-72 shrink-0 flex flex-col border-r" style={{ background: U.panel, borderColor: U.border }}>
+      <div className="w-[320px] shrink-0 flex flex-col bg-zinc-950/50 backdrop-blur-md border-r border-white/5 z-20 relative shadow-2xl">
 
         {/* Back + title */}
-        <div className="p-4 flex flex-col gap-1" style={{ borderBottom: `1px solid ${U.border}` }}>
+        <div className="p-5 border-b border-white/5 bg-white/[0.02]">
           <button onClick={() => {
             if (isFriendGame && mpState.phase === 'active') ludoMultiplayer.abandon();
             setGameMode(null);
-          }} className="flex items-center gap-2 text-xs mb-2 hover:opacity-80 transition-opacity"
-            style={{ color: U.textSec }}>
-            <ArrowLeft size={13} /> Back
+          }} className="flex items-center gap-1.5 text-xs font-semibold mb-4 hover:text-white transition-colors text-zinc-400 w-fit px-2 py-1 rounded-md hover:bg-white/5 -ml-2">
+            <ArrowLeft size={14} /> Leave Game
           </button>
           <div className="flex items-center justify-between">
             <div>
-              <p className="font-bold text-sm">
-                {isFriendGame ? `vs ${mpState.remoteName || 'Friend'}` : 'Ludo vs AI'}
+              <p className="font-black text-lg tracking-tight">
+                {isFriendGame ? `vs ${mpState.remoteName || 'Friend'}` : 'vs Agentic AI'}
               </p>
-              <p className="text-xs" style={{ color: U.textSec }}>
-                {isFriendGame ? '1v1 · Hyperswarm P2P' : '4-player · Agentic AI'}
+              <p className="text-xs font-medium text-zinc-500">
+                {isFriendGame ? '1v1 · Hyperswarm P2P' : '4-player Free-for-all'}
               </p>
             </div>
             {isFriendGame && (
-              <div className="flex items-center gap-1.5">
-                <div className="w-2 h-2 rounded-full animate-pulse"
-                  style={{ background: mpState.phase === 'active' ? '#2ecc71' : '#f39c12' }} />
-                <span className="text-xs" style={{ color: U.textSec }}>
-                  {mpState.phase === 'active' ? 'Live' : 'Connecting…'}
+              <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/5 border border-white/5">
+                <div className={`w-2 h-2 rounded-full animate-pulse ${mpState.phase === 'active' ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]' : 'bg-amber-500'}`} />
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                  {mpState.phase === 'active' ? 'Live' : 'Connect'}
                 </span>
               </div>
             )}
@@ -860,52 +855,59 @@ export default function LudoGame({ onNavigate }) {
         </div>
 
         {/* Turn status */}
-        <div className="p-4" style={{ borderBottom: `1px solid ${U.border}` }}>
-          <div className={`text-lg font-bold uppercase mb-1 ${
-            gameState.turn === 'red' ? 'text-red-400' :
-            gameState.turn === 'green' ? 'text-green-400' :
-            gameState.turn === 'yellow' ? 'text-yellow-400' : 'text-blue-400'
-          }`}>
-            {gameState.turn}'s Turn
-            {isMyTurn && <span className="text-xs font-normal ml-2 opacity-70">(You)</span>}
+        <div className="p-5 border-b border-white/5 relative overflow-hidden">
+          <div className={`absolute top-0 right-0 w-32 h-32 blur-3xl rounded-full ${
+            gameState.turn === 'red' ? 'bg-red-500/20' :
+            gameState.turn === 'green' ? 'bg-green-500/20' :
+            gameState.turn === 'yellow' ? 'bg-yellow-500/20' : 'bg-blue-500/20'
+          }`}></div>
+          <div className="relative">
+            <p className="text-[10px] font-black uppercase tracking-widest text-zinc-500 mb-1">Current Turn</p>
+            <div className={`text-2xl font-black uppercase mb-1 tracking-tight flex items-center gap-2 ${
+              gameState.turn === 'red' ? 'text-red-400' :
+              gameState.turn === 'green' ? 'text-green-400' :
+              gameState.turn === 'yellow' ? 'text-yellow-400' : 'text-blue-400'
+            }`}>
+              {gameState.turn}
+              {isMyTurn && <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-white/10 text-white ml-1">YOU</span>}
+            </div>
+            <p className="text-sm font-medium text-zinc-400 leading-snug">{gameState.message}</p>
           </div>
-          <p className="text-xs" style={{ color: U.textSec }}>{gameState.message}</p>
         </div>
 
-        {/* Dice */}
-        <div className="p-4 flex items-center justify-between" style={{ borderBottom: `1px solid ${U.border}` }}>
-          <span className="text-sm font-semibold" style={{ color: U.textSec }}>Dice Roll</span>
-          <DiceFace value={gameState.dice} size={44} />
-        </div>
-
-        {/* Roll button */}
-        <div className="p-4" style={{ borderBottom: `1px solid ${U.border}` }}>
+        {/* Dice & Roll */}
+        <div className="p-5 flex flex-col gap-4 border-b border-white/5 bg-white/[0.01]">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500">Dice Status</span>
+            <DiceFace value={gameState.dice} size={52} />
+          </div>
           <button
             onClick={handleRoll}
             disabled={!isMyTurn || gameState.phase !== 'roll' || !!gameResult}
-            className="w-full py-3 rounded-xl font-bold text-sm disabled:opacity-40 disabled:cursor-not-allowed transition-all hover:opacity-90"
-            style={{ background: `${U.accent}22`, color: U.accent, border: `1px solid ${U.accent}44` }}>
-            {!isMyTurn && isFriendGame ? "Opponent's turn…" : 'Roll Dice 🎲'}
+            className="w-full py-4 rounded-2xl font-black text-sm uppercase tracking-wide disabled:opacity-50 disabled:cursor-not-allowed transition-all hover:scale-[1.02] active:scale-95 shadow-xl shadow-indigo-500/10"
+            style={{ background: isMyTurn && gameState.phase === 'roll' && !gameResult ? `linear-gradient(135deg, ${U.accent}, #059669)` : 'rgba(255,255,255,0.05)', color: isMyTurn && gameState.phase === 'roll' && !gameResult ? '#fff' : U.textSec }}>
+            {!isMyTurn && isFriendGame ? "Opponent's turn" : 'Roll Dice 🎲'}
           </button>
         </div>
 
         {/* Players legend */}
-        <div className="p-4 flex flex-col gap-2" style={{ borderBottom: `1px solid ${U.border}` }}>
+        <div className="p-5 flex flex-col gap-3 border-b border-white/5">
+          <p className="text-[10px] font-black uppercase tracking-widest text-zinc-500 mb-1">Players</p>
           {activeColors.map(c => {
             const isMe = isFriendGame ? c === myColor : c === 'red';
             const isRemote = isFriendGame && c === remoteColor;
             return (
-              <div key={c} className="flex items-center gap-3 text-xs">
-                <div className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: C_TOKEN[c] }} />
-                <span className="capitalize flex-1" style={{ color: U.textPri }}>
+              <div key={c} className={`flex items-center gap-3 px-3 py-2 rounded-xl border transition-colors ${gameState.turn === c ? 'bg-white/10 border-white/10' : 'bg-white/5 border-transparent'}`}>
+                <div className="w-3.5 h-3.5 rounded-full shrink-0 shadow-inner" style={{ backgroundColor: C_TOKEN[c] }} />
+                <span className="capitalize flex-1 font-bold text-sm text-zinc-200">
                   {c}
-                  {isMe && ' (You)'}
-                  {isRemote && ` (${mpState.remoteName || 'Friend'})`}
-                  {!isFriendGame && c !== 'red' && ' (AI)'}
+                  {isMe && <span className="opacity-50 font-normal ml-1">(You)</span>}
+                  {isRemote && <span className="opacity-50 font-normal ml-1">({mpState.remoteName || 'Friend'})</span>}
+                  {!isFriendGame && c !== 'red' && <span className="opacity-50 font-normal ml-1">(AI)</span>}
                 </span>
-                {isMe && <User size={14} style={{ color: U.textSec }} />}
-                {isRemote && <Users size={14} style={{ color: U.textSec }} />}
-                {!isFriendGame && c !== 'red' && <Bot size={14} style={{ color: U.textSec }} />}
+                {isMe && <User size={14} className="text-zinc-500" />}
+                {isRemote && <Users size={14} className="text-zinc-500" />}
+                {!isFriendGame && c !== 'red' && <Bot size={14} className="text-zinc-500" />}
               </div>
             );
           })}
@@ -913,106 +915,103 @@ export default function LudoGame({ onNavigate }) {
 
         {/* Friend-mode chat / resign */}
         {isFriendGame && (
-          <>
-            <div className="px-4 py-2 flex gap-2" style={{ borderBottom: `1px solid ${U.border}` }}>
+          <div className="flex-1 flex flex-col min-h-0 bg-zinc-950">
+            <div className="px-4 py-3 flex gap-2 border-b border-white/5 shrink-0">
               <button onClick={() => setShowChat(c => !c)}
-                className="flex-1 py-1.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1 transition-all hover:opacity-80"
-                style={{ background: showChat ? `${U.accent}22` : 'rgba(255,255,255,0.04)', color: U.textSec, border: `1px solid ${U.border}` }}>
-                <MessageSquare size={12} />Chat
+                className={`flex-1 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all hover:scale-[1.02] active:scale-95 ${showChat ? 'bg-emerald-500 text-white' : 'bg-white/5 text-zinc-400'} border border-white/5`}>
+                <MessageSquare size={14} />Chat
               </button>
               <button onClick={async () => { await ludoMultiplayer.resign(); setGameResult('You resigned.'); }}
-                className="flex-1 py-1.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1 transition-all hover:opacity-80"
-                style={{ background: 'rgba(231,76,60,0.08)', color: '#e74c3c', border: '1px solid rgba(231,76,60,0.2)' }}>
-                <Flag size={12} />Resign
+                className="flex-1 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all hover:scale-[1.02] active:scale-95 bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20">
+                <Flag size={14} />Resign
               </button>
             </div>
 
             {showChat ? (
               <div className="flex-1 flex flex-col overflow-hidden">
-                <div className="flex-1 overflow-y-auto px-3 py-2 flex flex-col gap-1.5">
+                <div className="flex-1 overflow-y-auto px-4 py-3 flex flex-col gap-2">
                   {(mpState.chatMessages || []).length === 0 && (
-                    <p className="text-xs text-center py-4" style={{ color: U.textSec }}>No messages yet.</p>
+                    <p className="text-xs font-medium text-center py-6 text-zinc-500">Say hello!</p>
                   )}
                   {(mpState.chatMessages || []).map((m, i) => (
                     <div key={i} className={`flex ${m.from === 'You' ? 'justify-end' : 'justify-start'}`}>
-                      <div className="max-w-[85%] px-2.5 py-1.5 rounded-xl text-xs"
-                        style={{
-                          background: m.from === 'You' ? U.accent : 'rgba(255,255,255,0.07)',
-                          color: '#fff',
-                        }}>
-                        <span className="text-xs opacity-70 mr-1">{m.from}:</span>{m.text}
+                      <div className={`max-w-[85%] px-3.5 py-2 rounded-2xl text-sm shadow-md ${m.from === 'You' ? 'bg-emerald-500 text-white rounded-br-sm' : 'bg-white/10 text-zinc-200 rounded-bl-sm border border-white/5'}`}>
+                        <span className="text-[10px] font-bold uppercase opacity-60 block mb-0.5">{m.from}</span>
+                        {m.text}
                       </div>
                     </div>
                   ))}
                   <div ref={chatBottomRef} />
                 </div>
-                <div className="px-3 pb-3 shrink-0 flex gap-2" style={{ borderTop: `1px solid ${U.border}` }}>
-                  <input
-                    value={chatInput}
-                    onChange={e => setChatInput(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter' && chatInput.trim()) { ludoMultiplayer.sendChat(chatInput); setChatInput(''); } }}
-                    placeholder="Message…"
-                    className="flex-1 px-3 py-2 rounded-lg text-xs outline-none"
-                    style={{ background: 'rgba(255,255,255,0.06)', color: U.textPri, border: `1px solid ${U.border}` }}
-                  />
-                  <button onClick={() => { if (chatInput.trim()) { ludoMultiplayer.sendChat(chatInput); setChatInput(''); } }}
-                    className="p-2 rounded-lg transition-all hover:opacity-80"
-                    style={{ background: U.accent }}>
-                    <Send size={13} color="#fff" />
-                  </button>
+                <div className="p-3 shrink-0 border-t border-white/5">
+                  <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-xl p-1 shadow-inner focus-within:border-emerald-500/50 focus-within:bg-white/10 transition-colors">
+                    <input
+                      value={chatInput}
+                      onChange={e => setChatInput(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter' && chatInput.trim()) { ludoMultiplayer.sendChat(chatInput); setChatInput(''); } }}
+                      placeholder="Type a message…"
+                      className="flex-1 px-3 py-1.5 text-sm bg-transparent outline-none text-white placeholder-zinc-500"
+                    />
+                    <button onClick={() => { if (chatInput.trim()) { ludoMultiplayer.sendChat(chatInput); setChatInput(''); } }}
+                      className="p-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white transition-colors shadow-lg shadow-emerald-500/20">
+                      <Send size={16} />
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : null}
-          </>
+          </div>
         )}
       </div>
 
       {/* ── Board area ── */}
-      <div className="flex-1 flex items-center justify-center relative">
+      <div className="flex-1 flex items-center justify-center relative p-8">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-white/5 to-transparent"></div>
         {/* Waiting overlay */}
         {waitingForOpponent && (
           <div className="absolute inset-0 z-10 flex items-center justify-center"
-            style={{ background: 'rgba(13,15,20,0.55)', backdropFilter: 'blur(2px)' }}>
-            <div className="flex flex-col items-center gap-3">
-              <Loader2 size={28} color={U.accent} className="animate-spin" />
-              <p className="text-sm font-medium" style={{ color: U.textSec }}>
+            style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}>
+            <div className="flex flex-col items-center gap-4 bg-zinc-900/80 p-8 rounded-3xl border border-white/10 shadow-2xl">
+              <Loader2 size={36} color={U.accent} className="animate-spin" />
+              <p className="text-base font-bold text-white tracking-wide">
                 Waiting for {mpState.remoteName || 'opponent'}…
               </p>
             </div>
           </div>
         )}
 
-        <div className="bg-[#fcfcfa] p-3 rounded-3xl shadow-2xl">
+        <div className={`relative bg-[#fcfcfa] p-4 rounded-[2rem] shadow-2xl transition-all duration-500 shadow-black/50 ${
+          gameState.turn === 'red' ? 'shadow-red-500/30 ring-4 ring-red-500/20' :
+          gameState.turn === 'green' ? 'shadow-green-500/30 ring-4 ring-green-500/20' :
+          gameState.turn === 'yellow' ? 'shadow-yellow-500/30 ring-4 ring-yellow-500/20' : 'shadow-blue-500/30 ring-4 ring-blue-500/20'
+        }`}>
           <canvas
             ref={canvasRef}
             width={boardSize}
             height={boardSize}
             onClick={handleCanvasClick}
-            className={`rounded-xl ${isMyTurn && gameState.phase === 'move' && !gameResult ? 'cursor-pointer' : 'cursor-default'}`}
+            className={`rounded-2xl block ${isMyTurn && gameState.phase === 'move' && !gameResult ? 'cursor-pointer hover:shadow-lg transition-shadow' : 'cursor-default'}`}
           />
         </div>
       </div>
 
       {/* ── Game result overlay ── */}
       {gameResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.82)' }}>
-          <div className="max-w-xs w-full mx-4 rounded-2xl p-8 text-center"
-            style={{ background: U.panel, border: `1px solid ${U.border}` }}>
-            <div className="text-4xl mb-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(12px)' }}>
+          <div className="max-w-sm w-full mx-auto rounded-3xl p-10 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-300"
+            style={{ background: 'rgba(22, 26, 34, 0.9)', backdropFilter: 'blur(20px)', border: `1px solid rgba(255,255,255,0.1)` }}>
+            <div className="text-6xl mb-6 drop-shadow-[0_0_15px_rgba(255,255,255,0.2)]">
               {gameResult.includes('Win') || gameResult.includes('win') ? '🏆'
                 : gameResult.includes('resigned') ? '🏳️' : '🎲'}
             </div>
-            <h2 className="text-xl font-bold mb-2">{gameResult}</h2>
-            <div className="flex gap-3 mt-6">
+            <h2 className="text-3xl font-black text-white tracking-tight mb-8">{gameResult}</h2>
+            <div className="flex gap-4">
               <button onClick={() => { setGameResult(null); setGameMode(null); }}
-                className="flex-1 py-3 rounded-xl font-semibold text-sm transition-all hover:opacity-90"
-                style={{ background: U.accent, color: '#fff' }}>
-                Play Again
-              </button>
+                className="flex-1 py-4 rounded-2xl font-bold text-sm transition-all hover:scale-[1.02] active:scale-95 shadow-lg shadow-indigo-500/20"
+                style={{ background: `linear-gradient(135deg, ${U.accent}, #059669)`, color: '#fff' }}>Play Again</button>
               <button onClick={() => onNavigate('game')}
-                className="flex-1 py-3 rounded-xl text-sm transition-all hover:opacity-80"
-                style={{ background: 'rgba(255,255,255,0.06)', color: U.textSec, border: `1px solid ${U.border}` }}>
-                Exit
+                className="flex-1 py-4 rounded-2xl font-bold text-sm transition-all hover:bg-white/10 active:scale-95 bg-white/5 text-zinc-300 border border-white/10">
+                Exit Game
               </button>
             </div>
           </div>

@@ -204,30 +204,36 @@ function FriendPicker({ onInvite, onBack }) {
       {/* Scan body */}
       <div className="flex-1 overflow-y-auto">
         {phase === 'idle' && (
-          <div className="flex flex-col items-center justify-center py-8 gap-3">
-            <div className="w-14 h-14 rounded-2xl flex items-center justify-center"
-              style={{ background: 'rgba(52,152,219,0.1)', border: `1px solid ${C.border}` }}>
-              <Wifi size={26} color={C.accent} />
+          <div className="flex flex-col items-center justify-center py-10 gap-4">
+            <div className="w-16 h-16 rounded-3xl flex items-center justify-center shadow-lg shadow-blue-500/20"
+              style={{ background: 'linear-gradient(135deg, rgba(52,152,219,0.2), rgba(155,89,182,0.2))', border: `1px solid rgba(255,255,255,0.1)` }}>
+              <Wifi size={28} color={C.accent} className="animate-pulse" />
             </div>
-            <p className="text-sm font-medium text-center" style={{ color: C.textSec }}>
-              We'll ping all your friends over Hyperswarm<br/>and show who responds within 6s.
-            </p>
+            <div className="text-center">
+              <p className="text-base font-semibold" style={{ color: C.textPri }}>Searching for Friends</p>
+              <p className="text-sm mt-1" style={{ color: C.textSec }}>
+                We'll ping the Hyperswarm network<br/>and show who responds within 6s.
+              </p>
+            </div>
           </div>
         )}
 
         {phase === 'scanning' && (
           <div className="flex flex-col gap-4">
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <div className="flex items-center gap-1.5">
-                  <Loader2 size={12} className="animate-spin" color={C.accent} />
-                  <span className="text-xs" style={{ color: C.textSec }}>Scanning via Hyperswarm DHT…</span>
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <div className="relative flex items-center justify-center w-5 h-5">
+                     <div className="absolute inset-0 rounded-full border-2 border-blue-500/30 animate-ping"></div>
+                     <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
+                  </div>
+                  <span className="text-xs font-medium" style={{ color: C.textSec }}>Scanning network…</span>
                 </div>
-                <span className="text-xs font-mono" style={{ color: C.textSec }}>{pct}%</span>
+                <span className="text-xs font-mono font-bold" style={{ color: C.textPri }}>{pct}%</span>
               </div>
-              <div className="h-1 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.06)' }}>
-                <div className="h-full rounded-full transition-all duration-100"
-                  style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${C.accent}, #9b59b6)` }} />
+              <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.05)' }}>
+                <div className="h-full rounded-full transition-all duration-100 ease-out"
+                  style={{ width: `${pct}%`, background: `linear-gradient(90deg, #3498DB, #9b59b6)` }} />
               </div>
             </div>
             {onlineFriends.length === 0 ? (
@@ -295,17 +301,17 @@ function FriendPicker({ onInvite, onBack }) {
 
 function FriendResultList({ friends, inviting, onInvite }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2.5">
       {friends.map(f => (
-        <div key={f.deviceId} className="flex items-center gap-3 px-3 py-2.5 rounded-xl"
-          style={{ background: 'rgba(255,255,255,0.04)', border: `1px solid ${C.border}` }}>
-          <div className="w-9 h-9 rounded-full overflow-hidden flex-shrink-0"
-            dangerouslySetInnerHTML={{ __html: generateAvatarSVG(f.userName, 36) }} />
+        <div key={f.deviceId} className="flex items-center gap-3 px-4 py-3 rounded-2xl group transition-all"
+          style={{ background: 'rgba(255,255,255,0.03)', border: `1px solid rgba(255,255,255,0.05)` }}>
+          <div className="relative">
+            <div className="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 shadow-inner"
+              dangerouslySetInnerHTML={{ __html: generateAvatarSVG(f.userName, 40) }} />
+            <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[#161A22]" style={{ background: C.green }} />
+          </div>
           <div className="flex-1 overflow-hidden">
-            <div className="flex items-center gap-1.5">
-              <span className="text-sm font-semibold truncate">{f.userName}</span>
-              <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: C.green }} />
-            </div>
+            <div className="text-sm font-bold truncate text-white">{f.userName}</div>
             <span className="text-xs font-mono truncate block" style={{ color: C.textSec }}>
               {f.userId ? f.userId.slice(0, 14) + '…' : 'Online'}
             </span>
@@ -313,9 +319,9 @@ function FriendResultList({ friends, inviting, onInvite }) {
           <button
             onClick={() => onInvite(f)}
             disabled={!!inviting}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all hover:opacity-90 disabled:opacity-40"
-            style={{ background: C.accent, color: '#fff' }}>
-            {inviting === f.deviceId ? <Loader2 size={12} className="animate-spin" /> : <Crown size={12} />}
+            className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all hover:scale-105 active:scale-95 disabled:opacity-50 disabled:scale-100 shadow-lg shadow-blue-500/20"
+            style={{ background: `linear-gradient(135deg, ${C.accent}, #2980b9)`, color: '#fff' }}>
+            {inviting === f.deviceId ? <Loader2 size={14} className="animate-spin" /> : <Crown size={14} />}
             {inviting === f.deviceId ? 'Inviting…' : 'Challenge'}
           </button>
         </div>
@@ -364,28 +370,31 @@ function WaitingForAccept({ friend, myColor, onCancel }) {
 export function ChessInviteOverlay({ invite, onAccept, onReject }) {
   if (!invite) return null;
   return (
-    <div className="fixed inset-0 z-[9997] flex items-center justify-center"
-      style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)' }}>
-      <div className="max-w-xs w-full mx-4 rounded-2xl p-7 text-center"
-        style={{ background: '#161A22', border: `1px solid ${C.border}`, color: C.textPri, boxShadow: '0 25px 60px rgba(0,0,0,0.6)' }}>
-        <div className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-4"
-          style={{ background: 'rgba(243,156,18,0.12)', border: '1px solid rgba(243,156,18,0.3)' }}>
-          <Crown size={28} color={C.amber} />
+    <div className="fixed inset-0 z-[9997] flex items-center justify-center p-4"
+      style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(12px)' }}>
+      <div className="max-w-sm w-full mx-auto rounded-3xl p-8 text-center animate-in fade-in zoom-in duration-300"
+        style={{ background: 'rgba(22, 26, 34, 0.85)', backdropFilter: 'blur(20px)', border: `1px solid rgba(255,255,255,0.1)`, boxShadow: '0 25px 50px -12px rgba(0,0,0,0.7)' }}>
+        <div className="relative w-20 h-20 mx-auto mb-6">
+          <div className="absolute inset-0 rounded-full animate-ping opacity-20" style={{ background: C.amber }}></div>
+          <div className="relative w-full h-full rounded-2xl flex items-center justify-center shadow-lg shadow-amber-500/20"
+            style={{ background: 'linear-gradient(135deg, rgba(243,156,18,0.2), rgba(211,84,0,0.2))', border: '1px solid rgba(243,156,18,0.3)' }}>
+            <Crown size={36} color={C.amber} />
+          </div>
         </div>
-        <h3 className="text-lg font-bold mb-1">Chess Invite</h3>
-        <p className="text-sm mb-5" style={{ color: C.textSec }}>
-          <strong style={{ color: C.textPri }}>{invite.remoteName}</strong> is challenging you to a chess game!<br />
-          You'll play as <strong style={{ color: C.textPri }}>{invite.myColor === 'w' ? 'White ♔' : 'Black ♚'}</strong>.
+        <h3 className="text-2xl font-black text-white tracking-tight mb-2">Chess Invite</h3>
+        <p className="text-sm mb-8" style={{ color: C.textSec }}>
+          <strong className="text-white text-base">{invite.remoteName}</strong> is challenging you to a game!<br />
+          You will play as <span className="inline-block px-2 py-0.5 mt-2 rounded bg-white/10 text-white font-medium">{invite.myColor === 'w' ? 'White ♔' : 'Black ♚'}</span>
         </p>
         <div className="flex gap-3">
           <button onClick={onAccept}
-            className="flex-1 py-3 rounded-xl font-semibold text-sm transition-all hover:opacity-90"
-            style={{ background: C.green, color: '#fff' }}>
-            Accept ♟
+            className="flex-1 py-3.5 rounded-xl font-bold text-sm transition-all hover:scale-[1.02] active:scale-95 shadow-lg shadow-emerald-500/20"
+            style={{ background: `linear-gradient(135deg, ${C.green}, #27ae60)`, color: '#fff' }}>
+            Accept Game
           </button>
           <button onClick={onReject}
-            className="flex-1 py-3 rounded-xl font-medium text-sm transition-all hover:opacity-80"
-            style={{ background: 'rgba(255,255,255,0.06)', color: C.textSec, border: `1px solid ${C.border}` }}>
+            className="flex-1 py-3.5 rounded-xl font-semibold text-sm transition-all hover:bg-white/10 active:scale-95"
+            style={{ background: 'rgba(255,255,255,0.04)', color: C.textSec, border: `1px solid rgba(255,255,255,0.05)` }}>
             Decline
           </button>
         </div>
@@ -888,70 +897,65 @@ export default function ChessGame({ onNavigate }) {
 
   if (!gameMode) {
     return (
-      <div className="h-full w-full flex items-center justify-center" style={{ background: C.bg }}>
-        <div className="max-w-lg w-full mx-4" style={{ color: C.textPri }}>
-          <div className="text-center mb-8">
-            <Crown size={36} color={C.amber} className="mx-auto mb-3" />
-            <h1 className="text-3xl font-bold mb-1">Chess</h1>
-            <p className="text-sm" style={{ color: C.textSec }}>Choose your mode to start playing</p>
+      <div className="h-full w-full flex items-center justify-center relative overflow-hidden bg-zinc-950">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_var(--tw-gradient-stops))] from-blue-900/10 via-zinc-950 to-zinc-950"></div>
+        <div className="max-w-xl w-full mx-4 relative z-10">
+          <div className="text-center mb-10">
+            <div className="inline-flex p-4 rounded-3xl bg-white/5 border border-white/10 mb-6 shadow-2xl shadow-blue-900/20">
+              <Crown size={42} color={C.amber} />
+            </div>
+            <h1 className="text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white to-white/60 mb-2 tracking-tight">Chess Master</h1>
+            <p className="text-sm text-zinc-400 font-medium">Select your preferred game mode</p>
           </div>
 
           {gameResult && (
-            <div className="mb-6 px-4 py-3 rounded-xl text-center text-sm"
-              style={{ background: 'rgba(231,76,60,0.1)', border: '1px solid rgba(231,76,60,0.3)', color: '#e74c3c' }}>
+            <div className="mb-8 px-5 py-4 rounded-2xl text-center text-sm font-medium animate-in slide-in-from-bottom-4"
+              style={{ background: 'rgba(231,76,60,0.1)', border: '1px solid rgba(231,76,60,0.2)', color: '#e74c3c' }}>
               {gameResult}
             </div>
           )}
 
-          <div className="flex gap-4 mb-4">
+          <div className="flex gap-4 mb-6">
             {/* vs AI */}
             <button
               onClick={() => { if (!noAi) { setGameResult(null); setGameMode('ai-setup'); } }}
               disabled={noAi}
-              className="flex-1 group relative rounded-2xl p-6 text-center transition-all duration-300 hover:scale-105 hover:shadow-2xl"
-              style={{
-                background: C.panel, border: `1px solid ${C.border}`,
-                opacity: noAi ? 0.5 : 1,
-                boxShadow: noAi ? 'none' : 'none',
-              }}>
-              <div className="w-14 h-14 rounded-xl flex items-center justify-center mx-auto mb-4 transition-colors"
-                style={{ background: 'rgba(52,152,219,0.1)', border: `1px solid rgba(52,152,219,0.25)` }}>
-                <Cpu size={28} color={C.accent} />
+              className="flex-1 group relative rounded-3xl p-8 text-center transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] border border-white/5 bg-white/5 hover:bg-white/10"
+              style={{ opacity: noAi ? 0.5 : 1 }}>
+              <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-5 transition-all group-hover:scale-110 shadow-lg shadow-blue-500/20"
+                style={{ background: 'linear-gradient(135deg, rgba(52,152,219,0.2), rgba(41,128,185,0.2))', border: `1px solid rgba(52,152,219,0.3)` }}>
+                <Cpu size={32} color={C.accent} />
               </div>
-              <h3 className="font-bold text-base mb-1">vs AI</h3>
-              <p className="text-xs" style={{ color: C.textSec }}>
-                {noAi ? 'Connect an AI in Settings first' : 'Grandmaster-level AI opponent'}
+              <h3 className="font-bold text-lg text-white mb-2">Agentic AI</h3>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                {noAi ? 'Connect an AI in Settings first' : 'Play against an autonomous grandmaster AI'}
               </p>
             </button>
 
             {/* vs Friend */}
             <button
               onClick={() => { setGameResult(null); setGameMode('friend'); setFriendPickerStep('pick'); }}
-              className="flex-1 group relative rounded-2xl p-6 text-center transition-all duration-300 hover:scale-105 hover:shadow-2xl"
-              style={{ background: C.panel, border: `1px solid ${C.border}` }}>
-              <div className="absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-                style={{ background: 'rgba(46,204,113,0.03)' }} />
-              <div className="w-14 h-14 rounded-xl flex items-center justify-center mx-auto mb-4 transition-colors"
-                style={{ background: 'rgba(46,204,113,0.1)', border: '1px solid rgba(46,204,113,0.25)' }}>
-                <Users size={28} color={C.green} />
+              className="flex-1 group relative rounded-3xl p-8 text-center transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] border border-white/5 bg-white/5 hover:bg-white/10">
+              <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-5 transition-all group-hover:scale-110 shadow-lg shadow-emerald-500/20"
+                style={{ background: 'linear-gradient(135deg, rgba(46,204,113,0.2), rgba(39,174,96,0.2))', border: '1px solid rgba(46,204,113,0.3)' }}>
+                <Users size={32} color={C.green} />
               </div>
-              <h3 className="font-bold text-base mb-1">vs Friend</h3>
-              <p className="text-xs" style={{ color: C.textSec }}>Live 1v1 via Hyperswarm P2P</p>
+              <h3 className="font-bold text-lg text-white mb-2">Play a Friend</h3>
+              <p className="text-xs text-zinc-400 leading-relaxed">Pro Live 1v1 Multiplayer via Hyperswarm P2P</p>
             </button>
           </div>
 
           {noAi && (
             <button onClick={() => onNavigate('settings')}
-              className="w-full py-2.5 rounded-xl text-sm font-medium flex items-center justify-center gap-2 transition-all hover:opacity-80"
-              style={{ background: 'rgba(52,152,219,0.1)', color: C.accent, border: `1px solid rgba(52,152,219,0.25)` }}>
-              <Settings size={14} /> Connect AI in Settings
+              className="w-full py-3.5 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 transition-all hover:opacity-80"
+              style={{ background: 'rgba(52,152,219,0.1)', color: C.accent, border: `1px solid rgba(52,152,219,0.2)` }}>
+              <Settings size={16} /> Configure AI Providers
             </button>
           )}
 
           <button onClick={() => onNavigate('game')}
-            className="w-full mt-3 py-2 rounded-xl text-sm transition-all hover:opacity-70"
-            style={{ color: C.textSec }}>
-            ← Back to Games
+            className="w-full mt-4 py-3 rounded-2xl text-sm font-medium transition-all hover:bg-white/5 text-zinc-500 hover:text-zinc-300">
+            ← Back to App Gallery
           </button>
         </div>
       </div>
@@ -1041,58 +1045,55 @@ export default function ChessGame({ onNavigate }) {
       )}
 
       {/* Top bar */}
-      <div className="flex items-center justify-between px-5 py-3 shrink-0"
-        style={{ borderBottom: `1px solid ${C.border}`, background: C.panel }}>
-        <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between px-6 py-4 shrink-0 bg-zinc-950/80 backdrop-blur-xl border-b border-white/5 z-20 relative">
+        <div className="flex items-center gap-4">
           <button onClick={() => {
             if (isFriendGame && mpState.phase === 'active') chessMultiplayer.abandon();
             setGameMode(null);
-          }} className="p-1.5 rounded-lg hover:bg-white/10 transition-colors">
-            <ArrowLeft size={18} color={C.textSec} />
+          }} className="p-2 rounded-xl hover:bg-white/10 transition-colors bg-white/5">
+            <ArrowLeft size={18} className="text-zinc-400" />
           </button>
-          <Crown size={18} color={C.amber} />
-          <span className="font-bold text-sm">
-            {isFriendGame ? `vs ${mpState.remoteName || 'Friend'}` : 'vs AI'}
+          <div className="h-6 w-px bg-white/10 mx-1"></div>
+          <Crown size={20} color={C.amber} className="drop-shadow-[0_0_8px_rgba(243,156,18,0.5)]" />
+          <span className="font-bold text-base text-white tracking-wide">
+            {isFriendGame ? `vs ${mpState.remoteName || 'Friend'}` : 'vs Agentic AI'}
           </span>
           {isFriendGame && (
-            <div className="flex items-center gap-1.5 ml-1">
-              <div className="w-2 h-2 rounded-full animate-pulse" style={{ background: mpState.phase === 'active' ? C.green : C.amber }} />
-              <span className="text-xs" style={{ color: C.textSec }}>
-                {mpState.phase === 'active' ? 'Connected' : 'Connecting…'}
+            <div className="flex items-center gap-2 ml-2 px-2.5 py-1 rounded-full bg-white/5 border border-white/5">
+              <div className={`w-2 h-2 rounded-full animate-pulse ${mpState.phase === 'active' ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]' : 'bg-amber-500'}`} />
+              <span className="text-xs font-medium text-zinc-400">
+                {mpState.phase === 'active' ? 'Live' : 'Connecting'}
               </span>
             </div>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           {isFriendGame && (
             <>
               <button onClick={() => setShowChat(c => !c)}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:opacity-80 relative"
-                style={{ background: '#1e2530', color: C.textSec, border: `1px solid ${C.border}` }}>
-                <MessageSquare size={13} className="inline mr-1" />Chat
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all hover:scale-105 active:scale-95 ${showChat ? 'bg-blue-500 text-white' : 'bg-white/5 text-zinc-300 hover:bg-white/10'} border border-white/5`}>
+                <MessageSquare size={14} className="inline mr-1.5" />Chat
               </button>
               {!mpState.drawOfferedByMe && (
                 <button onClick={() => chessMultiplayer.offerDraw()}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:opacity-80"
-                  style={{ background: '#1e2530', color: C.textSec, border: `1px solid ${C.border}` }}>
-                  <Handshake size={13} className="inline mr-1" />Draw
+                  className="px-4 py-2 rounded-xl text-xs font-bold transition-all hover:scale-105 active:scale-95 bg-white/5 text-zinc-300 hover:bg-white/10 border border-white/5">
+                  <Handshake size={14} className="inline mr-1.5" />Draw
                 </button>
               )}
               <button onClick={async () => { await chessMultiplayer.resign(); handleGameOver('You resigned.'); }}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:opacity-80"
-                style={{ background: 'rgba(231,76,60,0.1)', color: C.red, border: '1px solid rgba(231,76,60,0.25)' }}>
-                <Flag size={13} className="inline mr-1" />Resign
+                className="px-4 py-2 rounded-xl text-xs font-bold transition-all hover:scale-105 active:scale-95 bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20">
+                <Flag size={14} className="inline mr-1.5" />Resign
               </button>
             </>
           )}
           <button onClick={() => setIsFlipped(f => !f)}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:opacity-80"
-            style={{ background: '#1e2530', color: C.textSec, border: `1px solid ${C.border}` }}>↕</button>
+            className="p-2 rounded-xl text-xs font-bold transition-all hover:scale-105 active:scale-95 bg-white/5 text-zinc-300 hover:bg-white/10 border border-white/5" title="Flip Board">
+            <RotateCcw size={16} />
+          </button>
           {!isFriendGame && (
             <button onClick={() => setGameMode('ai-setup')}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all hover:opacity-80"
-              style={{ background: '#1e2530', color: C.textSec, border: `1px solid ${C.border}` }}>
-              <RotateCcw size={12} />New
+              className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all hover:scale-105 active:scale-95 bg-white/5 text-zinc-300 hover:bg-white/10 border border-white/5">
+              <RotateCcw size={14} />New Game
             </button>
           )}
         </div>
@@ -1129,14 +1130,17 @@ export default function ChessGame({ onNavigate }) {
         </div>
 
         {/* Sidebar */}
-        <div className="w-64 shrink-0 flex flex-col overflow-hidden"
-          style={{ background: C.panel, borderLeft: `1px solid ${C.border}` }}>
+        <div className="w-[300px] shrink-0 flex flex-col overflow-hidden bg-zinc-950/50 backdrop-blur-md border-l border-white/5 z-10 relative">
 
           {/* Opponent info */}
-          <div className="p-3 shrink-0" style={{ borderBottom: `1px solid ${C.border}` }}>
-            <div className="flex items-center gap-2 mb-1">
-              <div className="w-1.5 h-1.5 rounded-full" style={{ background: isFriendGame ? (mpState.phase === 'active' ? C.green : C.amber) : C.textSec }} />
-              <span className="text-xs font-semibold truncate" style={{ color: C.textSec }}>
+          <div className="p-4 shrink-0 bg-white/5 border-b border-white/5 relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/10 blur-3xl rounded-full"></div>
+            <div className="flex items-center gap-3 mb-1">
+              <div className="relative flex items-center justify-center w-4 h-4">
+                <div className={`absolute inset-0 rounded-full animate-ping opacity-30 ${isFriendGame ? (mpState.phase === 'active' ? 'bg-emerald-500' : 'bg-amber-500') : 'bg-zinc-500'}`}></div>
+                <div className={`w-2 h-2 rounded-full ${isFriendGame ? (mpState.phase === 'active' ? 'bg-emerald-500' : 'bg-amber-500') : 'bg-zinc-400'}`} />
+              </div>
+              <span className="text-sm font-bold truncate text-white">
                 {opponentLabel}
               </span>
               {!isFriendGame && aiThinking && <span className="text-xs" style={{ color: C.accent }}>Thinking…</span>}
@@ -1150,18 +1154,16 @@ export default function ChessGame({ onNavigate }) {
           </div>
 
           {/* Clocks */}
-          <div className="flex gap-2 px-3 py-2 shrink-0" style={{ borderBottom: `1px solid ${C.border}` }}>
+          <div className="flex gap-3 px-4 py-3 shrink-0 border-b border-white/5">
             {(['b','w']).map(c => (
-              <div key={c} className="flex-1 p-2 rounded-lg text-center"
-                style={{
-                  background: turn === c && clockRunning && !isOver ? 'rgba(52,152,219,0.1)' : 'rgba(255,255,255,0.03)',
-                  border: `1px solid ${turn === c && clockRunning ? C.accent : C.border}`,
-                }}>
-                <div className="text-xs mb-0.5" style={{ color: C.textSec }}>
+              <div key={c} className={`flex-1 p-3 rounded-2xl text-center relative overflow-hidden transition-all duration-300 ${turn === c && clockRunning && !isOver ? 'bg-blue-500/10 shadow-[inset_0_0_20px_rgba(52,152,219,0.15)] border border-blue-500/30' : 'bg-white/5 border border-white/5'}`}>
+                {turn === c && clockRunning && !isOver && (
+                  <div className="absolute -top-10 -right-10 w-20 h-20 bg-blue-500/20 blur-2xl rounded-full"></div>
+                )}
+                <div className="text-xs font-bold uppercase tracking-wider mb-1 text-zinc-500">
                   {c === playerColor ? '👤 You' : '🤖 Opp'}
                 </div>
-                <div className="font-mono font-bold text-base"
-                  style={{ color: clocks[c] < 30 ? C.red : C.textPri, fontFamily: 'monospace' }}>
+                <div className={`font-mono font-black text-xl tracking-tight ${clocks[c] < 30 ? 'text-red-400 animate-pulse' : 'text-white'}`}>
                   {fmt(clocks[c])}
                 </div>
               </div>
@@ -1169,87 +1171,86 @@ export default function ChessGame({ onNavigate }) {
           </div>
 
           {/* Captured */}
-          <div className="px-3 py-2 shrink-0" style={{ borderBottom: `1px solid ${C.border}` }}>
-            <p className="text-xs font-semibold uppercase mb-1" style={{ color: C.textSec }}>Captured</p>
-            <div className="text-xs">
-              <div>⬜ {captured.w.map(p => PS[p]||p).join(' ')||'—'}</div>
-              <div>⬛ {captured.b.map(p => PS[p]||p).join(' ')||'—'}</div>
+          <div className="px-4 py-3 shrink-0 border-b border-white/5 bg-white/[0.02]">
+            <p className="text-[10px] font-black uppercase tracking-widest text-zinc-500 mb-2">Captured Pieces</p>
+            <div className="text-base leading-snug">
+              <div className="text-white drop-shadow-md mb-1"><span className="text-zinc-600 mr-2 text-xs">W</span> {captured.w.map(p => PS[p]||p).join(' ')||'—'}</div>
+              <div className="text-black drop-shadow-[0_0_2px_rgba(255,255,255,0.5)]"><span className="text-zinc-600 mr-2 text-xs">B</span> {captured.b.map(p => PS[p]||p).join(' ')||'—'}</div>
             </div>
           </div>
 
           {/* Moves / Chat toggle */}
           {isFriendGame && showChat ? (
             <div className="flex-1 flex flex-col overflow-hidden">
-              <div className="flex-1 overflow-y-auto px-3 py-2 flex flex-col gap-1.5">
+              <div className="flex-1 overflow-y-auto px-4 py-3 flex flex-col gap-2">
                 {mpState.chatMessages.length === 0 && (
-                  <p className="text-xs text-center py-4" style={{ color: C.textSec }}>No messages yet.</p>
+                  <p className="text-xs font-medium text-center py-6 text-zinc-500">Say hello!</p>
                 )}
                 {mpState.chatMessages.map((m, i) => (
                   <div key={i} className={`flex ${m.from === 'You' ? 'justify-end' : 'justify-start'}`}>
-                    <div className="max-w-[85%] px-2.5 py-1.5 rounded-xl text-xs"
-                      style={{
-                        background: m.from === 'You' ? C.accent : 'rgba(255,255,255,0.07)',
-                        color: '#fff',
-                      }}>
-                      <span className="text-xs opacity-70 mr-1">{m.from}:</span>{m.text}
+                    <div className={`max-w-[85%] px-3.5 py-2 rounded-2xl text-sm shadow-md ${m.from === 'You' ? 'bg-blue-500 text-white rounded-br-sm' : 'bg-white/10 text-zinc-200 rounded-bl-sm border border-white/5'}`}>
+                      <span className="text-[10px] font-bold uppercase opacity-60 block mb-0.5">{m.from}</span>
+                      {m.text}
                     </div>
                   </div>
                 ))}
                 <div ref={chatBottomRef} />
               </div>
-              <div className="px-3 pb-3 shrink-0 flex gap-2" style={{ borderTop: `1px solid ${C.border}` }}>
-                <input
-                  value={chatInput}
-                  onChange={e => setChatInput(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && chatInput.trim()) { chessMultiplayer.sendChat(chatInput); setChatInput(''); } }}
-                  placeholder="Message…"
-                  className="flex-1 px-3 py-2 rounded-lg text-xs outline-none"
-                  style={{ background: 'rgba(255,255,255,0.06)', color: C.textPri, border: `1px solid ${C.border}` }}
-                />
-                <button onClick={() => { if (chatInput.trim()) { chessMultiplayer.sendChat(chatInput); setChatInput(''); } }}
-                  className="p-2 rounded-lg transition-all hover:opacity-80" style={{ background: C.accent }}>
-                  <Send size={13} color="#fff" />
-                </button>
+              <div className="p-3 shrink-0 border-t border-white/5 bg-zinc-950">
+                <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-xl p-1 shadow-inner focus-within:border-blue-500/50 focus-within:bg-white/10 transition-colors">
+                  <input
+                    value={chatInput}
+                    onChange={e => setChatInput(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter' && chatInput.trim()) { chessMultiplayer.sendChat(chatInput); setChatInput(''); } }}
+                    placeholder="Type a message…"
+                    className="flex-1 px-3 py-1.5 text-sm bg-transparent outline-none text-white placeholder-zinc-500"
+                  />
+                  <button onClick={() => { if (chatInput.trim()) { chessMultiplayer.sendChat(chatInput); setChatInput(''); } }}
+                    className="p-2 rounded-lg bg-blue-500 hover:bg-blue-400 text-white transition-colors shadow-lg shadow-blue-500/20">
+                    <Send size={16} />
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
-            <div className="flex-1 overflow-y-auto px-3 py-2">
-              <p className="text-xs font-semibold uppercase mb-2 sticky top-0 py-1"
-                style={{ color: C.textSec, background: C.panel }}>Moves</p>
-              {moveRows.length === 0 && <p className="text-xs" style={{ color: C.textSec }}>No moves yet.</p>}
-              {moveRows.map((row, i) => (
-                <div key={i} className="flex items-center gap-1 mb-0.5 text-xs">
-                  <span className="w-5 text-right shrink-0" style={{ color: C.textSec, fontFamily: 'monospace' }}>{row.num}.</span>
-                  <span className="w-14 px-1 rounded font-mono"
-                    style={{ background: i === moveRows.length-1 && !row.b ? 'rgba(52,152,219,0.2)' : 'transparent', color: C.textPri }}>{row.w}</span>
-                  <span className="w-14 px-1 rounded font-mono"
-                    style={{ background: i === moveRows.length-1 && row.b ? 'rgba(52,152,219,0.2)' : 'transparent', color: C.textPri }}>{row.b}</span>
-                </div>
-              ))}
+            <div className="flex-1 overflow-y-auto px-4 py-2">
+              <div className="sticky top-0 py-2 z-10 bg-zinc-950/80 backdrop-blur-md">
+                <p className="text-[10px] font-black uppercase tracking-widest text-zinc-500">Moves History</p>
+              </div>
+              <div className="flex flex-col gap-1 mt-1 pb-4">
+                {moveRows.length === 0 && <p className="text-xs text-zinc-500 py-4 text-center">No moves yet.</p>}
+                {moveRows.map((row, i) => (
+                  <div key={i} className="flex items-center gap-2 text-sm">
+                    <span className="w-6 text-right shrink-0 text-zinc-600 font-mono text-xs">{row.num}.</span>
+                    <span className={`flex-1 px-2 py-1 rounded-md font-mono ${i === moveRows.length-1 && !row.b ? 'bg-blue-500/20 text-blue-300 font-bold' : 'text-zinc-300'}`}>{row.w}</span>
+                    <span className={`flex-1 px-2 py-1 rounded-md font-mono ${i === moveRows.length-1 && row.b ? 'bg-blue-500/20 text-blue-300 font-bold' : 'text-zinc-300'}`}>{row.b}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
           {/* Status */}
-          <div className="px-3 py-2.5 shrink-0" style={{ borderTop: `1px solid ${C.border}` }}>
-            <p className="text-xs text-center font-medium"
-              style={{ color: inCheck ? C.red : C.textSec }}>
-              {isOver ? 'Game over' : inCheck ? '⚠ Check!' : isMyTurn ? 'Your turn' : "Opponent's turn"}
-            </p>
+          <div className="p-4 shrink-0 bg-white/[0.02] border-t border-white/5">
+            <div className={`py-2.5 px-4 rounded-xl text-sm font-bold text-center tracking-wide shadow-inner ${isOver ? 'bg-zinc-800 text-white' : inCheck ? 'bg-red-500/20 text-red-400 border border-red-500/30' : isMyTurn ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-white/5 text-zinc-400 border border-white/10'}`}>
+              {isOver ? 'Game over' : inCheck ? '⚠ CHECK!' : isMyTurn ? 'YOUR TURN' : "OPPONENT'S TURN"}
+            </div>
           </div>
         </div>
       </div>
 
       {/* Promotion dialog */}
       {promotionDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.75)' }}>
-          <div className="rounded-2xl p-5 text-center" style={{ background: C.panel, border: `1px solid ${C.border}` }}>
-            <h3 className="text-sm font-bold mb-4">Promote pawn</h3>
-            <div className="flex gap-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(10px)' }}>
+          <div className="rounded-3xl p-6 text-center shadow-2xl animate-in zoom-in-95 duration-200"
+            style={{ background: 'rgba(22, 26, 34, 0.9)', backdropFilter: 'blur(20px)', border: `1px solid rgba(255,255,255,0.1)` }}>
+            <h3 className="text-lg font-black tracking-tight text-white mb-5">Promote Pawn</h3>
+            <div className="flex gap-4">
               {['q','r','b','n'].map(p => (
                 <button key={p}
                   onClick={() => { const {from,to} = promotionDialog; setPromotionDialog(null); makeMove(from, to, p); }}
-                  className="w-14 h-14 rounded-xl flex items-center justify-center hover:opacity-80 transition-all"
-                  style={{ background: 'rgba(52,152,219,0.1)', border: `1px solid ${C.border}` }}
+                  className="w-16 h-16 rounded-2xl flex items-center justify-center transition-all hover:scale-110 hover:bg-white/10 shadow-lg"
+                  style={{ background: 'rgba(52,152,219,0.15)', border: `1px solid rgba(52,152,219,0.3)` }}
                   dangerouslySetInnerHTML={{ __html: PIECE_SVGS[playerColor + p.toUpperCase()] }} />
               ))}
             </div>
@@ -1259,23 +1260,24 @@ export default function ChessGame({ onNavigate }) {
 
       {/* Game result overlay */}
       {gameResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.82)' }}>
-          <div className="max-w-xs w-full mx-4 rounded-2xl p-8 text-center"
-            style={{ background: C.panel, border: `1px solid ${C.border}` }}>
-            <div className="text-4xl mb-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(12px)' }}>
+          <div className="max-w-sm w-full mx-auto rounded-3xl p-10 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-300"
+            style={{ background: 'rgba(22, 26, 34, 0.9)', backdropFilter: 'blur(20px)', border: `1px solid rgba(255,255,255,0.1)` }}>
+            <div className="text-6xl mb-6 drop-shadow-[0_0_15px_rgba(255,255,255,0.2)]">
               {gameResult.includes('win') || gameResult.includes('Win') ? '🏆'
                 : gameResult.includes('Draw') || gameResult.includes('draw') ? '🤝'
                 : gameResult.includes('resign') ? '🏳️' : '♟'}
             </div>
-            <h2 className="text-xl font-bold mb-2">{gameResult}</h2>
-            <p className="text-sm mb-6" style={{ color: C.textSec }}>{moveHistory.length} moves played</p>
-            <div className="flex gap-3">
+            <h2 className="text-3xl font-black text-white tracking-tight mb-2">{gameResult}</h2>
+            <p className="text-sm font-medium text-zinc-400 mb-8">{moveHistory.length} moves played in total.</p>
+            <div className="flex gap-4">
               <button onClick={() => { setGameResult(null); setGameMode(null); }}
-                className="flex-1 py-3 rounded-xl font-semibold text-sm transition-all hover:opacity-90"
-                style={{ background: C.accent, color: '#fff' }}>Play Again</button>
+                className="flex-1 py-4 rounded-2xl font-bold text-sm transition-all hover:scale-[1.02] active:scale-95 shadow-lg shadow-blue-500/20"
+                style={{ background: `linear-gradient(135deg, ${C.accent}, #2980b9)`, color: '#fff' }}>Play Again</button>
               <button onClick={() => onNavigate('game')}
-                className="flex-1 py-3 rounded-xl text-sm transition-all hover:opacity-80"
-                style={{ background: 'rgba(255,255,255,0.06)', color: C.textSec, border: `1px solid ${C.border}` }}>Exit</button>
+                className="flex-1 py-4 rounded-2xl font-bold text-sm transition-all hover:bg-white/10 active:scale-95 bg-white/5 text-zinc-300 border border-white/10">
+                Exit Game
+              </button>
             </div>
           </div>
         </div>
