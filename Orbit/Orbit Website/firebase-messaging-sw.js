@@ -11,9 +11,13 @@ firebase.initializeApp({
   measurementId: "G-4N1CNKZ675"
 });
 
-// onBackgroundMessage intentionally omitted — FCM auto-displays the notification
+// onBackgroundMessage intentionally omitted for showNotification — FCM auto-displays the notification
 // when the payload contains a 'notification' field. Manual showNotification would cause duplicates.
-
+// However, we add a console.log here to debug if the message is arriving!
+const messaging = firebase.messaging();
+messaging.onBackgroundMessage((payload) => {
+  console.log('[firebase-messaging-sw.js] Received background message: ', payload);
+});
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
