@@ -40,6 +40,8 @@ let _state = {
   peer: null,
   myDeviceId: null,
   isRecording: false,
+  isScreenSharing: false,
+  screenStream: null,
 };
 
 const _listeners = new Set();
@@ -194,6 +196,9 @@ function _handleIncomingSignal(envelope) {
 // ── Cleanup ────────────────────────────────────────────────────────────────
 
 function _cleanup() {
+  if (_state.isScreenSharing) {
+    try { callManager.stopScreenShare(); } catch (_) {}
+  }
   if (_state.isRecording && _mediaRecorder) {
     try {
       _mediaRecorder.stop();
@@ -220,6 +225,8 @@ function _cleanup() {
     localStream: null, remoteStream: null, peer: null,
     myDeviceId: _state.myDeviceId,
     isRecording: false,
+    isScreenSharing: false,
+    screenStream: null,
   };
   _notify();
 }
@@ -493,6 +500,44 @@ const callManager = {
     }
     _mediaRecorder = null;
     _setState({ isRecording: false });
+  },
+
+  /** Start screen sharing dynamically in a video call. */
+  async startScreenShare() {
+    if (_state.phase !== 'active' || _state.callType !== 'video' || _state.isScreenSharing) return;
+
+    try {
+      const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      const newVideoTrack = screenStream.getVideoTracks()[0];
+      const oldVideoTrack = _state.localStream.getVideoTracks()[0];
+
+      if (_state.peer && oldVideoTrack) {
+        _state.peer.replaceTrack(oldVideoTrack, newVideoTrack, _state.localStream);
+      }
+
+      newVideoTrack.onended = () => {
+        callManager.stopScreenShare();
+      };
+
+      _setState({ isScreenSharing: true, screenStream });
+    } catch (e) {
+      console.warn('[Call] Failed to start screen share:', e);
+    }
+  },
+
+  /** Stop screen sharing and revert to webcam. */
+  stopScreenShare() {
+    if (!_state.isScreenSharing || !_state.screenStream) return;
+
+    const screenVideoTrack = _state.screenStream.getVideoTracks()[0];
+    const originalVideoTrack = _state.localStream.getVideoTracks()[0];
+
+    if (_state.peer && screenVideoTrack && originalVideoTrack) {
+      _state.peer.replaceTrack(screenVideoTrack, originalVideoTrack, _state.localStream);
+    }
+
+    _state.screenStream.getTracks().forEach(t => t.stop());
+    _setState({ isScreenSharing: false, screenStream: null });
   },
 
   /** Current call state snapshot. */

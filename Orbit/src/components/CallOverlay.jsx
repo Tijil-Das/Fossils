@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, X, MessageSquare, Send, Circle, Square, Save } from 'lucide-react';
+import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, X, MessageSquare, Send, Circle, Square, Save, MonitorUp, MonitorX } from 'lucide-react';
 import callManager from '../call/callManager';
 import { generateAvatarSVG } from '../utils/avatarUtils';
 
@@ -43,10 +43,10 @@ const CallOverlay = () => {
     // Wire local stream to local video element.
     // Also depends on phase: the <video> only mounts when phase==='active' && isVideo.
     useEffect(() => {
-        if (localVideoRef.current && callState.localStream) {
-            localVideoRef.current.srcObject = callState.localStream;
+        if (localVideoRef.current) {
+            localVideoRef.current.srcObject = callState.isScreenSharing ? callState.screenStream : callState.localStream;
         }
-    }, [callState.localStream, callState.phase]);
+    }, [callState.localStream, callState.screenStream, callState.isScreenSharing, callState.phase]);
 
     // Wire remote stream to remote video/audio element.
     // Also depends on phase: the element only mounts when phase==='active'.
@@ -70,6 +70,11 @@ const CallOverlay = () => {
         if (callState.isRecording) callManager.stopRecording();
         else callManager.startRecording();
     }, [callState.isRecording]);
+
+    const toggleScreenShare = useCallback(() => {
+        if (callState.isScreenSharing) callManager.stopScreenShare();
+        else callManager.startScreenShare();
+    }, [callState.isScreenSharing]);
 
     const handleHangup = useCallback(() => callManager.hangup(), []);
     const handleAccept = useCallback(() => callManager.acceptCall(), []);
@@ -148,6 +153,12 @@ const CallOverlay = () => {
                                 muted
                                 className="w-full h-full object-cover"
                             />
+                            {callState.isScreenSharing && (
+                                <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center backdrop-blur-sm z-10 text-center px-1">
+                                    <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse mb-1" />
+                                    <span className="text-[9px] text-white font-bold uppercase tracking-wider leading-tight">Sharing<br/>Screen</span>
+                                </div>
+                            )}
                         </div>
 
                         {/* Quality Selector */}
@@ -172,6 +183,9 @@ const CallOverlay = () => {
                             <ControlBtn onClick={handleCamera} active={isCameraOff}
                                 icon={isCameraOff ? <VideoOff size={18} /> : <Video size={18} />}
                                 label={isCameraOff ? 'Camera On' : 'Camera Off'} />
+                            <ControlBtn onClick={toggleScreenShare} active={callState.isScreenSharing}
+                                icon={callState.isScreenSharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}
+                                label={callState.isScreenSharing ? 'Stop Share' : 'Share Screen'} />
                             <ControlBtn onClick={toggleRecording} danger={callState.isRecording}
                                 icon={callState.isRecording ? <Square size={18} className="fill-current" /> : <Circle size={18} className="text-red-500 fill-current" />}
                                 label={callState.isRecording ? 'Stop Rec' : 'Record'} 
