@@ -329,8 +329,14 @@
                     setProgress(Math.min(pct, 99), `Sending... ${Math.min(offset, totalBytes).toLocaleString()} / ${totalBytes.toLocaleString()} bytes`);
                 }
 
+                // Wait until all chunks have been pushed out over the network
+                setProgress(99, 'Finalizing transfer...');
+                while (dataChannel.bufferedAmount > 0) {
+                    await sleep(50);
+                }
+
                 setProgress(100, 'Done!');
-                await sleep(300);
+                await sleep(500); // Small safety buffer for desktop to process the chunks
                 showStatus('success', '✅', 'Photo Sent!', 'Your photo has been received by Orbit. You can close this tab.');
                 document.getElementById('sendAnotherBtn').style.display = 'inline-flex';
 
