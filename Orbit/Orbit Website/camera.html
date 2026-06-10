@@ -329,14 +329,19 @@
                     setProgress(Math.min(pct, 99), `Sending... ${Math.min(offset, totalBytes).toLocaleString()} / ${totalBytes.toLocaleString()} bytes`);
                 }
 
-                // Wait until all chunks have been pushed out over the network
-                setProgress(99, 'Finalizing transfer...');
-                while (dataChannel.bufferedAmount > 0) {
-                    await sleep(50);
-                }
+                // Wait until the desktop explicitly acknowledges receipt
+                setProgress(99, 'Waiting for Orbit to save photo...');
+                await new Promise((resolve, reject) => {
+                    const timeout = setTimeout(() => reject(new Error('Orbit took too long to acknowledge receipt.')), 30000);
+                    dataChannel.onmessage = (e) => {
+                        if (e.data === 'ok') {
+                            clearTimeout(timeout);
+                            resolve();
+                        }
+                    };
+                });
 
                 setProgress(100, 'Done!');
-                await sleep(500); // Small safety buffer for desktop to process the chunks
                 showStatus('success', '✅', 'Photo Sent!', 'Your photo has been received by Orbit. You can close this tab.');
                 document.getElementById('sendAnotherBtn').style.display = 'inline-flex';
 
