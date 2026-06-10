@@ -54,11 +54,11 @@ export default defineConfig(({ mode }) => {
     strictPort: true
   },
   optimizeDeps: {
-    exclude: ['hyperswarm', 'sodium-universal', 'sodium-javascript']
+    exclude: ['hyperswarm', 'sodium-universal', 'sodium-javascript', 'node-datachannel']
   },
   build: {
     rollupOptions: {
-      external: ['hyperswarm', 'sodium-universal', 'sodium-javascript', 'crypto']
+      external: ['hyperswarm', 'sodium-universal', 'sodium-javascript', 'crypto', 'node-datachannel']
     }
   }
   }

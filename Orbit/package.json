@@ -71,6 +71,7 @@
     "luxon": "^3.7.2",
     "music-metadata": "^11.10.3",
     "network": "^0.7.0",
+    "node-datachannel": "^0.32.3",
     "nostr-tools": "^2.23.3",
     "pdf-lib": "^1.17.1",
     "qrcode": "^1.5.4",

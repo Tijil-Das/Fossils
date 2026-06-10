@@ -169,6 +169,7 @@ const Settings = ({
     }, []);
 
     const [connectedPhones, setConnectedPhones] = useState([]);
+    const [receivedPhoto, setReceivedPhoto] = useState(null); // { filePath, filename }
 
     const loadPhones = async () => {
         if (!window.electron) return;
@@ -203,9 +204,16 @@ const Settings = ({
                 return false;
             });
         });
+        const remove3 = window.electron.on('photo-received', (data) => {
+            setReceivedPhoto(data);
+            const msg = `📷 Photo received: ${data.filename}`;
+            if (window.showStatus) window.showStatus(msg);
+            else alert(msg);
+        });
         return () => {
             remove1();
             remove2();
+            remove3();
         };
     }, []);
 
@@ -2467,7 +2475,7 @@ const Settings = ({
                                     <div className="flex-1">
                                         <h2 className="text-xl font-semibold mb-3">Connect Phone</h2>
                                         <p className="text-sm text-secondary mb-4">Scan a QR code to connect your phone to Orbit.</p>
-                                        <div className="flex gap-2">
+                                        <div className="flex flex-wrap items-center gap-2">
                                             <button 
                                                 onClick={async () => {
                                                     const sessionUuid = crypto.randomUUID();
@@ -2487,30 +2495,174 @@ const Settings = ({
                                                     }
                                                 }
                                                 }}
-                                                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors text-sm font-medium"
+                                                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors text-sm font-medium whitespace-nowrap"
                                             >
                                                 Connect Phone
                                             </button>
-                                            <button 
+
+                                            <button
                                                 onClick={async () => {
                                                     try {
-                                                        const res = await window.electron.invoke('send-to-phone', { accountName: getCurrentAccount() });
-                                                        if (res.success) {
-                                                            if (window.showStatus) window.showStatus('Test notification sent!');
-                                                            else alert('Test notification sent!');
+                                                        // 1. Start signaling server, get LAN IP + sessionId
+                                                        const info = await window.electron.invoke('camera:start-server');
+                                                        if (!info.success) throw new Error(info.error || 'Failed to start camera server');
+
+                                                        // 2. Create RTCPeerConnection + DataChannel in the renderer
+                                                        const pc = new RTCPeerConnection({
+                                                            iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+                                                        });
+
+                                                        // DataChannel for receiving photo from phone
+                                                        const dataCh = pc.createDataChannel('photo');
+                                                        // Force arraybuffer so we never get a Blob that needs async conversion
+                                                        dataCh.binaryType = 'arraybuffer';
+                                                        let photoChunks = [];
+                                                        let expectedSize = 0;
+                                                        const account = getCurrentAccount();
+
+                                                        dataCh.onopen = () => console.log('[OrbitCamera] DataChannel opened on desktop side');
+                                                        dataCh.onerror = (e) => console.error('[OrbitCamera] DataChannel error:', e);
+
+                                                        dataCh.onmessage = async (e) => {
+                                                            try {
+                                                                if (typeof e.data === 'string') {
+                                                                    const m = e.data.match(/^size:(\d+)$/);
+                                                                    if (m) {
+                                                                        expectedSize = parseInt(m[1]);
+                                                                        photoChunks = [];
+                                                                        console.log('[OrbitCamera] Expecting photo of', expectedSize, 'bytes');
+                                                                    }
+                                                                } else {
+                                                                    // e.data is always ArrayBuffer because we set binaryType = 'arraybuffer'
+                                                                    photoChunks.push(e.data);
+                                                                    const received = photoChunks.reduce((s, c) => s + c.byteLength, 0);
+                                                                    console.log('[OrbitCamera] Received chunk, total so far:', received, '/', expectedSize);
+                                                                    if (expectedSize > 0 && received >= expectedSize) {
+                                                                        console.log('[OrbitCamera] All chunks received. Sending ACK to phone.');
+                                                                        dataCh.send('ok');
+                                                                        
+                                                                        // Assemble JPEG and save via IPC
+                                                                        const combined = new Uint8Array(received);
+                                                                        let off = 0;
+                                                                        for (const chunk of photoChunks) { combined.set(new Uint8Array(chunk), off); off += chunk.byteLength; }
+                                                                        const blob = new Blob([combined], { type: 'image/jpeg' });
+                                                                        const reader = new FileReader();
+                                                                        reader.onload = async (ev) => {
+                                                                            try {
+                                                                                const saveRes = await window.electron.invoke('camera:save-photo', { accountName: account, dataUrl: ev.target.result });
+                                                                                console.log('[OrbitCamera] Save result:', saveRes);
+                                                                                if (!saveRes.success) {
+                                                                                    alert('Photo save failed: ' + saveRes.error);
+                                                                                }
+                                                                            } catch (saveErr) {
+                                                                                console.error('[OrbitCamera] save-photo IPC error:', saveErr);
+                                                                                alert('Photo save error: ' + saveErr.message);
+                                                                            }
+                                                                        };
+                                                                        reader.readAsDataURL(blob);
+                                                                        photoChunks = []; expectedSize = 0;
+                                                                    }
+                                                                }
+                                                            } catch (msgErr) {
+                                                                console.error('[OrbitCamera] onmessage error:', msgErr);
+                                                            }
+                                                        };
+
+                                                        // 3. Generate offer (wait for ICE gathering to complete)
+                                                        const iceGatheringDone = new Promise(res => {
+                                                            pc.onicecandidate = e => { if (!e.candidate) res(); };
+                                                        });
+                                                        const offer = await pc.createOffer();
+                                                        await pc.setLocalDescription(offer);
+
+                                                        // Timeout ICE gathering after 5 seconds
+                                                        await Promise.race([iceGatheringDone, new Promise(r => setTimeout(r, 5000))]);
+
+                                                        // 4. Store offer in main process (signaling server will serve it)
+                                                        await window.electron.invoke('camera:store-offer', { offerSdp: pc.localDescription.sdp });
+
+                                                        // 5. Listen for answer from phone (main process emits this when phone POSTs)
+                                                        const removeAnswerListener = window.electron.on('camera:answer-received', async (answerData) => {
+                                                            removeAnswerListener();
+                                                            try {
+                                                                await pc.setRemoteDescription({ type: 'answer', sdp: answerData.sdp });
+                                                                if (Array.isArray(answerData.candidates)) {
+                                                                    for (const c of answerData.candidates) {
+                                                                        try { await pc.addIceCandidate(c); } catch (_) {}
+                                                                    }
+                                                                }
+                                                            } catch (e) { console.error('[Camera] setRemoteDescription failed:', e); }
+                                                        });
+
+                                                        // 6. Send push notification to phone with the camera page URL
+                                                        const cameraUrl = `https://orbit-software-site.pages.dev/camera.html?session=${info.sessionId}&callback=http://${info.localIp}:3728`;
+                                                        const notifRes = await window.electron.invoke('send-to-phone', {
+                                                            accountName: getCurrentAccount(),
+                                                            title: 'Orbit Camera',
+                                                            body: 'Tap to send a photo to your PC',
+                                                            url: cameraUrl,
+                                                        });
+
+                                                        if (notifRes.success) {
+                                                            if (window.showStatus) window.showStatus('📷 Camera notification sent! Waiting for photo...');
+                                                            else alert('📷 Camera notification sent! Waiting for photo...');
                                                         } else {
-                                                            if (window.showStatus) window.showStatus('Error: ' + res.error);
-                                                            else alert('Error: ' + res.error);
+                                                            const errMsg = 'Notification Error: ' + (notifRes.error || 'Unknown');
+                                                            if (window.showStatus) window.showStatus(errMsg); else alert(errMsg);
                                                         }
+
                                                     } catch (err) {
                                                         console.error(err);
+                                                        const errMsg = '❌ Camera Error: ' + err.message;
+                                                        if (window.showStatus) window.showStatus(errMsg); else alert(errMsg);
                                                     }
                                                 }}
-                                                className="px-4 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded-lg transition-colors text-sm font-medium"
+                                                className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg transition-colors text-sm font-medium whitespace-nowrap"
                                             >
-                                                Send to Phone
+                                                📷 Send Camera
                                             </button>
+                                            
+                                            <div className="flex-1 min-w-[300px] flex gap-2 items-center bg-zinc-900/50 p-1.5 rounded-lg border border-zinc-800">
+                                                <input id="testNotifTitle" type="text" placeholder="Title (Orbit)" className="w-28 px-2 py-1 bg-transparent focus:outline-none text-sm text-white placeholder-zinc-500 border-r border-zinc-800" />
+                                                <input id="testNotifBody" type="text" placeholder="Body (Tap to open)" className="flex-1 px-2 py-1 bg-transparent focus:outline-none text-sm text-white placeholder-zinc-500" />
+                                                <button 
+                                                    onClick={async () => {
+                                                        try {
+                                                            const title = document.getElementById('testNotifTitle')?.value || '';
+                                                            const body = document.getElementById('testNotifBody')?.value || '';
+                                                            const res = await window.electron.invoke('send-to-phone', { accountName: getCurrentAccount(), title, body });
+                                                            if (res.success) {
+                                                                if (window.showStatus) window.showStatus('Test notification sent!');
+                                                                else alert('Test notification sent!');
+                                                            } else {
+                                                                if (window.showStatus) window.showStatus('Error: ' + res.error);
+                                                                else alert('Error: ' + res.error);
+                                                            }
+                                                        } catch (err) {
+                                                            console.error(err);
+                                                        }
+                                                    }}
+                                                    className="px-4 py-1.5 bg-zinc-700 hover:bg-zinc-600 text-white rounded-md transition-colors text-sm font-medium whitespace-nowrap"
+                                                >
+                                                    Send to Phone
+                                                </button>
+                                            </div>
                                         </div>
+
+                                        {/* Received Photo Preview */}
+                                        {receivedPhoto && (
+                                            <div className="mt-4 p-4 bg-zinc-900/60 rounded-xl border border-purple-500/30 animate-in fade-in slide-in-from-bottom-2 duration-300">
+                                                <div className="flex items-center justify-between mb-3">
+                                                    <span className="text-sm font-semibold text-purple-400">📷 Photo Received</span>
+                                                    <button onClick={() => setReceivedPhoto(null)} className="text-zinc-500 hover:text-zinc-300 text-xs">✕ Dismiss</button>
+                                                </div>
+                                                <p className="text-xs text-zinc-400 mb-3 truncate">{receivedPhoto.filename}</p>
+                                                <button
+                                                    onClick={() => window.electron.invoke('open-path', receivedPhoto.filePath)}
+                                                    className="text-xs px-3 py-1.5 bg-purple-600/20 hover:bg-purple-600/40 text-purple-300 rounded-lg transition-colors border border-purple-500/20"
+                                                >Open in Explorer</button>
+                                            </div>
+                                        )}
                                         
                                         {connectedPhones.length > 0 && (
                                             <div className="mt-6 pt-6 border-t border-zinc-800">

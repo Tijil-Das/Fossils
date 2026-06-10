@@ -32,6 +32,7 @@ Open [storage.js](file:///C:/Users/tijil/.gemini/antigravity-ide/scratch/Orbit/s
    Change `ACTIVE_RESOURCE_STORAGE` to either:
    - `STORAGE_PROVIDERS.GOOGLE_DRIVE`
    - `STORAGE_PROVIDERS.CLOUDFLARE_R2`
+   - `STORAGE_PROVIDERS.PARTIAL_R2`
 
 2. **Google Drive Account Count**:
    If `ACTIVE_RESOURCE_STORAGE` is Google Drive, set `GOOGLE_DRIVE_ACCOUNT_COUNT` to a positive integer (representing the number of Google accounts configured for resource storage).
@@ -49,6 +50,7 @@ import {
   ACTIVE_RESOURCE_STORAGE, 
   isGoogleDrive, 
   isCloudflareR2, 
+  isPartialR2,
   GOOGLE_DRIVE_ACCOUNT_COUNT 
 } from '../config/storage.js';
 
@@ -59,6 +61,9 @@ if (isGoogleDrive) {
 } else if (isCloudflareR2) {
   console.log("Using Cloudflare R2 Object Storage.");
   // Initialize Cloudflare R2 client/service...
+} else if (isPartialR2) {
+  console.log("Using Partial Cloudflare R2 Storage.");
+  // Initialize Partial R2 client/service...
 }
 ```
 

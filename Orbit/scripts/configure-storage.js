@@ -24,19 +24,23 @@ async function main() {
 
   console.log('Select the active resource storage provider:');
   console.log('  \x1b[33m[1]\x1b[0m Google Drive');
-  console.log('  \x1b[33m[2]\x1b[0m Cloudflare R2 Object Storage\n');
+  console.log('  \x1b[33m[2]\x1b[0m Cloudflare R2 Object Storage');
+  console.log('  \x1b[33m[3]\x1b[0m Partial R2\n');
 
   let provider = '';
   while (true) {
-    const choice = await askQuestion('Select option (1 or 2): ');
+    const choice = await askQuestion('Select option (1, 2, or 3): ');
     if (choice.trim() === '1') {
       provider = 'GOOGLE_DRIVE';
       break;
     } else if (choice.trim() === '2') {
       provider = 'CLOUDFLARE_R2';
       break;
+    } else if (choice.trim() === '3') {
+      provider = 'PARTIAL_R2';
+      break;
     } else {
-      console.log('\x1b[31m%s\x1b[0m', 'Invalid choice. Please enter 1 or 2.');
+      console.log('\x1b[31m%s\x1b[0m', 'Invalid choice. Please enter 1, 2, or 3.');
     }
   }
 
@@ -75,6 +79,7 @@ async function main() {
  *   1. Set ACTIVE_RESOURCE_STORAGE to either:
  *      - STORAGE_PROVIDERS.GOOGLE_DRIVE
  *      - STORAGE_PROVIDERS.CLOUDFLARE_R2
+ *      - STORAGE_PROVIDERS.PARTIAL_R2
  * 
  *   2. If using GOOGLE_DRIVE, set GOOGLE_DRIVE_ACCOUNT_COUNT to a positive
  *      integer representing the number of Google accounts.
@@ -86,6 +91,7 @@ async function main() {
 export const STORAGE_PROVIDERS = {
   GOOGLE_DRIVE: 'google_drive',
   CLOUDFLARE_R2: 'cloudflare_r2',
+  PARTIAL_R2: 'partial_r2',
 };
 
 // ----------------------------------------------------------------------------
@@ -105,6 +111,7 @@ export const GOOGLE_DRIVE_ACCOUNT_COUNT = ${provider === 'GOOGLE_DRIVE' ? accoun
 
 export const isGoogleDrive = ACTIVE_RESOURCE_STORAGE === STORAGE_PROVIDERS.GOOGLE_DRIVE;
 export const isCloudflareR2 = ACTIVE_RESOURCE_STORAGE === STORAGE_PROVIDERS.CLOUDFLARE_R2;
+export const isPartialR2 = ACTIVE_RESOURCE_STORAGE === STORAGE_PROVIDERS.PARTIAL_R2;
 
 if (isGoogleDrive) {
   if (typeof GOOGLE_DRIVE_ACCOUNT_COUNT !== 'number' || !Number.isInteger(GOOGLE_DRIVE_ACCOUNT_COUNT) || GOOGLE_DRIVE_ACCOUNT_COUNT < 1) {

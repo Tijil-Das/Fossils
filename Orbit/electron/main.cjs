@@ -370,6 +370,101 @@ ipcMain.handle('get-app-start-time', () => {
 
 let phoneServer = null;
 let phoneFileLock = Promise.resolve();
+
+// ── Camera Signaling (port 3728, renderer owns the RTCPeerConnection) ─────────
+let cameraSignalingServer = null;
+let _camState = { offerSdp: null, answerData: null };
+
+ipcMain.handle('camera:start-server', async () => {
+    const http = require('http');
+    const { createSocket } = require('dgram');
+
+    // Close any existing camera signaling server
+    if (cameraSignalingServer) {
+        try { cameraSignalingServer.close(); } catch (_) {}
+        cameraSignalingServer = null;
+    }
+    _camState = { offerSdp: null, answerData: null };
+
+    // Resolve local LAN IP
+    let localIp = '127.0.0.1';
+    try {
+        localIp = await new Promise((res, rej) => {
+            const s = createSocket('udp4');
+            s.connect(80, '8.8.8.8', () => { res(s.address().address); s.close(); });
+            s.on('error', rej);
+        });
+    } catch (_) {}
+
+    const sessionId = require('crypto').randomUUID();
+
+    // Spin up a tiny signaling-only server on port 3728
+    cameraSignalingServer = await new Promise((res, rej) => {
+        const srv = http.createServer((req, resp) => {
+            resp.setHeader('Access-Control-Allow-Origin', '*');
+            resp.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+            resp.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+            resp.setHeader('Access-Control-Allow-Private-Network', 'true');
+            if (req.method === 'OPTIONS') { resp.writeHead(200); return resp.end(); }
+
+            const urlObj = new URL(req.url, `http://${req.headers.host}`);
+
+            if (req.method === 'GET' && urlObj.pathname === '/webrtc/offer') {
+                if (!_camState.offerSdp) { resp.writeHead(404); return resp.end('No offer yet'); }
+                resp.writeHead(200, { 'Content-Type': 'application/json' });
+                return resp.end(JSON.stringify({ sdp: _camState.offerSdp, type: 'offer' }));
+            }
+
+            if (req.method === 'POST' && urlObj.pathname === '/webrtc/answer') {
+                let body = '';
+                req.on('data', c => { body += c; if (body.length > 65536) req.destroy(); });
+                req.on('end', () => {
+                    try {
+                        _camState.answerData = JSON.parse(body);
+                        resp.writeHead(200); resp.end('OK');
+                        if (mainWindow && !mainWindow.isDestroyed()) {
+                            mainWindow.webContents.send('camera:answer-received', _camState.answerData);
+                        }
+                    } catch (e) { resp.writeHead(500); resp.end('Error'); }
+                });
+                return;
+            }
+
+            resp.writeHead(404); resp.end('Not found');
+        });
+        srv.listen(3728, '0.0.0.0', () => res(srv));
+        srv.on('error', rej);
+    });
+
+    return { success: true, localIp, sessionId };
+});
+
+ipcMain.handle('camera:store-offer', async (event, { offerSdp }) => {
+    _camState.offerSdp = offerSdp;
+    return { success: true };
+});
+
+ipcMain.handle('camera:save-photo', async (event, { accountName, dataUrl }) => {
+    try {
+        const base64 = dataUrl.replace(/^data:image\/\w+;base64,/, '');
+        const buffer = Buffer.from(base64, 'base64');
+        const fs = require('fs');
+        const path = require('path');
+        const userDataPath = app.getPath('userData');
+        const photoDir = path.join(userDataPath, 'Photos', accountName);
+        if (!fs.existsSync(photoDir)) fs.mkdirSync(photoDir, { recursive: true });
+        const filename = `photo-${Date.now()}.jpg`;
+        const filePath = path.join(photoDir, filename);
+        fs.writeFileSync(filePath, buffer);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('photo-received', { filePath, filename });
+        }
+        return { success: true, filePath, filename };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
 ipcMain.handle('start-phone-server', (event, { accountName, sessionId }) => {
     return new Promise(async (resolve, reject) => {
         if (phoneServer) {
@@ -492,7 +587,7 @@ self.addEventListener('notificationclick', (event) => {
                         }
 
                         // 303 Redirect to success page
-                        res.writeHead(303, { 'Location': '/connect/success' });
+                        res.writeHead(303, { 'Location': 'https://orbit-software-site.pages.dev/auth-success.html' });
                         res.end();
 
                         // Delay closing the server to allow the success page to load
@@ -595,7 +690,7 @@ ipcMain.handle('remove-phone', async (event, { accountName, fcmToken }) => {
     });
 });
 
-ipcMain.handle('send-to-phone', async (event, { accountName }) => {
+ipcMain.handle('send-to-phone', async (event, { accountName, title, body, url }) => {
     try {
         const fs = require('fs');
         const path = require('path');
@@ -650,16 +745,10 @@ ipcMain.handle('send-to-phone', async (event, { accountName }) => {
             body: JSON.stringify({
                 message: {
                     token: fcmToken,
-                    notification: { title: "Orbit", body: "Tap to open" },
-                    data: { url: "https://orbit-software-site.pages.dev" },
-                    android: {
-                        priority: "high",
-                        notification: {
-                            channel_id: "orbit_high_importance",
-                            notification_priority: "PRIORITY_HIGH",
-                            default_vibrate_timings: true,
-                            visibility: "PUBLIC"
-                        }
+                    data: { 
+                        title: title || "Orbit", 
+                        body: body || "Tap to open",
+                        url: url || "https://orbit-software-site.pages.dev" 
                     },
                     webpush: {
                         headers: {
@@ -672,8 +761,14 @@ ipcMain.handle('send-to-phone', async (event, { accountName }) => {
 
         clearTimeout(fetchTimeout);
 
+        const bodyText = await response.text();
+        console.log('--- FCM API RESPONSE ---');
+        console.log('Status Code:', response.status);
+        console.log('Response Body:', bodyText);
+        console.log('------------------------');
+
         if (!response.ok) {
-            const errText = await response.text();
+            const errText = bodyText;
             if (errText.includes('UNREGISTERED')) {
                 phoneFileLock = phoneFileLock.catch(() => { }).then(() => {
                     if (!fs.existsSync(filePath)) return;
@@ -692,6 +787,12 @@ ipcMain.handle('send-to-phone', async (event, { accountName }) => {
         console.error('Send to phone error:', error);
         return { success: false, error: error.message };
     }
+});
+
+ipcMain.handle('open-path', async (event, filePath) => {
+    const { shell } = require('electron');
+    shell.showItemInFolder(filePath);
+    return { success: true };
 });
 
 const { getFriendDeviceId } = require('./friendDeviceManager.cjs');
