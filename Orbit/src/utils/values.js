@@ -305,3 +305,32 @@ export const P2P_CHESS_PING = 3009;
 
 /** Heartbeat pong. Payload: { code, gameId, seq: number } */
 export const P2P_CHESS_PONG = 3010;
+
+// ── Ludo Multiplayer Protocol Codes ───────────────────────────────────────────
+
+/** Challenger sends a Ludo game invite. Payload: { code, gameId, challengerUserId, challengerName, challengerDeviceId } */
+export const P2P_LUDO_INVITE = 4000;
+
+/** Challenged player accepts the game. Payload: { code, gameId } */
+export const P2P_LUDO_ACCEPT = 4001;
+
+/** Challenged player declines the game. Payload: { code, gameId } */
+export const P2P_LUDO_REJECT = 4002;
+
+/** A player's dice roll result. Payload: { code, gameId, diceRoll: number } */
+export const P2P_LUDO_DICE = 4003;
+
+/** A player makes a move. Payload: { code, gameId, tokenId: string, action: string, nextPos: number } */
+export const P2P_LUDO_MOVE = 4004;
+
+/** A player resigns the game. Payload: { code, gameId } */
+export const P2P_LUDO_RESIGN = 4005;
+
+/** In-game chat message. Payload: { code, gameId, message: string } */
+export const P2P_LUDO_CHAT = 4006;
+
+/** Heartbeat / sync ping. Payload: { code, gameId, seq: number } */
+export const P2P_LUDO_PING = 4007;
+
+/** Heartbeat pong. Payload: { code, gameId, seq: number } */
+export const P2P_LUDO_PONG = 4008;

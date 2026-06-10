@@ -42,9 +42,12 @@ import {
   P2P_CALL_PRESENCE_PROBE,
   P2P_CALL_PRESENCE_REPLY,
   P2P_CHESS_INVITE,
+  P2P_LUDO_INVITE,
 } from './utils/values.js';
 import chessMultiplayer from './chess/chessMultiplayer.js';
 import { ChessInviteOverlay } from './components/ChessGame';
+import ludoMultiplayer from './ludo/ludoMultiplayer.js';
+import { LudoInviteOverlay } from './components/LudoInviteOverlay';
 
 
 
@@ -70,6 +73,7 @@ const EagleGame = lazy(() => import('./components/EagleGame'));
 const GameSection = lazy(() => import('./components/GameSection'));
 const TicTacToe = lazy(() => import('./components/TicTacToe'));
 const ChessGame = lazy(() => import('./components/ChessGame'));
+const LudoGame = lazy(() => import('./components/LudoGame'));
 import GeminiChat from './components/GeminiChat';
 import CallOverlay from './components/CallOverlay';
 import callManager from './call/callManager';
@@ -304,6 +308,28 @@ function MainAppContent() {
   const handleChessInviteReject = useCallback(async () => {
     setChessInvite(null);
     await chessMultiplayer.reject();
+  }, []);
+
+  // --- Incoming Ludo Invite ---
+  const [ludoInvite, setLudoInvite] = useState(null); // { remoteName }
+
+  // Subscribe to ludoMultiplayer invite events once on mount
+  useEffect(() => {
+    const unsub = ludoMultiplayer.onInvite((snap) => {
+      setLudoInvite({ remoteName: snap.remoteName });
+    });
+    return () => unsub();
+  }, []);
+
+  const handleLudoInviteAccept = useCallback(async () => {
+    setLudoInvite(null);
+    await ludoMultiplayer.accept();
+    setCurrentView('ludo');
+  }, []);
+
+  const handleLudoInviteReject = useCallback(async () => {
+    setLudoInvite(null);
+    await ludoMultiplayer.reject();
   }, []);
 
   // --- Incoming file-share banners ---
@@ -994,6 +1020,7 @@ function MainAppContent() {
             {currentView === 'game' && <GameSection onNavigate={setCurrentView} />}
             {currentView === 'tictactoe' && <TicTacToe />}
             {currentView === 'chess' && <ChessGame onNavigate={setCurrentView} />}
+            {currentView === 'ludo' && <LudoGame onNavigate={setCurrentView} />}
             {currentView === 'music' && <MusicLibrary />}
             {currentView === 'study' && <FocusTimer />}
             {currentView === 'analytics' && <Analytics />}
@@ -1045,6 +1072,13 @@ function MainAppContent() {
           invite={chessInvite}
           onAccept={handleChessInviteAccept}
           onReject={handleChessInviteReject}
+        />
+
+        {/* Ludo Invite Overlay — shown globally whenever a friend challenges us to Ludo */}
+        <LudoInviteOverlay
+          invite={ludoInvite}
+          onAccept={handleLudoInviteAccept}
+          onReject={handleLudoInviteReject}
         />
 
         {/* Token Status Overlay */}

@@ -1,4 +1,4 @@
-import { Gamepad2, Bird, Crown } from 'lucide-react';
+import { Gamepad2, Bird, Crown, Dices } from 'lucide-react';
 
 const GameSection = ({ onNavigate }) => {
     const handleLaunchFlappy = () => {
@@ -76,6 +76,23 @@ const GameSection = ({ onNavigate }) => {
                             Chess vs AI
                         </span>
                         <span className="text-xs text-zinc-500">Grandmaster-level AI · Agentic play</span>
+                    </div>
+                </button>
+
+                {/* Ludo Card */}
+                <button
+                    onClick={() => onNavigate('ludo')}
+                    className="group relative w-[380px] h-64 rounded-3xl overflow-hidden border border-zinc-800 bg-surface hover:border-emerald-500 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-emerald-500/20 flex flex-col items-center justify-center gap-5"
+                >
+                    <div className="absolute inset-0 bg-emerald-500/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                    <div className="p-5 bg-emerald-500/10 rounded-full group-hover:bg-emerald-500/20 transition-colors duration-500">
+                        <Dices size={48} className="text-emerald-400 transition-colors" />
+                    </div>
+                    <div className="flex flex-col items-center gap-1">
+                        <span className="text-xl font-semibold text-white tracking-wide">
+                            Ludo vs AI
+                        </span>
+                        <span className="text-xs text-zinc-500">Classic Board Game · Agentic play</span>
                     </div>
                 </button>
             </div>

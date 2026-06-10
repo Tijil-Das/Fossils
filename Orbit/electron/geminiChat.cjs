@@ -2142,4 +2142,138 @@ ipcMain.handle('chess:ai-move', async (_, { fen, legalMoves, recentMoves }) => {
     }
 });
 
+// ── Ludo AI Move Handler ──────────────────────────────────────────────────────
+const LUDO_SYSTEM_PROMPT = 'You are a highly strategic Ludo AI opponent. You are given the current board state, your color, the current dice roll, and the legal moves available to you. Your ONLY job is to call the make_move tool with the ID of the token you want to move. Think about token safety, capturing opponents, and reaching the home area. Do not explain your thinking. Do not output text. Just call the tool.';
+
+const LUDO_TOOLS_OPENAI = [
+    {
+        type: 'function',
+        function: {
+            name: 'make_move',
+            description: 'Play a Ludo move. Must select one of the provided legal moves.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    token_id: { type: 'string', description: 'The ID of the token to move (must be one of the legal_moves tokenIds).' },
+                    reasoning: { type: 'string', description: 'One brief sentence (max 15 words) explaining the strategic intent.' }
+                },
+                required: ['token_id']
+            }
+        }
+    }
+];
+
+const LUDO_TOOLS_ANTHROPIC = [
+    {
+        name: 'make_move',
+        description: 'Play a Ludo move. Must select one of the provided legal moves.',
+        input_schema: {
+            type: 'object',
+            properties: {
+                token_id: { type: 'string', description: 'The ID of the token to move (must be one of the legal_moves tokenIds).' },
+                reasoning: { type: 'string', description: 'One brief sentence (max 15 words) explaining the strategic intent.' }
+            },
+            required: ['token_id']
+        }
+    }
+];
+
+const LUDO_TOOLS_GEMINI = [
+    {
+        functionDeclarations: [
+            {
+                name: 'make_move',
+                description: 'Play a Ludo move. Must select one of the provided legal moves.',
+                parameters: {
+                    type: 'OBJECT',
+                    properties: {
+                        token_id: { type: 'STRING', description: 'The ID of the token to move (must be one of the legal_moves tokenIds).' },
+                        reasoning: { type: 'STRING', description: 'One brief sentence (max 15 words) explaining the strategic intent.' }
+                    },
+                    required: ['token_id']
+                }
+            }
+        ]
+    }
+];
+
+ipcMain.handle('ludo:ai-move', async (_, { gameState, color, diceRoll, legalMoves }) => {
+    try {
+        const provider = getActiveProvider();
+        const providerCfg = getProvider(provider);
+        const apiKey = await getApiKeyForActiveProvider();
+        const model = getActiveModel();
+
+        const userMessage = [
+            `You are playing as ${color}.`,
+            `The dice roll is: ${diceRoll}`,
+            `Board state: ${JSON.stringify(gameState)}`,
+            `Legal moves available for tokens: ${(legalMoves || []).map(m => \`Token ID: \${m.tokenId}\`).join(', ')}`
+        ].join('\\n');
+
+        let tokenId = null;
+        let reasoning = '';
+
+        if (provider === 'gemini') {
+            const url = \`\${GEMINI_API_BASE}/models/\${model}:generateContent?key=\${apiKey}\`;
+            const body = {
+                systemInstruction: { parts: [{ text: LUDO_SYSTEM_PROMPT }] },
+                contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+                tools: LUDO_TOOLS_GEMINI,
+                toolConfig: { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['make_move'] } },
+                generationConfig: { maxOutputTokens: 256, temperature: 0.3 }
+            };
+            const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            if (!res.ok) { const t = await res.text(); return { success: false, error: \`Gemini error \${res.status}: \${t}\` }; }
+            const data = await res.json();
+            const parts = data?.candidates?.[0]?.content?.parts || [];
+            const funcCall = parts.find(p => p.functionCall?.name === 'make_move');
+            if (!funcCall) return { success: false, error: 'AI did not return a move (Gemini).' };
+            tokenId = funcCall.functionCall.args?.token_id;
+            reasoning = funcCall.functionCall.args?.reasoning || '';
+        } else if (providerCfg.format === 'anthropic') {
+            const res = await fetch(\`\${providerCfg.baseURL}/v1/messages\`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+                body: JSON.stringify({
+                    model, max_tokens: 256, system: LUDO_SYSTEM_PROMPT, tools: LUDO_TOOLS_ANTHROPIC, tool_choice: { type: 'any' },
+                    messages: [{ role: 'user', content: userMessage }]
+                }),
+            });
+            if (!res.ok) { const t = await res.text(); return { success: false, error: \`Anthropic error \${res.status}: \${t}\` }; }
+            const data = await res.json();
+            const toolUse = (data.content || []).find(b => b.type === 'tool_use' && b.name === 'make_move');
+            if (!toolUse) return { success: false, error: 'AI did not return a move (Anthropic).' };
+            tokenId = toolUse.input?.token_id;
+            reasoning = toolUse.input?.reasoning || '';
+        } else {
+            const headers = { 'Content-Type': 'application/json', 'Authorization': \`Bearer \${apiKey}\` };
+            if (provider === 'openrouter') { headers['HTTP-Referer'] = 'https://orbit-app.local'; headers['X-Title'] = 'Orbit Ludo'; }
+            const res = await fetch(\`\${providerCfg.baseURL}/chat/completions\`, {
+                method: 'POST', headers,
+                body: JSON.stringify({
+                    model, max_tokens: 256, temperature: 0.3, tools: LUDO_TOOLS_OPENAI, tool_choice: { type: 'function', function: { name: 'make_move' } },
+                    messages: [{ role: 'system', content: LUDO_SYSTEM_PROMPT }, { role: 'user', content: userMessage }]
+                }),
+            });
+            if (!res.ok) { const t = await res.text(); return { success: false, error: \`\${providerCfg.name} error \${res.status}: \${t}\` }; }
+            const data = await res.json();
+            const toolCalls = data?.choices?.[0]?.message?.tool_calls || [];
+            const tc = toolCalls.find(t => t.function?.name === 'make_move');
+            if (!tc) return { success: false, error: \`AI did not return a move (\${providerCfg.name}).\` };
+            try {
+                const args = JSON.parse(tc.function.arguments || '{}');
+                tokenId = args.token_id;
+                reasoning = args.reasoning || '';
+            } catch { return { success: false, error: 'Failed to parse AI move response.' }; }
+        }
+
+        if (tokenId === null || tokenId === undefined) return { success: false, error: 'AI returned empty move.' };
+        return { success: true, token_id: tokenId, reasoning };
+    } catch (err) {
+        console.error('[Ludo AI] Error:', err);
+        return { success: false, error: err.message || 'Unknown AI error' };
+    }
+});
+
 module.exports = { setupGeminiChat, init, clearChatContext, getSessionState, forceSaveCurrentSession };
