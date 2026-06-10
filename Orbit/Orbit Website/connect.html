@@ -25,12 +25,13 @@
 
         <script>
             const firebaseConfig = {
-                apiKey: "AIzaSyC582kOYM34Co4L9O7arPGDy5UlHqGFIEs",
-                authDomain: "orbit-01081992.firebaseapp.com",
-                projectId: "orbit-01081992",
-                storageBucket: "orbit-01081992.firebasestorage.app",
-                messagingSenderId: "558658740990",
-                appId: "1:558658740990:web:e4a46af328d83ac133fbaf"
+                apiKey: "AIzaSyDqaGtjZrP8rHz9Jk2dU9IdqkUnG04QVHc",
+                authDomain: "orbit-site-reviews.firebaseapp.com",
+                projectId: "orbit-site-reviews",
+                storageBucket: "orbit-site-reviews.firebasestorage.app",
+                messagingSenderId: "321122994240",
+                appId: "1:321122994240:web:027e1b67bb9f187f69f7a5",
+                measurementId: "G-4N1CNKZ675"
             };
             firebase.initializeApp(firebaseConfig);
             const messaging = firebase.messaging();
@@ -66,7 +67,7 @@
                     await navigator.serviceWorker.ready; // Explicitly wait for SW to activate on mobile
                     
                     const fcmToken = await messaging.getToken({
-                        vapidKey: "BDD5F8mq9Gs43KpmrEI8ttrpcztqEnBjm8aTbUxZT-lMNQuv0TOVIYzJT9noDSY5srRNkz3qiPMkyW0yrvGWLNI",
+                        vapidKey: "BGQ_B0BxC3YPWgIuOlN_1Hv02WtNXB4jkklMfD_IQwjoduh1TI3Os2gZyVvMWoYcARRcXzHf8wGgKoTEAWw2tnY",
                         serviceWorkerRegistration: registration
                     });
 

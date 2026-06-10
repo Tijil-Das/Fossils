@@ -2,12 +2,13 @@ importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js
 importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js');
 
 firebase.initializeApp({
-  apiKey: "AIzaSyC582kOYM34Co4L9O7arPGDy5UlHqGFIEs",
-  authDomain: "orbit-01081992.firebaseapp.com",
-  projectId: "orbit-01081992",
-  storageBucket: "orbit-01081992.firebasestorage.app",
-  messagingSenderId: "558658740990",
-  appId: "1:558658740990:web:e4a46af328d83ac133fbaf"
+  apiKey: "AIzaSyDqaGtjZrP8rHz9Jk2dU9IdqkUnG04QVHc",
+  authDomain: "orbit-site-reviews.firebaseapp.com",
+  projectId: "orbit-site-reviews",
+  storageBucket: "orbit-site-reviews.firebasestorage.app",
+  messagingSenderId: "321122994240",
+  appId: "1:321122994240:web:027e1b67bb9f187f69f7a5",
+  measurementId: "G-4N1CNKZ675"
 });
 
 // onBackgroundMessage intentionally omitted — FCM auto-displays the notification
