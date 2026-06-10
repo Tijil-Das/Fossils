@@ -10,6 +10,7 @@ const networkingDb = require('./networkingDb.cjs');
 const { fetchUserNameBatch } = require('./userNameFetcher.cjs');
 const { getEnv } = require('./env.cjs');
 const vaultManager = require('./vaultManager.cjs');
+const { generateRandomInt } = require('./random.cjs');
 
 // Utility to get the path where local syllabus should be stored
 function getSyllabusPath(getAccountFn, groupId) {
@@ -177,15 +178,17 @@ function initNetworkingIpc(getAccountFn) {
             if (tursoGrpUrl && tursoGrpToken) {
                 const grpClient = createTursoClient({ url: tursoGrpUrl, authToken: tursoGrpToken });
                 const recentActivities = [{ [utcTimestamp]: { code: 1, data: requesterId } }];
+                const resSharingLocation = generateRandomInt(3);
                 
                 await grpClient.execute({
                     sql: `INSERT INTO grp_data (
                         grp_id, grp_name, syllabus, curr_adm_id, memb_ids,
-                        can_oth_join_oth, can_oth_rem_oth, can_oth_chng_grp_nam_and_dp, recent_activities
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        can_oth_join_oth, can_oth_rem_oth, can_oth_chng_grp_nam_and_dp, recent_activities,
+                        res_sharing_location
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                     args: [
                         groupId, groupName, null, requesterId, JSON.stringify(memberIds),
-                        0, 0, 0, JSON.stringify(recentActivities)
+                        0, 0, 0, JSON.stringify(recentActivities), resSharingLocation
                     ]
                 });
                 

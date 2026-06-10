@@ -109,9 +109,9 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         }
     }, [handleWheel]);
 
-    const handleAddBlock = (overrideTitle = 'New Action', overrideColor = 'bg-blue-600') => {
+    const handleAddBlock = (overrideTitle = 'New Action', overrideColor = 'bg-sky-600') => {
         const title = typeof overrideTitle === 'string' ? overrideTitle : 'New Action';
-        const color = typeof overrideColor === 'string' ? overrideColor : 'bg-blue-600';
+        const color = typeof overrideColor === 'string' ? overrideColor : 'bg-sky-600';
         
         const sorted = [...blocks].sort((a, b) => a.startTime - b.startTime);
         const maxDuration = 90 * 60000; // 90 mins (1.5 hours)
@@ -413,12 +413,15 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                     <h2 className="text-xl font-bold text-white tracking-tight">Today's Timeline</h2>
                     <p className="text-xs text-zinc-400 mt-0.5">Scroll to navigate • Ctrl + Scroll to zoom</p>
                 </div>
-                <button
-                    onClick={() => handleAddBlock()}
-                    className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold flex items-center gap-2 transition-all shadow-lg shadow-blue-900/20"
-                >
-                    <Plus size={16} /> Add Action Block
-                </button>
+                <div className="flex items-center gap-3">
+                    <span className="text-sm font-semibold text-zinc-300">Action Blocks</span>
+                    <div className="flex items-center gap-2 bg-zinc-900/50 p-1.5 rounded-xl border border-zinc-800">
+                        <button onClick={() => handleAddBlock('Study', 'bg-red-600')} className="px-3 py-1.5 bg-red-600/35 hover:bg-red-600/55 text-red-100 rounded-lg text-sm font-medium transition-all">Study</button>
+                        <button onClick={() => handleAddBlock('Music', 'bg-emerald-600')} className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 rounded-lg text-sm font-medium transition-all">Music</button>
+                        <button onClick={() => handleAddBlock('Game', 'bg-amber-500')} className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 rounded-lg text-sm font-medium transition-all">Game</button>
+                        <button onClick={() => handleAddBlock('Custom', 'bg-sky-600')} className="px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 rounded-lg text-sm font-medium transition-all">Custom</button>
+                    </div>
+                </div>
             </div>
 
             {/* Main Viewport Container (Fits exactly on screen) */}

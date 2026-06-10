@@ -270,3 +270,38 @@ export const P2P_WEBRTC_SIGNAL = 2004;
 
 /** Relay of a chat message in a text chat call. Payload: { code, callId, message: string } */
 export const P2P_CALL_CHAT_MESSAGE = 2005;
+
+// ── Chess Multiplayer Protocol Codes ──────────────────────────────────────────
+
+/** Challenger sends a chess game invite. Payload: { code, gameId, challengerUserId, challengerName, challengerDeviceId, color: 'w'|'b' } */
+export const P2P_CHESS_INVITE = 3000;
+
+/** Challenged player accepts the game. Payload: { code, gameId } */
+export const P2P_CHESS_ACCEPT = 3001;
+
+/** Challenged player declines the game. Payload: { code, gameId } */
+export const P2P_CHESS_REJECT = 3002;
+
+/** A player makes a move. Payload: { code, gameId, move: string, fen: string, moveNum: number } */
+export const P2P_CHESS_MOVE = 3003;
+
+/** A player resigns. Payload: { code, gameId } */
+export const P2P_CHESS_RESIGN = 3004;
+
+/** A player offers a draw. Payload: { code, gameId } */
+export const P2P_CHESS_DRAW_OFFER = 3005;
+
+/** A player accepts a draw offer. Payload: { code, gameId } */
+export const P2P_CHESS_DRAW_ACCEPT = 3006;
+
+/** A player declines a draw offer. Payload: { code, gameId } */
+export const P2P_CHESS_DRAW_DECLINE = 3007;
+
+/** In-game chat message. Payload: { code, gameId, message: string } */
+export const P2P_CHESS_CHAT = 3008;
+
+/** Heartbeat / sync ping to maintain connection. Payload: { code, gameId, seq: number } */
+export const P2P_CHESS_PING = 3009;
+
+/** Heartbeat pong. Payload: { code, gameId, seq: number } */
+export const P2P_CHESS_PONG = 3010;

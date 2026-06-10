@@ -1,4 +1,4 @@
-import { Gamepad2, Bird } from 'lucide-react';
+import { Gamepad2, Bird, Crown } from 'lucide-react';
 
 const GameSection = ({ onNavigate }) => {
     const handleLaunchFlappy = () => {
@@ -52,6 +52,30 @@ const GameSection = ({ onNavigate }) => {
                             Tic-Tac-Toe
                         </span>
                         <span className="text-xs text-zinc-500">3×3 Classic · 9×9 Ultimate</span>
+                    </div>
+                </button>
+
+                {/* Chess Card */}
+                <button
+                    onClick={() => onNavigate('chess')}
+                    className="group relative w-[380px] h-64 rounded-3xl overflow-hidden border border-zinc-800 bg-surface hover:border-amber-500 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-amber-500/20 flex flex-col items-center justify-center gap-5"
+                >
+                    <div className="absolute inset-0 bg-amber-500/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                    {/* Subtle chess pattern background */}
+                    <div className="absolute inset-0 opacity-5 group-hover:opacity-10 transition-opacity duration-500"
+                        style={{
+                            backgroundImage: 'repeating-conic-gradient(#BDC3C7 0% 25%, transparent 0% 50%)',
+                            backgroundSize: '24px 24px',
+                        }}
+                    />
+                    <div className="p-5 bg-amber-500/10 rounded-full group-hover:bg-amber-500/20 transition-colors duration-500">
+                        <Crown size={48} className="text-amber-400 transition-colors" />
+                    </div>
+                    <div className="flex flex-col items-center gap-1">
+                        <span className="text-xl font-semibold text-white tracking-wide">
+                            Chess vs AI
+                        </span>
+                        <span className="text-xs text-zinc-500">Grandmaster-level AI · Agentic play</span>
                     </div>
                 </button>
             </div>

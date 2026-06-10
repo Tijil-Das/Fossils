@@ -1961,4 +1961,185 @@ function forceSaveCurrentSession(tokenCount = 0) {
     if (activeSessionId) saveCurrentSession(activeSessionId, tokenCount);
 }
 
+// ── Chess AI Move Handler ──────────────────────────────────────────────────────
+// Handles chess:ai-move IPC — called from ChessGame.jsx.
+// Uses the user's currently connected AI provider.
+// Token budget: max_tokens=256 (tool calls are compact), FEN + last 5 moves only.
+// Always uses tool_choice to force a move call (no wasted prose tokens).
+
+const CHESS_SYSTEM_PROMPT = 'You are a grandmaster-level chess engine. You will be given the current board position as a FEN string, recent moves, and the list of legal moves. Your ONLY job is to call the make_move tool with the single best move. Think like Stockfish: evaluate material, king safety, pawn structure, piece activity, and positional advantages. Do not explain your thinking. Do not output text. Just call the tool.';
+
+const CHESS_TOOLS_OPENAI = [
+    {
+        type: 'function',
+        function: {
+            name: 'make_move',
+            description: 'Play a chess move on the board. Must be one of the provided legal moves.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    move: { type: 'string', description: 'The move in Standard Algebraic Notation (SAN). Must exactly match one of the legal_moves provided.' },
+                    reasoning: { type: 'string', description: 'One brief sentence (max 15 words) explaining the strategic intent.' }
+                },
+                required: ['move']
+            }
+        }
+    }
+];
+
+const CHESS_TOOLS_ANTHROPIC = [
+    {
+        name: 'make_move',
+        description: 'Play a chess move on the board. Must be one of the provided legal moves.',
+        input_schema: {
+            type: 'object',
+            properties: {
+                move: { type: 'string', description: 'The move in Standard Algebraic Notation (SAN). Must exactly match one of the legal_moves provided.' },
+                reasoning: { type: 'string', description: 'One brief sentence (max 15 words) explaining the strategic intent.' }
+            },
+            required: ['move']
+        }
+    }
+];
+
+const CHESS_TOOLS_GEMINI = [
+    {
+        functionDeclarations: [
+            {
+                name: 'make_move',
+                description: 'Play a chess move on the board. Must be one of the provided legal moves.',
+                parameters: {
+                    type: 'OBJECT',
+                    properties: {
+                        move: { type: 'STRING', description: 'The move in Standard Algebraic Notation (SAN). Must exactly match one of the legal_moves provided.' },
+                        reasoning: { type: 'STRING', description: 'One brief sentence (max 15 words) explaining the strategic intent.' }
+                    },
+                    required: ['move']
+                }
+            }
+        ]
+    }
+];
+
+ipcMain.handle('chess:ai-move', async (_, { fen, legalMoves, recentMoves }) => {
+    try {
+        const provider = getActiveProvider();
+        const providerCfg = getProvider(provider);
+        const apiKey = await getApiKeyForActiveProvider();
+        const model = getActiveModel();
+
+        const userMessage = [
+            `FEN: ${fen}`,
+            `Recent moves: ${(recentMoves || []).slice(-5).join(', ') || 'none'}`,
+            `Legal moves: ${(legalMoves || []).join(', ')}`
+        ].join('\n');
+
+        let move = null;
+        let reasoning = '';
+
+        if (provider === 'gemini') {
+            // Gemini function calling
+            const url = `${GEMINI_API_BASE}/models/${model}:generateContent?key=${apiKey}`;
+            const body = {
+                systemInstruction: { parts: [{ text: CHESS_SYSTEM_PROMPT }] },
+                contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+                tools: CHESS_TOOLS_GEMINI,
+                toolConfig: { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['make_move'] } },
+                generationConfig: { maxOutputTokens: 256, temperature: 0.3 }
+            };
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            });
+            if (!res.ok) {
+                const t = await res.text();
+                return { success: false, error: `Gemini error ${res.status}: ${t}` };
+            }
+            const data = await res.json();
+            const parts = data?.candidates?.[0]?.content?.parts || [];
+            const funcCall = parts.find(p => p.functionCall?.name === 'make_move');
+            if (!funcCall) return { success: false, error: 'AI did not return a move (Gemini).' };
+            move = funcCall.functionCall.args?.move;
+            reasoning = funcCall.functionCall.args?.reasoning || '';
+
+        } else if (providerCfg.format === 'anthropic') {
+            // Anthropic tool use
+            const res = await fetch(`${providerCfg.baseURL}/v1/messages`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-api-key': apiKey,
+                    'anthropic-version': '2023-06-01',
+                },
+                body: JSON.stringify({
+                    model,
+                    max_tokens: 256,
+                    system: CHESS_SYSTEM_PROMPT,
+                    tools: CHESS_TOOLS_ANTHROPIC,
+                    tool_choice: { type: 'any' },
+                    messages: [{ role: 'user', content: userMessage }]
+                }),
+            });
+            if (!res.ok) {
+                const t = await res.text();
+                return { success: false, error: `Anthropic error ${res.status}: ${t}` };
+            }
+            const data = await res.json();
+            const toolUse = (data.content || []).find(b => b.type === 'tool_use' && b.name === 'make_move');
+            if (!toolUse) return { success: false, error: 'AI did not return a move (Anthropic).' };
+            move = toolUse.input?.move;
+            reasoning = toolUse.input?.reasoning || '';
+
+        } else {
+            // OpenAI-compatible (Groq, Mistral, OpenRouter)
+            const headers = {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${apiKey}`,
+            };
+            if (provider === 'openrouter') {
+                headers['HTTP-Referer'] = 'https://orbit-app.local';
+                headers['X-Title'] = 'Orbit Chess';
+            }
+            const res = await fetch(`${providerCfg.baseURL}/chat/completions`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    model,
+                    max_tokens: 256,
+                    temperature: 0.3,
+                    tools: CHESS_TOOLS_OPENAI,
+                    tool_choice: { type: 'function', function: { name: 'make_move' } },
+                    messages: [
+                        { role: 'system', content: CHESS_SYSTEM_PROMPT },
+                        { role: 'user', content: userMessage }
+                    ]
+                }),
+            });
+            if (!res.ok) {
+                const t = await res.text();
+                return { success: false, error: `${providerCfg.name} error ${res.status}: ${t}` };
+            }
+            const data = await res.json();
+            const toolCalls = data?.choices?.[0]?.message?.tool_calls || [];
+            const tc = toolCalls.find(t => t.function?.name === 'make_move');
+            if (!tc) return { success: false, error: `AI did not return a move (${providerCfg.name}).` };
+            try {
+                const args = JSON.parse(tc.function.arguments || '{}');
+                move = args.move;
+                reasoning = args.reasoning || '';
+            } catch {
+                return { success: false, error: 'Failed to parse AI move response.' };
+            }
+        }
+
+        if (!move) return { success: false, error: 'AI returned empty move.' };
+        return { success: true, move, reasoning };
+
+    } catch (err) {
+        console.error('[Chess AI] Error:', err);
+        return { success: false, error: err.message || 'Unknown AI error' };
+    }
+});
+
 module.exports = { setupGeminiChat, init, clearChatContext, getSessionState, forceSaveCurrentSession };

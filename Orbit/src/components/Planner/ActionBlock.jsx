@@ -1,5 +1,28 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 
+const COLOR_THEMES = {
+    'bg-red-600': {
+        bg: 'bg-red-600/85 backdrop-blur-md',
+        border: 'border-red-500/95',
+        textMuted: 'text-red-100/90',
+    },
+    'bg-emerald-600': {
+        bg: 'bg-emerald-500/40 backdrop-blur-md',
+        border: 'border-emerald-500/50',
+        textMuted: 'text-emerald-200/80',
+    },
+    'bg-amber-500': {
+        bg: 'bg-amber-500/40 backdrop-blur-md',
+        border: 'border-amber-500/50',
+        textMuted: 'text-amber-200/80',
+    },
+    'bg-sky-600': {
+        bg: 'bg-sky-500/40 backdrop-blur-md',
+        border: 'border-sky-500/50',
+        textMuted: 'text-sky-200/80',
+    }
+};
+
 const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onUpdate, onContextMenu, onInteract }) => {
     const blockRef = useRef(null);
     // Internal state for dragging
@@ -206,6 +229,8 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
         return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     };
 
+    const theme = COLOR_THEMES[block.color] || COLOR_THEMES['bg-sky-600'];
+
     return (
         <>
             <style dangerouslySetInnerHTML={{__html: `
@@ -219,16 +244,14 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
             `}} />
             <div 
                 ref={blockRef}
-                className={`absolute rounded-xl shadow-lg border animate-block-zoom ${
+                className={`absolute rounded-xl shadow-lg border animate-block-zoom ${theme.bg} ${theme.border} ${
                     isDragging ? 'opacity-90 z-10 cursor-grabbing ring-2 ring-white/20' : 'opacity-100 hover:ring-1 hover:ring-white/10 cursor-grab hover:z-10'
                 } transition-opacity`}
             style={{ 
                 left: `${leftPx}px`, 
                 width: `${Math.max(widthPx, 10)}px`,
                 top: '48px',
-                bottom: '12px',
-                backgroundColor: '#2563eb', // bg-blue-600 equivalent
-                borderColor: '#1d4ed8'
+                bottom: '12px'
             }}
             onPointerDown={(e) => handlePointerDown(e, 'body')}
             onContextMenu={(e) => {
@@ -253,7 +276,7 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
                 <div className="text-white font-semibold text-sm whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1">
                     {block.title}
                 </div>
-                <div className="text-blue-100/80 text-xs font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1">
+                <div className={`text-xs font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 ${theme.textMuted}`}>
                     {formatTime(block.startTime)} - {formatTime(block.endTime)}
                 </div>
             </div>

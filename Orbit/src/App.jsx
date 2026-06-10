@@ -66,6 +66,7 @@ const NoteEditor_Basic = lazy(() => import('./components/NoteEditor_Basic'));
 const EagleGame = lazy(() => import('./components/EagleGame'));
 const GameSection = lazy(() => import('./components/GameSection'));
 const TicTacToe = lazy(() => import('./components/TicTacToe'));
+const ChessGame = lazy(() => import('./components/ChessGame'));
 import GeminiChat from './components/GeminiChat';
 import CallOverlay from './components/CallOverlay';
 import callManager from './call/callManager';
@@ -960,6 +961,7 @@ function MainAppContent() {
             {/* Unwind Section Split into Game and Music */}
             {currentView === 'game' && <GameSection onNavigate={setCurrentView} />}
             {currentView === 'tictactoe' && <TicTacToe />}
+            {currentView === 'chess' && <ChessGame onNavigate={setCurrentView} />}
             {currentView === 'music' && <MusicLibrary />}
             {currentView === 'study' && <FocusTimer />}
             {currentView === 'analytics' && <Analytics />}

@@ -9,9 +9,18 @@ const Planner = () => {
 
     const handlePlanForToday = () => {
         const now = new Date();
-        const endOfPlan = new Date(now.getTime() + 8 * 60 * 60000); // Exactly 8 hours duration
+        // Round to the nearest minute to avoid seconds/milliseconds offsets
+        const coeff = 1000 * 60;
+        const roundedStart = new Date(Math.round(now.getTime() / coeff) * coeff);
         
-        setPlanStartTime(now);
+        const endOfPlan = new Date(roundedStart);
+        endOfPlan.setHours(23, 59, 0, 0);
+        if (endOfPlan <= roundedStart) {
+            // If already at or past 11:59 PM, set to 11:59 PM of the next day
+            endOfPlan.setDate(endOfPlan.getDate() + 1);
+        }
+        
+        setPlanStartTime(roundedStart);
         setPlanEndTime(endOfPlan);
         setIsPlanning(true);
     };
