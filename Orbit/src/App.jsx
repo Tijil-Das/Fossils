@@ -40,8 +40,11 @@ import {
   P2P_BREAK_END,
   P2P_DAY_RESET,
   P2P_CALL_PRESENCE_PROBE,
-  P2P_CALL_PRESENCE_REPLY
+  P2P_CALL_PRESENCE_REPLY,
+  P2P_CHESS_INVITE,
 } from './utils/values.js';
+import chessMultiplayer from './chess/chessMultiplayer.js';
+import { ChessInviteOverlay } from './components/ChessGame';
 
 
 
@@ -280,6 +283,28 @@ function MainAppContent() {
   const conflictResolvingRef = useRef(false);     // true while user is resolving a conflict
   const sessionCheckInFlightRef = useRef(false);  // deduplicate concurrent acceptSession calls
   const pendingConflictDeviceIdRef = useRef(null); // device_id of the old device from Turso
+
+  // --- Incoming Chess Invite ---
+  const [chessInvite, setChessInvite] = useState(null); // { remoteName, myColor }
+
+  // Subscribe to chessMultiplayer invite events once on mount
+  useEffect(() => {
+    const unsub = chessMultiplayer.onInvite((snap) => {
+      setChessInvite({ remoteName: snap.remoteName, myColor: snap.myColor });
+    });
+    return () => unsub();
+  }, []);
+
+  const handleChessInviteAccept = useCallback(async () => {
+    setChessInvite(null);
+    await chessMultiplayer.accept();
+    setCurrentView('chess');
+  }, []);
+
+  const handleChessInviteReject = useCallback(async () => {
+    setChessInvite(null);
+    await chessMultiplayer.reject();
+  }, []);
 
   // --- Incoming file-share banners ---
   const [incomingShares, setIncomingShares] = useState([]);
@@ -595,6 +620,8 @@ function MainAppContent() {
 
         // Initialize call manager so incoming calls work from startup
         callManager.init(deviceId);
+        // Initialize chess multiplayer P2P listener
+        chessMultiplayer.init(deviceId);
 
         // Global handler for discovery probes
         cleanupP2PData = window.electron.onP2PData((payload) => {
@@ -880,6 +907,11 @@ function MainAppContent() {
                 sender: activeDeviceId
               }).catch(e => console.warn('[P2P] Failed to send 1304 CALL_PRESENCE_REPLY:', e));
             }).catch(e => console.warn('[P2P] Could not get session for presence reply:', e));
+          } else if (payload.data.code === P2P_CHESS_INVITE) {
+            // CHESS_INVITE (3000): a friend is challenging us to chess.
+            // chessMultiplayer singleton already handles state — fire the global handler
+            // which will call setChessInvite() via the onInvite subscription.
+            // (Handler is registered below; nothing to do here.)
           }
         });
 
@@ -1007,6 +1039,13 @@ function MainAppContent() {
         <Suspense fallback={null}>
           <MiniPlayer onExpand={() => setShowFullPlayer(true)} />
         </Suspense>
+
+        {/* Chess Invite Overlay — shown globally whenever a friend challenges us */}
+        <ChessInviteOverlay
+          invite={chessInvite}
+          onAccept={handleChessInviteAccept}
+          onReject={handleChessInviteReject}
+        />
 
         {/* Token Status Overlay */}
         {tokenStatus.status !== 'ready' && (

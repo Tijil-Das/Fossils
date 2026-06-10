@@ -1,783 +1,1281 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Chess } from 'chess.js';
-import { ArrowLeft, RotateCcw, Settings, Crown, Cpu } from 'lucide-react';
+import {
+  ArrowLeft, RotateCcw, Settings, Crown, Cpu, Users,
+  Signal, Loader2, AlertCircle, UserCheck, Send,
+  MessageSquare, Flag, Handshake, X, ChevronRight, Wifi
+} from 'lucide-react';
+import { generateMessageId } from '../data_exchange/messageId';
+import {
+  P2P_CALL_PRESENCE_PROBE, P2P_CALL_PRESENCE_REPLY,
+} from '../utils/values.js';
+import chessMultiplayer from '../chess/chessMultiplayer.js';
+import { generateAvatarSVG } from '../utils/avatarUtils';
 
-// ── Piece SVG paths (Merida/Cburnett-inspired inline SVGs) ──────────────────
+// ── Piece SVGs ────────────────────────────────────────────────────────────────
 const PIECE_SVGS = {
   wK: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#fff" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V17s.5-5.5-5.5-5.5S9 17 9 17v6.5c-2.5 7 4 10.5 2.5 13.5"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0"/></g></svg>`,
   bK: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#000" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke="#fff"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V17s.5-5.5-5.5-5.5S9 17 9 17v6.5c-2.5 7 4 10.5 2.5 13.5"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0" stroke="#fff"/></g></svg>`,
   wQ: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#fff" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><circle cx="6" cy="12" r="2.75"/><circle cx="14" cy="9" r="2.75"/><circle cx="22.5" cy="8" r="2.75"/><circle cx="31" cy="9" r="2.75"/><circle cx="39" cy="12" r="2.75"/><path d="M9 26c8.5-8.5 15.5-8.5 27 0l2.5-12.5L31 25l-.3-14.1-8.2 13.4-8.2-13.4L14 25 6.5 13.5z"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/><path d="M11.5 30c3.5-1 18.5-1 22 0"/><path d="M12 33.5c4-1.5 17-1.5 21 0"/></g></svg>`,
-  bQ: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#000" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><circle cx="6" cy="12" r="2.75"/><circle cx="14" cy="9" r="2.75"/><circle cx="22.5" cy="8" r="2.75"/><circle cx="31" cy="9" r="2.75"/><circle cx="39" cy="12" r="2.75"/><path d="M9 26c8.5-8.5 15.5-8.5 27 0l2.5-12.5L31 25l-.3-14.1-8.2 13.4-8.2-13.4L14 25 6.5 13.5z" fill="#000"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/><path d="M11.5 30c3.5-1 18.5-1 22 0" stroke="#fff"/><path d="M12 33.5c4-1.5 17-1.5 21 0" stroke="#fff"/></g></svg>`,
+  bQ: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#000" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><circle cx="6" cy="12" r="2.75"/><circle cx="14" cy="9" r="2.75"/><circle cx="22.5" cy="8" r="2.75"/><circle cx="31" cy="9" r="2.75"/><circle cx="39" cy="12" r="2.75"/><path d="M9 26c8.5-8.5 15.5-8.5 27 0l2.5-12.5L31 25l-.3-14.1-8.2 13.4-8.2-13.4L14 25 6.5 13.5z"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/><path d="M11.5 30c3.5-1 18.5-1 22 0" stroke="#fff"/><path d="M12 33.5c4-1.5 17-1.5 21 0" stroke="#fff"/></g></svg>`,
   wR: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#fff" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zm3.5-7 1.5-2.5h17l1.5 2.5h-20zm-.5 4v-4h21v4H12z"/><path d="M14 29.5v-13h17v13H14zm0-13-3-8h23l-3 8H14z"/><path d="M11 14H9v-5h4V7h5V4h7v3h5v2h4v5h-2"/></g></svg>`,
   bR: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#000" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zm3.5-7 1.5-2.5h17l1.5 2.5h-20zm-.5 4v-4h21v4H12z"/><path d="M14 29.5v-13h17v13H14zm0-13-3-8h23l-3 8H14z"/><path d="M11 14H9v-5h4V7h5V4h7v3h5v2h4v5h-2" stroke="#fff"/></g></svg>`,
-  wB: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#fff" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><g fill="#fff" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#000" stroke-linejoin="miter"/></g></svg>`,
-  bB: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#000" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><g fill="#000" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#fff" stroke-linejoin="miter"/></g></svg>`,
+  wB: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#fff" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"/><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#000" stroke-linejoin="miter"/></g></svg>`,
+  bB: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#000" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"/><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#fff" stroke-linejoin="miter"/></g></svg>`,
   wN: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#fff" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21"/><path d="M24 18c.38 5.12-5.4 6.6-6 4-1.54-3 2.36-6.2 3-5"/><path d="M9.5 25.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z" transform="translate(15.5 -1.5)"/><path d="M14.5 37c0 2 1.5 2 2.5 4h10c1-2 2.5-2 2.5-4H14.5z"/></g></svg>`,
-  bN: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#000" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21"/><path d="M24 18c.38 5.12-5.4 6.6-6 4-1.54-3 2.36-6.2 3-5"/><path d="M9.5 25.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z" transform="translate(15.5 -1.5)"/><path d="M14.5 37c0 2 1.5 2 2.5 4h10c1-2 2.5-2 2.5-4H14.5z" stroke="#fff"/><path d="M24.55 10.4l-.45 1.45.5.15c3.15 1 5.65 2.49 6.9 4.05 1.25 1.56 1.58 3.1.15 5.8-1.4 2.69-3.29 5.28-2.55 8.26 1.84 7.43-1.45 14.58-8.44 16.5L14.6 39l.45-2.2.94.9c1.53 1.47 3.65 2.27 5.83 2.27 2.32 0 4.42-.98 5.97-2.53 3.1-3.1 4.27-8.42 3.11-13.9-.69-3.23-3.11-5.7-5.11-8.27-1.5-1.94-2.74-4.14-1.95-6.55z" fill="#fff" stroke="none"/></g></svg>`,
+  bN: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><g fill="#000" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21"/><path d="M24 18c.38 5.12-5.4 6.6-6 4-1.54-3 2.36-6.2 3-5"/><path d="M9.5 25.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z" transform="translate(15.5 -1.5)"/><path d="M14.5 37c0 2 1.5 2 2.5 4h10c1-2 2.5-2 2.5-4H14.5z" stroke="#fff"/></g></svg>`,
   wP: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38-1.95 1.12-3.28 3.21-3.28 5.62 0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#fff" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg>`,
   bP: `<svg viewBox="0 0 45 45" xmlns="http://www.w3.org/2000/svg"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38-1.95 1.12-3.28 3.21-3.28 5.62 0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#000" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg>`,
 };
 
-const SQUARE_SIZE = 68;
-const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-const RANKS = [8, 7, 6, 5, 4, 3, 2, 1];
+const SQ = 68; // square size px
+const FILES = ['a','b','c','d','e','f','g','h'];
 
-// ── Colors ────────────────────────────────────────────────────────────────────
-const COLORS = {
-  bgDeep: '#0D0F14',
-  bgPanel: '#161A22',
-  boardDark: '#2C3E50',
-  boardLight: '#BDC3C7',
-  boardHighlight: 'rgba(243,156,18,0.6)',
-  boardCheck: 'rgba(231,76,60,0.8)',
-  boardLegal: 'rgba(52,152,219,0.5)',
-  boardSelected: 'rgba(52,152,219,0.55)',
-  accent: '#3498DB',
-  textPrimary: '#ECF0F1',
-  textSecondary: '#7F8C8D',
-  border: '#1E2530',
+const C = {
+  bg: '#0D0F14', panel: '#161A22', dark: '#2C3E50', light: '#BDC3C7',
+  hilite: 'rgba(243,156,18,0.6)', check: 'rgba(231,76,60,0.8)',
+  legal: 'rgba(52,152,219,0.5)', sel: 'rgba(52,152,219,0.55)',
+  accent: '#3498DB', textPri: '#ECF0F1', textSec: '#7F8C8D', border: '#1E2530',
+  green: '#2ecc71', amber: '#f39c12', red: '#e74c3c',
 };
 
-// ── SVG Piece Image Cache ─────────────────────────────────────────────────────
-const pieceImageCache = {};
-function getPieceImage(pieceKey) {
-  if (pieceImageCache[pieceKey]) return pieceImageCache[pieceKey];
-  const svg = PIECE_SVGS[pieceKey];
-  if (!svg) return null;
+// ── Piece image cache ──────────────────────────────────────────────────────────
+const imgCache = {};
+function pieceImg(key) {
+  if (imgCache[key]) return imgCache[key];
   const img = new Image();
-  const blob = new Blob([svg], { type: 'image/svg+xml' });
-  img.src = URL.createObjectURL(blob);
-  pieceImageCache[pieceKey] = img;
+  img.src = URL.createObjectURL(new Blob([PIECE_SVGS[key]], { type: 'image/svg+xml' }));
+  imgCache[key] = img;
   return img;
 }
+Object.keys(PIECE_SVGS).forEach(k => pieceImg(k));
 
-// ── Helper: FEN → board map ────────────────────────────────────────────────
+// ── FEN → board map ───────────────────────────────────────────────────────────
 function fenToBoard(fen) {
   const board = {};
-  const rows = fen.split(' ')[0].split('/');
-  for (let r = 0; r < 8; r++) {
-    let file = 0;
-    for (const ch of rows[r]) {
-      if (/\d/.test(ch)) { file += parseInt(ch); }
+  fen.split(' ')[0].split('/').forEach((row, r) => {
+    let f = 0;
+    for (const ch of row) {
+      if (/\d/.test(ch)) { f += +ch; }
       else {
-        const color = ch === ch.toUpperCase() ? 'w' : 'b';
-        const type = ch.toUpperCase();
-        const sq = FILES[file] + (8 - r);
-        board[sq] = { color, type };
-        file++;
+        board[FILES[f] + (8 - r)] = { color: ch === ch.toUpperCase() ? 'w' : 'b', type: ch.toUpperCase() };
+        f++;
       }
     }
-  }
+  });
   return board;
 }
 
-// ── Format seconds to MM:SS ────────────────────────────────────────────────
-function formatTime(secs) {
-  const m = Math.floor(secs / 60).toString().padStart(2, '0');
-  const s = (secs % 60).toString().padStart(2, '0');
-  return `${m}:${s}`;
+function fmt(s) {
+  return `${String(Math.floor(s / 60)).padStart(2,'0')}:${String(s % 60).padStart(2,'0')}`;
 }
 
-// ── Main ChessGame Component ──────────────────────────────────────────────────
-export default function ChessGame({ onNavigate }) {
-  const canvasRef = useRef(null);
-  const gameRef = useRef(new Chess());
-  const clockRef = useRef(null);
+// ═══════════════════════════════════════════════════════════════════════════════
+// FRIEND PICKER — Scan for online friends & invite one to a chess game
+// ═══════════════════════════════════════════════════════════════════════════════
 
-  const [gameState, setGameState] = useState({
-    fen: gameRef.current.fen(),
-    turn: 'w',
-    history: [],
-    inCheck: false,
-    isOver: false,
-    result: null,
-  });
+const SCAN_MS = 6000;
 
-  const [selected, setSelected] = useState(null);
-  const [legalSquares, setLegalSquares] = useState([]);
-  const [lastMove, setLastMove] = useState(null);
-  const [isFlipped, setIsFlipped] = useState(false);
-  const [playerColor, setPlayerColor] = useState('w'); // human plays white
-  // aiColor is always the opposite of playerColor
-  const aiColor = playerColor === 'w' ? 'b' : 'w';
-  const [aiThinking, setAiThinking] = useState(false);
-  const [aiReasoning, setAiReasoning] = useState('');
-  const [aiError, setAiError] = useState('');
-  const [noAiConnected, setNoAiConnected] = useState(false);
+function FriendPicker({ onInvite, onBack }) {
+  const [phase, setPhase] = useState('idle'); // idle | scanning | done | no_friends
+  const [onlineFriends, setOnlineFriends] = useState([]);
+  const [elapsed, setElapsed] = useState(0);
+  const [myColor, setMyColor] = useState('w');
+  const [inviting, setInviting] = useState(null); // deviceId being invited
+  const unsub = useRef(null);
+  const timer = useRef(null);
+  const ticker = useRef(null);
 
-  // Clock state: 10 min each
-  const [clocks, setClocks] = useState({ w: 600, b: 600 });
-  const [clockRunning, setClockRunning] = useState(false);
+  const startScan = useCallback(async () => {
+    if (phase === 'scanning') return;
+    setPhase('scanning');
+    setOnlineFriends([]);
+    setElapsed(0);
 
-  // Promotion dialog
-  const [promotionDialog, setPromotionDialog] = useState(null); // { from, to }
+    ticker.current = setInterval(() => setElapsed(p => Math.min(p + 100, SCAN_MS)), 100);
 
-  // New game dialog
-  const [showNewGame, setShowNewGame] = useState(true);
+    try {
+      if (!window.electron) { setPhase('done'); clearInterval(ticker.current); return; }
 
-  // Game result overlay
-  const [gameResult, setGameResult] = useState(null);
+      let rawFriends = [];
+      try { rawFriends = await window.orbit?.friends?.get() || []; } catch {}
+      const friends = Array.isArray(rawFriends) ? rawFriends : Object.values(rawFriends || {});
 
-  // Drag animation state
-  const [dragState, setDragState] = useState(null);
-
-  // On mount, check if AI is connected
-  useEffect(() => {
-    const checkAI = async () => {
-      try {
-        const hasKey = await window.electron?.aiProvider?.hasAnyKey?.();
-        if (!hasKey) setNoAiConnected(true);
-      } catch {
-        setNoAiConnected(true);
+      if (friends.length === 0) {
+        setPhase('no_friends'); clearInterval(ticker.current); return;
       }
-    };
-    checkAI();
-  }, []);
 
-  // Clock tick
-  useEffect(() => {
-    if (!clockRunning || gameState.isOver) return;
-    const tick = () => {
-      const currentTurn = gameRef.current.turn();
-      // Don't tick AI's clock while it's thinking
-      if (currentTurn === aiColor && aiThinking) return;
-      setClocks(prev => {
-        const next = { ...prev, [currentTurn]: Math.max(0, prev[currentTurn] - 1) };
-        if (next[currentTurn] === 0) {
-          handleGameOver(`Time out! ${currentTurn === 'w' ? 'Black' : 'White'} wins!`);
+      const myDeviceId = await window.electron.invoke('get-device-id');
+      const probeId = generateMessageId();
+      const seen = new Map();
+
+      unsub.current = window.electron.onP2PData(payload => {
+        if (payload?.data?.code === P2P_CALL_PRESENCE_REPLY && payload.data.messageId === probeId) {
+          const did = payload.from;
+          if (!seen.has(did)) {
+            const matched = friends.find(f => f.id === payload.data.userId);
+            seen.set(did, {
+              userId: payload.data.userId,
+              userName: payload.data.userName || matched?.name || 'Orbit Player',
+              deviceId: did,
+              friendId: matched?.id || payload.data.userId,
+            });
+            setOnlineFriends(Array.from(seen.values()));
+          }
         }
-        return next;
-      });
-    };
-    clockRef.current = setInterval(tick, 1000);
-    return () => clearInterval(clockRef.current);
-  }, [clockRunning, gameState.isOver, aiThinking, aiColor]);
-
-  // Sync game state
-  const syncState = useCallback(() => {
-    const g = gameRef.current;
-    setGameState({
-      fen: g.fen(),
-      turn: g.turn(),
-      history: g.history({ verbose: true }),
-      inCheck: g.isCheck(),
-      isOver: g.isGameOver(),
-      result: null,
-    });
-  }, []);
-
-  const handleGameOver = useCallback((msg) => {
-    setClockRunning(false);
-    setGameResult(msg);
-    clearInterval(clockRef.current);
-  }, []);
-
-  // Trigger AI move
-  const triggerAIMove = useCallback(async () => {
-    const g = gameRef.current;
-    if (g.isGameOver()) return;
-    if (g.turn() !== aiColor) return;
-
-    setAiThinking(true);
-    setAiError('');
-    setAiReasoning('Thinking...');
-
-    try {
-      const fen = g.fen();
-      const legalMoves = g.moves();
-      const history = g.history();
-
-      // Call via IPC to main process (keeps API key secure)
-      const result = await window.electron.invoke('chess:ai-move', {
-        fen,
-        legalMoves,
-        recentMoves: history.slice(-5),
       });
 
-      if (!result.success) {
-        setAiError(result.error || 'AI failed to move.');
-        setAiThinking(false);
-        return;
+      for (const friend of friends) {
+        try {
+          const did = await window.electron.invoke('get-friend-device-id', friend.id);
+          if (did) {
+            window.electron.sendP2PData({
+              target: did,
+              data: { code: P2P_CALL_PRESENCE_PROBE, messageId: probeId },
+              sender: myDeviceId,
+            }).catch(() => {});
+          }
+        } catch {}
       }
 
-      const { move: aiMove, reasoning } = result;
-      setAiReasoning(reasoning || '');
-
-      // Attempt move
-      const moveResult = g.move(aiMove);
-      if (!moveResult) {
-        setAiError(`AI returned invalid move: ${aiMove}`);
-        setAiThinking(false);
-        return;
-      }
-
-      // Animate AI move
-      setLastMove({ from: moveResult.from, to: moveResult.to });
-      setSelected(null);
-      setLegalSquares([]);
-      syncState();
-
-      // Check game over
-      if (g.isCheckmate()) handleGameOver(`Checkmate! ${g.turn() === 'w' ? 'Black' : 'White'} wins!`);
-      else if (g.isDraw()) handleGameOver("Draw!");
-      else if (g.isStalemate()) handleGameOver("Stalemate — Draw!");
-      else setClockRunning(true);
-
-    } catch (err) {
-      setAiError('AI error: ' + (err.message || 'Unknown error'));
-    } finally {
-      setAiThinking(false);
-    }
-  }, [aiColor, syncState, handleGameOver]);
-
-  // Handle human move
-  const makeMove = useCallback(async (from, to, promotion) => {
-    const g = gameRef.current;
-    if (g.turn() !== playerColor) return false;
-
-    // Try move
-    let moveResult;
-    try {
-      moveResult = g.move({ from, to, promotion: promotion || 'q' });
+      timer.current = setTimeout(() => {
+        if (unsub.current) { unsub.current(); unsub.current = null; }
+        clearInterval(ticker.current);
+        setElapsed(SCAN_MS);
+        setPhase('done');
+      }, SCAN_MS);
     } catch {
-      return false;
+      clearInterval(ticker.current);
+      setPhase('done');
     }
-    if (!moveResult) return false;
+  }, [phase]);
 
-    setLastMove({ from: moveResult.from, to: moveResult.to });
-    setSelected(null);
-    setLegalSquares([]);
-    syncState();
+  const cleanup = () => {
+    clearTimeout(timer.current);
+    clearInterval(ticker.current);
+    if (unsub.current) { unsub.current(); unsub.current = null; }
+  };
 
-    if (g.isCheckmate()) { handleGameOver(`Checkmate! You ${playerColor === 'w' ? 'win' : 'lose'}!`); return true; }
-    if (g.isDraw()) { handleGameOver("Draw!"); return true; }
-    if (g.isStalemate()) { handleGameOver("Stalemate — Draw!"); return true; }
+  useEffect(() => () => cleanup(), []);
 
-    // Switch clock to AI
-    setClockRunning(false);
-    setTimeout(() => triggerAIMove(), 200);
-    return true;
-  }, [playerColor, syncState, triggerAIMove, handleGameOver]);
+  const handleInvite = async (friend) => {
+    setInviting(friend.deviceId);
+    await chessMultiplayer.invite(friend.deviceId, friend.userId, friend.userName, myColor);
+    onInvite({ friend, myColor });
+  };
 
-  // Canvas rendering
+  const pct = Math.round((elapsed / SCAN_MS) * 100);
+
+  return (
+    <div className="flex flex-col h-full" style={{ color: C.textPri }}>
+      {/* Header */}
+      <div className="flex items-center gap-3 mb-5">
+        <button onClick={onBack} className="p-1.5 rounded-lg hover:bg-white/10 transition-colors">
+          <ArrowLeft size={16} color={C.textSec} />
+        </button>
+        <div className="w-8 h-8 rounded-xl flex items-center justify-center"
+          style={{ background: 'rgba(52,152,219,0.15)', border: '1px solid rgba(52,152,219,0.25)' }}>
+          <Signal size={15} color={C.accent} />
+        </div>
+        <div>
+          <p className="text-sm font-bold">Challenge a Friend</p>
+          <p className="text-xs" style={{ color: C.textSec }}>Scan who's online right now</p>
+        </div>
+      </div>
+
+      {/* Color choice */}
+      <div className="mb-4">
+        <p className="text-xs font-semibold uppercase mb-2" style={{ color: C.textSec }}>Your pieces</p>
+        <div className="flex gap-2">
+          {(['w','b']).map(c => (
+            <button key={c} onClick={() => setMyColor(c)}
+              className="flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all"
+              style={{
+                background: myColor === c ? (c === 'w' ? '#BDC3C7' : '#2C3E50') : 'rgba(255,255,255,0.04)',
+                color: myColor === c ? (c === 'w' ? '#1a1a2e' : '#fff') : C.textSec,
+                border: `2px solid ${myColor === c ? C.accent : C.border}`,
+              }}>
+              {c === 'w' ? '♔ White' : '♚ Black'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Scan body */}
+      <div className="flex-1 overflow-y-auto">
+        {phase === 'idle' && (
+          <div className="flex flex-col items-center justify-center py-8 gap-3">
+            <div className="w-14 h-14 rounded-2xl flex items-center justify-center"
+              style={{ background: 'rgba(52,152,219,0.1)', border: `1px solid ${C.border}` }}>
+              <Wifi size={26} color={C.accent} />
+            </div>
+            <p className="text-sm font-medium text-center" style={{ color: C.textSec }}>
+              We'll ping all your friends over Hyperswarm<br/>and show who responds within 6s.
+            </p>
+          </div>
+        )}
+
+        {phase === 'scanning' && (
+          <div className="flex flex-col gap-4">
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center gap-1.5">
+                  <Loader2 size={12} className="animate-spin" color={C.accent} />
+                  <span className="text-xs" style={{ color: C.textSec }}>Scanning via Hyperswarm DHT…</span>
+                </div>
+                <span className="text-xs font-mono" style={{ color: C.textSec }}>{pct}%</span>
+              </div>
+              <div className="h-1 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.06)' }}>
+                <div className="h-full rounded-full transition-all duration-100"
+                  style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${C.accent}, #9b59b6)` }} />
+              </div>
+            </div>
+            {onlineFriends.length === 0 ? (
+              <p className="text-xs text-center py-4" style={{ color: C.textSec }}>Waiting for replies…</p>
+            ) : (
+              <FriendResultList friends={onlineFriends} inviting={inviting} onInvite={handleInvite} />
+            )}
+          </div>
+        )}
+
+        {phase === 'done' && (
+          <div className="flex flex-col gap-3">
+            {onlineFriends.length === 0 ? (
+              <div className="flex flex-col items-center py-6 gap-3">
+                <AlertCircle size={28} color={C.textSec} />
+                <div className="text-center">
+                  <p className="text-sm font-medium" style={{ color: C.textSec }}>No friends online</p>
+                  <p className="text-xs mt-1" style={{ color: C.textSec }}>None responded within the scan window.</p>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 mb-1">
+                  <div className="w-2 h-2 rounded-full animate-pulse" style={{ background: C.green }} />
+                  <span className="text-xs font-medium" style={{ color: C.textSec }}>
+                    {onlineFriends.length} friend{onlineFriends.length !== 1 ? 's' : ''} online
+                  </span>
+                </div>
+                <FriendResultList friends={onlineFriends} inviting={inviting} onInvite={handleInvite} />
+              </>
+            )}
+          </div>
+        )}
+
+        {phase === 'no_friends' && (
+          <div className="flex flex-col items-center py-6 gap-3">
+            <UserCheck size={28} color={C.textSec} />
+            <p className="text-sm font-medium text-center" style={{ color: C.textSec }}>
+              Your friends list is empty.<br/>Add friends first to play.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="mt-4 pt-4" style={{ borderTop: `1px solid ${C.border}` }}>
+        {(phase === 'idle' || phase === 'done' || phase === 'no_friends') && (
+          <button onClick={startScan}
+            className="w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-all hover:opacity-90"
+            style={{ background: C.accent, color: '#fff' }}>
+            <Signal size={14} />{phase === 'idle' ? 'Scan for Online Friends' : 'Scan Again'}
+          </button>
+        )}
+        {phase === 'scanning' && (
+          <button onClick={() => { cleanup(); setPhase('done'); }}
+            className="w-full py-2.5 rounded-xl text-sm font-medium transition-all hover:opacity-80"
+            style={{ background: 'rgba(255,255,255,0.06)', color: C.textSec }}>
+            Cancel Scan
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function FriendResultList({ friends, inviting, onInvite }) {
+  return (
+    <div className="flex flex-col gap-2">
+      {friends.map(f => (
+        <div key={f.deviceId} className="flex items-center gap-3 px-3 py-2.5 rounded-xl"
+          style={{ background: 'rgba(255,255,255,0.04)', border: `1px solid ${C.border}` }}>
+          <div className="w-9 h-9 rounded-full overflow-hidden flex-shrink-0"
+            dangerouslySetInnerHTML={{ __html: generateAvatarSVG(f.userName, 36) }} />
+          <div className="flex-1 overflow-hidden">
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-semibold truncate">{f.userName}</span>
+              <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: C.green }} />
+            </div>
+            <span className="text-xs font-mono truncate block" style={{ color: C.textSec }}>
+              {f.userId ? f.userId.slice(0, 14) + '…' : 'Online'}
+            </span>
+          </div>
+          <button
+            onClick={() => onInvite(f)}
+            disabled={!!inviting}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all hover:opacity-90 disabled:opacity-40"
+            style={{ background: C.accent, color: '#fff' }}>
+            {inviting === f.deviceId ? <Loader2 size={12} className="animate-spin" /> : <Crown size={12} />}
+            {inviting === f.deviceId ? 'Inviting…' : 'Challenge'}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// WAITING FOR OPPONENT TO ACCEPT
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function WaitingForAccept({ friend, myColor, onCancel }) {
+  return (
+    <div className="flex flex-col items-center justify-center h-full gap-6 px-4">
+      <div className="w-16 h-16 rounded-2xl flex items-center justify-center"
+        style={{ background: 'rgba(52,152,219,0.1)', border: `1px solid rgba(52,152,219,0.3)` }}>
+        <Loader2 size={28} color={C.accent} className="animate-spin" />
+      </div>
+      <div className="text-center">
+        <p className="text-base font-bold mb-1">Waiting for {friend?.userName || 'friend'}…</p>
+        <p className="text-sm" style={{ color: C.textSec }}>
+          They've been asked if they want to play chess.<br/>
+          You'll play as <strong>{myColor === 'w' ? 'White ♔' : 'Black ♚'}</strong>.
+        </p>
+      </div>
+      <div className="flex items-center gap-1.5">
+        {[0,1,2].map(i => (
+          <div key={i} className="w-2 h-2 rounded-full animate-bounce"
+            style={{ background: C.accent, animationDelay: `${i * 150}ms` }} />
+        ))}
+      </div>
+      <button onClick={onCancel}
+        className="px-6 py-2.5 rounded-xl text-sm font-medium transition-all hover:opacity-80"
+        style={{ background: 'rgba(255,255,255,0.06)', color: C.textSec, border: `1px solid ${C.border}` }}>
+        Cancel Invite
+      </button>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// INCOMING CHESS INVITE MODAL (overlay)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function ChessInviteOverlay({ invite, onAccept, onReject }) {
+  if (!invite) return null;
+  return (
+    <div className="fixed inset-0 z-[9997] flex items-center justify-center"
+      style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)' }}>
+      <div className="max-w-xs w-full mx-4 rounded-2xl p-7 text-center"
+        style={{ background: '#161A22', border: `1px solid ${C.border}`, color: C.textPri, boxShadow: '0 25px 60px rgba(0,0,0,0.6)' }}>
+        <div className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-4"
+          style={{ background: 'rgba(243,156,18,0.12)', border: '1px solid rgba(243,156,18,0.3)' }}>
+          <Crown size={28} color={C.amber} />
+        </div>
+        <h3 className="text-lg font-bold mb-1">Chess Invite</h3>
+        <p className="text-sm mb-5" style={{ color: C.textSec }}>
+          <strong style={{ color: C.textPri }}>{invite.remoteName}</strong> is challenging you to a chess game!<br />
+          You'll play as <strong style={{ color: C.textPri }}>{invite.myColor === 'w' ? 'White ♔' : 'Black ♚'}</strong>.
+        </p>
+        <div className="flex gap-3">
+          <button onClick={onAccept}
+            className="flex-1 py-3 rounded-xl font-semibold text-sm transition-all hover:opacity-90"
+            style={{ background: C.green, color: '#fff' }}>
+            Accept ♟
+          </button>
+          <button onClick={onReject}
+            className="flex-1 py-3 rounded-xl font-medium text-sm transition-all hover:opacity-80"
+            style={{ background: 'rgba(255,255,255,0.06)', color: C.textSec, border: `1px solid ${C.border}` }}>
+            Decline
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CHESS BOARD (shared between AI & Friend modes)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function ChessBoard({
+  fen, playerColor, selected, legalSquares, lastMove, isFlipped, dragState,
+  onSquareClick, onMouseDown, onMouseMove, onMouseUp,
+}) {
+  const canvasRef = useRef(null);
+  const board = useMemo(() => fenToBoard(fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'), [fen]);
+
+  // Find check king
+  const g = useMemo(() => { try { const g = new Chess(fen); return g; } catch { return null; } }, [fen]);
+  const checkKingSq = useMemo(() => {
+    if (!g?.isCheck()) return null;
+    const turn = g.turn();
+    for (const sq in board) {
+      if (board[sq].type === 'K' && board[sq].color === turn) return sq;
+    }
+    return null;
+  }, [g, board]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    const board = fenToBoard(gameState.fen);
-    const g = gameRef.current;
-
-    // Find king in check square
-    let checkKingSq = null;
-    if (gameState.inCheck) {
-      // Find the king of the side to move
-      for (const sq in board) {
-        const p = board[sq];
-        if (p.type === 'K' && p.color === g.turn()) { checkKingSq = sq; break; }
-      }
-    }
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, SQ * 8, SQ * 8);
 
     for (let rank = 7; rank >= 0; rank--) {
       for (let file = 0; file < 8; file++) {
         const sq = FILES[file] + (rank + 1);
-        const drawFile = isFlipped ? 7 - file : file;
-        const drawRank = isFlipped ? rank : 7 - rank;
-        const x = drawFile * SQUARE_SIZE;
-        const y = drawRank * SQUARE_SIZE;
+        const df = isFlipped ? 7 - file : file;
+        const dr = isFlipped ? rank : 7 - rank;
+        const x = df * SQ, y = dr * SQ;
         const isLight = (rank + file) % 2 === 1;
+        let fill = isLight ? C.light : C.dark;
+        if (lastMove && (sq === lastMove.from || sq === lastMove.to)) fill = C.hilite;
+        if (sq === checkKingSq) fill = C.check;
+        if (sq === selected) fill = C.sel;
+        ctx.fillStyle = fill;
+        ctx.fillRect(x, y, SQ, SQ);
 
-        // Base color
-        let fillColor = isLight ? COLORS.boardLight : COLORS.boardDark;
-
-        // Overlays
-        if (lastMove && (sq === lastMove.from || sq === lastMove.to)) fillColor = COLORS.boardHighlight;
-        if (sq === checkKingSq) fillColor = COLORS.boardCheck;
-        if (sq === selected) fillColor = COLORS.boardSelected;
-
-        ctx.fillStyle = fillColor;
-        ctx.fillRect(x, y, SQUARE_SIZE, SQUARE_SIZE);
-
-        // Legal move dots
-        if (legalSquares.includes(sq)) {
-          const hasCapture = board[sq];
-          if (hasCapture) {
-            // Ring for capture
-            ctx.strokeStyle = COLORS.boardLegal;
-            ctx.lineWidth = 5;
-            ctx.beginPath();
-            ctx.arc(x + SQUARE_SIZE / 2, y + SQUARE_SIZE / 2, SQUARE_SIZE / 2 - 3, 0, Math.PI * 2);
-            ctx.stroke();
+        if (legalSquares?.includes(sq)) {
+          if (board[sq]) {
+            ctx.strokeStyle = C.legal; ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.arc(x + SQ/2, y + SQ/2, SQ/2 - 3, 0, Math.PI*2); ctx.stroke();
           } else {
-            // Dot for move
-            ctx.fillStyle = COLORS.boardLegal;
-            ctx.beginPath();
-            ctx.arc(x + SQUARE_SIZE / 2, y + SQUARE_SIZE / 2, 11, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.fillStyle = C.legal;
+            ctx.beginPath(); ctx.arc(x + SQ/2, y + SQ/2, 11, 0, Math.PI*2); ctx.fill();
           }
         }
 
-        // Piece
         const piece = board[sq];
-        if (piece && !(dragState && dragState.from === sq)) {
-          const key = piece.color + piece.type;
-          const img = getPieceImage(key);
-          if (img && img.complete) {
-            ctx.drawImage(img, x + 4, y + 4, SQUARE_SIZE - 8, SQUARE_SIZE - 8);
-          } else if (img) {
-            img.onload = () => {
-              ctx.drawImage(img, x + 4, y + 4, SQUARE_SIZE - 8, SQUARE_SIZE - 8);
-            };
-          }
+        if (piece && !(dragState?.from === sq)) {
+          const img = pieceImg(piece.color + piece.type);
+          if (img.complete) ctx.drawImage(img, x+4, y+4, SQ-8, SQ-8);
+          else img.onload = () => ctx.drawImage(img, x+4, y+4, SQ-8, SQ-8);
         }
       }
     }
 
-    // Draw coordinates
-    ctx.font = 'bold 11px "JetBrains Mono", monospace';
-    ctx.fillStyle = COLORS.textSecondary;
+    // Coordinates
+    ctx.font = 'bold 10px monospace'; ctx.fillStyle = C.textSec;
     for (let i = 0; i < 8; i++) {
-      const file = isFlipped ? FILES[7 - i] : FILES[i];
-      const rank = isFlipped ? i + 1 : 8 - i;
-      ctx.fillText(file, i * SQUARE_SIZE + 4, SQUARE_SIZE * 8 - 3);
-      ctx.fillText(rank, 2, i * SQUARE_SIZE + 14);
+      const f = isFlipped ? FILES[7-i] : FILES[i];
+      const r = isFlipped ? i+1 : 8-i;
+      ctx.fillText(f, i*SQ+3, SQ*8-3);
+      ctx.fillText(r, 2, i*SQ+13);
     }
 
-    // Draw floating dragged piece
-    if (dragState) {
-      const { piece: dragPiece, x: dx, y: dy } = dragState;
-      const key = dragPiece.color + dragPiece.type;
-      const img = getPieceImage(key);
-      if (img && img.complete) {
-        ctx.drawImage(img, dx - SQUARE_SIZE / 2, dy - SQUARE_SIZE / 2, SQUARE_SIZE, SQUARE_SIZE);
-      }
+    // Dragged piece
+    if (dragState?.piece) {
+      const img = pieceImg(dragState.piece.color + dragState.piece.type);
+      if (img.complete) ctx.drawImage(img, dragState.x-SQ/2, dragState.y-SQ/2, SQ, SQ);
     }
+  }, [fen, selected, legalSquares, lastMove, isFlipped, dragState, checkKingSq, board]);
 
-  }, [gameState, selected, legalSquares, lastMove, isFlipped, dragState]);
-
-  // Pre-warm piece images
-  useEffect(() => {
-    Object.keys(PIECE_SVGS).forEach(k => getPieceImage(k));
-  }, []);
-
-  // Square from canvas click coords
-  const getSquareFromXY = useCallback((x, y) => {
-    const file = Math.floor(x / SQUARE_SIZE);
-    const rank = Math.floor(y / SQUARE_SIZE);
-    if (file < 0 || file > 7 || rank < 0 || rank > 7) return null;
-    const f = isFlipped ? FILES[7 - file] : FILES[file];
-    const r = isFlipped ? rank + 1 : 8 - rank;
-    return f + r;
+  const sqFromXY = useCallback((x, y) => {
+    const f = Math.floor(x / SQ), r = Math.floor(y / SQ);
+    if (f < 0 || f > 7 || r < 0 || r > 7) return null;
+    return (isFlipped ? FILES[7-f] : FILES[f]) + (isFlipped ? r+1 : 8-r);
   }, [isFlipped]);
 
-  // Click handler
-  const handleCanvasClick = useCallback((e) => {
-    if (gameState.isOver || aiThinking) return;
-    const canvas = canvasRef.current;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const sq = getSquareFromXY(x, y);
-    if (!sq) return;
+  return (
+    <canvas ref={canvasRef} width={SQ*8} height={SQ*8}
+      style={{ display: 'block', borderRadius: 4, boxShadow: '0 20px 60px rgba(0,0,0,0.6)', cursor: dragState ? 'grabbing' : 'default' }}
+      onClick={e => { const rect = e.currentTarget.getBoundingClientRect(); onSquareClick?.(sqFromXY(e.clientX-rect.left, e.clientY-rect.top)); }}
+      onMouseDown={e => { const rect = e.currentTarget.getBoundingClientRect(); onMouseDown?.(e, sqFromXY(e.clientX-rect.left, e.clientY-rect.top)); e.preventDefault(); }}
+      onMouseMove={e => { const rect = e.currentTarget.getBoundingClientRect(); onMouseMove?.(e, sqFromXY(e.clientX-rect.left, e.clientY-rect.top)); }}
+      onMouseUp={e => { const rect = e.currentTarget.getBoundingClientRect(); onMouseUp?.(e, sqFromXY(e.clientX-rect.left, e.clientY-rect.top)); }}
+      onMouseLeave={e => onMouseUp?.(e, null)}
+    />
+  );
+}
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// MAIN ChessGame COMPONENT
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export default function ChessGame({ onNavigate }) {
+  // ── Mode selection ─────────────────────────────────────────────────────────
+  const [gameMode, setGameMode] = useState(() => {
+    // If the multiplayer singleton already has an active game (user was navigated
+    // here after accepting an invite from the global overlay), jump straight in.
+    const s = chessMultiplayer.state;
+    if (s.phase === 'active') return 'friend';
+    return null;
+  });
+  const [friendPickerStep, setFriendPickerStep] = useState(() => {
+    const s = chessMultiplayer.state;
+    if (s.phase === 'active') return 'playing';
+    return 'pick';
+  });
+  const [pendingInvite, setPendingInvite] = useState(null); // { friend, myColor }
+
+  // ── Game engine ────────────────────────────────────────────────────────────
+  const gameRef = useRef(new Chess());
+  const clockRef = useRef(null);
+
+  const [fen, setFen] = useState(gameRef.current.fen());
+  const [turn, setTurn] = useState('w');
+  const [inCheck, setInCheck] = useState(false);
+  const [isOver, setIsOver] = useState(false);
+  const [moveHistory, setMoveHistory] = useState([]); // verbose moves
+  const [selected, setSelected] = useState(null);
+  const [legalSquares, setLegalSquares] = useState([]);
+  const [lastMove, setLastMove] = useState(null);
+  const [isFlipped, setIsFlipped] = useState(false);
+  const [playerColor, setPlayerColor] = useState('w');
+  const [clocks, setClocks] = useState({ w: 600, b: 600 });
+  const [clockRunning, setClockRunning] = useState(false);
+  const [promotionDialog, setPromotionDialog] = useState(null);
+  const [gameResult, setGameResult] = useState(null);
+  const [dragState, setDragState] = useState(null);
+
+  // ── AI-mode state ──────────────────────────────────────────────────────────
+  const [noAi, setNoAi] = useState(false);
+  const [aiThinking, setAiThinking] = useState(false);
+  const [aiReasoning, setAiReasoning] = useState('');
+  const [aiError, setAiError] = useState('');
+
+  // ── Friend-mode state ──────────────────────────────────────────────────────
+  const [mpState, setMpState] = useState(chessMultiplayer.state);
+  const [chatInput, setChatInput] = useState('');
+  const [showChat, setShowChat] = useState(false);
+  const [drawOfferReceived, setDrawOfferReceived] = useState(false);
+  const chatBottomRef = useRef(null);
+
+  // ── AI check ──────────────────────────────────────────────────────────────
+  useEffect(() => {
+    window.electron?.aiProvider?.hasAnyKey?.().then(k => { if (!k) setNoAi(true); }).catch(() => setNoAi(true));
+  }, []);
+
+  // ── On mount: bootstrap board if we already have an active MP session ─────
+  // This happens when user accepted an invite from the global ChessInviteOverlay
+  // and was navigated here by App.jsx while chessMultiplayer.phase is already 'active'.
+  useEffect(() => {
+    const s = chessMultiplayer.state;
+    if (s.phase === 'active' && gameMode === 'friend' && friendPickerStep === 'playing') {
+      const color = s.myColor || 'b'; // accepted = receiver, who gets opposite of challenger
+      gameRef.current = new Chess();
+      setPlayerColor(color);
+      setFen(gameRef.current.fen());
+      setTurn('w');
+      setInCheck(false);
+      setIsOver(false);
+      setMoveHistory([]);
+      setSelected(null);
+      setLegalSquares([]);
+      setLastMove(null);
+      setClocks({ w: 600, b: 600 });
+      setIsFlipped(color === 'b');
+      setClockRunning(color === 'w'); // start clock if it's our turn (white)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // run ONCE on mount only
+
+  // ── Multiplayer state sync ─────────────────────────────────────────────────
+  useEffect(() => {
+    const unsub = chessMultiplayer.onStateChange(snap => {
+      setMpState({ ...snap });
+
+      // Handle special events
+      if (snap._rejected) {
+        setGameResult(`${snap.remoteName || 'Friend'} declined the challenge.`);
+        setGameMode(null);
+      }
+      if (snap._inviteTimedOut) {
+        setGameResult('Invite expired — no response.');
+        setGameMode(null);
+      }
+      if (snap._remoteResigned) {
+        setGameResult(`${snap.remoteName || 'Opponent'} resigned. You win! 🏆`);
+        endClock();
+      }
+      if (snap._drawAgreed) {
+        setGameResult('Draw agreed. 🤝');
+        endClock();
+      }
+      if (snap._abandonReason) {
+        setGameResult(snap._abandonReason);
+        endClock();
+      }
+
+      // Game accepted — switch from waiting to active (challenger side)
+      if (snap.phase === 'active' && gameMode === 'friend' && friendPickerStep === 'waiting') {
+        setFriendPickerStep('playing');
+        // startFriendGame reads from snap.myColor — use functional updates to avoid stale ref
+        const color = snap.myColor || 'w';
+        gameRef.current = new Chess();
+        setPlayerColor(color);
+        setFen(gameRef.current.fen());
+        setTurn('w');
+        setInCheck(false);
+        setIsOver(false);
+        setMoveHistory([]);
+        setSelected(null);
+        setLegalSquares([]);
+        setLastMove(null);
+        setClocks({ w: 600, b: 600 });
+        setGameResult(null);
+        setIsFlipped(color === 'b');
+        setClockRunning(true);
+      }
+
+      // Remote move received
+      if (snap.phase === 'active' && snap.fen && snap.fen !== fen) {
+        // Apply remote move to our engine
+        try {
+          const remoteGame = new Chess(snap.fen);
+          gameRef.current = remoteGame;
+          syncGame();
+          setClockRunning(true);
+        } catch {}
+      }
+
+      // Draw offer
+      if (snap.drawOffered && !drawOfferReceived) {
+        setDrawOfferReceived(true);
+      }
+      if (!snap.drawOffered) {
+        setDrawOfferReceived(false);
+      }
+    });
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameMode, friendPickerStep, drawOfferReceived]); // fen excluded intentionally (remote FEN applied via Chess(snap.fen))
+
+  // ── Scroll chat to bottom ──────────────────────────────────────────────────
+  useEffect(() => {
+    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [mpState.chatMessages]);
+
+  // ── Sync game state from gameRef ───────────────────────────────────────────
+  const syncGame = useCallback(() => {
+    const g = gameRef.current;
+    setFen(g.fen());
+    setTurn(g.turn());
+    setInCheck(g.isCheck());
+    setIsOver(g.isGameOver());
+    setMoveHistory(g.history({ verbose: true }));
+    if (g.isGameOver()) endClock();
+  }, []);
+
+  const endClock = () => {
+    setClockRunning(false);
+    clearInterval(clockRef.current);
+  };
+
+  // ── Clock ─────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (!clockRunning || isOver) return;
+    const curTurn = gameRef.current.turn();
+    if (gameMode === 'ai' && curTurn !== playerColor) return; // don't tick during AI turn
+    clockRef.current = setInterval(() => {
+      const t = gameRef.current.turn();
+      setClocks(prev => {
+        const nxt = { ...prev, [t]: Math.max(0, prev[t] - 1) };
+        if (nxt[t] === 0) { handleGameOver(`Time! ${t === 'w' ? 'Black' : 'White'} wins.`); }
+        return nxt;
+      });
+    }, 1000);
+    return () => clearInterval(clockRef.current);
+  }, [clockRunning, isOver, gameMode, playerColor]);
+
+  // ── Game over handler ──────────────────────────────────────────────────────
+  const handleGameOver = useCallback((msg) => {
+    setGameResult(msg);
+    setIsOver(true);
+    endClock();
+  }, []);
+
+  // ── Reset board ────────────────────────────────────────────────────────────
+  const resetBoard = (color) => {
+    gameRef.current = new Chess();
+    setPlayerColor(color);
+    setFen(gameRef.current.fen());
+    setTurn('w');
+    setInCheck(false);
+    setIsOver(false);
+    setMoveHistory([]);
+    setSelected(null);
+    setLegalSquares([]);
+    setLastMove(null);
+    setClocks({ w: 600, b: 600 });
+    setGameResult(null);
+    setAiThinking(false);
+    setAiReasoning('');
+    setAiError('');
+    setDragState(null);
+    setIsFlipped(color === 'b');
+  };
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // AI MODE
+  // ══════════════════════════════════════════════════════════════════════════
+
+  const aiColor = playerColor === 'w' ? 'b' : 'w';
+
+  const triggerAI = useCallback(async () => {
+    const g = gameRef.current;
+    if (g.isGameOver() || g.turn() !== aiColor) return;
+    setAiThinking(true); setAiError(''); setAiReasoning('Thinking…');
+    try {
+      const result = await window.electron.invoke('chess:ai-move', {
+        fen: g.fen(), legalMoves: g.moves(), recentMoves: g.history().slice(-5),
+      });
+      if (!result.success) { setAiError(result.error || 'AI error'); return; }
+      setAiReasoning(result.reasoning || '');
+      const mv = g.move(result.move);
+      if (!mv) { setAiError(`Invalid AI move: ${result.move}`); return; }
+      setLastMove({ from: mv.from, to: mv.to });
+      setSelected(null); setLegalSquares([]);
+      syncGame();
+      if (g.isCheckmate()) handleGameOver(`Checkmate! ${g.turn() === 'w' ? 'Black' : 'White'} wins!`);
+      else if (g.isDraw()) handleGameOver('Draw!');
+      else setClockRunning(true);
+    } catch (e) { setAiError('AI error: ' + (e.message || 'Unknown')); }
+    finally { setAiThinking(false); }
+  }, [aiColor, syncGame, handleGameOver]);
+
+  const startAIGame = (color) => {
+    resetBoard(color);
+    setClockRunning(true);
+    setGameMode('ai');
+    if (color === 'b') setTimeout(() => triggerAI(), 300);
+  };
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // FRIEND MODE
+  // ══════════════════════════════════════════════════════════════════════════
+
+  const startFriendGame = (color) => {
+    resetBoard(color);
+    setClockRunning(true);
+    setFriendPickerStep('playing');
+  };
+
+  const handleInviteSent = ({ friend, myColor }) => {
+    setPendingInvite({ friend, myColor });
+    setFriendPickerStep('waiting');
+  };
+
+  const handleCancelInvite = async () => {
+    await chessMultiplayer.abandon();
+    setFriendPickerStep('pick');
+    setPendingInvite(null);
+  };
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MOVE HANDLING (shared)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  const makeMove = useCallback(async (from, to, promotion) => {
+    const g = gameRef.current;
+    if (g.turn() !== playerColor) return false;
+    let mv;
+    try { mv = g.move({ from, to, promotion: promotion || 'q' }); } catch { return false; }
+    if (!mv) return false;
+
+    setLastMove({ from: mv.from, to: mv.to });
+    setSelected(null); setLegalSquares([]);
+    syncGame();
+
+    if (gameMode === 'friend') {
+      await chessMultiplayer.sendMove(mv.san, g.fen(), g.history().length - 1);
+      setClockRunning(false); // wait for opponent
+    }
+
+    if (g.isCheckmate()) { handleGameOver(`Checkmate! ${g.turn() === 'w' ? 'Black' : 'White'} wins!`); return true; }
+    if (g.isDraw()) { handleGameOver('Draw!'); return true; }
+
+    if (gameMode === 'ai') {
+      setClockRunning(false);
+      setTimeout(() => triggerAI(), 200);
+    }
+    return true;
+  }, [playerColor, gameMode, syncGame, triggerAI, handleGameOver]);
+
+  // ── Square click ──────────────────────────────────────────────────────────
+  const handleSquareClick = useCallback((sq) => {
+    if (!sq || isOver || (gameMode === 'ai' && aiThinking)) return;
     const g = gameRef.current;
     if (g.turn() !== playerColor) return;
-
-    const board = fenToBoard(gameState.fen);
+    const board = fenToBoard(fen);
 
     if (selected) {
       if (legalSquares.includes(sq)) {
-        // Check for pawn promotion
         const piece = board[selected];
         if (piece?.type === 'P') {
-          const toRank = parseInt(sq[1]);
-          if ((piece.color === 'w' && toRank === 8) || (piece.color === 'b' && toRank === 1)) {
-            setPromotionDialog({ from: selected, to: sq });
-            return;
+          const r = parseInt(sq[1]);
+          if ((piece.color === 'w' && r === 8) || (piece.color === 'b' && r === 1)) {
+            setPromotionDialog({ from: selected, to: sq }); return;
           }
         }
         makeMove(selected, sq);
       } else if (board[sq]?.color === playerColor) {
         setSelected(sq);
-        const moves = g.moves({ square: sq, verbose: true });
-        setLegalSquares(moves.map(m => m.to));
-      } else {
-        setSelected(null);
-        setLegalSquares([]);
-      }
+        setLegalSquares(g.moves({ square: sq, verbose: true }).map(m => m.to));
+      } else { setSelected(null); setLegalSquares([]); }
     } else {
       if (board[sq]?.color === playerColor) {
         setSelected(sq);
-        const moves = g.moves({ square: sq, verbose: true });
-        setLegalSquares(moves.map(m => m.to));
+        setLegalSquares(g.moves({ square: sq, verbose: true }).map(m => m.to));
       }
     }
-  }, [gameState, selected, legalSquares, playerColor, aiThinking, getSquareFromXY, makeMove]);
+  }, [fen, selected, legalSquares, playerColor, isOver, gameMode, aiThinking, makeMove]);
 
-  // Drag handlers
-  const handleMouseDown = useCallback((e) => {
-    if (gameState.isOver || aiThinking) return;
-    const canvas = canvasRef.current;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const sq = getSquareFromXY(x, y);
-    if (!sq) return;
-
-    const board = fenToBoard(gameState.fen);
-    const piece = board[sq];
-    if (!piece || piece.color !== playerColor) return;
-
+  // ── Drag ──────────────────────────────────────────────────────────────────
+  const handleMouseDown = useCallback((e, sq) => {
+    if (!sq || isOver || (gameMode === 'ai' && aiThinking)) return;
     const g = gameRef.current;
     if (g.turn() !== playerColor) return;
-
-    const moves = g.moves({ square: sq, verbose: true });
+    const board = fenToBoard(fen);
+    const piece = board[sq];
+    if (!piece || piece.color !== playerColor) return;
+    const rect = e.currentTarget.getBoundingClientRect?.() || { left: 0, top: 0 };
     setSelected(sq);
-    setLegalSquares(moves.map(m => m.to));
-    setDragState({ from: sq, piece, x, y });
-    e.preventDefault();
-  }, [gameState, playerColor, aiThinking, getSquareFromXY]);
+    setLegalSquares(g.moves({ square: sq, verbose: true }).map(m => m.to));
+    setDragState({ from: sq, piece, x: e.clientX - rect.left, y: e.clientY - rect.top });
+  }, [fen, playerColor, isOver, gameMode, aiThinking]);
 
-  const handleMouseMove = useCallback((e) => {
+  const handleMouseMove = useCallback((e, sq) => {
     if (!dragState) return;
-    const canvas = canvasRef.current;
-    const rect = canvas.getBoundingClientRect();
-    setDragState(prev => ({ ...prev, x: e.clientX - rect.left, y: e.clientY - rect.top }));
+    const canvas = e.currentTarget;
+    const rect = canvas.getBoundingClientRect?.() || { left: 0, top: 0 };
+    setDragState(p => ({ ...p, x: e.clientX - rect.left, y: e.clientY - rect.top }));
   }, [dragState]);
 
-  const handleMouseUp = useCallback((e) => {
+  const handleMouseUp = useCallback((e, sq) => {
     if (!dragState) return;
-    const canvas = canvasRef.current;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const sq = getSquareFromXY(x, y);
     const { from } = dragState;
     setDragState(null);
-
     if (sq && sq !== from && legalSquares.includes(sq)) {
-      const board = fenToBoard(gameState.fen);
+      const board = fenToBoard(fen);
       const piece = board[from];
       if (piece?.type === 'P') {
-        const toRank = parseInt(sq[1]);
-        if ((piece.color === 'w' && toRank === 8) || (piece.color === 'b' && toRank === 1)) {
-          setPromotionDialog({ from, to: sq });
-          return;
+        const r = parseInt(sq[1]);
+        if ((piece.color === 'w' && r === 8) || (piece.color === 'b' && r === 1)) {
+          setPromotionDialog({ from, to: sq }); return;
         }
       }
       makeMove(from, sq);
     }
-  }, [dragState, legalSquares, gameState, getSquareFromXY, makeMove]);
+  }, [dragState, legalSquares, fen, makeMove]);
 
-  // New game
-  const startNewGame = (color) => {
-    gameRef.current = new Chess();
-    setPlayerColor(color);
-    setGameState({
-      fen: gameRef.current.fen(),
-      turn: 'w',
-      history: [],
-      inCheck: false,
-      isOver: false,
-      result: null,
-    });
-    setSelected(null);
-    setLegalSquares([]);
-    setLastMove(null);
-    setClocks({ w: 600, b: 600 });
-    setClockRunning(true);
-    setAiThinking(false);
-    setAiReasoning('');
-    setAiError('');
-    setGameResult(null);
-    setShowNewGame(false);
-    setIsFlipped(color === 'b');
+  // ══════════════════════════════════════════════════════════════════════════
+  // COMPUTED
+  // ══════════════════════════════════════════════════════════════════════════
 
-    // If player is black, AI (white) goes first
-    if (color === 'b') {
-      setTimeout(() => triggerAIMove(), 500);
-    }
-  };
+  const moveRows = useMemo(() => {
+    const rows = [];
+    for (let i = 0; i < moveHistory.length; i += 2)
+      rows.push({ num: Math.floor(i/2)+1, w: moveHistory[i]?.san, b: moveHistory[i+1]?.san });
+    return rows;
+  }, [moveHistory]);
 
-  // PGN move list
-  const history = gameState.history;
-  const moveRows = [];
-  for (let i = 0; i < history.length; i += 2) {
-    moveRows.push({
-      num: Math.floor(i / 2) + 1,
-      white: history[i]?.san || '',
-      black: history[i + 1]?.san || '',
-    });
-  }
+  const captured = useMemo(() => {
+    const c = { w: [], b: [] };
+    for (const m of moveHistory) if (m.captured) c[m.color].push(m.captured.toUpperCase());
+    return c;
+  }, [moveHistory]);
+  const PS = { P:'♟', N:'♞', B:'♝', R:'♜', Q:'♛' };
 
-  // Captured pieces
-  const getCaptured = () => {
-    const captured = { w: [], b: [] };
-    for (const move of history) {
-      if (move.captured) {
-        // The capturing side
-        const capturingColor = move.color;
-        captured[capturingColor].push(move.captured.toUpperCase());
-      }
-    }
-    return captured;
-  };
-  const captured = getCaptured();
-  const pieceSymbol = { P: '♟', N: '♞', B: '♝', R: '♜', Q: '♛' };
+  const opponentLabel = gameMode === 'friend'
+    ? (mpState.remoteName || 'Opponent')
+    : `AI (${aiColor === 'w' ? 'White' : 'Black'})`;
 
-  if (noAiConnected) {
+  // ══════════════════════════════════════════════════════════════════════════
+  // RENDER — MODE SELECTION
+  // ══════════════════════════════════════════════════════════════════════════
+
+  if (!gameMode) {
     return (
-      <div className="h-full w-full flex items-center justify-center" style={{ background: COLORS.bgDeep }}>
-        <div className="max-w-md w-full mx-4 p-8 rounded-2xl border text-center" style={{ background: COLORS.bgPanel, borderColor: COLORS.border }}>
-          <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-5"
-            style={{ background: 'rgba(52,152,219,0.1)', border: '1px solid rgba(52,152,219,0.3)' }}>
-            <Cpu size={32} color={COLORS.accent} />
+      <div className="h-full w-full flex items-center justify-center" style={{ background: C.bg }}>
+        <div className="max-w-lg w-full mx-4" style={{ color: C.textPri }}>
+          <div className="text-center mb-8">
+            <Crown size={36} color={C.amber} className="mx-auto mb-3" />
+            <h1 className="text-3xl font-bold mb-1">Chess</h1>
+            <p className="text-sm" style={{ color: C.textSec }}>Choose your mode to start playing</p>
           </div>
-          <h2 className="text-2xl font-bold mb-3" style={{ color: COLORS.textPrimary }}>No AI Connected</h2>
-          <p className="mb-6 text-sm leading-relaxed" style={{ color: COLORS.textSecondary }}>
-            Chess uses AI to play against you. Please connect an AI provider first in <strong>Settings → AI Providers</strong>.
-          </p>
-          <div className="flex gap-3">
+
+          {gameResult && (
+            <div className="mb-6 px-4 py-3 rounded-xl text-center text-sm"
+              style={{ background: 'rgba(231,76,60,0.1)', border: '1px solid rgba(231,76,60,0.3)', color: '#e74c3c' }}>
+              {gameResult}
+            </div>
+          )}
+
+          <div className="flex gap-4 mb-4">
+            {/* vs AI */}
             <button
-              onClick={() => onNavigate('settings')}
-              className="flex-1 py-3 rounded-xl font-semibold flex items-center justify-center gap-2 transition-all hover:opacity-90"
-              style={{ background: COLORS.accent, color: '#fff' }}
-            >
-              <Settings size={16} /> Go to Settings
+              onClick={() => { if (!noAi) { setGameResult(null); setGameMode('ai-setup'); } }}
+              disabled={noAi}
+              className="flex-1 group relative rounded-2xl p-6 text-center transition-all duration-300 hover:scale-105 hover:shadow-2xl"
+              style={{
+                background: C.panel, border: `1px solid ${C.border}`,
+                opacity: noAi ? 0.5 : 1,
+                boxShadow: noAi ? 'none' : 'none',
+              }}>
+              <div className="w-14 h-14 rounded-xl flex items-center justify-center mx-auto mb-4 transition-colors"
+                style={{ background: 'rgba(52,152,219,0.1)', border: `1px solid rgba(52,152,219,0.25)` }}>
+                <Cpu size={28} color={C.accent} />
+              </div>
+              <h3 className="font-bold text-base mb-1">vs AI</h3>
+              <p className="text-xs" style={{ color: C.textSec }}>
+                {noAi ? 'Connect an AI in Settings first' : 'Grandmaster-level AI opponent'}
+              </p>
             </button>
+
+            {/* vs Friend */}
             <button
-              onClick={() => onNavigate('game')}
-              className="flex-1 py-3 rounded-xl font-medium transition-all hover:opacity-80"
-              style={{ background: '#1e2530', color: COLORS.textSecondary, border: `1px solid ${COLORS.border}` }}
-            >
-              <ArrowLeft size={16} className="inline mr-2" />Back
+              onClick={() => { setGameResult(null); setGameMode('friend'); setFriendPickerStep('pick'); }}
+              className="flex-1 group relative rounded-2xl p-6 text-center transition-all duration-300 hover:scale-105 hover:shadow-2xl"
+              style={{ background: C.panel, border: `1px solid ${C.border}` }}>
+              <div className="absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+                style={{ background: 'rgba(46,204,113,0.03)' }} />
+              <div className="w-14 h-14 rounded-xl flex items-center justify-center mx-auto mb-4 transition-colors"
+                style={{ background: 'rgba(46,204,113,0.1)', border: '1px solid rgba(46,204,113,0.25)' }}>
+                <Users size={28} color={C.green} />
+              </div>
+              <h3 className="font-bold text-base mb-1">vs Friend</h3>
+              <p className="text-xs" style={{ color: C.textSec }}>Live 1v1 via Hyperswarm P2P</p>
             </button>
           </div>
+
+          {noAi && (
+            <button onClick={() => onNavigate('settings')}
+              className="w-full py-2.5 rounded-xl text-sm font-medium flex items-center justify-center gap-2 transition-all hover:opacity-80"
+              style={{ background: 'rgba(52,152,219,0.1)', color: C.accent, border: `1px solid rgba(52,152,219,0.25)` }}>
+              <Settings size={14} /> Connect AI in Settings
+            </button>
+          )}
+
+          <button onClick={() => onNavigate('game')}
+            className="w-full mt-3 py-2 rounded-xl text-sm transition-all hover:opacity-70"
+            style={{ color: C.textSec }}>
+            ← Back to Games
+          </button>
         </div>
       </div>
     );
   }
 
+  // ══════════════════════════════════════════════════════════════════════════
+  // RENDER — AI COLOR SETUP
+  // ══════════════════════════════════════════════════════════════════════════
+
+  if (gameMode === 'ai-setup') {
+    return (
+      <div className="h-full w-full flex items-center justify-center" style={{ background: C.bg }}>
+        <div className="max-w-sm w-full mx-4 rounded-2xl p-8 text-center"
+          style={{ background: C.panel, border: `1px solid ${C.border}`, color: C.textPri }}>
+          <Crown size={32} color={C.accent} className="mx-auto mb-4" />
+          <h2 className="text-xl font-bold mb-2">Choose Your Color</h2>
+          <p className="text-sm mb-6" style={{ color: C.textSec }}>AI plays as the other side.</p>
+          <div className="flex gap-3 mb-4">
+            <button onClick={() => startAIGame('w')}
+              className="flex-1 py-4 rounded-xl font-bold text-lg transition-all hover:opacity-90"
+              style={{ background: '#BDC3C7', color: '#1a1a2e' }}>♔ White</button>
+            <button onClick={() => startAIGame('b')}
+              className="flex-1 py-4 rounded-xl font-bold text-lg transition-all hover:opacity-90"
+              style={{ background: '#2C3E50', color: '#fff', border: `2px solid ${C.accent}` }}>♚ Black</button>
+          </div>
+          <button onClick={() => setGameMode(null)}
+            className="w-full py-2 text-sm transition-all hover:opacity-70" style={{ color: C.textSec }}>← Back</button>
+        </div>
+      </div>
+    );
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // RENDER — FRIEND MODE FLOW (pick / waiting)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  if (gameMode === 'friend' && friendPickerStep !== 'playing') {
+    return (
+      <div className="h-full w-full flex" style={{ background: C.bg }}>
+        <div className="m-auto w-full max-w-md h-full max-h-[620px] rounded-2xl p-6 flex flex-col"
+          style={{ background: C.panel, border: `1px solid ${C.border}`, color: C.textPri, margin: 'auto' }}>
+
+          {friendPickerStep === 'pick' && (
+            <FriendPicker
+              onInvite={handleInviteSent}
+              onBack={() => setGameMode(null)}
+            />
+          )}
+
+          {friendPickerStep === 'waiting' && (
+            <WaitingForAccept
+              friend={pendingInvite?.friend}
+              myColor={pendingInvite?.myColor}
+              onCancel={handleCancelInvite}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // RENDER — ACTIVE GAME (AI or Friend)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  const isFriendGame = gameMode === 'friend';
+  const isMyTurn = turn === playerColor;
+  const waitingForOpponent = isFriendGame && !isMyTurn && !isOver;
+
   return (
-    <div className="h-full w-full flex flex-col overflow-hidden" style={{ background: COLORS.bgDeep, color: COLORS.textPrimary, fontFamily: 'Inter, system-ui, sans-serif' }}>
+    <div className="h-full w-full flex flex-col overflow-hidden"
+      style={{ background: C.bg, color: C.textPri, fontFamily: 'Inter, system-ui, sans-serif' }}>
+
+      {/* Draw offer banner */}
+      {isFriendGame && drawOfferReceived && (
+        <div className="px-4 py-2 flex items-center justify-between shrink-0"
+          style={{ background: 'rgba(243,156,18,0.15)', borderBottom: `1px solid rgba(243,156,18,0.3)` }}>
+          <span className="text-sm font-medium">🤝 {mpState.remoteName} offers a draw</span>
+          <div className="flex gap-2">
+            <button onClick={() => { chessMultiplayer.offerDraw(); handleGameOver('Draw agreed. 🤝'); }}
+              className="px-3 py-1 rounded-lg text-xs font-semibold" style={{ background: C.green, color: '#fff' }}>Accept</button>
+            <button onClick={() => chessMultiplayer.declineDraw()}
+              className="px-3 py-1 rounded-lg text-xs font-medium" style={{ background: 'rgba(255,255,255,0.08)', color: C.textSec }}>Decline</button>
+          </div>
+        </div>
+      )}
+
       {/* Top bar */}
-      <div className="flex items-center justify-between px-5 py-3 shrink-0" style={{ borderBottom: `1px solid ${COLORS.border}`, background: COLORS.bgPanel }}>
+      <div className="flex items-center justify-between px-5 py-3 shrink-0"
+        style={{ borderBottom: `1px solid ${C.border}`, background: C.panel }}>
         <div className="flex items-center gap-3">
-          <button onClick={() => onNavigate('game')} className="p-1.5 rounded-lg hover:bg-white/10 transition-colors">
-            <ArrowLeft size={18} color={COLORS.textSecondary} />
+          <button onClick={() => {
+            if (isFriendGame && mpState.phase === 'active') chessMultiplayer.abandon();
+            setGameMode(null);
+          }} className="p-1.5 rounded-lg hover:bg-white/10 transition-colors">
+            <ArrowLeft size={18} color={C.textSec} />
           </button>
-          <Crown size={20} color={COLORS.accent} />
-          <span className="font-bold text-base tracking-wide">AI Chess</span>
+          <Crown size={18} color={C.amber} />
+          <span className="font-bold text-sm">
+            {isFriendGame ? `vs ${mpState.remoteName || 'Friend'}` : 'vs AI'}
+          </span>
+          {isFriendGame && (
+            <div className="flex items-center gap-1.5 ml-1">
+              <div className="w-2 h-2 rounded-full animate-pulse" style={{ background: mpState.phase === 'active' ? C.green : C.amber }} />
+              <span className="text-xs" style={{ color: C.textSec }}>
+                {mpState.phase === 'active' ? 'Connected' : 'Connecting…'}
+              </span>
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setIsFlipped(f => !f)}
+          {isFriendGame && (
+            <>
+              <button onClick={() => setShowChat(c => !c)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:opacity-80 relative"
+                style={{ background: '#1e2530', color: C.textSec, border: `1px solid ${C.border}` }}>
+                <MessageSquare size={13} className="inline mr-1" />Chat
+              </button>
+              {!mpState.drawOfferedByMe && (
+                <button onClick={() => chessMultiplayer.offerDraw()}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:opacity-80"
+                  style={{ background: '#1e2530', color: C.textSec, border: `1px solid ${C.border}` }}>
+                  <Handshake size={13} className="inline mr-1" />Draw
+                </button>
+              )}
+              <button onClick={async () => { await chessMultiplayer.resign(); handleGameOver('You resigned.'); }}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:opacity-80"
+                style={{ background: 'rgba(231,76,60,0.1)', color: C.red, border: '1px solid rgba(231,76,60,0.25)' }}>
+                <Flag size={13} className="inline mr-1" />Resign
+              </button>
+            </>
+          )}
+          <button onClick={() => setIsFlipped(f => !f)}
             className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:opacity-80"
-            style={{ background: '#1e2530', color: COLORS.textSecondary, border: `1px solid ${COLORS.border}` }}
-          >
-            ↕ Flip
-          </button>
-          <button
-            onClick={() => setShowNewGame(true)}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:opacity-80 flex items-center gap-1.5"
-            style={{ background: '#1e2530', color: COLORS.textSecondary, border: `1px solid ${COLORS.border}` }}
-          >
-            <RotateCcw size={13} /> New Game
-          </button>
+            style={{ background: '#1e2530', color: C.textSec, border: `1px solid ${C.border}` }}>↕</button>
+          {!isFriendGame && (
+            <button onClick={() => setGameMode('ai-setup')}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all hover:opacity-80"
+              style={{ background: '#1e2530', color: C.textSec, border: `1px solid ${C.border}` }}>
+              <RotateCcw size={12} />New
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Main area */}
-      <div className="flex-1 flex gap-0 overflow-hidden min-h-0">
-        {/* Board area */}
-        <div className="flex-1 flex items-center justify-center p-4 overflow-hidden">
-          <div className="relative" style={{ width: SQUARE_SIZE * 8, height: SQUARE_SIZE * 8 }}>
-            <canvas
-              ref={canvasRef}
-              width={SQUARE_SIZE * 8}
-              height={SQUARE_SIZE * 8}
-              style={{ display: 'block', borderRadius: 4, boxShadow: '0 20px 60px rgba(0,0,0,0.6)', cursor: dragState ? 'grabbing' : 'default' }}
-              onClick={handleCanvasClick}
+      {/* Main */}
+      <div className="flex-1 flex overflow-hidden min-h-0">
+        {/* Board */}
+        <div className="flex-1 flex items-center justify-center p-4 overflow-hidden relative">
+          {waitingForOpponent && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center"
+              style={{ background: 'rgba(13,15,20,0.6)', backdropFilter: 'blur(2px)' }}>
+              <div className="flex flex-col items-center gap-3">
+                <Loader2 size={28} color={C.accent} className="animate-spin" />
+                <p className="text-sm font-medium" style={{ color: C.textSec }}>Waiting for opponent's move…</p>
+              </div>
+            </div>
+          )}
+          <div style={{ width: SQ*8, height: SQ*8 }}>
+            <ChessBoard
+              fen={fen}
+              playerColor={playerColor}
+              selected={selected}
+              legalSquares={legalSquares}
+              lastMove={lastMove}
+              isFlipped={isFlipped}
+              dragState={dragState}
+              onSquareClick={handleSquareClick}
               onMouseDown={handleMouseDown}
               onMouseMove={handleMouseMove}
               onMouseUp={handleMouseUp}
-              onMouseLeave={handleMouseUp}
             />
           </div>
         </div>
 
         {/* Sidebar */}
-        <div className="w-72 shrink-0 flex flex-col overflow-hidden" style={{ background: COLORS.bgPanel, borderLeft: `1px solid ${COLORS.border}` }}>
-          {/* AI Status */}
-          <div className="p-4 shrink-0" style={{ borderBottom: `1px solid ${COLORS.border}` }}>
-            <div className="flex items-center gap-2 mb-2">
-              <div className={`w-2 h-2 rounded-full ${aiThinking ? 'animate-pulse' : ''}`}
-                style={{ background: aiThinking ? COLORS.accent : COLORS.textSecondary }} />
-              <span className="text-xs font-bold uppercase tracking-wider" style={{ color: COLORS.textSecondary }}>
-                AI ({aiColor === 'w' ? 'White' : 'Black'})
+        <div className="w-64 shrink-0 flex flex-col overflow-hidden"
+          style={{ background: C.panel, borderLeft: `1px solid ${C.border}` }}>
+
+          {/* Opponent info */}
+          <div className="p-3 shrink-0" style={{ borderBottom: `1px solid ${C.border}` }}>
+            <div className="flex items-center gap-2 mb-1">
+              <div className="w-1.5 h-1.5 rounded-full" style={{ background: isFriendGame ? (mpState.phase === 'active' ? C.green : C.amber) : C.textSec }} />
+              <span className="text-xs font-semibold truncate" style={{ color: C.textSec }}>
+                {opponentLabel}
               </span>
-              {aiThinking && <span className="text-xs" style={{ color: COLORS.accent }}>Thinking…</span>}
+              {!isFriendGame && aiThinking && <span className="text-xs" style={{ color: C.accent }}>Thinking…</span>}
             </div>
-            {aiReasoning && (
-              <p className="text-xs leading-relaxed italic" style={{ color: COLORS.textSecondary }}>
-                "{aiReasoning}"
-              </p>
+            {!isFriendGame && aiReasoning && (
+              <p className="text-xs italic leading-relaxed" style={{ color: C.textSec }}>"{aiReasoning}"</p>
             )}
-            {aiError && (
-              <p className="text-xs mt-1" style={{ color: '#e74c3c' }}>{aiError}</p>
+            {!isFriendGame && aiError && (
+              <p className="text-xs" style={{ color: C.red }}>{aiError}</p>
             )}
           </div>
 
           {/* Clocks */}
-          <div className="flex px-4 py-3 gap-3 shrink-0" style={{ borderBottom: `1px solid ${COLORS.border}` }}>
-            {(['b', 'w']).map(c => (
-              <div key={c} className="flex-1 p-2 rounded-lg text-center" style={{
-                background: gameState.turn === c && clockRunning && !gameState.isOver ? 'rgba(52,152,219,0.12)' : 'rgba(255,255,255,0.03)',
-                border: `1px solid ${gameState.turn === c && clockRunning ? COLORS.accent : COLORS.border}`,
-              }}>
-                <div className="text-xs mb-0.5" style={{ color: COLORS.textSecondary }}>{c === playerColor ? '👤 You' : '🤖 AI'}</div>
-                <div className="font-mono font-bold text-lg" style={{
-                  color: clocks[c] < 30 ? '#e74c3c' : COLORS.textPrimary,
-                  fontFamily: '"JetBrains Mono", monospace'
-                }}>{formatTime(clocks[c])}</div>
+          <div className="flex gap-2 px-3 py-2 shrink-0" style={{ borderBottom: `1px solid ${C.border}` }}>
+            {(['b','w']).map(c => (
+              <div key={c} className="flex-1 p-2 rounded-lg text-center"
+                style={{
+                  background: turn === c && clockRunning && !isOver ? 'rgba(52,152,219,0.1)' : 'rgba(255,255,255,0.03)',
+                  border: `1px solid ${turn === c && clockRunning ? C.accent : C.border}`,
+                }}>
+                <div className="text-xs mb-0.5" style={{ color: C.textSec }}>
+                  {c === playerColor ? '👤 You' : '🤖 Opp'}
+                </div>
+                <div className="font-mono font-bold text-base"
+                  style={{ color: clocks[c] < 30 ? C.red : C.textPri, fontFamily: 'monospace' }}>
+                  {fmt(clocks[c])}
+                </div>
               </div>
             ))}
           </div>
 
-          {/* Captured pieces */}
-          <div className="px-4 py-2 shrink-0" style={{ borderBottom: `1px solid ${COLORS.border}` }}>
-            <p className="text-xs font-semibold uppercase mb-1.5" style={{ color: COLORS.textSecondary }}>Captured</p>
-            <div className="text-sm" style={{ color: COLORS.textPrimary }}>
-              <div>⬜ {captured.w.map(p => pieceSymbol[p] || p).join(' ') || '—'}</div>
-              <div>⬛ {captured.b.map(p => pieceSymbol[p] || p).join(' ') || '—'}</div>
+          {/* Captured */}
+          <div className="px-3 py-2 shrink-0" style={{ borderBottom: `1px solid ${C.border}` }}>
+            <p className="text-xs font-semibold uppercase mb-1" style={{ color: C.textSec }}>Captured</p>
+            <div className="text-xs">
+              <div>⬜ {captured.w.map(p => PS[p]||p).join(' ')||'—'}</div>
+              <div>⬛ {captured.b.map(p => PS[p]||p).join(' ')||'—'}</div>
             </div>
           </div>
 
-          {/* Move history */}
-          <div className="flex-1 overflow-y-auto px-4 py-2">
-            <p className="text-xs font-semibold uppercase mb-2 sticky top-0 py-1" style={{ color: COLORS.textSecondary, background: COLORS.bgPanel }}>
-              Moves
-            </p>
-            {moveRows.length === 0 && (
-              <p className="text-xs" style={{ color: COLORS.textSecondary }}>No moves yet.</p>
-            )}
-            {moveRows.map((row, i) => (
-              <div key={i} className="flex items-center gap-2 mb-1 text-sm">
-                <span className="w-6 text-right shrink-0 text-xs" style={{ color: COLORS.textSecondary, fontFamily: 'monospace' }}>{row.num}.</span>
-                <span className="w-16 px-1 rounded font-mono text-xs"
-                  style={{
-                    background: i === moveRows.length - 1 && !row.black ? 'rgba(52,152,219,0.2)' : 'transparent',
-                    color: COLORS.textPrimary
-                  }}>{row.white}</span>
-                <span className="w-16 px-1 rounded font-mono text-xs"
-                  style={{
-                    background: i === moveRows.length - 1 && row.black ? 'rgba(52,152,219,0.2)' : 'transparent',
-                    color: COLORS.textPrimary
-                  }}>{row.black}</span>
+          {/* Moves / Chat toggle */}
+          {isFriendGame && showChat ? (
+            <div className="flex-1 flex flex-col overflow-hidden">
+              <div className="flex-1 overflow-y-auto px-3 py-2 flex flex-col gap-1.5">
+                {mpState.chatMessages.length === 0 && (
+                  <p className="text-xs text-center py-4" style={{ color: C.textSec }}>No messages yet.</p>
+                )}
+                {mpState.chatMessages.map((m, i) => (
+                  <div key={i} className={`flex ${m.from === 'You' ? 'justify-end' : 'justify-start'}`}>
+                    <div className="max-w-[85%] px-2.5 py-1.5 rounded-xl text-xs"
+                      style={{
+                        background: m.from === 'You' ? C.accent : 'rgba(255,255,255,0.07)',
+                        color: '#fff',
+                      }}>
+                      <span className="text-xs opacity-70 mr-1">{m.from}:</span>{m.text}
+                    </div>
+                  </div>
+                ))}
+                <div ref={chatBottomRef} />
               </div>
-            ))}
-          </div>
+              <div className="px-3 pb-3 shrink-0 flex gap-2" style={{ borderTop: `1px solid ${C.border}` }}>
+                <input
+                  value={chatInput}
+                  onChange={e => setChatInput(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter' && chatInput.trim()) { chessMultiplayer.sendChat(chatInput); setChatInput(''); } }}
+                  placeholder="Message…"
+                  className="flex-1 px-3 py-2 rounded-lg text-xs outline-none"
+                  style={{ background: 'rgba(255,255,255,0.06)', color: C.textPri, border: `1px solid ${C.border}` }}
+                />
+                <button onClick={() => { if (chatInput.trim()) { chessMultiplayer.sendChat(chatInput); setChatInput(''); } }}
+                  className="p-2 rounded-lg transition-all hover:opacity-80" style={{ background: C.accent }}>
+                  <Send size={13} color="#fff" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex-1 overflow-y-auto px-3 py-2">
+              <p className="text-xs font-semibold uppercase mb-2 sticky top-0 py-1"
+                style={{ color: C.textSec, background: C.panel }}>Moves</p>
+              {moveRows.length === 0 && <p className="text-xs" style={{ color: C.textSec }}>No moves yet.</p>}
+              {moveRows.map((row, i) => (
+                <div key={i} className="flex items-center gap-1 mb-0.5 text-xs">
+                  <span className="w-5 text-right shrink-0" style={{ color: C.textSec, fontFamily: 'monospace' }}>{row.num}.</span>
+                  <span className="w-14 px-1 rounded font-mono"
+                    style={{ background: i === moveRows.length-1 && !row.b ? 'rgba(52,152,219,0.2)' : 'transparent', color: C.textPri }}>{row.w}</span>
+                  <span className="w-14 px-1 rounded font-mono"
+                    style={{ background: i === moveRows.length-1 && row.b ? 'rgba(52,152,219,0.2)' : 'transparent', color: C.textPri }}>{row.b}</span>
+                </div>
+              ))}
+            </div>
+          )}
 
-          {/* Status bar */}
-          <div className="px-4 py-3 shrink-0" style={{ borderTop: `1px solid ${COLORS.border}` }}>
-            <p className="text-xs text-center font-medium" style={{
-              color: gameState.inCheck ? '#e74c3c' : COLORS.textSecondary
-            }}>
-              {gameState.isOver ? 'Game Over' : gameState.inCheck ? '⚠ Check!' : `${gameState.turn === 'w' ? 'White' : 'Black'} to move`}
+          {/* Status */}
+          <div className="px-3 py-2.5 shrink-0" style={{ borderTop: `1px solid ${C.border}` }}>
+            <p className="text-xs text-center font-medium"
+              style={{ color: inCheck ? C.red : C.textSec }}>
+              {isOver ? 'Game over' : inCheck ? '⚠ Check!' : isMyTurn ? 'Your turn' : "Opponent's turn"}
             </p>
           </div>
         </div>
       </div>
 
-      {/* Promotion Dialog */}
+      {/* Promotion dialog */}
       {promotionDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.7)' }}>
-          <div className="rounded-2xl p-6 text-center" style={{ background: COLORS.bgPanel, border: `1px solid ${COLORS.border}` }}>
-            <h3 className="text-lg font-bold mb-4" style={{ color: COLORS.textPrimary }}>Promote Pawn</h3>
-            <div className="flex gap-4">
-              {['q', 'r', 'b', 'n'].map(p => {
-                const col = playerColor;
-                const key = col + p.toUpperCase();
-                return (
-                  <button
-                    key={p}
-                    onClick={() => {
-                      const { from, to } = promotionDialog;
-                      setPromotionDialog(null);
-                      makeMove(from, to, p);
-                    }}
-                    className="w-16 h-16 rounded-xl flex items-center justify-center hover:opacity-80 transition-all"
-                    style={{ background: 'rgba(52,152,219,0.1)', border: `1px solid ${COLORS.border}` }}
-                    dangerouslySetInnerHTML={{ __html: PIECE_SVGS[key] }}
-                  />
-                );
-              })}
+        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.75)' }}>
+          <div className="rounded-2xl p-5 text-center" style={{ background: C.panel, border: `1px solid ${C.border}` }}>
+            <h3 className="text-sm font-bold mb-4">Promote pawn</h3>
+            <div className="flex gap-3">
+              {['q','r','b','n'].map(p => (
+                <button key={p}
+                  onClick={() => { const {from,to} = promotionDialog; setPromotionDialog(null); makeMove(from, to, p); }}
+                  className="w-14 h-14 rounded-xl flex items-center justify-center hover:opacity-80 transition-all"
+                  style={{ background: 'rgba(52,152,219,0.1)', border: `1px solid ${C.border}` }}
+                  dangerouslySetInnerHTML={{ __html: PIECE_SVGS[playerColor + p.toUpperCase()] }} />
+              ))}
             </div>
           </div>
         </div>
       )}
 
-      {/* New Game Dialog */}
-      {showNewGame && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.8)' }}>
-          <div className="max-w-sm w-full mx-4 rounded-2xl p-8 text-center" style={{ background: COLORS.bgPanel, border: `1px solid ${COLORS.border}` }}>
-            <Crown size={36} color={COLORS.accent} className="mx-auto mb-4" />
-            <h2 className="text-2xl font-bold mb-2" style={{ color: COLORS.textPrimary }}>New Game</h2>
-            <p className="text-sm mb-6" style={{ color: COLORS.textSecondary }}>Choose your color. AI plays as the other side.</p>
-            <div className="flex gap-4 mb-4">
-              <button
-                onClick={() => startNewGame('w')}
-                className="flex-1 py-4 rounded-xl font-semibold text-lg transition-all hover:opacity-90"
-                style={{ background: '#BDC3C7', color: '#1a1a2e' }}
-              >
-                ♔ Play White
-              </button>
-              <button
-                onClick={() => startNewGame('b')}
-                className="flex-1 py-4 rounded-xl font-semibold text-lg transition-all hover:opacity-90"
-                style={{ background: '#2C3E50', color: '#fff', border: '2px solid #3498DB' }}
-              >
-                ♚ Play Black
-              </button>
-            </div>
-            <button
-              onClick={() => onNavigate('game')}
-              className="w-full py-2.5 rounded-lg text-sm transition-all hover:opacity-80"
-              style={{ color: COLORS.textSecondary }}
-            >
-              ← Back to Games
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Game Result Overlay */}
+      {/* Game result overlay */}
       {gameResult && (
         <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.82)' }}>
-          <div className="max-w-sm w-full mx-4 rounded-2xl p-8 text-center" style={{ background: COLORS.bgPanel, border: `1px solid ${COLORS.border}` }}>
-            <div className="text-5xl mb-4">
-              {gameResult.includes('win') ? '🏆' : gameResult.includes('Draw') || gameResult.includes('draw') ? '🤝' : '♟'}
+          <div className="max-w-xs w-full mx-4 rounded-2xl p-8 text-center"
+            style={{ background: C.panel, border: `1px solid ${C.border}` }}>
+            <div className="text-4xl mb-4">
+              {gameResult.includes('win') || gameResult.includes('Win') ? '🏆'
+                : gameResult.includes('Draw') || gameResult.includes('draw') ? '🤝'
+                : gameResult.includes('resign') ? '🏳️' : '♟'}
             </div>
-            <h2 className="text-2xl font-bold mb-2" style={{ color: COLORS.textPrimary }}>{gameResult}</h2>
-            <p className="text-sm mb-6" style={{ color: COLORS.textSecondary }}>
-              {history.length} moves played
-            </p>
+            <h2 className="text-xl font-bold mb-2">{gameResult}</h2>
+            <p className="text-sm mb-6" style={{ color: C.textSec }}>{moveHistory.length} moves played</p>
             <div className="flex gap-3">
-              <button
-                onClick={() => setShowNewGame(true)}
-                className="flex-1 py-3 rounded-xl font-semibold transition-all hover:opacity-90"
-                style={{ background: COLORS.accent, color: '#fff' }}
-              >
-                Play Again
-              </button>
-              <button
-                onClick={() => onNavigate('game')}
-                className="flex-1 py-3 rounded-xl font-medium transition-all hover:opacity-80"
-                style={{ background: '#1e2530', color: COLORS.textSecondary, border: `1px solid ${COLORS.border}` }}
-              >
-                Exit
-              </button>
+              <button onClick={() => { setGameResult(null); setGameMode(null); }}
+                className="flex-1 py-3 rounded-xl font-semibold text-sm transition-all hover:opacity-90"
+                style={{ background: C.accent, color: '#fff' }}>Play Again</button>
+              <button onClick={() => onNavigate('game')}
+                className="flex-1 py-3 rounded-xl text-sm transition-all hover:opacity-80"
+                style={{ background: 'rgba(255,255,255,0.06)', color: C.textSec, border: `1px solid ${C.border}` }}>Exit</button>
             </div>
           </div>
         </div>
