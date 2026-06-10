@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, X } from 'lucide-react';
+import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, X, MessageSquare, Send, Circle, Square, Save } from 'lucide-react';
 import callManager from '../call/callManager';
 import { generateAvatarSVG } from '../utils/avatarUtils';
 
@@ -17,6 +17,11 @@ const CallOverlay = () => {
     const [isMuted, setIsMuted] = useState(false);
     const [isCameraOff, setIsCameraOff] = useState(false);
 
+    // Chat states
+    const [chatMessages, setChatMessages] = useState([]);
+    const [chatInput, setChatInput] = useState('');
+    const messagesEndRef = useRef(null);
+
     const localVideoRef = useRef(null);
     const remoteVideoRef = useRef(null);
 
@@ -26,8 +31,13 @@ const CallOverlay = () => {
             setCallState(state);
             setIsMuted(callManager.isMuted);
             setIsCameraOff(callManager.isCameraOff);
+            if (state.phase === 'idle') setChatMessages([]); // clear on end
         });
-        return unsub;
+        const unsubChat = callManager.onChatMessage((msg) => {
+            setChatMessages(prev => [...prev, { from: 'remote', text: msg, time: Date.now() }]);
+            setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+        });
+        return () => { unsub(); unsubChat(); };
     }, []);
 
     // Wire local stream to local video element.
@@ -56,13 +66,50 @@ const CallOverlay = () => {
         setIsCameraOff(callManager.isCameraOff);
     }, []);
 
+    const toggleRecording = useCallback(() => {
+        if (callState.isRecording) callManager.stopRecording();
+        else callManager.startRecording();
+    }, [callState.isRecording]);
+
     const handleHangup = useCallback(() => callManager.hangup(), []);
     const handleAccept = useCallback(() => callManager.acceptCall(), []);
     const handleReject = useCallback(() => callManager.rejectCall(), []);
 
+    const handleSendChat = (e) => {
+        e.preventDefault();
+        if (!chatInput.trim()) return;
+        callManager.sendChatMessage(chatInput.trim());
+        setChatMessages(prev => [...prev, { from: 'local', text: chatInput.trim(), time: Date.now() }]);
+        setChatInput('');
+        setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+    };
+
+    const handleExportChat = () => {
+        if (chatMessages.length === 0) return;
+        const textContent = chatMessages.map(msg => {
+            const time = new Date(msg.time).toLocaleTimeString();
+            const sender = msg.from === 'local' ? 'Me' : (callState.remoteUserName || 'Remote');
+            return `[${time}] ${sender}: ${msg.text}`;
+        }).join('\n');
+        
+        const blob = new Blob([textContent], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        document.body.appendChild(a);
+        a.style = 'display: none';
+        a.href = url;
+        const now = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        a.download = `chat-${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}.txt`;
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+    };
+
     if (callState.phase === 'idle') return null;
 
     const isVideo = callState.callType === 'video';
+    const isChat = callState.callType === 'chat';
     const name = callState.remoteUserName || 'Unknown';
 
     return (
@@ -103,6 +150,19 @@ const CallOverlay = () => {
                             />
                         </div>
 
+                        {/* Quality Selector */}
+                        <div className="absolute top-4 left-4 z-10">
+                            <select
+                                className="bg-black/60 text-white/80 text-[10px] uppercase font-bold px-3 py-1.5 rounded-lg border border-white/10 outline-none backdrop-blur-md cursor-pointer"
+                                onChange={(e) => callManager.setVideoQuality(e.target.value)}
+                                defaultValue="medium"
+                            >
+                                <option value="low">Low (360p)</option>
+                                <option value="medium">Med (480p)</option>
+                                <option value="high">High (720p)</option>
+                            </select>
+                        </div>
+
                         {/* Controls overlay */}
                         <div className="absolute bottom-0 left-0 right-0 flex justify-center gap-4 pb-4 pt-8"
                              style={{ background: 'linear-gradient(transparent, rgba(0,0,0,0.6))' }}>
@@ -112,6 +172,10 @@ const CallOverlay = () => {
                             <ControlBtn onClick={handleCamera} active={isCameraOff}
                                 icon={isCameraOff ? <VideoOff size={18} /> : <Video size={18} />}
                                 label={isCameraOff ? 'Camera On' : 'Camera Off'} />
+                            <ControlBtn onClick={toggleRecording} danger={callState.isRecording}
+                                icon={callState.isRecording ? <Square size={18} className="fill-current" /> : <Circle size={18} className="text-red-500 fill-current" />}
+                                label={callState.isRecording ? 'Stop Rec' : 'Record'} 
+                                isPulsing={callState.isRecording} />
                             <ControlBtn onClick={handleHangup} danger
                                 icon={<PhoneOff size={18} />} label="End" />
                         </div>
@@ -119,7 +183,7 @@ const CallOverlay = () => {
                 )}
 
                 {/* ── AUDIO CALL: active ── */}
-                {!isVideo && callState.phase === 'active' && (
+                {!isVideo && !isChat && callState.phase === 'active' && (
                     <div className="flex flex-col items-center py-10 px-6 gap-6">
                         <audio ref={remoteVideoRef} autoPlay playsInline />
                         <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-indigo-500/40 shadow-xl shadow-indigo-500/20"
@@ -132,9 +196,70 @@ const CallOverlay = () => {
                             <ControlBtn onClick={handleMute} active={isMuted}
                                 icon={isMuted ? <MicOff size={18} /> : <Mic size={18} />}
                                 label={isMuted ? 'Unmute' : 'Mute'} />
+                            <ControlBtn onClick={toggleRecording} danger={callState.isRecording}
+                                icon={callState.isRecording ? <Square size={18} className="fill-current" /> : <Circle size={18} className="text-red-500 fill-current" />}
+                                label={callState.isRecording ? 'Stop Rec' : 'Record'} 
+                                isPulsing={callState.isRecording} />
                             <ControlBtn onClick={handleHangup} danger
                                 icon={<PhoneOff size={18} />} label="End" />
                         </div>
+                    </div>
+                )}
+
+                {/* ── CHAT CALL: active ── */}
+                {isChat && callState.phase === 'active' && (
+                    <div className="flex flex-col h-[450px]">
+                        <div className="flex items-center justify-between p-4 border-b border-white/10 bg-black/20">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-full overflow-hidden border border-white/10"
+                                     dangerouslySetInnerHTML={{ __html: generateAvatarSVG(name, 40) }} />
+                                <div>
+                                    <h3 className="text-white font-semibold text-sm">{name}</h3>
+                                    <p className="text-emerald-400 text-[10px] font-medium flex items-center gap-1">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Connected
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <button onClick={handleExportChat} className="p-2 bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 rounded-lg transition-colors flex items-center gap-2 text-xs font-semibold px-3" title="Export Chat">
+                                    <Save size={16} /> Export
+                                </button>
+                                <button onClick={handleHangup} className="p-2 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded-lg transition-colors" title="End Chat">
+                                    <PhoneOff size={16} />
+                                </button>
+                            </div>
+                        </div>
+                        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-3">
+                            {chatMessages.length === 0 && (
+                                <div className="text-center text-white/30 text-xs my-auto">
+                                    Start chatting with {name}
+                                </div>
+                            )}
+                            {chatMessages.map((msg, i) => (
+                                <div key={i} className={`max-w-[80%] rounded-xl px-4 py-2 text-sm shadow-md ${
+                                    msg.from === 'local' 
+                                        ? 'bg-indigo-600 text-white self-end rounded-br-sm' 
+                                        : 'bg-zinc-800 border border-white/5 text-white self-start rounded-bl-sm'
+                                }`}>
+                                    {msg.text}
+                                </div>
+                            ))}
+                            <div ref={messagesEndRef} />
+                        </div>
+                        <form onSubmit={handleSendChat} className="p-3 border-t border-white/10 bg-black/20 flex gap-2">
+                            <input 
+                                type="text"
+                                value={chatInput}
+                                onChange={e => setChatInput(e.target.value)}
+                                placeholder="Message..."
+                                className="flex-1 bg-black/30 border border-white/10 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                                autoFocus
+                            />
+                            <button type="submit" disabled={!chatInput.trim()}
+                                className="p-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:hover:bg-indigo-600 text-white rounded-xl transition-colors shadow-lg shadow-indigo-500/20">
+                                <Send size={16} />
+                            </button>
+                        </form>
                     </div>
                 )}
 
@@ -151,7 +276,7 @@ const CallOverlay = () => {
                         </div>
                         <div className="text-center">
                             <p className="text-white/50 text-xs uppercase tracking-widest mb-1">
-                                {isVideo ? 'Video calling' : 'Calling'}
+                                {isVideo ? 'Video calling' : isChat ? 'Starting chat with' : 'Calling'}
                             </p>
                             <p className="text-white text-xl font-bold">{name}</p>
                             <p className="text-white/30 text-sm mt-1 animate-pulse">Ringing…</p>
@@ -178,7 +303,7 @@ const CallOverlay = () => {
                         </div>
                         <div className="text-center">
                             <p className="text-white/50 text-xs uppercase tracking-widest mb-1">
-                                Incoming {isVideo ? 'video' : 'voice'} call
+                                Incoming {isVideo ? 'video' : isChat ? 'chat' : 'voice'} request
                             </p>
                             <p className="text-white text-xl font-bold">{name}</p>
                         </div>
@@ -201,7 +326,7 @@ const CallOverlay = () => {
                                     className="w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-400 flex items-center justify-center
                                                text-white shadow-lg shadow-emerald-500/30 transition-all active:scale-90"
                                 >
-                                    {isVideo ? <Video size={22} /> : <Phone size={22} />}
+                                    {isVideo ? <Video size={22} /> : isChat ? <MessageSquare size={22} /> : <Phone size={22} />}
                                 </button>
                                 <span className="text-white/40 text-[10px]">Accept</span>
                             </div>
@@ -219,20 +344,23 @@ const CallOverlay = () => {
 
 // ── Control button ─────────────────────────────────────────────────────────
 
-function ControlBtn({ onClick, icon, label, active, danger }) {
+function ControlBtn({ onClick, icon, label, active, danger, isPulsing }) {
     return (
         <div className="flex flex-col items-center gap-1.5">
             <button
                 onClick={onClick}
-                className={`w-12 h-12 rounded-full flex items-center justify-center transition-all active:scale-90
+                className={`w-12 h-12 rounded-full flex items-center justify-center transition-all active:scale-90 relative
                     ${danger
-                        ? 'bg-red-500 hover:bg-red-400 shadow-lg shadow-red-500/30'
+                        ? 'bg-red-500 hover:bg-red-400 shadow-lg shadow-red-500/30 text-white'
                         : active
-                            ? 'bg-white/20 hover:bg-white/30'
-                            : 'bg-white/10 hover:bg-white/20'
-                    } text-white`}
+                            ? 'bg-white/20 hover:bg-white/30 text-white'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                    }`}
             >
-                {icon}
+                {isPulsing && (
+                    <div className="absolute inset-0 rounded-full border-2 border-red-500 animate-ping opacity-75" />
+                )}
+                <span className="relative z-10">{icon}</span>
             </button>
             <span className="text-[10px] text-white/40">{label}</span>
         </div>

@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef } from 'react';
-import { Phone, Video, X, Wifi, Loader2, Signal, UserCheck, AlertCircle } from 'lucide-react';
+import { Phone, Video, X, Wifi, Loader2, Signal, UserCheck, AlertCircle, MessageSquare } from 'lucide-react';
 import { generateMessageId } from '../data_exchange/messageId';
 import { P2P_CALL_PRESENCE_PROBE, P2P_CALL_PRESENCE_REPLY } from '../utils/values.js';
 import { generateAvatarSVG } from '../utils/avatarUtils';
@@ -357,6 +357,17 @@ function FriendCard({ friend, onCallFriend, onClose }) {
 
             {/* Call buttons */}
             <div className="flex items-center gap-1.5 flex-shrink-0">
+                <button
+                    onClick={() => { onCallFriend?.(friend, 'chat'); onClose?.(); }}
+                    title="Text chat"
+                    className="w-8 h-8 rounded-xl bg-blue-500/10 hover:bg-blue-500/20
+                               border border-blue-500/20 hover:border-blue-500/40
+                               flex items-center justify-center
+                               text-blue-400 hover:text-blue-300
+                               transition-all active:scale-90"
+                >
+                    <MessageSquare size={14} />
+                </button>
                 <button
                     onClick={() => { onCallFriend?.(friend, 'audio'); onClose?.(); }}
                     title="Voice call"

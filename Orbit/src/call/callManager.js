@@ -22,6 +22,7 @@ import {
   P2P_CALL_REJECT,
   P2P_CALL_HANGUP,
   P2P_CALL_ANSWER,
+  P2P_CALL_CHAT_MESSAGE,
 } from '../utils/values.js';
 import { generateMessageId } from '../data_exchange/messageId.js';
 
@@ -38,11 +39,17 @@ let _state = {
   remoteStream: null,
   peer: null,
   myDeviceId: null,
+  isRecording: false,
 };
 
 const _listeners = new Set();
+const _chatListeners = new Set();
 let _signalCleanup = null; // unsubscribe from window.orbitCall.onSignal
 let _turnConfig = null;    // cached ICE server config from Credentials.env
+
+let _mediaRecorder = null;
+let _recordedChunks = [];
+let _audioContext = null;
 
 // ── ICE server config (loaded from Credentials.env once per session) ────────
 
@@ -78,8 +85,9 @@ function _setState(patch) {
 // ── Local media ────────────────────────────────────────────────────────────
 
 async function _getLocalStream(callType) {
+  if (callType === 'chat') return null;
   const constraints = callType === 'video'
-    ? { audio: true, video: true }
+    ? { audio: true, video: { width: 854, height: 480 } }
     : { audio: true, video: false };
   return navigator.mediaDevices.getUserMedia(constraints);
 }
@@ -88,12 +96,13 @@ async function _getLocalStream(callType) {
 
 async function _createPeer(initiator, localStream) {
   const iceServers = await _getIceServers();
-  const peer = new SimplePeer({
+  const opts = {
     initiator,
-    stream: localStream,
     trickle: true,
     config: { iceServers }
-  });
+  };
+  if (localStream) opts.stream = localStream;
+  const peer = new SimplePeer(opts);
 
   peer.on('signal', (signalData) => {
     // Forward WebRTC signal to remote over persistent Hyperswarm socket
@@ -173,11 +182,26 @@ function _handleIncomingSignal(envelope) {
     _cleanup();
     return;
   }
+
+  if (msg.code === P2P_CALL_CHAT_MESSAGE && _state.phase === 'active' && _state.callType === 'chat') {
+    for (const cb of _chatListeners) {
+      try { cb(msg.message); } catch (_) {}
+    }
+    return;
+  }
 }
 
 // ── Cleanup ────────────────────────────────────────────────────────────────
 
 function _cleanup() {
+  if (_state.isRecording && _mediaRecorder) {
+    try {
+      _mediaRecorder.stop();
+      if (_audioContext) _audioContext.close().catch(() => {});
+    } catch (_) {}
+    _mediaRecorder = null;
+    _audioContext = null;
+  }
   if (_state.peer) {
     try { _state.peer.destroy(); } catch (_) {}
   }
@@ -195,6 +219,7 @@ function _cleanup() {
     remoteDeviceId: null, remoteUserId: null, remoteUserName: null,
     localStream: null, remoteStream: null, peer: null,
     myDeviceId: _state.myDeviceId,
+    isRecording: false,
   };
   _notify();
 }
@@ -360,6 +385,114 @@ const callManager = {
   /** Whether local camera is off. */
   get isCameraOff() {
     return !_state.localStream?.getVideoTracks()?.[0]?.enabled;
+  },
+
+  /** Send a text message over the P2P channel (chat mode only). */
+  async sendChatMessage(text) {
+    if (_state.phase !== 'active' || _state.callType !== 'chat') return;
+    const myDeviceId = _state.myDeviceId || await window.electron.invoke('get-device-id');
+    await window.orbitCall.sendSignal({
+      target: _state.remoteDeviceId,
+      data: { code: P2P_CALL_CHAT_MESSAGE, callId: _state.callId, message: text },
+      sender: myDeviceId,
+    }).catch(e => console.warn('[Call] Failed to send chat message:', e));
+  },
+
+  /** Subscribe to incoming chat messages. */
+  onChatMessage(cb) {
+    _chatListeners.add(cb);
+    return () => _chatListeners.delete(cb);
+  },
+
+  /** Apply new video constraints live (low, medium, high). */
+  async setVideoQuality(quality) {
+    if (!_state.localStream || _state.callType !== 'video') return;
+    const track = _state.localStream.getVideoTracks()[0];
+    if (!track) return;
+
+    let constraints = { width: 854, height: 480 }; // medium
+    if (quality === 'low') constraints = { width: 640, height: 360 };
+    if (quality === 'high') constraints = { width: 1280, height: 720 };
+
+    try {
+      await track.applyConstraints(constraints);
+    } catch (e) {
+      console.error('[Call] Failed to apply video quality constraints:', e);
+    }
+  },
+
+  /** Start recording the active call (video + mixed audio) */
+  startRecording() {
+    if (_state.phase !== 'active' || _state.callType === 'chat' || _state.isRecording) return;
+
+    _recordedChunks = [];
+    _audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const destNode = _audioContext.createMediaStreamDestination();
+
+    // Mix Local Audio
+    if (_state.localStream && _state.localStream.getAudioTracks().length > 0) {
+      const localSource = _audioContext.createMediaStreamSource(new MediaStream([_state.localStream.getAudioTracks()[0]]));
+      localSource.connect(destNode);
+    }
+
+    // Mix Remote Audio
+    if (_state.remoteStream && _state.remoteStream.getAudioTracks().length > 0) {
+      const remoteSource = _audioContext.createMediaStreamSource(new MediaStream([_state.remoteStream.getAudioTracks()[0]]));
+      remoteSource.connect(destNode);
+    }
+
+    let finalStream;
+    // For video, combine mixed audio with remote video track
+    if (_state.callType === 'video' && _state.remoteStream && _state.remoteStream.getVideoTracks().length > 0) {
+      const videoTrack = _state.remoteStream.getVideoTracks()[0];
+      finalStream = new MediaStream([videoTrack, ...destNode.stream.getAudioTracks()]);
+    } else {
+      finalStream = destNode.stream;
+    }
+
+    try {
+      _mediaRecorder = new MediaRecorder(finalStream, { mimeType: 'video/webm' });
+    } catch (e) {
+      console.warn('[Call] video/webm not supported by MediaRecorder, falling back to default', e);
+      _mediaRecorder = new MediaRecorder(finalStream);
+    }
+
+    _mediaRecorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) _recordedChunks.push(e.data);
+    };
+
+    _mediaRecorder.onstop = () => {
+      const blob = new Blob(_recordedChunks, { type: 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      document.body.appendChild(a);
+      a.style = 'display: none';
+      a.href = url;
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const filename = `call-recording-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}-${pad(now.getMinutes())}.webm`;
+      a.download = filename;
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      
+      _recordedChunks = [];
+    };
+
+    _mediaRecorder.start(1000); // 1-second chunks
+    _setState({ isRecording: true });
+  },
+
+  /** Stop an active recording */
+  stopRecording() {
+    if (!_state.isRecording || !_mediaRecorder) return;
+    _mediaRecorder.stop();
+    if (_audioContext) {
+      _audioContext.close().catch(() => {});
+      _audioContext = null;
+    }
+    _mediaRecorder = null;
+    _setState({ isRecording: false });
   },
 
   /** Current call state snapshot. */

@@ -267,3 +267,6 @@ export const P2P_CALL_HANGUP = 2003;
 
 /** Relay of a SimplePeer WebRTC signal object. Payload: { code, callId, signal: {...} } */
 export const P2P_WEBRTC_SIGNAL = 2004;
+
+/** Relay of a chat message in a text chat call. Payload: { code, callId, message: string } */
+export const P2P_CALL_CHAT_MESSAGE = 2005;

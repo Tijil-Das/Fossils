@@ -5863,6 +5863,7 @@ ipcMain.handle('publish-resource', async (event, { filePath, thumbnailPath, titl
                     likes: 0,
                     dislikes: 0,
                     views: 0,
+                    "currently_present_in_r2?": !isGoogleDrive,
                     created_at: now,
                     updated_at: now
                 })
