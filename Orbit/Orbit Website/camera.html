@@ -317,13 +317,16 @@
 
                 let offset = 0;
                 while (offset < totalBytes) {
+                    // Wait if the buffer is getting too full (e.g. > 1 MB)
+                    while (dataChannel.bufferedAmount > 1024 * 1024) {
+                        await sleep(10);
+                    }
+
                     const chunk = arrayBuffer.slice(offset, offset + CHUNK_SIZE);
                     dataChannel.send(chunk);
                     offset += chunk.byteLength;
                     const pct = 40 + Math.round((offset / totalBytes) * 60);
                     setProgress(Math.min(pct, 99), `Sending... ${Math.min(offset, totalBytes).toLocaleString()} / ${totalBytes.toLocaleString()} bytes`);
-                    // Small yield so browser doesn't freeze
-                    if (offset % (CHUNK_SIZE * 8) === 0) await sleep(10);
                 }
 
                 setProgress(100, 'Done!');
