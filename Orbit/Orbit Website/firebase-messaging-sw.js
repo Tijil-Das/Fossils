@@ -17,6 +17,10 @@ firebase.initializeApp({
 const messaging = firebase.messaging();
 messaging.onBackgroundMessage((payload) => {
   console.log('[firebase-messaging-sw.js] Received background message: ', payload);
+  self.registration.showNotification(payload.data.title, {
+    body: payload.data.body,
+    data: { url: payload.data.url }
+  });
 });
 
 self.addEventListener('notificationclick', (event) => {
