@@ -421,12 +421,13 @@ importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js
 importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js');
 
 firebase.initializeApp({
-  apiKey: "AIzaSyC582kOYM34Co4L9O7arPGDy5UlHqGFIEs",
-  authDomain: "orbit-01081992.firebaseapp.com",
-  projectId: "orbit-01081992",
-  storageBucket: "orbit-01081992.firebasestorage.app",
-  messagingSenderId: "558658740990",
-  appId: "1:558658740990:web:e4a46af328d83ac133fbaf"
+  apiKey: "AIzaSyDqaGtjZrP8rHz9Jk2dU9IdqkUnG04QVHc",
+  authDomain: "orbit-site-reviews.firebaseapp.com",
+  projectId: "orbit-site-reviews",
+  storageBucket: "orbit-site-reviews.firebasestorage.app",
+  messagingSenderId: "321122994240",
+  appId: "1:321122994240:web:027e1b67bb9f187f69f7a5",
+  measurementId: "G-4N1CNKZ675"
 });
 
 // onBackgroundMessage intentionally omitted — FCM auto-displays the notification
@@ -614,11 +615,23 @@ ipcMain.handle('send-to-phone', async (event, { accountName }) => {
         }
 
         const fcmToken = connections[0].fcmToken;
-
-        const auth = new GoogleAuth({
-            keyFile: path.join(userDataPath, 'firebase-admin.json'),
+        const adminKeyPath = path.join(__dirname, 'firebase-admin.json');
+        let authOptions = {
             scopes: ['https://www.googleapis.com/auth/firebase.messaging'],
-        });
+        };
+        try {
+            const serviceAccount = JSON.parse(fs.readFileSync(adminKeyPath, 'utf8'));
+            authOptions.credentials = {
+                client_email: serviceAccount.client_email,
+                private_key: serviceAccount.private_key,
+            };
+            authOptions.projectId = serviceAccount.project_id;
+        } catch(e) {
+            console.error('Missing or invalid firebase-admin.json bundle:', e);
+            return { success: false, error: 'Firebase admin config missing' };
+        }
+        
+        const auth = new GoogleAuth(authOptions);
 
         const authPromise = auth.getAccessToken();
         const authTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('Auth timeout')), 10000));
@@ -627,7 +640,7 @@ ipcMain.handle('send-to-phone', async (event, { accountName }) => {
         const controller = new AbortController();
         const fetchTimeout = setTimeout(() => controller.abort(), 10000);
 
-        const response = await fetch('https://fcm.googleapis.com/v1/projects/orbit-01081992/messages:send', {
+        const response = await fetch('https://fcm.googleapis.com/v1/projects/orbit-site-reviews/messages:send', {
             method: 'POST',
             signal: controller.signal,
             headers: {
