@@ -3,7 +3,6 @@ import { LayoutDashboard, FileText, TrendingUp, Settings, NotebookPen, Music, Ga
 import StudyIcon from './StudyIcon';
 import LibraryIcon from './LibraryIcon';
 import PlannerIcon from './PlannerIcon';
-
 const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'syllabus', label: 'Syllabus', icon: FileText },
@@ -59,7 +58,7 @@ const Navbar = memo(({ currentView, setCurrentView, mode = 'fixed', onToggleGemi
                                 onClick={() => {
                                     setCurrentView(item.id);
                                 }}
-                                className={`w-[33px] h-[33px] rounded-lg flex items-center justify-center transition-all duration-200
+                                className={`group w-[33px] h-[33px] rounded-lg flex items-center justify-center transition-all duration-200
                                     ${currentView === item.id
                                         ? 'bg-primary text-white shadow-lg shadow-primary/30'
                                         : 'text-zinc-400 hover:bg-white/10 hover:text-white'

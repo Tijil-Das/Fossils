@@ -2083,6 +2083,15 @@ ipcMain.handle('system:getCapability', async () => {
 app.whenReady().then(async () => {
     console.log(`[${Date.now()}] Background initialization started`);
 
+    // Initialize global store now that app is ready
+    globalStore = new Store({
+        name: 'global',
+        cwd: 'Data'
+    });
+
+    // Initialize networking IPC handlers
+    initNetworkingIpc(() => globalStore.get('currentAccount') || 'Account 1');
+
     // Warm up wallClock caches
     import('../src/wallClock.js')
         .then(module => module.getWallClockTime())

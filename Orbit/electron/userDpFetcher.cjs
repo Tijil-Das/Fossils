@@ -76,15 +76,23 @@ function _blobToBuffer(rawBlob) {
     if (rawBlob == null) return null;
     if (Buffer.isBuffer(rawBlob))      return rawBlob;
     if (rawBlob instanceof Uint8Array) return Buffer.from(rawBlob);
-    if (typeof rawBlob === 'object' && typeof rawBlob.base64 === 'string')
-        return Buffer.from(rawBlob.base64, 'base64');
-    if (typeof rawBlob === 'object' && rawBlob.data != null) {
-        const inner = rawBlob.data;
-        if (Buffer.isBuffer(inner))      return inner;
-        if (inner instanceof Uint8Array) return Buffer.from(inner);
+    if (rawBlob instanceof ArrayBuffer) return Buffer.from(rawBlob);
+    if (Array.isArray(rawBlob))        return Buffer.from(rawBlob);
+    
+    if (typeof rawBlob === 'object') {
+        if (typeof rawBlob.base64 === 'string') return Buffer.from(rawBlob.base64, 'base64');
+        if (rawBlob.data != null) {
+            const inner = rawBlob.data;
+            if (Buffer.isBuffer(inner))      return inner;
+            if (inner instanceof Uint8Array) return Buffer.from(inner);
+            if (inner instanceof ArrayBuffer) return Buffer.from(inner);
+            if (Array.isArray(inner))        return Buffer.from(inner);
+        }
+        try { return Buffer.from(rawBlob); } catch (e) {}
     }
     if (typeof rawBlob === 'string') return Buffer.from(rawBlob, 'base64');
-    console.warn('[UserDpFetcher] _blobToBuffer: unrecognised BLOB type:', typeof rawBlob);
+    
+    console.warn('[UserDpFetcher] _blobToBuffer: unrecognised BLOB type:', Object.prototype.toString.call(rawBlob));
     return null;
 }
 

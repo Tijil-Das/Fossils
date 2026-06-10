@@ -5,10 +5,10 @@ import { P2P_CALL_PRESENCE_PROBE, P2P_CALL_PRESENCE_REPLY } from '../utils/value
 import { generateAvatarSVG } from '../utils/avatarUtils';
 
 // Duration to wait for replies (ms) — Hyperswarm DHT lookup can take a few seconds
-const SCAN_TIMEOUT_MS = 10000;
+const SCAN_TIMEOUT_MS = 6000;
 
 const OnlineFriendsPanel = ({ onClose, onCallFriend }) => {
-    const [phase, setPhase] = useState('idle'); // 'idle' | 'scanning' | 'done'
+    const [phase, setPhase] = useState('idle'); // 'idle' | 'scanning' | 'done' | 'no_friends'
     const [onlineFriends, setOnlineFriends] = useState([]);
     const [elapsed, setElapsed] = useState(0);
     const unsubscribeRef = useRef(null);
@@ -27,20 +27,48 @@ const OnlineFriendsPanel = ({ onClose, onCallFriend }) => {
         }, 100);
 
         try {
-            if (!window.electron || !window.orbit?.friends) {
+            if (!window.electron) {
+                console.log('[Call] No window.electron, setting done');
                 setPhase('done');
                 clearInterval(elapsedRef.current);
                 return;
             }
 
+            // 1. Fetch friends FIRST to immediately catch empty lists
+            let rawFriendsList = [];
+            try {
+                if (window.orbit?.friends?.get) {
+                    rawFriendsList = await window.orbit.friends.get();
+                }
+            } catch (err) {
+                console.warn('[Call] Could not fetch friends list:', err);
+                rawFriendsList = [];
+            }
+
+            console.log('[Call] rawFriendsList:', rawFriendsList, 'type:', typeof rawFriendsList, 'isArray:', Array.isArray(rawFriendsList));
+
+            let friendsList = [];
+            if (Array.isArray(rawFriendsList)) {
+                friendsList = rawFriendsList;
+            } else if (rawFriendsList && typeof rawFriendsList === 'object') {
+                friendsList = Object.values(rawFriendsList);
+            }
+
+            console.log('[Call] parsed friendsList:', friendsList, 'length:', friendsList.length);
+            // DEBUG ALERT FOR USER:
+            if (friendsList.length !== 0) {
+                alert(`DEBUG: friendsList is NOT empty. length=${friendsList.length}. First item=${JSON.stringify(friendsList[0])}`);
+            }
+
+            if (friendsList.length === 0) {
+                console.log('[Call] Friends list is empty! Setting no_friends');
+                setPhase('no_friends');
+                clearInterval(elapsedRef.current);
+                return;
+            }
+
+            // 2. Only fetch device ID if we actually have friends to scan
             const myDeviceId = await window.electron.invoke('get-device-id');
-            const friendsList = await window.orbit.friends.get();
-
-            if (!friendsList || friendsList.length === 0) {
-                setPhase('done');
-                clearInterval(elapsedRef.current);
-                return;
-            }
 
             const probeMessageId = generateMessageId();
             const discovered = new Map(); // deviceId → { userId, userName, deviceId, friendId }
@@ -90,6 +118,7 @@ const OnlineFriendsPanel = ({ onClose, onCallFriend }) => {
 
             // Finalize after timeout
             timerRef.current = setTimeout(() => {
+                console.log('[Call] Timeout reached. Setting done.');
                 if (unsubscribeRef.current) {
                     unsubscribeRef.current();
                     unsubscribeRef.current = null;
@@ -100,7 +129,7 @@ const OnlineFriendsPanel = ({ onClose, onCallFriend }) => {
             }, SCAN_TIMEOUT_MS);
 
         } catch (e) {
-            console.error('[Call] Scan error:', e);
+            console.error('[Call] Scan error caught in main try-catch! Error:', e);
             clearInterval(elapsedRef.current);
             if (unsubscribeRef.current) unsubscribeRef.current();
             setPhase('done');
@@ -227,6 +256,22 @@ const OnlineFriendsPanel = ({ onClose, onCallFriend }) => {
                             )}
                         </div>
                     )}
+
+                    {phase === 'no_friends' && (
+                        <div className="flex flex-col gap-3">
+                            <div className="flex flex-col items-center justify-center py-6 gap-3">
+                                <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/8 flex items-center justify-center">
+                                    <UserCheck size={22} className="text-white/25" />
+                                </div>
+                                <div className="text-center">
+                                    <p className="text-white/50 text-sm font-medium">Your friends list is empty</p>
+                                    <p className="text-white/25 text-xs mt-1">
+                                        Try adding some users to your friends list first.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    )}
                 </div>
 
                 {/* Footer */}
@@ -253,7 +298,7 @@ const OnlineFriendsPanel = ({ onClose, onCallFriend }) => {
                             Cancel
                         </button>
                     )}
-                    {phase === 'done' && (
+                    {(phase === 'done' || phase === 'no_friends') && (
                         <button
                             onClick={startScan}
                             className="w-full py-2.5 rounded-xl bg-white/6 hover:bg-white/10
