@@ -203,7 +203,7 @@ async function _sendGame(data) {
   } catch (e) {
     console.warn('[LudoMP] sendGame failed:', e.message);
   }
-}──────
+}
 
 function _reset(keepListener = true) {
   _stopHeartbeat();
