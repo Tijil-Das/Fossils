@@ -18,6 +18,8 @@ const Sharing = () => {
     const [chats, setChats] = useState([]);
     const [groups, setGroups] = useState([]);
     const [userNames, setUserNames] = useState({});
+    const [unseenChatIds, setUnseenChatIds] = useState(new Set());
+    const [unseenGroupIds, setUnseenGroupIds] = useState(new Set());
 
     // Call panel state
     const [showCallPanel, setShowCallPanel] = useState(false);
@@ -37,14 +39,19 @@ const Sharing = () => {
     const loadData = async () => {
         if (!window.electron) return;
         try {
-            const chatIds = await window.electron.invoke('get-network-chats');
-            setChats(chatIds || []);
+            const chatData = await window.electron.invoke('get-network-chats');
+            setChats(chatData || []);
             
             const groupData = await window.electron.invoke('get-network-groups');
             setGroups(groupData || []);
 
+            // Load unseen state
+            const unseenData = await window.electron.invoke('get-unseen-ids');
+            setUnseenChatIds(new Set(unseenData?.chatIds || []));
+            setUnseenGroupIds(new Set(unseenData?.groupIds || []));
+
             // Collect all unique user IDs to fetch names
-            const allIds = new Set(chatIds || []);
+            const allIds = new Set((chatData || []).map(c => c.userId));
             (groupData || []).forEach(g => {
                 g.members.forEach(m => allIds.add(m));
             });
@@ -60,6 +67,17 @@ const Sharing = () => {
 
     useEffect(() => {
         loadData();
+
+        // Listen for unseen update events from the backend sync
+        let removeListener = null;
+        if (window.electron && window.electron.on) {
+            removeListener = window.electron.on('network-unseen-update', () => {
+                loadData();
+            });
+        }
+        return () => {
+            if (removeListener) removeListener();
+        };
     }, []);
 
     const handleCreateChat = () => {
@@ -106,7 +124,11 @@ const Sharing = () => {
                 throw new Error(reqResult.error || "Failed to create chat request in cloud");
             }
 
-            await window.electron.invoke('add-network-chat', targetUserId);
+            // Pass resSharingLocation returned by add-chat-request (the one we generated)
+            await window.electron.invoke('add-network-chat', {
+                userId: targetUserId,
+                resSharingLocation: reqResult.resSharingLocation || null
+            });
             await loadData();
         } catch (error) {
             console.error('Error creating chat:', error);
@@ -226,8 +248,30 @@ const Sharing = () => {
                         <p className="text-sm">No chats yet.</p>
                     </div>
                 ) : (
-                    chats.map(userId => (
-                        <div key={userId} className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex items-center gap-4 hover:border-indigo-500/30 transition-colors cursor-pointer group">
+                    chats.map(chat => {
+                    const userId = chat.userId;
+                    return (
+                        <div 
+                            key={userId} 
+                            onClick={async () => {
+                                if (unseenChatIds.has(userId)) {
+                                    await window.electron.invoke('clear-chat-unseen', userId);
+                                    setUnseenChatIds(prev => { const n = new Set(prev); n.delete(userId); return n; });
+                                }
+                            }}
+                            className={`relative bg-zinc-900 border rounded-2xl p-4 flex items-center gap-4 hover:border-indigo-500/30 transition-colors cursor-pointer group ${
+                                unseenChatIds.has(userId)
+                                    ? 'border-indigo-500/60 shadow-[0_0_16px_rgba(99,102,241,0.15)]'
+                                    : 'border-zinc-800'
+                            }`}
+                        >
+                            {/* Unseen badge */}
+                            {unseenChatIds.has(userId) && (
+                                <span className="absolute top-2.5 right-3 flex items-center gap-1.5">
+                                    <span className="w-2 h-2 bg-indigo-400 rounded-full animate-pulse" />
+                                    <span className="text-[10px] text-indigo-400 font-semibold">New</span>
+                                </span>
+                            )}
                             <div className="w-10 h-10 rounded-full bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
                                 <User size={18} className="text-indigo-400" />
                             </div>
@@ -240,7 +284,8 @@ const Sharing = () => {
                                 </span>
                             </div>
                         </div>
-                    ))
+                    );
+                })
                 )}
             </div>
 
@@ -256,9 +301,26 @@ const Sharing = () => {
                     groups.map(g => (
                         <div 
                             key={g.groupId} 
-                            onClick={() => setActiveGroup(g)}
-                            className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex flex-col gap-3 hover:border-emerald-500/30 transition-colors cursor-pointer group"
+                            onClick={async () => {
+                                if (unseenGroupIds.has(g.groupId)) {
+                                    await window.electron.invoke('clear-group-unseen', g.groupId);
+                                    setUnseenGroupIds(prev => { const n = new Set(prev); n.delete(g.groupId); return n; });
+                                }
+                                setActiveGroup(g);
+                            }}
+                            className={`relative bg-zinc-900 border rounded-2xl p-4 flex flex-col gap-3 hover:border-emerald-500/30 transition-colors cursor-pointer group ${
+                                unseenGroupIds.has(g.groupId)
+                                    ? 'border-emerald-500/60 shadow-[0_0_16px_rgba(52,211,153,0.12)]'
+                                    : 'border-zinc-800'
+                            }`}
                         >
+                            {/* Unseen badge */}
+                            {unseenGroupIds.has(g.groupId) && (
+                                <span className="absolute top-2.5 right-3 flex items-center gap-1.5">
+                                    <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse" />
+                                    <span className="text-[10px] text-emerald-400 font-semibold">New</span>
+                                </span>
+                            )}
                             <div className="flex items-center gap-3">
                                 <div className="w-10 h-10 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
                                     <Users size={18} className="text-emerald-400" />

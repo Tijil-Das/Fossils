@@ -5,7 +5,7 @@ import PublishButton from './PublishButton';
 import UserFinder from './UserFinder';
 import FileSharePanel from './FileSharePanel';
 import QRCode from 'qrcode';
-import { resolveModelPriorities } from '../utils/modelPriority.js';
+
 
 import { supabaseWithJwt } from '../utils/supabaseWithJwt';
 import { CustomAuth } from '../utils/CustomAuth';
@@ -30,8 +30,6 @@ import {
 import { useUIStore } from '../utils/uiStore';
 import { useTransferStore } from '../store/transferStore';
 import { generateRandomTestData, clearTestData, getTestDataStats } from '../utils/testDataGenerator';
-import { MODEL_PRIORITY } from '../../public/Chatbot_Model_Priority';
-import PriorityOrderEditor from './PriorityOrderEditor';
 import { connectGoogleDrive } from '../utils/driveAuth';
 import TaxonomyPicker from './TaxonomyPicker';
 import { useOllamaSetup } from '../hooks/useOllamaSetup.js';
@@ -458,13 +456,9 @@ const Settings = ({
     const [showModelManager, setShowModelManager] = useState(null); // provider id when open
 
     const [availableModelsList, setAvailableModelsList] = useState([]);
-    const [customModelPriority, setCustomModelPriorityState] = useState(() => getCustomModelPriority());
-    const [isPriorityEditorOpen, setIsPriorityEditorOpen] = useState(false);
 
     // --- Publish Resource States ---
     const [imgVersion] = useState(() => Date.now());
-
-    const prioritizedModels = useMemo(() => resolveModelPriorities(availableModelsList, customModelPriority), [availableModelsList, customModelPriority]);
 
     useEffect(() => {
         if (activeTab === 'ai' && window.electron) {
@@ -1585,7 +1579,6 @@ const Settings = ({
                                         { id: 'gemini', name: 'Google AI Studio', icon: 'googleaistudio.png', keyPlaceholder: 'AIza…', keyHint: 'Get your key at aistudio.google.com/apikey', keyHintUrl: 'https://aistudio.google.com/apikey' },
                                         { id: 'groq', name: 'Groq', icon: 'groq.png', keyPlaceholder: 'gsk_…', keyHint: 'Get your key at console.groq.com', keyHintUrl: 'https://console.groq.com/keys' },
                                         { id: 'mistral', name: 'Mistral AI', icon: 'mistralai.png', keyPlaceholder: 'your-key', keyHint: 'Get your key at console.mistral.ai', keyHintUrl: 'https://console.mistral.ai/api-keys/' },
-                                        { id: 'openrouter', name: 'OpenRouter', icon: 'openrouter.png', keyPlaceholder: 'sk-or-v1-…', keyHint: 'Get your key at openrouter.ai/keys', keyHintUrl: 'https://openrouter.ai/keys' },
                                     ];
                                     const connectedProviders = allProviders.filter(p => providerHasKey[p.id]);
                                     const activeP = expandedProvider ? allProviders.find(p => p.id === expandedProvider) : null;
@@ -1661,14 +1654,6 @@ const Settings = ({
                                                                  </div>
                                                              </div>
                                                              <div className="flex gap-2">
-                                                                 {expandedProvider === 'openrouter' && (
-                                                                     <button
-                                                                         onClick={() => setShowModelManager(s => s === expandedProvider ? null : expandedProvider)}
-                                                                         className={`px-4 py-2 rounded-lg transition-colors border text-xs font-medium ${showModelManager === expandedProvider ? 'bg-blue-600 text-white border-blue-500' : 'hover:bg-zinc-700 text-blue-400 border-zinc-700'}`}
-                                                                     >
-                                                                         {showModelManager === expandedProvider ? 'Close Models ▲' : `Manage Models (${customModels[expandedProvider]?.length || 0}/40) ▼`}
-                                                                     </button>
-                                                                 )}
                                                                  <button
                                                                      onClick={async () => {
                                                                          const res = await window.electron?.aiProvider?.getRawKey?.(expandedProvider).catch(() => null);
@@ -1683,20 +1668,6 @@ const Settings = ({
                                                                  </button>
                                                              </div>
                                                          </div>
-
-                                                         {/* INLINE MODEL MANAGER PANEL */}
-                                                         {showModelManager === expandedProvider && expandedProvider === 'openrouter' && (
-                                                             <InlineModelManager
-                                                                 provider={expandedProvider}
-                                                                 apiKey={providerInputs[expandedProvider] || ''}
-                                                                 savedModels={customModels[expandedProvider] || []}
-                                                                 onSave={(newModels) => {
-                                                                     const updated = { ...customModels, [expandedProvider]: newModels };
-                                                                     setCustomModelsState(updated);
-                                                                     setCustomModels(updated);
-                                                                 }}
-                                                             />
-                                                         )}
                                                         </div>
                                                      ) : (
                                                         /* EDIT / INPUT STATE */
@@ -1982,72 +1953,6 @@ const Settings = ({
                                         </div>
                                     </div>
                                 )}
-
-                                {/* Prioritized Models List */}
-                                <div className="mt-8 space-y-3 pt-6 border-t border-zinc-800/50">
-                                    <div className="flex items-center justify-between mb-4">
-                                        <div>
-                                            <h3 className="text-sm font-semibold text-white">Available Model Priority</h3>
-                                            <p className="text-xs text-zinc-400 mt-1">
-                                                Models are automatically selected based on this priority list. 
-                                            </p>
-                                        </div>
-                                        <div className="flex gap-2">
-                                            {customModelPriority && customModelPriority.length > 0 && (
-                                                <button
-                                                    onClick={() => {
-                                                        setCustomModelPriority(null);
-                                                        setCustomModelPriorityState(null);
-                                                    }}
-                                                    className="px-3 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-lg border border-red-500/20 text-xs font-semibold transition-colors flex items-center gap-1.5"
-                                                    title="Reset to default order"
-                                                >
-                                                    <RefreshCw size={14} />
-                                                    Reset
-                                                </button>
-                                            )}
-                                            <button
-                                                onClick={() => setIsPriorityEditorOpen(true)}
-                                                className="px-3 py-1 bg-primary/20 hover:bg-primary/30 text-primary rounded-lg border border-primary/20 text-xs font-semibold transition-colors flex items-center gap-1.5"
-                                            >
-                                                <ListOrdered size={14} />
-                                                Customize Order
-                                            </button>
-                                            <div className="px-2.5 py-1 bg-zinc-800 rounded-lg border border-zinc-700 flex flex-col justify-center">
-                                                <span className="text-xs font-medium text-zinc-300">{prioritizedModels.length} Models Ready</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    
-                                    {prioritizedModels.length > 0 ? (
-                                        <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl overflow-hidden max-h-[350px] overflow-y-auto custom-scrollbar">
-                                            <table className="w-full text-left border-collapse">
-                                                <thead className="bg-zinc-800/50 sticky top-0 z-10 backdrop-blur-sm shadow-sm shadow-black/20">
-                                                    <tr>
-                                                        <th className="py-2.5 px-4 text-xs font-semibold text-zinc-400 w-16">#</th>
-                                                        <th className="py-2.5 px-4 text-xs font-semibold text-zinc-400">Model Name</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="divide-y divide-zinc-800/50">
-                                                    {prioritizedModels.map((pm, i) => (
-                                                        <tr key={pm.id} className="hover:bg-zinc-800/30 transition-colors group">
-                                                            <td className="py-2.5 px-4">
-                                                                <div className={`w-6 h-6 rounded flex items-center justify-center text-xs font-bold transition-colors ${i === 0 ? 'bg-primary/20 text-primary shadow-sm shadow-primary/20 group-hover:bg-primary/30' : 'bg-zinc-800 text-zinc-400 group-hover:bg-zinc-700'}`}>
-                                                                    {i + 1}
-                                                                </div>
-                                                            </td>
-                                                            <td className="py-2.5 px-4 text-xs font-medium text-white">{pm.priorityName}</td>
-                                                        </tr>
-                                                    ))}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    ) : (
-                                        <div className="p-6 bg-zinc-900/50 border border-zinc-800 rounded-xl text-center">
-                                            <p className="text-sm text-zinc-500">No models currently available. Configure an AI provider above.</p>
-                                        </div>
-                                    )}
-                                </div>
                             </div>
 
                             {/* Bring Your Own Credits (Puter) */}
@@ -2062,7 +1967,7 @@ const Settings = ({
                                     <div className="flex flex-col sm:flex-row items-center justify-between p-4 bg-zinc-900 border border-zinc-800 rounded-xl gap-4 animate-in fade-in slide-in-from-bottom-2 duration-500 ease-out">
                                         <div className="flex items-center gap-3">
                                             <div className="w-10 h-10 bg-emerald-500/10 rounded-lg flex items-center justify-center border border-emerald-500/20">
-                                                <img src="/puter.png" alt="Puter" className="w-5 h-5 rounded-md object-contain" />
+                                                <img src="/Puter.svg" alt="Puter" className="w-5 h-5 rounded-md object-contain" />
                                             </div>
                                             <div>
                                                 <h4 className="text-white font-medium text-sm">Puter Network Connected</h4>
@@ -2087,7 +1992,7 @@ const Settings = ({
                                     <div className="flex flex-col sm:flex-row items-center justify-between p-4 bg-zinc-900/50 border border-zinc-800 rounded-xl gap-4">
                                         <div className="flex items-center gap-3 opacity-80">
                                             <div className="w-10 h-10 bg-zinc-800 rounded-lg flex items-center justify-center border border-zinc-700">
-                                                <img src="/puter.png" alt="Puter" className="w-6 h-6 rounded-md object-contain grayscale opacity-50" />
+                                                <img src="/Puter.svg" alt="Puter" className="w-6 h-6 rounded-md object-contain grayscale opacity-50" />
                                             </div>
                                             <div>
                                                 <h4 className="text-white font-medium text-sm">Not Connected</h4>
@@ -2113,7 +2018,7 @@ const Settings = ({
                                                 <><span className="w-3.5 h-3.5 border-2 border-zinc-400 border-t-zinc-900 rounded-full animate-spin" /> Signing in...</>
                                             ) : (
                                                 <>
-                                                    <img src="/puter.png" alt="Puter" className="w-3.5 h-3.5 rounded object-contain" />
+                                                    <img src="/Puter.svg" alt="Puter" className="w-3.5 h-3.5 rounded object-contain" />
                                                     Connect to Puter
                                                 </>
                                             )}
@@ -2143,120 +2048,7 @@ const Settings = ({
 
                     {activeTab === 'general' && (
                         <div className="space-y-6">
-                            {/* Website Blocking Mode */}
-                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
-                                <div className="space-y-4">
-                                    <label className="block text-sm font-medium text-secondary mb-3">Website Blocking Engine</label>
-                                    <div className="flex gap-4">
-                                        <button
-                                            onClick={() => {
-                                                setBlockingModeState('DNS');
-                                                setBlockingMode('DNS');
-                                                showStatus('Blocking engine set to DNS');
-                                            }}
-                                            className={`flex-1 p-4 rounded-xl border-2 transition-all ${blockingModeState === 'DNS'
-                                                ? 'border-primary bg-primary/10'
-                                                : 'border-zinc-700 hover:border-zinc-600'}`}
-                                        >
-                                            <div className="flex items-center gap-3 mb-2">
-                                                <div className={`w-4 h-4 rounded-full border-2 ${blockingModeState === 'DNS' ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
-                                                    {blockingModeState === 'DNS' && <Check size={10} className="text-white m-0.5" />}
-                                                </div>
-                                                <span className="font-medium">DNS Mode (Recommended)</span>
-                                            </div>
-                                            <p className="text-sm text-zinc-400 text-left">Blocks websites at the system level. Very strict, but requires Administrator (UAC) privileges every time Focus Mode starts.</p>
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setBlockingModeState('PAC');
-                                                setBlockingMode('PAC');
-                                                showStatus('Blocking engine set to PAC');
-                                            }}
-                                            className={`flex-1 p-4 rounded-xl border-2 transition-all ${blockingModeState === 'PAC'
-                                                ? 'border-primary bg-primary/10'
-                                                : 'border-zinc-700 hover:border-zinc-600'}`}
-                                        >
-                                            <div className="flex items-center gap-3 mb-2">
-                                                <div className={`w-4 h-4 rounded-full border-2 ${blockingModeState === 'PAC' ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
-                                                    {blockingModeState === 'PAC' && <Check size={10} className="text-white m-0.5" />}
-                                                </div>
-                                                <span className="font-medium">PAC Mode (No Admin)</span>
-                                            </div>
-                                            <p className="text-sm text-zinc-400 text-left">Blocks websites seamlessly in standard browsers (Chrome, Edge) without Admin prompts. Fast and reliable.</p>
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
 
-                            {/* Navbar Mode */}
-                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
-                                <div className="flex items-center gap-4 mb-6">
-                                    <h2 className="text-xl font-semibold">Navigation</h2>
-                                    {hasNavChange && (
-                                        <div className="flex items-center gap-3 animate-in fade-in slide-in-from-left-2 pl-4 border-l border-zinc-800">
-                                            <button
-                                                ref={navReloadBtnRef}
-                                                onClick={() => window.location.reload()}
-                                                className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg text-sm font-semibold animate-pulse shadow-lg shadow-green-500/20 transition-all"
-                                            >
-                                                <RefreshCw size={16} />
-                                                Reload to Apply
-                                            </button>
-                                            <button
-                                                onClick={() => {
-                                                    const newVal = !autoScrollNav;
-                                                    setAutoScrollNav(newVal);
-                                                    setNavAutoScroll(newVal);
-                                                }}
-                                                className={`text-xs px-2 py-1.5 flex items-center gap-1.5 rounded transition-colors border ${!autoScrollNav ? 'bg-zinc-800 border-zinc-700 text-zinc-300 shadow-sm' : 'bg-transparent border-transparent text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50'}`}
-                                            >
-                                                {!autoScrollNav ? (
-                                                    <><CheckCircle2 size={12} className="text-zinc-400" /> Auto-Scroll Disabled</>
-                                                ) : (
-                                                    "Don't Auto-Scroll to this"
-                                                )}
-                                            </button>
-                                        </div>
-                                    )}
-                                </div>
-                                <div className="space-y-4">
-                                    <label className="block text-sm font-medium text-secondary mb-3">Navbar Mode</label>
-                                    <div className="flex gap-4">
-                                        <button
-                                            onClick={() => {
-                                                setNavbarModeState('fixed');
-                                            }}
-                                            className={`flex-1 p-4 rounded-xl border-2 transition-all ${navbarMode === 'fixed'
-                                                ? 'border-primary bg-primary/10'
-                                                : 'border-zinc-700 hover:border-zinc-600'}`}
-                                        >
-                                            <div className="flex items-center gap-3 mb-2">
-                                                <div className={`w-4 h-4 rounded-full border-2 ${navbarMode === 'fixed' ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
-                                                    {navbarMode === 'fixed' && <Check size={10} className="text-white m-0.5" />}
-                                                </div>
-                                                <span className="font-medium">Fixed</span>
-                                            </div>
-                                            <p className="text-sm text-zinc-400 text-left">Always visible thin sidebar with icons. Hover to reveal section names.</p>
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setNavbarModeState('auto-hide');
-                                            }}
-                                            className={`flex-1 p-4 rounded-xl border-2 transition-all ${navbarMode === 'auto-hide'
-                                                ? 'border-primary bg-primary/10'
-                                                : 'border-zinc-700 hover:border-zinc-600'}`}
-                                        >
-                                            <div className="flex items-center gap-3 mb-2">
-                                                <div className={`w-4 h-4 rounded-full border-2 ${navbarMode === 'auto-hide' ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
-                                                    {navbarMode === 'auto-hide' && <Check size={10} className="text-white m-0.5" />}
-                                                </div>
-                                                <span className="font-medium">Auto-hide</span>
-                                            </div>
-                                            <p className="text-sm text-zinc-400 text-left">Hidden by default. Appears when you hover near the left edge.</p>
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
 
                             {/* Game Rule Section */}
                             <div className="bg-surface border border-zinc-800 rounded-xl p-6">
@@ -3409,18 +3201,7 @@ const Settings = ({
                             </div>
 
 
-            {/* Priority Order Editor overlay */}
-            {isPriorityEditorOpen && (
-                <PriorityOrderEditor
-                    onClose={() => setIsPriorityEditorOpen(false)}
-                    defaultItems={MODEL_PRIORITY.map(m => ({ id: m, label: m, category: 'Model' }))}
-                    onSave={(newOrderIds) => {
-                        setCustomModelPriority(newOrderIds);
-                        setCustomModelPriorityState(newOrderIds);
-                        // Removed setIsPriorityEditorOpen(false) to allow multiple changes before closing
-                    }}
-                />
-            )}
+
 
             {/* Cropper Modal */}
             {showCropper && (
@@ -4487,244 +4268,6 @@ const AbandonedDataScanner = ({ showStatus }) => {
     );
 };
 
-function InlineModelManager({ provider, apiKey, savedModels, onSave }) {
-    const [query, setQuery] = useState('');
-    const [results, setResults] = useState([]);
-    const [loading, setLoading] = useState(false);
-    const [selected, setSelected] = useState(savedModels);
-    const [error, setError] = useState('');
-    const [saved, setSaved] = useState(false);
-    const [filter, setFilter] = useState('all'); // 'all' | 'free' | 'paid'
-
-    const isOpenRouter = provider === 'openrouter';
-
-    // Fetch the actual live key from keytar in case providerInputs is stale
-    const [liveKey, setLiveKey] = useState(apiKey || '');
-    useEffect(() => {
-        if (window.electron?.aiProvider?.getRawKey) {
-            window.electron.aiProvider.getRawKey(provider).then(r => {
-                if (r?.key) setLiveKey(r.key);
-            }).catch(() => {});
-        }
-    }, [provider]);
-    const effectiveKey = liveKey || apiKey;
-
-    // For OpenRouter: fetch full model list once on mount, then filter client-side
-    const [orCache, setOrCache] = useState([]);
-    useEffect(() => {
-        if (!isOpenRouter) return;
-        setLoading(true);
-        fetch('https://openrouter.ai/api/v1/models')
-            .then(r => r.json())
-            .then(d => {
-                const maps = (d.data || []).map(m => {
-                    const desc = m.description || '';
-                    const descLower = desc.toLowerCase();
-                    const idLower = m.id.toLowerCase();
-                    const arch = m.architecture || {};
-                    const pricing = m.pricing || {};
-                    const topProvider = m.top_provider || {};
-                    const supportedParams = m.supported_parameters || [];
-                    
-                    const inMods = arch.input_modalities || [];
-                    const outMods = arch.output_modalities || [];
-                    const modalityStr = (arch.modality || '').toLowerCase();
-                    
-                    const mediaImageIn = inMods.includes('image') || modalityStr.includes('image') || modalityStr.includes('vision') || idLower.includes('vision') || descLower.includes('vision');
-                    const mediaImageOut = outMods.includes('image');
-                    
-                    // Audio/Video logic
-                    const otherIn = [];
-                    if (inMods.includes('audio') || modalityStr.includes('audio')) otherIn.push('Audio');
-                    if (inMods.includes('video') || modalityStr.includes('video')) otherIn.push('Video');
-                    
-                    const otherOut = [];
-                    if (outMods.includes('audio') || modalityStr.includes('audio')) otherOut.push('Audio');
-                    if (outMods.includes('video') || modalityStr.includes('video')) otherOut.push('Video');
-                    
-                    const isFocusOnVision = mediaImageIn || mediaImageOut || otherIn.includes('Video');
-                    
-                    // Web search logic: either explicitly supported in parameters, explicitly priced, or in the name/description
-                    const hasWebCost = pricing.web_search && pricing.web_search !== "0";
-                    const hasTools = supportedParams.includes('tools');
-                    const isFocusOnWeb = hasWebCost || hasTools || idLower.includes(':online') || descLower.includes('internet search') || descLower.includes('web search');
-
-                    const promptPrice = parseFloat(pricing.prompt ?? '1');
-                    const completionPrice = parseFloat(pricing.completion ?? '1');
-                    const isFreeModel = promptPrice === 0 && completionPrice === 0;
-                    
-                    // Format price as "$X.XX/1M" for display (price is per-token, multiply by 1M)
-                    const fmtPrice = (p) => {
-                        if (p === 0) return '$0';
-                        const per1M = p * 1_000_000;
-                        if (per1M < 0.01) return `<$0.01/1M`;
-                        return `$${per1M % 1 === 0 ? per1M.toFixed(0) : per1M.toPrecision(3)}/1M`;
-                    };
-                    const pricingLabel = isFreeModel ? 'FREE' : `${fmtPrice(promptPrice)} in · ${fmtPrice(completionPrice)} out`;
-                    
-                    return { 
-                        id: m.id, 
-                        displayName: m.name || m.id,
-                        inputTokenLimit: m.context_length || topProvider.context_length || null,
-                        outputTokenLimit: topProvider.max_completion_tokens || null,
-                        supportsVision: isFocusOnVision,
-                        mediaImageIn: mediaImageIn,
-                        mediaImageOut: mediaImageOut,
-                        mediaOtherIn: otherIn.length > 0 ? otherIn.join(', ') : false,
-                        mediaOtherOut: otherOut.length > 0 ? otherOut.join(', ') : false,
-                        webSearch: Boolean(isFocusOnWeb),
-                        description: desc || 'N/A',
-                        isFree: isFreeModel,
-                        pricingLabel,
-                    };
-                })
-                // Free models pinned first in default view
-                .sort((a, b) => (b.isFree ? 1 : 0) - (a.isFree ? 1 : 0));
-                setOrCache(maps);
-                setResults(maps);
-            })
-            .catch(() => setError('Failed to load OpenRouter models. Check your internet.'))
-            .finally(() => setLoading(false));
-    }, [isOpenRouter]);
-
-    // For OpenRouter: client-side filter as user types + pricing filter
-    useEffect(() => {
-        if (!isOpenRouter) return;
-        let pool = orCache;
-        if (query.trim()) {
-            const q = query.toLowerCase();
-            pool = pool.filter(m => m.id.toLowerCase().includes(q) || m.displayName.toLowerCase().includes(q));
-        }
-        if (filter === 'free') pool = pool.filter(m => m.isFree);
-        else if (filter === 'paid') pool = pool.filter(m => !m.isFree);
-        setResults(pool);
-    }, [query, orCache, isOpenRouter, filter]);
-
-    const toggle = (m) => {
-        setSelected(prev => {
-            const already = prev.some(x => x.id === m.id);
-            if (already) return prev.filter(x => x.id !== m.id);
-            if (prev.length >= 40) return prev;
-            return [...prev, m];
-        });
-        setSaved(false);
-    };
-
-    const handleSave = () => {
-        onSave(selected);
-        setSaved(true);
-        setTimeout(() => setSaved(false), 2000);
-    };
-
-    return (
-        <div className="rounded-xl border border-blue-500/20 bg-zinc-950 overflow-hidden">
-            {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
-                <div>
-                    <span className="text-sm font-semibold text-white">OpenRouter Model Library</span>
-                    <span className="ml-2 text-xs text-zinc-500">All publicly available OpenRouter models</span>
-                </div>
-                <div className="flex items-center gap-2">
-                    {/* Pricing filter pills — OpenRouter only */}
-                    {isOpenRouter && (
-                        <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 rounded-full p-0.5">
-                            {[['all', 'All'], ['free', '🟢 Free'], ['paid', '💰 Paid']].map(([val, label]) => (
-                                <button
-                                    key={val}
-                                    onClick={() => setFilter(val)}
-                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-all ${
-                                        filter === val
-                                            ? 'bg-blue-600 text-white shadow-sm'
-                                            : 'text-zinc-400 hover:text-white'
-                                    }`}
-                                >{label}</button>
-                            ))}
-                        </div>
-                    )}
-                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full border ${
-                        selected.length >= 40 ? 'bg-orange-500/10 border-orange-500/30 text-orange-400' : 'bg-blue-500/10 border-blue-500/30 text-blue-400'
-                    }`}>{selected.length}/40</span>
-                </div>
-            </div>
-
-            {/* Search */}
-            <div className="p-3 border-b border-zinc-800">
-                <div className="relative">
-                    <input
-                        type="text"
-                        autoFocus
-                        value={query}
-                        onChange={e => setQuery(e.target.value)}
-                        placeholder="Filter OpenRouter models..."
-                        className="w-full bg-black border border-zinc-700 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500 transition-colors placeholder:text-zinc-600 pr-10"
-                    />
-                    {loading && <div className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />}
-                </div>
-                {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
-            </div>
-
-            {/* Results list */}
-            <div className="overflow-y-auto" style={{ maxHeight: '260px' }}>
-                {results.length === 0 && !loading && (
-                    <div className="p-6 text-center text-zinc-500 text-sm">
-                        {!query ? 'Loading models…' : 'No results.'}
-                    </div>
-                )}
-                {results.map(m => {
-                    const isSelected = selected.some(x => x.id === m.id);
-                    return (
-                        <button
-                            key={m.id}
-                            onClick={() => toggle(m)}
-                            className={`w-full flex items-center justify-between px-4 py-2.5 text-left transition-colors border-b border-zinc-800/50 last:border-0 ${
-                                isSelected ? 'bg-blue-600/10' : 'hover:bg-zinc-900'
-                            }`}
-                        >
-                            <div className="overflow-hidden flex-1 min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    <span className={`text-sm font-medium truncate ${isSelected ? 'text-blue-300' : 'text-zinc-300'}`}>{m.displayName}</span>
-                                    {/* FREE / PAID badge — OpenRouter only */}
-                                    {isOpenRouter && m.pricingLabel && (
-                                        m.isFree ? (
-                                            <span className="flex-shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-green-500/15 text-green-400 border border-green-500/25">FREE</span>
-                                        ) : (
-                                            <span className="flex-shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400/80 border border-amber-500/20">{m.pricingLabel}</span>
-                                        )
-                                    )}
-                                </div>
-                                {m.displayName !== m.id && <div className="text-[10px] text-zinc-600 truncate mt-0.5">{m.id}</div>}
-                            </div>
-                            <div className={`ml-3 flex-shrink-0 w-5 h-5 rounded-md flex items-center justify-center ${
-                                isSelected ? 'bg-blue-500/20 text-blue-400' : 'bg-zinc-800 text-zinc-500'
-                            }`}>
-                                {isSelected ? <Check size={12} /> : <Plus size={12} />}
-                            </div>
-                        </button>
-                    );
-                })}
-            </div>
-
-            {/* Footer */}
-            <div className="flex items-center justify-between px-4 py-3 border-t border-zinc-800 bg-zinc-900/50">
-                <div className="text-xs text-zinc-500">
-                    {selected.length > 0
-                        ? `${selected.length} model${selected.length !== 1 ? 's' : ''} selected`
-                        : 'No models selected'}
-                </div>
-                <button
-                    onClick={handleSave}
-                    className={`px-5 py-1.5 text-sm font-semibold rounded-lg transition-all ${
-                        saved
-                            ? 'bg-green-600/20 text-green-400 border border-green-500/30'
-                            : 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-900/30'
-                    }`}
-                >
-                    {saved ? '✓ Saved!' : 'Save Models'}
-                </button>
-            </div>
-        </div>
-    );
-}
 // ─── SVG icons (inline, no external deps) for AI Chat Preview ─────────────────
 const IconPaperclip = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

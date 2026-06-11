@@ -511,28 +511,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             setIsCheckingModels(true);
             window.electron.invoke('list-available-models').then(models => {
                 if (models?.length > 0) {
-                    const customModels = getCustomModels() || {};
-                    const orModels = (customModels.openrouter || []).map(m => ({
-                        id: m.id,
-                        displayName: m.displayName || m.id,
-                        provider: 'openrouter',
-                        providerName: 'OpenRouter',
-                        inputTokenLimit: m.inputTokenLimit || null,
-                        outputTokenLimit: m.outputTokenLimit || null,
-                        supportsVision: !!m.supportsVision,
-                        description: m.description || null,
-                        webSearch: !!m.webSearch,
-                        mediaImageIn: !!m.mediaImageIn || !!m.supportsVision,
-                        mediaImageOut: !!m.mediaImageOut,
-                        mediaOtherIn: m.mediaOtherIn || false,
-                        mediaOtherOut: m.mediaOtherOut || false,
-                    }));
                     const allModels = [...models];
-                    for (const cm of orModels) {
-                        if (!allModels.find(m => m.id === cm.id)) {
-                            allModels.push(cm);
-                        }
-                    }
                     setAvailableModels(allModels);
                     // Auto-switch if stored model isn't in the available list
                     window.electron.invoke('get-gemini-model').then(storedModel => {
@@ -2285,13 +2264,12 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                             </button>
                             {showModelDropdown && (() => {
                                 // Group models by provider, preserving provider order
-                                const PROVIDER_ORDER = ['gemini', 'groq', 'mistral', 'openrouter', 'puter'];
+                                const PROVIDER_ORDER = ['gemini', 'groq', 'mistral', 'puter'];
                                 const PROVIDER_META = {
                                     gemini:    { name: 'Google AI Studio', logo: '/googleaistudio.png' },
                                     groq:      { name: 'Groq',             logo: '/groq.png' },
                                     mistral:   { name: 'Mistral AI',       logo: '/mistralai.png' },
-                                    openrouter:{ name: 'OpenRouter',       logo: '/openrouter.png' },
-                                    puter:     { name: 'Puter (Free)',      logo: '/puter.png' },
+                                    puter:     { name: 'Puter (Free)',      logo: '/Puter.svg' },
                                 };
                                 // Filter available models based on selected category before processing fuzzy search and grouping
                                 let categoryFilteredModels = availableModels;
@@ -2428,28 +2406,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                                             setIsCheckingModels(true);
                                                             window.electron.invoke('list-available-models').then(models => {
                                                                 if (models?.length > 0) {
-                                                                    const customModels = getCustomModels() || {};
-                                                                    const orModels = (customModels.openrouter || []).map(m => ({
-                                                                        id: m.id,
-                                                                        displayName: m.displayName || m.id,
-                                                                        provider: 'openrouter',
-                                                                        providerName: 'OpenRouter',
-                                                                        inputTokenLimit: m.inputTokenLimit || null,
-                                                                        outputTokenLimit: m.outputTokenLimit || null,
-                                                                        supportsVision: !!m.supportsVision,
-                                                                        description: m.description || null,
-                                                                        webSearch: !!m.webSearch,
-                                                                        mediaImageIn: !!m.mediaImageIn || !!m.supportsVision,
-                                                                        mediaImageOut: !!m.mediaImageOut,
-                                                                        mediaOtherIn: m.mediaOtherIn || false,
-                                                                        mediaOtherOut: m.mediaOtherOut || false,
-                                                                    }));
                                                                     const allModels = [...models];
-                                                                    for (const cm of orModels) {
-                                                                        if (!allModels.find(x => x.id === cm.id)) {
-                                                                            allModels.push(cm);
-                                                                        }
-                                                                    }
                                                                     setAvailableModels(allModels);
                                                                 }
                                                             }).finally(() => setIsCheckingModels(false));

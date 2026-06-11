@@ -11,6 +11,7 @@ const { fetchUserNameBatch } = require('./userNameFetcher.cjs');
 const { getEnv } = require('./env.cjs');
 const vaultManager = require('./vaultManager.cjs');
 const { generateRandomInt } = require('./random.cjs');
+const { app, BrowserWindow } = require('electron');
 
 // Utility to get the path where local syllabus should be stored
 function getSyllabusPath(getAccountFn, groupId) {
@@ -27,9 +28,9 @@ function initNetworkingIpc(getAccountFn) {
     // Initialize the DB
     networkingDb.init(getAccountFn);
 
-    ipcMain.handle('add-network-chat', async (event, userId) => {
+    ipcMain.handle('add-network-chat', async (event, { userId, resSharingLocation }) => {
         try {
-            networkingDb.addChat(userId);
+            networkingDb.addChat(userId, resSharingLocation || null);
             return { success: true };
         } catch (error) {
             console.error('[NetworkingIpc] add-network-chat error:', error);
@@ -39,7 +40,7 @@ function initNetworkingIpc(getAccountFn) {
 
     ipcMain.handle('get-network-chats', async (event) => {
         try {
-            return networkingDb.getChats();
+            return networkingDb.getChats(); // now returns [{ userId, resSharingLocation }]
         } catch (error) {
             console.error('[NetworkingIpc] get-network-chats error:', error);
             return [];
@@ -98,6 +99,9 @@ function initNetworkingIpc(getAccountFn) {
                 'Content-Type': 'application/json'
             };
 
+            const resSharingLocation = generateRandomInt(3);
+            const reqString = `{${requesterId}}{${resSharingLocation}}`;
+
             // 1. GET row
             let existingRow = null;
             try {
@@ -111,8 +115,8 @@ function initNetworkingIpc(getAccountFn) {
 
             if (existingRow) {
                 let reqArray = existingRow.requester_id || [];
-                if (!reqArray.includes(requesterId)) {
-                    reqArray.push(requesterId);
+                if (!reqArray.includes(reqString)) {
+                    reqArray.push(reqString);
                     await axios.patch(`${cleanUrl}/rest/v1/new_chann_or_grp_reqest?user_id=eq.${userId}`, {
                         requester_id: reqArray
                     }, { headers: { ...headers, 'Prefer': 'return=minimal' } });
@@ -120,16 +124,396 @@ function initNetworkingIpc(getAccountFn) {
             } else {
                 await axios.post(`${cleanUrl}/rest/v1/new_chann_or_grp_reqest`, {
                     user_id: userId,
-                    requester_id: [requesterId],
+                    requester_id: [reqString],
                     group_joining_reqs: []
                 }, { headers: { ...headers, 'Prefer': 'return=minimal' } });
             }
 
-            return { success: true };
+            return { success: true, resSharingLocation };
         } catch (error) {
             console.error('[NetworkingIpc] add-chat-request error:', error.message);
             const detail = error.response?.data?.message || error.message;
             return { success: false, error: detail };
+        }
+    });
+
+    ipcMain.handle('sync-network-requests', async (event, { userId, jwtToken }) => {
+        try {
+            // Check internet
+            try {
+                const { net } = require('electron');
+                if (!net.isOnline()) return { success: true, status: 'offline' };
+            } catch (_) {}
+
+            const env = getEnv();
+            const supabaseUrl2 = env.supabase_acc_2_URL;
+            const supabaseKey2 = env.supabase_acc_2_publishable_key;
+            if (!supabaseUrl2 || !supabaseKey2) return { success: false, error: 'supabase_acc_2 missing' };
+
+            const cleanUrl2 = supabaseUrl2.replace(/\/$/, '');
+            const headers2 = {
+                'apikey': supabaseKey2,
+                'Authorization': `Bearer ${supabaseKey2}`,
+                'Content-Type': 'application/json'
+            };
+
+            // Get primary Supabase URL dynamically (the main DB)
+            const primarySupabaseUrl = vaultManager.getSupabaseUrl();
+            const primaryAnonKey = vaultManager.getSupabaseAnonKey();
+            if (!primarySupabaseUrl || !jwtToken) return { success: false, error: 'primary supabase URL or JWT missing' };
+            const cleanUrl1 = primarySupabaseUrl.replace(/\/$/, '');
+            const headers1 = {
+                'apikey': primaryAnonKey,
+                'Authorization': `Bearer ${jwtToken}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'return=minimal'
+            };
+
+            // Fetch acc_2 requests
+            let requestsRow = null;
+            try {
+                const getResp = await axios.get(`${cleanUrl2}/rest/v1/new_chann_or_grp_reqest?user_id=eq.${userId}`, { headers: headers2 });
+                if (getResp.data && getResp.data.length > 0) {
+                    requestsRow = getResp.data[0];
+                }
+            } catch (err) {
+                console.warn('[NetworkingIpc] GET chat requests failed:', err.message);
+                return { success: false, error: 'fetch failed' };
+            }
+
+            if (!requestsRow) return { success: true, msg: 'No requests' };
+
+            // Fetch primary profiles row to append to text arrays
+            let profileRow = null;
+            try {
+                const profResp = await axios.get(`${cleanUrl1}/rest/v1/profiles?id=eq.${userId}`, { headers: headers1 });
+                if (profResp.data && profResp.data.length > 0) {
+                    profileRow = profResp.data[0];
+                }
+            } catch (err) {}
+
+            let chatsInvolved = profileRow?.chats_involved || [];
+            if (!Array.isArray(chatsInvolved)) chatsInvolved = [];
+            let groupsInvolved = profileRow?.groups_involved || [];
+            if (!Array.isArray(groupsInvolved)) groupsInvolved = [];
+
+            let profileUpdatesNeeded = false;
+            let sendNotif = (msg) => {
+                const wins = BrowserWindow.getAllWindows();
+                if (wins.length > 0) wins[0].webContents.send('network-notification', msg);
+            };
+
+            // Compare chats
+            const localChats = networkingDb.getChatIds();
+            const chatReqs = requestsRow.requester_id || [];
+            for (const req of chatReqs) {
+                // req is "{requesterId}{resSharingLocation}"
+                const match = req.match(/^\{([^}]+)\}\{([^}]+)\}$/);
+                if (match) {
+                    const reqId = match[1];
+                    const resSharingLoc = parseInt(match[2], 10);
+                    if (!localChats.includes(reqId)) {
+                        networkingDb.addChat(reqId, isNaN(resSharingLoc) ? null : resSharingLoc);
+                        networkingDb.markChatUnseen(reqId);
+                        if (!chatsInvolved.includes(reqId)) {
+                            chatsInvolved.push(reqId);
+                            profileUpdatesNeeded = true;
+                        }
+                        // Fetch name for notification
+                        let userName = reqId;
+                        const names = await fetchUserNameBatch([reqId]);
+                        if (names && names.has(reqId)) userName = names.get(reqId);
+                        sendNotif(`${userName} has opened a chat with you!`);
+                    }
+                }
+            }
+
+            // Compare groups
+            const localGroups = networkingDb.getGroups().map(g => g.groupId);
+            const groupReqs = requestsRow.group_joining_reqs || [];
+            for (const req of groupReqs) {
+                // req is "{requesterId}{groupId}{groupName}{resSharingLocation}"
+                const match = req.match(/^\{([^}]+)\}\{([^}]+)\}\{([^}]+)\}\{([^}]+)\}$/);
+                if (match) {
+                    const [_, reqId, gId, gName, resSharingStr] = match;
+                    if (!localGroups.includes(gId)) {
+                        const loc = parseInt(resSharingStr, 10);
+                        networkingDb.addGroup(gId, gName, [userId, reqId], loc);
+                        networkingDb.markGroupUnseen(gId);
+                        if (!groupsInvolved.includes(gId)) {
+                            groupsInvolved.push(gId);
+                            profileUpdatesNeeded = true;
+                        }
+                        // Fetch name for notification
+                        let userName = reqId;
+                        const names = await fetchUserNameBatch([reqId]);
+                        if (names && names.has(reqId)) userName = names.get(reqId);
+                        sendNotif(`${userName} has added you to the Group: ${gName}`);
+                    }
+                }
+            }
+
+            // Notify renderer of unseen updates
+            const wins = BrowserWindow.getAllWindows();
+            if (wins.length > 0) wins[0].webContents.send('network-unseen-update');
+
+            if (profileUpdatesNeeded) {
+                try {
+                    await axios.patch(`${cleanUrl1}/rest/v1/profiles?id=eq.${userId}`, {
+                        chats_involved: chatsInvolved,
+                        groups_involved: groupsInvolved
+                    }, { headers: headers1 });
+                } catch (err) {
+                    console.error('[NetworkingIpc] Failed to patch profiles:', err.message);
+                }
+            }
+
+            return { success: true };
+        } catch (error) {
+            console.error('[NetworkingIpc] sync-network-requests error:', error.message);
+            return { success: false, error: error.message };
+        }
+    });
+
+    // ── Unseen state management ────────────────────────────────────────────────
+    ipcMain.handle('get-unseen-ids', async () => {
+        try {
+            return {
+                chatIds: networkingDb.getChatUnseenIds(),
+                groupIds: networkingDb.getGroupUnseenIds()
+            };
+        } catch (error) {
+            console.error('[NetworkingIpc] get-unseen-ids error:', error.message);
+            return { chatIds: [], groupIds: [] };
+        }
+    });
+
+    ipcMain.handle('clear-chat-unseen', async (event, userId) => {
+        try {
+            networkingDb.clearChatUnseen(userId);
+            return { success: true };
+        } catch (error) {
+            console.error('[NetworkingIpc] clear-chat-unseen error:', error.message);
+            return { success: false, error: error.message };
+        }
+    });
+
+    ipcMain.handle('clear-group-unseen', async (event, groupId) => {
+        try {
+            networkingDb.clearGroupUnseen(groupId);
+            return { success: true };
+        } catch (error) {
+            console.error('[NetworkingIpc] clear-group-unseen error:', error.message);
+            return { success: false, error: error.message };
+        }
+    });
+
+    // ── Turso incremental sync ─────────────────────────────────────────────
+    ipcMain.handle('run-turso-incremental-sync', async (event, { groups, chats }) => {
+        try {
+            const env = getEnv();
+            const tursoDbtsUrl = env.orbit_dbts_ans_URL;
+            const tursoDbtsToken = env.orbit_dbts_ans_TOKEN;
+            const tursoGrpUrl = env.turso_grp_config_URL;
+            const tursoGrpToken = env.turso_grp_config_TOKEN;
+
+            if (!tursoDbtsUrl || !tursoDbtsToken) throw new Error('orbit-dbts-ans credentials missing');
+            if (!tursoGrpUrl || !tursoGrpToken) throw new Error('turso grp-config credentials missing');
+
+            // — Process each GROUP —
+            for (const grp of (groups || [])) {
+                const { groupId, resSharingLocation } = grp;
+
+                // 1. orbit-dbts-ans: group table — doubts_and_answers + notices in one read
+                try {
+                    const dbtsClient = createTursoClient({ url: tursoDbtsUrl, authToken: tursoDbtsToken });
+                    const dbtResult = await dbtsClient.execute({
+                        sql: 'SELECT doubts_and_answers, notices FROM `group` WHERE grp_id = ?',
+                        args: [groupId]
+                    });
+
+                    if (dbtResult.rows.length > 0) {
+                        const row = dbtResult.rows[0];
+                        const dbtsTs = networkingDb.getSyncTimestamp(`dbts_ans_group_${groupId}`);
+                        let newestTs = dbtsTs;
+
+                        // Process doubts_and_answers
+                        const dbtsData = JSON.parse(row.doubts_and_answers || '[]');
+                        for (const obj of dbtsData) {
+                            const ts = parseInt(Object.keys(obj)[0], 10);
+                            if (isNaN(ts) || ts <= dbtsTs) continue;
+                            const payload = obj[ts];
+                            if (payload.type === 'dbt') {
+                                networkingDb.addGroupDoubt(groupId, payload.dbt_id, ts, payload.res_id || '', payload.user_id, payload.dbt_value);
+                            } else if (payload.type === 'ans') {
+                                networkingDb.addGroupAnswer(groupId, payload.ans_id, payload.dbt_id, ts, payload.user_id, payload.ans_value);
+                            }
+                            if (ts > newestTs) newestTs = ts;
+                        }
+
+                        // Process notices
+                        const noticesData = JSON.parse(row.notices || '[]');
+                        for (const obj of noticesData) {
+                            const ts = parseInt(Object.keys(obj)[0], 10);
+                            if (isNaN(ts) || ts <= dbtsTs) continue;
+                            const payload = obj[ts];
+                            networkingDb.addGroupNotice(groupId, payload.notice_id, ts, payload.user_id, payload.heading, payload.body);
+                            if (ts > newestTs) newestTs = ts;
+                        }
+
+                        if (newestTs > dbtsTs) networkingDb.setSyncTimestamp(`dbts_ans_group_${groupId}`, newestTs);
+                    }
+                } catch (err) {
+                    console.warn(`[IncrementalSync] orbit-dbts-ans group ${groupId} failed:`, err.message);
+                }
+
+                // 2. orbit-grp-config: grp_data — recent_activities + memb_ids in one read
+                try {
+                    const grpClient = createTursoClient({ url: tursoGrpUrl, authToken: tursoGrpToken });
+                    const grpResult = await grpClient.execute({
+                        sql: 'SELECT recent_activities, memb_ids FROM grp_data WHERE grp_id = ?',
+                        args: [groupId]
+                    });
+
+                    if (grpResult.rows.length > 0) {
+                        const row = grpResult.rows[0];
+                        const grpCfgTs = networkingDb.getSyncTimestamp(`grp_config_${groupId}`);
+                        let newestTs = grpCfgTs;
+
+                        const activities = JSON.parse(row.recent_activities || '[]');
+                        const newActivities = {};
+                        for (const obj of activities) {
+                            const ts = parseInt(Object.keys(obj)[0], 10);
+                            if (isNaN(ts) || ts <= grpCfgTs) continue;
+                            newActivities[ts] = obj[ts];
+                            if (ts > newestTs) newestTs = ts;
+                        }
+                        if (Object.keys(newActivities).length > 0) {
+                            networkingDb.syncGroupActivities(groupId, newActivities);
+                        }
+
+                        if (newestTs > grpCfgTs) networkingDb.setSyncTimestamp(`grp_config_${groupId}`, newestTs);
+                    }
+                } catch (err) {
+                    console.warn(`[IncrementalSync] grp-config group ${groupId} failed:`, err.message);
+                }
+
+                // 3. resource-sharing-{resSharingLocation}: group table — resources in one read
+                const loc = resSharingLocation;
+                if (loc && loc >= 1 && loc <= 3) {
+                    const resUrl = env[`resource_sharing_${loc}_URL`];
+                    const resToken = env[`resource_sharing_${loc}_TOKEN`];
+                    if (resUrl && resToken) {
+                        try {
+                            const resClient = createTursoClient({ url: resUrl, authToken: resToken });
+                            const resResult = await resClient.execute({
+                                sql: 'SELECT resources FROM "group" WHERE grp_id = ?',
+                                args: [groupId]
+                            });
+
+                            if (resResult.rows.length > 0) {
+                                const resTs = networkingDb.getSyncTimestamp(`res_sharing_group_${groupId}`);
+                                let newestTs = resTs;
+                                const resources = JSON.parse(resResult.rows[0].resources || '[]');
+                                for (const obj of resources) {
+                                    const ts = parseInt(Object.keys(obj)[0], 10);
+                                    if (isNaN(ts) || ts <= resTs) continue;
+                                    const payload = obj[ts];
+                                    networkingDb.addGroupResource(
+                                        groupId, payload.id, ts,
+                                        payload.creator_id, '', 'file',
+                                        null, null, null,
+                                        payload['drive_no.']
+                                    );
+                                    if (ts > newestTs) newestTs = ts;
+                                }
+                                if (newestTs > resTs) networkingDb.setSyncTimestamp(`res_sharing_group_${groupId}`, newestTs);
+                            }
+                        } catch (err) {
+                            console.warn(`[IncrementalSync] resource-sharing-${loc} group ${groupId} failed:`, err.message);
+                        }
+                    }
+                }
+            }
+
+            // — Process each CHAT (channel in orbit-dbts-ans + personal resources) —
+            for (const chat of (chats || [])) {
+                // chats is now [{userId, resSharingLocation}] — fall back to string for backward compat
+                const chatUserId = typeof chat === 'string' ? chat : chat.userId;
+                const chatResLoc = typeof chat === 'string' ? null : chat.resSharingLocation;
+
+                // 1. orbit-dbts-ans: channel table — doubts_and_answers in one read
+                try {
+                    const dbtsClient = createTursoClient({ url: tursoDbtsUrl, authToken: tursoDbtsToken });
+                    const chanResult = await dbtsClient.execute({
+                        sql: 'SELECT doubts_and_answers FROM channel WHERE user_id = ?',
+                        args: [chatUserId]
+                    });
+
+                    if (chanResult.rows.length > 0) {
+                        const chanTs = networkingDb.getSyncTimestamp(`dbts_ans_channel_${chatUserId}`);
+                        let newestTs = chanTs;
+                        const dbtsData = JSON.parse(chanResult.rows[0].doubts_and_answers || '[]');
+                        for (const obj of dbtsData) {
+                            const ts = parseInt(Object.keys(obj)[0], 10);
+                            if (isNaN(ts) || ts <= chanTs) continue;
+                            const payload = obj[ts];
+                            // Store channel doubts/answers locally under chatUserId as the groupId
+                            if (payload.type === 'dbt') {
+                                networkingDb.addGroupDoubt(chatUserId, payload.dbt_id, ts, payload.res_id || '', payload.user_id, payload.dbt_value);
+                            } else if (payload.type === 'ans') {
+                                networkingDb.addGroupAnswer(chatUserId, payload.ans_id, payload.dbt_id, ts, payload.user_id, payload.ans_value);
+                            }
+                            if (ts > newestTs) newestTs = ts;
+                        }
+                        if (newestTs > chanTs) networkingDb.setSyncTimestamp(`dbts_ans_channel_${chatUserId}`, newestTs);
+                    }
+                } catch (err) {
+                    console.warn(`[IncrementalSync] orbit-dbts-ans channel ${chatUserId} failed:`, err.message);
+                }
+
+                // 2. resource-sharing-{chatResLoc}: personal table — resources for this user
+                if (chatResLoc && chatResLoc >= 1 && chatResLoc <= 3) {
+                    const resUrl = env[`resource_sharing_${chatResLoc}_URL`];
+                    const resToken = env[`resource_sharing_${chatResLoc}_TOKEN`];
+                    if (resUrl && resToken) {
+                        try {
+                            const resClient = createTursoClient({ url: resUrl, authToken: resToken });
+                            const resResult = await resClient.execute({
+                                sql: 'SELECT resources FROM personal WHERE user_id = ?',
+                                args: [chatUserId]
+                            });
+
+                            if (resResult.rows.length > 0) {
+                                const resTs = networkingDb.getSyncTimestamp(`res_sharing_chat_${chatUserId}`);
+                                let newestTs = resTs;
+                                const resources = JSON.parse(resResult.rows[0].resources || '[]');
+                                for (const obj of resources) {
+                                    const ts = parseInt(Object.keys(obj)[0], 10);
+                                    if (isNaN(ts) || ts <= resTs) continue;
+                                    const payload = obj[ts];
+                                    // Store personal resources locally — use chatUserId as groupId prefix for local storage
+                                    networkingDb.addGroupResource(
+                                        `chat:${chatUserId}`, payload.id, ts,
+                                        payload.creator_id, '', 'file',
+                                        null, null, null,
+                                        payload['drive_no.']
+                                    );
+                                    if (ts > newestTs) newestTs = ts;
+                                }
+                                if (newestTs > resTs) networkingDb.setSyncTimestamp(`res_sharing_chat_${chatUserId}`, newestTs);
+                            }
+                        } catch (err) {
+                            console.warn(`[IncrementalSync] resource-sharing-${chatResLoc} personal ${chatUserId} failed:`, err.message);
+                        }
+                    }
+                }
+            }
+
+            return { success: true };
+        } catch (error) {
+            console.error('[NetworkingIpc] run-turso-incremental-sync error:', error.message);
+            return { success: false, error: error.message };
         }
     });
 

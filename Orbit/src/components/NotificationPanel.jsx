@@ -4,6 +4,7 @@ import { X, Pin, PinOff, Trash2, BellRing, Files, Clock, FileDown, CheckCheck, B
 export default function NotificationPanel({ isOpen, onClose, onPublisherNotifCount }) {
     const [notifications, setNotifications] = useState([]);
     const [publisherNotifications, setPublisherNotifications] = useState([]);
+    const [networkNotifications, setNetworkNotifications] = useState([]);
     const [readReceipts, setReadReceipts] = useState(new Set());
     const [isLoading, setIsLoading] = useState(false);
     const [isNostrSyncing, setIsNostrSyncing] = useState(false);
@@ -25,6 +26,10 @@ export default function NotificationPanel({ isOpen, onClose, onPublisherNotifCou
 
     const dismissPublisherNotif = useCallback((id) => {
         setPublisherNotifications(prev => prev.filter(n => n._id !== id));
+    }, []);
+
+    const dismissNetworkNotif = useCallback((id) => {
+        setNetworkNotifications(prev => prev.filter(n => n._id !== id));
     }, []);
 
     useEffect(() => {
@@ -54,6 +59,17 @@ export default function NotificationPanel({ isOpen, onClose, onPublisherNotifCou
                 return updated;
             });
         };
+
+        let removeNetworkNotifListener = null;
+        if (window.electron && window.electron.on) {
+            removeNetworkNotifListener = window.electron.on('network-notification', (msg) => {
+                setNetworkNotifications(prev => {
+                    const updated = [{ msg, _id: crypto.randomUUID(), _at: Date.now() }, ...prev];
+                    window.dispatchEvent(new Event('notifications-updated'));
+                    return updated;
+                });
+            });
+        }
         
         window.addEventListener('nostr-read-receipt', onReceiptReceived);
         window.addEventListener('nostr-sync-status', onSyncStatus);
@@ -63,6 +79,7 @@ export default function NotificationPanel({ isOpen, onClose, onPublisherNotifCou
             window.removeEventListener('nostr-read-receipt', onReceiptReceived);
             window.removeEventListener('nostr-sync-status', onSyncStatus);
             window.removeEventListener('nostr-publisher-notification', onPublisherNotif);
+            if (removeNetworkNotifListener) removeNetworkNotifListener();
         };
     }, [isOpen]);
 
@@ -179,13 +196,40 @@ export default function NotificationPanel({ isOpen, onClose, onPublisherNotifCou
                         <div className="flex justify-center py-8">
                             <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
                         </div>
-                    ) : (notifications.length === 0 && publisherNotifications.length === 0) ? (
+                    ) : (notifications.length === 0 && publisherNotifications.length === 0 && networkNotifications.length === 0) ? (
                         <div className="flex flex-col items-center justify-center py-12 text-gray-500">
                             <BellRing size={32} className="opacity-20 mb-3" />
                             <p className="text-sm font-medium">No new notifications</p>
                         </div>
                     ) : (
                         <div className="flex flex-col gap-1.5">
+                            {/* Network / General System Notifications */}
+                            {networkNotifications.map(n => (
+                                <div
+                                    key={n._id}
+                                    className="group relative flex flex-col p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 transition-all"
+                                >
+                                    <button
+                                        onClick={() => dismissNetworkNotif(n._id)}
+                                        className="absolute top-2 right-2 p-1.5 text-gray-400 hover:text-red-400 rounded-md hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100"
+                                        title="Dismiss"
+                                    >
+                                        <X size={14} />
+                                    </button>
+                                    <div className="flex items-start gap-3 pr-8">
+                                        <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 bg-blue-500/20">
+                                            <BellRing size={14} className="text-blue-400" />
+                                        </div>
+                                        <div className="flex flex-col min-w-0">
+                                            <h4 className="text-sm font-semibold text-gray-100 flex items-center gap-1.5">
+                                                {n.msg}
+                                            </h4>
+                                            <p className="text-[11px] text-blue-500/80 font-medium mt-1">Network Update</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+
                             {/* Publisher notifications — arrive via Nostr */}
                             {publisherNotifications.map(n => (
                                 <div

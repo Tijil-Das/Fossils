@@ -25,7 +25,7 @@ const globalStore = new Store({
         currentAccount: { type: 'string' }, // No default 'Default' here, handled in code
         knownAccounts: { type: 'array', default: [] },
         appSettings: { type: 'object', default: { openMode: 'windowed' } },
-        blockingMode: { type: 'string', default: 'DNS' }
+        blockingMode: { type: 'string', default: 'PAC' }
     }
 });
 
@@ -348,8 +348,8 @@ export const getBlockWarningDismissed = () => stores.profile?.get('blockWarningD
 export const setBlockWarningDismissed = (dismissed) => stores.profile?.set('blockWarningDismissed', dismissed);
 
 // Blocking Mode
-export const getBlockingMode = () => globalStore.get('blockingMode') || 'DNS';
-export const setBlockingMode = (mode) => globalStore.set('blockingMode', mode);
+export const getBlockingMode = () => 'PAC';
+export const setBlockingMode = (mode) => globalStore.set('blockingMode', 'PAC');
 
 // Custom AI Models Config
 export const getCustomModels = () => stores.profile?.get('customModels') || {}; // { bytez: [], openrouter: [] }
@@ -2368,8 +2368,8 @@ export const clearCache = async () => {
 // 9. GENERAL SETTINGS
 // ============================================
 
-export const getNavbarMode = () => stores.general?.get('navbarMode') || 'fixed';
-export const setNavbarMode = (mode) => stores.general?.set('navbarMode', mode);
+export const getNavbarMode = () => 'fixed';
+export const setNavbarMode = (mode) => stores.general?.set('navbarMode', 'fixed');
 
 export const getHydrationSettings = () => {
     const current = stores.general?.get('hydration');

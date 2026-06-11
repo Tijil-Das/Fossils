@@ -73,30 +73,9 @@ const PROVIDERS = {
         supportsSystemPrompt: true,
         icon: 'mistralai.png',
     },
-
-    openrouter: {
-        id: 'openrouter',
-        name: 'OpenRouter',
-        baseURL: 'https://openrouter.ai/api/v1',
-        format: 'openai',
-        defaultModel: 'openai/gpt-4o-mini',
-        keyPlaceholder: 'sk-or-v1-...',
-        keyHint: 'Get your key at: openrouter.ai/keys',
-        keyHintUrl: 'https://openrouter.ai/keys',
-        keyPattern: '^sk-or-v1-[a-zA-Z0-9]+$',
-        supportsModelList: false, // User adds custom models from OpenRouter catalog in Manage Models (up to 40)
-        supportsVision: true,    // Varies by model
-        supportsWebSearch: false,
-        supportsStreamOptions: true,
-        supportsMindMap: true,
-        supportsSystemPrompt: true,
-        icon: 'openrouter.png',
-    },
-
 };
 
-/** The ordered list for display in Settings */
-const PROVIDER_ORDER = ['gemini', 'groq', 'mistral', 'openrouter'];
+const PROVIDER_ORDER = ['gemini', 'groq', 'mistral'];
 
 function getProvider(id) {
     return PROVIDERS[id] || PROVIDERS.gemini;

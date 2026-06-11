@@ -40,14 +40,17 @@ function getDb() {
 function _initSchema() {
     _db.exec(`
         CREATE TABLE IF NOT EXISTS chats (
-            user_id TEXT PRIMARY KEY
+            user_id TEXT PRIMARY KEY,
+            has_unseen INTEGER NOT NULL DEFAULT 0,
+            res_sharing_location INTEGER
         );
 
         CREATE TABLE IF NOT EXISTS groups (
             group_id TEXT PRIMARY KEY,
             name TEXT,
             members JSON,
-            res_sharing_location INTEGER
+            res_sharing_location INTEGER,
+            has_unseen INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS group_activities (
@@ -103,21 +106,49 @@ function _initSchema() {
             chapter_id TEXT,
             drive_no INTEGER
         );
+
+        CREATE TABLE IF NOT EXISTS sync_timestamps (
+            key TEXT PRIMARY KEY,
+            ts INTEGER NOT NULL DEFAULT 1451606400000
+        );
     `);
+
+    // Migrations for existing DBs
+    try {
+        const chatCols = _db.prepare("PRAGMA table_info(chats)").all().map(c => c.name);
+        if (!chatCols.includes('has_unseen')) {
+            _db.exec("ALTER TABLE chats ADD COLUMN has_unseen INTEGER NOT NULL DEFAULT 0");
+        }
+        if (!chatCols.includes('res_sharing_location')) {
+            _db.exec("ALTER TABLE chats ADD COLUMN res_sharing_location INTEGER");
+        }
+        const grpCols = _db.prepare("PRAGMA table_info(groups)").all().map(c => c.name);
+        if (!grpCols.includes('has_unseen')) {
+            _db.exec("ALTER TABLE groups ADD COLUMN has_unseen INTEGER NOT NULL DEFAULT 0");
+        }
+    } catch (e) {
+        console.warn('[NetworkingDB] Migration warning:', e.message);
+    }
 }
 
-function addChat(userId) {
+function addChat(userId, resSharingLocation = null) {
     const d = getDb();
     d.transaction(() => {
-        d.prepare('INSERT OR IGNORE INTO chats (user_id) VALUES (?)').run(userId);
+        d.prepare('INSERT OR IGNORE INTO chats (user_id, res_sharing_location) VALUES (?, ?)').run(userId, resSharingLocation);
         d.prepare('INSERT OR IGNORE INTO total_networking_unique_users (user_id) VALUES (?)').run(userId);
     })();
 }
 
 function getChats() {
     const d = getDb();
-    const rows = d.prepare('SELECT user_id FROM chats').all();
-    return rows.map(r => r.user_id);
+    const rows = d.prepare('SELECT user_id, res_sharing_location FROM chats').all();
+    return rows.map(r => ({ userId: r.user_id, resSharingLocation: r.res_sharing_location }));
+}
+
+/** Returns just the user_id strings (for backward compat) */
+function getChatIds() {
+    const d = getDb();
+    return d.prepare('SELECT user_id FROM chats').all().map(r => r.user_id);
 }
 
 function addGroup(groupId, name, members, resSharingLocation = null) {
@@ -324,11 +355,53 @@ function closeDb() {
     }
 }
 
+// ── Unseen helpers ─────────────────────────────────────────────────────────────
+
+function markChatUnseen(userId) {
+    getDb().prepare('UPDATE chats SET has_unseen = 1 WHERE user_id = ?').run(userId);
+}
+
+function clearChatUnseen(userId) {
+    getDb().prepare('UPDATE chats SET has_unseen = 0 WHERE user_id = ?').run(userId);
+}
+
+function getChatUnseenIds() {
+    return getDb().prepare('SELECT user_id FROM chats WHERE has_unseen = 1').all().map(r => r.user_id);
+}
+
+function markGroupUnseen(groupId) {
+    getDb().prepare('UPDATE groups SET has_unseen = 1 WHERE group_id = ?').run(groupId);
+}
+
+function clearGroupUnseen(groupId) {
+    getDb().prepare('UPDATE groups SET has_unseen = 0 WHERE group_id = ?').run(groupId);
+}
+
+function getGroupUnseenIds() {
+    return getDb().prepare('SELECT group_id FROM groups WHERE has_unseen = 1').all().map(r => r.group_id);
+}
+
+// ── Sync timestamp helpers ─────────────────────────────────────────────────────
+// Default timestamp: 2026-01-01T00:00:00Z in ms = 1767225600000
+const DEFAULT_SYNC_TS = 1767225600000;
+
+function getSyncTimestamp(key) {
+    const row = getDb().prepare('SELECT ts FROM sync_timestamps WHERE key = ?').get(key);
+    return row ? row.ts : DEFAULT_SYNC_TS;
+}
+
+function setSyncTimestamp(key, ts) {
+    getDb().prepare(
+        'INSERT OR REPLACE INTO sync_timestamps (key, ts) VALUES (?, ?)'
+    ).run(key, ts);
+}
+
 module.exports = {
     init,
     getDb,
     addChat,
     getChats,
+    getChatIds,
     addGroup,
     getGroups,
     syncGroupActivities,
@@ -345,5 +418,15 @@ module.exports = {
     addGroupResource,
     getGroupResource,
     getGroupResources,
-    closeDb
+    closeDb,
+    // Unseen
+    markChatUnseen,
+    clearChatUnseen,
+    getChatUnseenIds,
+    markGroupUnseen,
+    clearGroupUnseen,
+    getGroupUnseenIds,
+    // Sync timestamps
+    getSyncTimestamp,
+    setSyncTimestamp,
 };

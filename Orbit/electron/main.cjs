@@ -1857,7 +1857,7 @@ ipcMain.handle('submit-honesty-result', (event, { isHonest }) => {
 // NEW: Focus Mode / DNS Handlers (Correcting Missing Bridge)
 ipcMain.handle('start-focus-mode', async () => {
     try {
-        const mode = globalStore.get('blockingMode') || 'DNS';
+        const mode = globalStore.get('blockingMode') || 'PAC';
         if (mode === 'PAC' && pacManager) {
             pacManager.setBlocklist(focusManager.getBlocklist());
             await pacManager.startFocusMode(focusManager.getBlocklist());

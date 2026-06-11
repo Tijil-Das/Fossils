@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo, memo } from 'react';
 import StudyIcon from './StudyIcon';
 import YTPlayer from './YTPlayer';
 import { getSyllabus, getUserProfile, getSyllabusConfig } from '../utils/store';
+import { CustomAuth } from '../utils/CustomAuth';
 
 const Dashboard = memo(({ onNavigate }) => {
     const [progress, setProgress] = useState({});
@@ -10,6 +11,37 @@ const Dashboard = memo(({ onNavigate }) => {
     const [config, setConfig] = useState(getSyllabusConfig());
     const [ytLink, setYtLink] = useState('');
     const [activeYtUrl, setActiveYtUrl] = useState(null);
+
+    // Sync network requests on startup
+    useEffect(() => {
+        const syncNetwork = async () => {
+            try {
+                if (!window.electron) return;
+                const { data: { session } } = await CustomAuth.getSession();
+                if (session && session.user) {
+                    // Step 1: Check for new chats/groups from Supabase acc_2
+                    await window.electron.invoke('sync-network-requests', {
+                        userId: session.user.id,
+                        jwtToken: session.access_token
+                    });
+
+                    // Step 2: Incremental Turso pull for all known groups + chats
+                    const [groups, chats] = await Promise.all([
+                        window.electron.invoke('get-network-groups'),
+                        window.electron.invoke('get-network-chats')
+                    ]);
+                    await window.electron.invoke('run-turso-incremental-sync', {
+                        groups: groups || [],
+                        chats: chats || []
+                    });
+                }
+            } catch (error) {
+                console.error('[Dashboard] Sync network requests failed:', error);
+            }
+        };
+        // Run once on dashboard load
+        syncNetwork();
+    }, []);
 
 
     // Calculate actual progress from syllabus data
