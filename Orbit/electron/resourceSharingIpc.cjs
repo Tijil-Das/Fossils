@@ -1,0 +1,502 @@
+'use strict';
+
+/**
+ * resourceSharingIpc.cjs
+ *
+ * IPC handlers for group resource sharing.
+ *
+ * Supports: Google Drive mode (partial_r2 and r2 modes to be added later).
+ *
+ * Flow (Google Drive mode):
+ *  1. Validate file + metadata
+ *  2. Compress file using two-stage pipeline (text-embedded files only)
+ *  3. Pick random drive account `a` (1–5) and storage shard `b` (1–3)
+ *  4. Fetch Drive credentials from D1
+ *  5. Upload compressed file to Drive with public reader permission
+ *  6. Generate 10-char resource ID → insert into Supabase `resources_sh`
+ *  7. Build resource payload and save locally
+ *  8. Upload JSON payload to `resource-sharing-{b}` Turso DB (max 150 objects)
+ *  9. Write lean recent activity (code 50.4, res_id only) locally → grp_data Turso
+ */
+
+const { ipcMain, dialog } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { createClient: createTursoClient } = require('@libsql/client');
+const axios = require('axios');
+const { google } = require('googleapis');
+
+const { getEnv } = require('./env.cjs');
+const { loadSecret } = require('./secretVault.cjs');
+const { generateRandomInt } = require('./random.cjs');
+const { twoStageCompress } = require('./compressor.cjs');
+const { fetchUserNameBatch } = require('./userNameFetcher.cjs');
+const vaultManager = require('./vaultManager.cjs');
+const networkingDb = require('./networkingDb.cjs');
+
+// Supported file extensions (text-embedded, compresses well)
+const ALLOWED_EXTENSIONS = ['.docx', '.pptx', '.html', '.md'];
+const MAX_FILE_BYTES = 1 * 1024 * 1024; // 1 MB
+
+// Activity code for resource sharing
+const CODE_RESOURCE_SHARED = '50.4';
+
+// Max objects in resource-sharing-{b} Turso column
+const MAX_RESOURCE_OBJECTS = 150;
+
+// Max recent activity objects in grp_data
+const MAX_RECENT_ACTIVITIES = 70;
+
+/** Generate a random alphanumeric string of given length */
+function genId(len) {
+    const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    return Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+}
+
+/**
+ * Fetch D1 Google Drive credentials for a given account index.
+ */
+async function fetchD1DriveCredentials(accountIndex) {
+    const cfAccountId = loadSecret('cloudflare_account_id');
+    const cfDbId = loadSecret('cloudflare_d1_database_id');
+    const cfApiToken = loadSecret('cloudflare_api_token');
+
+    if (!cfAccountId || !cfDbId || !cfApiToken) {
+        throw new Error('Missing Cloudflare D1 credentials (cloudflare_account_id / cloudflare_d1_database_id / cloudflare_api_token)');
+    }
+
+    const queryRes = await fetch(
+        `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/d1/database/${cfDbId}/query`,
+        {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${cfApiToken}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                sql: 'SELECT refresh_token, access_token, folder_id FROM google_credentials WHERE account_id = ?;',
+                params: [String(accountIndex)]
+            })
+        }
+    );
+
+    const d1Response = await queryRes.json();
+    if (!d1Response.success || !d1Response.result?.[0]?.results?.length) {
+        throw new Error(`D1: No credentials found for Drive account ${accountIndex}`);
+    }
+
+    const row = d1Response.result[0].results[0];
+    return {
+        access_token: row.access_token,
+        refresh_token: row.refresh_token,
+        folder_id: row.folder_id
+    };
+}
+
+/**
+ * Upload a file to Google Drive under the given folder using a pre-built oAuth2 client.
+ * Returns { driveFileId, webViewLink }.
+ */
+async function uploadFileToDrive(oAuth, folderId, filePath, resourceId) {
+    const drive = google.drive({ version: 'v3', auth: oAuth });
+    const ext = path.extname(filePath);
+    const driveFileName = `${resourceId}${ext}`;
+
+    const uploadResponse = await drive.files.create({
+        requestBody: {
+            name: driveFileName,
+            parents: [folderId]
+        },
+        media: { body: fs.createReadStream(filePath) },
+        fields: 'id, webViewLink',
+        uploadType: 'multipart'
+    });
+
+    const driveFileId = uploadResponse.data.id;
+
+    // Grant public reader permission
+    try {
+        await drive.permissions.create({
+            fileId: driveFileId,
+            requestBody: { role: 'reader', type: 'anyone' },
+            fields: 'id'
+        });
+    } catch (permErr) {
+        console.warn('[ResourceSharing] Failed to set public reader permission:', permErr.message);
+    }
+
+    return { driveFileId, webViewLink: uploadResponse.data.webViewLink };
+}
+
+/**
+ * Insert resource record into Supabase `resources_sh`.
+ */
+async function insertToSupabaseResourcesSh({ supabaseUrl, supabaseAnonKey, accessToken, resId, driveId, driveNo }) {
+    const cleanUrl = supabaseUrl.replace(/\/$/, '');
+    const now = new Date().toISOString();
+
+    await axios.post(
+        `${cleanUrl}/rest/v1/resources_sh`,
+        {
+            id: resId,
+            drive_id: driveId,
+            'drive_no.': driveNo,
+            'currently_present_in_r2?': false,
+            created_at: now
+        },
+        {
+            headers: {
+                'apikey': supabaseAnonKey,
+                'Authorization': `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'return=minimal'
+            }
+        }
+    );
+}
+
+/**
+ * Upsert a JSON payload into a resource-sharing-{b} Turso DB (max 150 objects).
+ * Uses the `group` table's `resources` column for the given grp_id.
+ */
+async function upsertResourceToSharingDb(dbUrl, dbToken, groupId, payloadObj) {
+    const client = createTursoClient({ url: dbUrl, authToken: dbToken });
+    const tx = await client.transaction('write');
+    try {
+        const result = await tx.execute({
+            sql: 'SELECT resources FROM "group" WHERE grp_id = ?',
+            args: [groupId]
+        });
+
+        let data = [];
+        if (result.rows.length > 0 && result.rows[0].resources) {
+            data = JSON.parse(result.rows[0].resources);
+        }
+        if (!Array.isArray(data)) data = [];
+
+        data.push(payloadObj);
+
+        if (data.length > MAX_RESOURCE_OBJECTS) {
+            data.sort((a, b) => parseInt(Object.keys(a)[0], 10) - parseInt(Object.keys(b)[0], 10));
+            data = data.slice(-MAX_RESOURCE_OBJECTS);
+        }
+
+        if (result.rows.length > 0) {
+            await tx.execute({
+                sql: 'UPDATE "group" SET resources = ? WHERE grp_id = ?',
+                args: [JSON.stringify(data), groupId]
+            });
+        } else {
+            await tx.execute({
+                sql: 'INSERT INTO "group" (grp_id, resources) VALUES (?, ?)',
+                args: [groupId, JSON.stringify(data)]
+            });
+        }
+
+        await tx.commit();
+    } catch (e) {
+        await tx.rollback();
+        throw e;
+    }
+}
+
+/**
+ * Append a lean recent activity to grp_data Turso (max 70).
+ */
+async function appendGrpDataActivity(grpUrl, grpToken, groupId, ts, code, userId, meta) {
+    const client = createTursoClient({ url: grpUrl, authToken: grpToken });
+    const tx = await client.transaction('write');
+    try {
+        const result = await tx.execute({
+            sql: 'SELECT recent_activities FROM grp_data WHERE grp_id = ?',
+            args: [groupId]
+        });
+
+        let data = JSON.parse((result.rows[0]?.recent_activities) || '[]');
+        if (!Array.isArray(data)) data = [];
+
+        data.push({ [ts]: { code, user_id: userId, meta } });
+
+        if (data.length > MAX_RECENT_ACTIVITIES) {
+            data.sort((a, b) => parseInt(Object.keys(a)[0], 10) - parseInt(Object.keys(b)[0], 10));
+            data = data.slice(-MAX_RECENT_ACTIVITIES);
+        }
+
+        await tx.execute({
+            sql: 'UPDATE grp_data SET recent_activities = ? WHERE grp_id = ?',
+            args: [JSON.stringify(data), groupId]
+        });
+
+        await tx.commit();
+    } catch (e) {
+        await tx.rollback();
+        throw e;
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// IPC Init
+// ─────────────────────────────────────────────────────────────────────────────
+
+function initResourceSharingIpc(getAccountFn) {
+
+    /**
+     * 'open-file-picker-for-sharing'
+     * Opens a Windows file picker and returns the chosen file path.
+     * Returns { cancelled: true } if user dismissed.
+     */
+    ipcMain.handle('open-file-picker-for-sharing', async (event) => {
+        try {
+            const result = await dialog.showOpenDialog({
+                title: 'Select a Resource File',
+                properties: ['openFile'],
+                filters: [
+                    { name: 'Supported Files', extensions: ['docx', 'pptx', 'html', 'md'] }
+                ]
+            });
+
+            if (result.canceled || !result.filePaths.length) {
+                return { cancelled: true };
+            }
+
+            const filePath = result.filePaths[0];
+            const ext = path.extname(filePath).toLowerCase();
+            if (!ALLOWED_EXTENSIONS.includes(ext)) {
+                return { success: false, error: `File type "${ext}" is not supported. Use .docx, .pptx, .html, or .md.` };
+            }
+
+            const stat = fs.statSync(filePath);
+            if (stat.size > MAX_FILE_BYTES) {
+                return { success: false, error: 'File is larger than 1 MB. Please choose a smaller file.' };
+            }
+
+            return {
+                success: true,
+                filePath,
+                fileName: path.basename(filePath),
+                fileSize: stat.size,
+                ext
+            };
+        } catch (err) {
+            console.error('[ResourceSharingIpc] open-file-picker-for-sharing error:', err);
+            return { success: false, error: err.message };
+        }
+    });
+
+    /**
+     * 'submit-group-resource'
+     * Main handler. Compresses, uploads to Drive, registers everywhere, returns resId.
+     *
+     * Input: {
+     *   groupId,
+     *   userId,          — current user's UUID
+     *   accessToken,     — Supabase JWT for this session
+     *   resourceName,    — max 70 chars
+     *   type,            — 'file' | 'link'
+     *   filePath,        — (required if type === 'file')
+     *   link,            — (required if type === 'link')
+     *   chapterId,       — chapter the user selected from syllabus
+     *   utcTimestamp,    — UTC epoch ms
+     * }
+     */
+    ipcMain.handle('submit-group-resource', async (event, {
+        groupId, userId, accessToken,
+        resourceName, type, filePath, link,
+        chapterId, utcTimestamp
+    }) => {
+        let compressedPath = null;
+
+        try {
+            // ── Validate ──────────────────────────────────────────────────────
+            if (!resourceName || resourceName.length > 70) {
+                return { success: false, error: 'Resource name must be 1–70 characters.' };
+            }
+
+            if (type === 'file') {
+                if (!filePath) return { success: false, error: 'No file path provided.' };
+                const ext = path.extname(filePath).toLowerCase();
+                if (!ALLOWED_EXTENSIONS.includes(ext)) {
+                    return { success: false, error: `Unsupported file type: ${ext}` };
+                }
+                const stat = fs.statSync(filePath);
+                if (stat.size > MAX_FILE_BYTES) {
+                    return { success: false, error: 'File exceeds 1 MB limit.' };
+                }
+            } else if (type === 'link') {
+                if (!link) return { success: false, error: 'No link provided.' };
+            } else {
+                return { success: false, error: 'Invalid resource type. Must be "file" or "link".' };
+            }
+
+            // ── Read config ───────────────────────────────────────────────────
+            const env = getEnv();
+            const tursoGrpUrl = env.turso_grp_config_URL;
+            const tursoGrpToken = env.turso_grp_config_TOKEN;
+            const supabaseUrl = vaultManager.getSupabaseUrl();
+            const supabaseAnonKey = vaultManager.getSupabaseAnonKey();
+            const googleClientId = env.PRIMARY_GOOGLE_CLIENT_ID;
+
+            if (!tursoGrpUrl || !tursoGrpToken) throw new Error('Turso group config credentials missing.');
+            if (!supabaseUrl || !supabaseAnonKey) throw new Error('Supabase credentials missing.');
+
+            // ── Read storage mode from config ─────────────────────────────────
+            // The config file is a frontend module (storage.js). The backend reads
+            // a compiled/plain equivalent from env: resource_sharing_mode key.
+            // Expected values: 'google_drive' | 'partial_r2' | 'cloudflare_r2'
+            const storageMode = env.resource_sharing_mode || 'google_drive';
+
+            if (storageMode !== 'google_drive') {
+                return { success: false, error: `Storage mode "${storageMode}" is not yet supported for group resource sharing. Only "google_drive" mode is currently implemented.` };
+            }
+
+            if (!googleClientId) throw new Error('Missing PRIMARY_GOOGLE_CLIENT_ID in Credentials.env.');
+
+            // ── Pick random accounts ──────────────────────────────────────────
+            const a = generateRandomInt(5); // Drive account (1–5)
+            const b = generateRandomInt(3); // Turso DB shard (1–3)
+
+            // ── Fetch Drive credentials from D1 ───────────────────────────────
+            const driveCredentials = await fetchD1DriveCredentials(a);
+
+            // ── Compress file (file type only) ────────────────────────────────
+            const resId = genId(10);
+            let finalFilePath = null;
+
+            if (type === 'file') {
+                try {
+                    compressedPath = await twoStageCompress(filePath, resId);
+                    finalFilePath = compressedPath;
+                } catch (compErr) {
+                    console.warn('[ResourceSharingIpc] Compression failed, using original:', compErr.message);
+                    finalFilePath = filePath;
+                }
+            }
+
+            // ── Setup Drive oAuth client ──────────────────────────────────────
+            const oAuth = new google.auth.OAuth2(googleClientId);
+            oAuth.setCredentials({
+                access_token: driveCredentials.access_token,
+                refresh_token: driveCredentials.refresh_token
+            });
+
+            // Refresh token
+            try {
+                const tokenRes = await oAuth.getAccessToken();
+                if (tokenRes?.token) driveCredentials.access_token = tokenRes.token;
+            } catch (tokenErr) {
+                console.warn('[ResourceSharingIpc] Token refresh check failed:', tokenErr.message);
+            }
+
+            const ts = typeof utcTimestamp === 'number' ? utcTimestamp : new Date(utcTimestamp).getTime();
+
+            // ── Step 1: Save resource locally BEFORE any network writes ───────
+            networkingDb.addGroupResource(
+                groupId, resId, ts, userId,
+                resourceName, type,
+                type === 'file' ? filePath : null,
+                type === 'link' ? link : null,
+                chapterId,
+                a  // drive_no — stored locally so future reads know where to fetch
+            );
+
+            // ── Step 2: Fetch username for human readable activity ─────────────
+            let userName = userId;
+            try {
+                const nameMap = await fetchUserNameBatch([userId]);
+                if (nameMap && nameMap.has(userId)) userName = nameMap.get(userId);
+            } catch (_) {}
+
+            const humanReadable = `${userName} shared a resource '${resourceName}'`;
+
+            // ── Step 3: Sync local recent activity (code 50.4) ────────────────
+            networkingDb.syncGroupActivities(groupId, {
+                [ts]: {
+                    code: CODE_RESOURCE_SHARED,
+                    user_id: userId,
+                    meta: { res_id: resId },
+                    human_readable: humanReadable
+                }
+            });
+
+            // ── Step 4: Upload file to Google Drive ───────────────────────────
+            let driveFileId = null;
+            if (type === 'file') {
+                const driveResult = await uploadFileToDrive(oAuth, driveCredentials.folder_id, finalFilePath, resId);
+                driveFileId = driveResult.driveFileId;
+
+                // Clean up compressed temp file
+                if (compressedPath && compressedPath !== filePath && fs.existsSync(compressedPath)) {
+                    try { fs.unlinkSync(compressedPath); } catch (_) {}
+                    compressedPath = null;
+                }
+            }
+
+            // ── Step 5: Register in Supabase `resources_sh` ───────────────────
+            await insertToSupabaseResourcesSh({
+                supabaseUrl,
+                supabaseAnonKey,
+                accessToken,
+                resId,
+                driveId: driveFileId,
+                driveNo: a
+            });
+
+            // ── Step 6: Upload resource payload to resource-sharing-{b} Turso ─
+            const sharingDbUrlKey = `resource_sharing_${b}_URL`;
+            const sharingDbTokenKey = `resource_sharing_${b}_TOKEN`;
+            const sharingDbUrl = env[sharingDbUrlKey];
+            const sharingDbToken = env[sharingDbTokenKey];
+
+            if (!sharingDbUrl || !sharingDbToken) {
+                throw new Error(`resource-sharing-${b} credentials missing from Credentials.env (expected keys: ${sharingDbUrlKey}, ${sharingDbTokenKey})`);
+            }
+
+            const resourcePayload = {
+                [ts]: {
+                    creator_id: userId,
+                    drive_id: driveFileId,
+                    'drive_no.': a,
+                    id: resId
+                }
+            };
+
+            await upsertResourceToSharingDb(sharingDbUrl, sharingDbToken, groupId, resourcePayload);
+
+            // ── Step 7: Write lean activity to grp_data Turso ─────────────────
+            // Lean — only res_id in meta, no name/text stored in Turso
+            await appendGrpDataActivity(
+                tursoGrpUrl, tursoGrpToken,
+                groupId, ts,
+                CODE_RESOURCE_SHARED, userId,
+                { res_id: resId }
+            );
+
+            return { success: true, resId };
+
+        } catch (error) {
+            // Clean up temp compressed file on failure
+            if (compressedPath && fs.existsSync(compressedPath)) {
+                try { fs.unlinkSync(compressedPath); } catch (_) {}
+            }
+            console.error('[ResourceSharingIpc] submit-group-resource error:', error.message);
+            return { success: false, error: error.message };
+        }
+    });
+
+    /**
+     * 'get-group-resources'
+     * Returns locally cached resources for a group.
+     */
+    ipcMain.handle('get-group-resources', async (event, groupId) => {
+        try {
+            return networkingDb.getGroupResources(groupId);
+        } catch (error) {
+            console.error('[ResourceSharingIpc] get-group-resources error:', error);
+            return [];
+        }
+    });
+
+}
+
+module.exports = { initResourceSharingIpc };

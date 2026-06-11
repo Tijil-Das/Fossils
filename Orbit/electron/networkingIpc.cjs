@@ -160,6 +160,8 @@ function initNetworkingIpc(getAccountFn) {
                 console.warn('[NetworkingIpc] Turso credentials for DP or GrpConfig missing from env. Skipping DB writes.');
             }
 
+            const resSharingLocation = generateRandomInt(3);
+
             // 1. Write DP to turso_dp_DB
             if (tursoDpUrl && tursoDpToken) {
                 const dpClient = createTursoClient({ url: tursoDpUrl, authToken: tursoDpToken });
@@ -178,7 +180,6 @@ function initNetworkingIpc(getAccountFn) {
             if (tursoGrpUrl && tursoGrpToken) {
                 const grpClient = createTursoClient({ url: tursoGrpUrl, authToken: tursoGrpToken });
                 const recentActivities = [{ [utcTimestamp]: { code: 1, data: requesterId } }];
-                const resSharingLocation = generateRandomInt(3);
                 
                 await grpClient.execute({
                     sql: `INSERT INTO grp_data (
@@ -199,7 +200,7 @@ function initNetworkingIpc(getAccountFn) {
 
             // 3. Supabase Requests for each member
             for (const userId of memberIds) {
-                const reqString = `{${requesterId}}{${groupId}}{${groupName}}`;
+                const reqString = `{${requesterId}}{${groupId}}{${groupName}}{${resSharingLocation}}`;
                 
                 let existingRow = null;
                 try {
@@ -229,7 +230,7 @@ function initNetworkingIpc(getAccountFn) {
             }
 
             // 4. Update local Groups DB
-            networkingDb.addGroup(groupId, groupName, memberIds);
+            networkingDb.addGroup(groupId, groupName, memberIds, resSharingLocation);
 
             return { success: true };
         } catch (error) {

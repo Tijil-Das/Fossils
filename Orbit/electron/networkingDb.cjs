@@ -46,7 +46,8 @@ function _initSchema() {
         CREATE TABLE IF NOT EXISTS groups (
             group_id TEXT PRIMARY KEY,
             name TEXT,
-            members JSON
+            members JSON,
+            res_sharing_location INTEGER
         );
 
         CREATE TABLE IF NOT EXISTS group_activities (
@@ -89,6 +90,19 @@ function _initSchema() {
             heading TEXT,
             body TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS group_resources (
+            res_id TEXT PRIMARY KEY,
+            group_id TEXT,
+            timestamp INTEGER,
+            user_id TEXT,
+            res_name TEXT,
+            res_type TEXT,
+            file_path TEXT,
+            link TEXT,
+            chapter_id TEXT,
+            drive_no INTEGER
+        );
     `);
 }
 
@@ -106,10 +120,10 @@ function getChats() {
     return rows.map(r => r.user_id);
 }
 
-function addGroup(groupId, name, members) {
+function addGroup(groupId, name, members, resSharingLocation = null) {
     const d = getDb();
     d.transaction(() => {
-        d.prepare('INSERT OR REPLACE INTO groups (group_id, name, members) VALUES (?, ?, ?)').run(groupId, name, JSON.stringify(members));
+        d.prepare('INSERT OR REPLACE INTO groups (group_id, name, members, res_sharing_location) VALUES (?, ?, ?, ?)').run(groupId, name, JSON.stringify(members), resSharingLocation);
         // Add all members to unique users
         const stmt = d.prepare('INSERT OR IGNORE INTO total_networking_unique_users (user_id) VALUES (?)');
         for (const userId of members) {
@@ -120,11 +134,12 @@ function addGroup(groupId, name, members) {
 
 function getGroups() {
     const d = getDb();
-    const rows = d.prepare('SELECT group_id, name, members FROM groups').all();
+    const rows = d.prepare('SELECT group_id, name, members, res_sharing_location FROM groups').all();
     return rows.map(r => ({
         groupId: r.group_id,
         name: r.name,
-        members: r.members ? JSON.parse(r.members) : []
+        members: r.members ? JSON.parse(r.members) : [],
+        resSharingLocation: r.res_sharing_location
     }));
 }
 
@@ -255,6 +270,48 @@ function getGroupNotices(groupId) {
     }));
 }
 
+function addGroupResource(groupId, resId, timestamp, userId, resName, resType, filePath, link, chapterId, driveNo) {
+    const d = getDb();
+    d.prepare(
+        'INSERT OR IGNORE INTO group_resources (res_id, group_id, timestamp, user_id, res_name, res_type, file_path, link, chapter_id, drive_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(resId, groupId, timestamp, userId, resName, resType, filePath || null, link || null, chapterId || null, driveNo || null);
+}
+
+function getGroupResource(resId) {
+    const d = getDb();
+    const row = d.prepare('SELECT * FROM group_resources WHERE res_id = ?').get(resId);
+    if (!row) return null;
+    return {
+        resId: row.res_id,
+        groupId: row.group_id,
+        timestamp: row.timestamp,
+        userId: row.user_id,
+        resName: row.res_name,
+        resType: row.res_type,
+        filePath: row.file_path,
+        link: row.link,
+        chapterId: row.chapter_id,
+        driveNo: row.drive_no
+    };
+}
+
+function getGroupResources(groupId) {
+    const d = getDb();
+    const rows = d.prepare('SELECT * FROM group_resources WHERE group_id = ? ORDER BY timestamp DESC').all(groupId);
+    return rows.map(r => ({
+        resId: r.res_id,
+        groupId: r.group_id,
+        timestamp: r.timestamp,
+        userId: r.user_id,
+        resName: r.res_name,
+        resType: r.res_type,
+        filePath: r.file_path,
+        link: r.link,
+        chapterId: r.chapter_id,
+        driveNo: r.drive_no
+    }));
+}
+
 function closeDb() {
     if (_db) {
         try {
@@ -285,5 +342,8 @@ module.exports = {
     addGroupNotice,
     getGroupNotice,
     getGroupNotices,
+    addGroupResource,
+    getGroupResource,
+    getGroupResources,
     closeDb
 };
