@@ -24,7 +24,8 @@ import {
     getCustomModels, setCustomModels,
     getCustomModelPriority, setCustomModelPriority,
     getModelChangeAction, setModelChangeAction as saveModelChangeAction,
-    getHydrationSettings, setHydrationSettings
+    getHydrationSettings, setHydrationSettings,
+    getBlockingMode, setBlockingMode
 } from '../utils/store';
 import { useUIStore } from '../utils/uiStore';
 import { useTransferStore } from '../store/transferStore';
@@ -436,6 +437,7 @@ const Settings = ({
 
     const [streakSettings, setStreakSettingsState] = useState(getStreakSettings);
     const [hydration, setHydrationState] = useState(() => getHydrationSettings());
+    const [blockingModeState, setBlockingModeState] = useState(() => getBlockingMode());
 
     const [modelChangeAction, setModelChangeAction] = useState(() => getModelChangeAction());
     const [probeModels, setProbeModels] = useState(true);
@@ -2141,6 +2143,51 @@ const Settings = ({
 
                     {activeTab === 'general' && (
                         <div className="space-y-6">
+                            {/* Website Blocking Mode */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <div className="space-y-4">
+                                    <label className="block text-sm font-medium text-secondary mb-3">Website Blocking Engine</label>
+                                    <div className="flex gap-4">
+                                        <button
+                                            onClick={() => {
+                                                setBlockingModeState('DNS');
+                                                setBlockingMode('DNS');
+                                                showStatus('Blocking engine set to DNS');
+                                            }}
+                                            className={`flex-1 p-4 rounded-xl border-2 transition-all ${blockingModeState === 'DNS'
+                                                ? 'border-primary bg-primary/10'
+                                                : 'border-zinc-700 hover:border-zinc-600'}`}
+                                        >
+                                            <div className="flex items-center gap-3 mb-2">
+                                                <div className={`w-4 h-4 rounded-full border-2 ${blockingModeState === 'DNS' ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
+                                                    {blockingModeState === 'DNS' && <Check size={10} className="text-white m-0.5" />}
+                                                </div>
+                                                <span className="font-medium">DNS Mode (Recommended)</span>
+                                            </div>
+                                            <p className="text-sm text-zinc-400 text-left">Blocks websites at the system level. Very strict, but requires Administrator (UAC) privileges every time Focus Mode starts.</p>
+                                        </button>
+                                        <button
+                                            onClick={() => {
+                                                setBlockingModeState('PAC');
+                                                setBlockingMode('PAC');
+                                                showStatus('Blocking engine set to PAC');
+                                            }}
+                                            className={`flex-1 p-4 rounded-xl border-2 transition-all ${blockingModeState === 'PAC'
+                                                ? 'border-primary bg-primary/10'
+                                                : 'border-zinc-700 hover:border-zinc-600'}`}
+                                        >
+                                            <div className="flex items-center gap-3 mb-2">
+                                                <div className={`w-4 h-4 rounded-full border-2 ${blockingModeState === 'PAC' ? 'border-primary bg-primary' : 'border-zinc-500'}`}>
+                                                    {blockingModeState === 'PAC' && <Check size={10} className="text-white m-0.5" />}
+                                                </div>
+                                                <span className="font-medium">PAC Mode (No Admin)</span>
+                                            </div>
+                                            <p className="text-sm text-zinc-400 text-left">Blocks websites seamlessly in standard browsers (Chrome, Edge) without Admin prompts. Fast and reliable.</p>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
                             {/* Navbar Mode */}
                             <div className="bg-surface border border-zinc-800 rounded-xl p-6">
                                 <div className="flex items-center gap-4 mb-6">

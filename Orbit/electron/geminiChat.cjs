@@ -2231,14 +2231,14 @@ ipcMain.handle('ludo:ai-move', async (_, { gameState, color, diceRoll, legalMove
             `You are playing as ${color}.`,
             `The dice roll is: ${diceRoll}`,
             `Board state: ${JSON.stringify(gameState)}`,
-            `Legal moves available for tokens: ${(legalMoves || []).map(m => \`Token ID: \${m.tokenId}\`).join(', ')}`
-        ].join('\\n');
+            `Legal moves available for tokens: ${(legalMoves || []).map(m => `Token ID: ${m.tokenId}`).join(', ')}`
+        ].join('\n');
 
         let tokenId = null;
         let reasoning = '';
 
         if (provider === 'gemini') {
-            const url = \`\${GEMINI_API_BASE}/models/\${model}:generateContent?key=\${apiKey}\`;
+            const url = `${GEMINI_API_BASE}/models/${model}:generateContent?key=${apiKey}`;
             const body = {
                 systemInstruction: { parts: [{ text: LUDO_SYSTEM_PROMPT }] },
                 contents: [{ role: 'user', parts: [{ text: userMessage }] }],
@@ -2247,7 +2247,7 @@ ipcMain.handle('ludo:ai-move', async (_, { gameState, color, diceRoll, legalMove
                 generationConfig: { maxOutputTokens: 256, temperature: 0.3 }
             };
             const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-            if (!res.ok) { const t = await res.text(); return { success: false, error: \`Gemini error \${res.status}: \${t}\` }; }
+            if (!res.ok) { const t = await res.text(); return { success: false, error: `Gemini error ${res.status}: ${t}` }; }
             const data = await res.json();
             const parts = data?.candidates?.[0]?.content?.parts || [];
             const funcCall = parts.find(p => p.functionCall?.name === 'make_move');
@@ -2255,7 +2255,7 @@ ipcMain.handle('ludo:ai-move', async (_, { gameState, color, diceRoll, legalMove
             tokenId = funcCall.functionCall.args?.token_id;
             reasoning = funcCall.functionCall.args?.reasoning || '';
         } else if (providerCfg.format === 'anthropic') {
-            const res = await fetch(\`\${providerCfg.baseURL}/v1/messages\`, {
+            const res = await fetch(`${providerCfg.baseURL}/v1/messages`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
                 body: JSON.stringify({
@@ -2263,27 +2263,27 @@ ipcMain.handle('ludo:ai-move', async (_, { gameState, color, diceRoll, legalMove
                     messages: [{ role: 'user', content: userMessage }]
                 }),
             });
-            if (!res.ok) { const t = await res.text(); return { success: false, error: \`Anthropic error \${res.status}: \${t}\` }; }
+            if (!res.ok) { const t = await res.text(); return { success: false, error: `Anthropic error ${res.status}: ${t}` }; }
             const data = await res.json();
             const toolUse = (data.content || []).find(b => b.type === 'tool_use' && b.name === 'make_move');
             if (!toolUse) return { success: false, error: 'AI did not return a move (Anthropic).' };
             tokenId = toolUse.input?.token_id;
             reasoning = toolUse.input?.reasoning || '';
         } else {
-            const headers = { 'Content-Type': 'application/json', 'Authorization': \`Bearer \${apiKey}\` };
+            const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` };
             if (provider === 'openrouter') { headers['HTTP-Referer'] = 'https://orbit-app.local'; headers['X-Title'] = 'Orbit Ludo'; }
-            const res = await fetch(\`\${providerCfg.baseURL}/chat/completions\`, {
+            const res = await fetch(`${providerCfg.baseURL}/chat/completions`, {
                 method: 'POST', headers,
                 body: JSON.stringify({
                     model, max_tokens: 256, temperature: 0.3, tools: LUDO_TOOLS_OPENAI, tool_choice: { type: 'function', function: { name: 'make_move' } },
                     messages: [{ role: 'system', content: LUDO_SYSTEM_PROMPT }, { role: 'user', content: userMessage }]
                 }),
             });
-            if (!res.ok) { const t = await res.text(); return { success: false, error: \`\${providerCfg.name} error \${res.status}: \${t}\` }; }
+            if (!res.ok) { const t = await res.text(); return { success: false, error: `${providerCfg.name} error ${res.status}: ${t}` }; }
             const data = await res.json();
             const toolCalls = data?.choices?.[0]?.message?.tool_calls || [];
             const tc = toolCalls.find(t => t.function?.name === 'make_move');
-            if (!tc) return { success: false, error: \`AI did not return a move (\${providerCfg.name}).\` };
+            if (!tc) return { success: false, error: `AI did not return a move (${providerCfg.name}).` };
             try {
                 const args = JSON.parse(tc.function.arguments || '{}');
                 tokenId = args.token_id;

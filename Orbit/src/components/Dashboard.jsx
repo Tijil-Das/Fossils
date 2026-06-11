@@ -1,12 +1,15 @@
-import { Calendar, Flame, Target, TrendingUp, BookOpen } from 'lucide-react';
+import { Calendar, Flame, Target, TrendingUp, BookOpen, PlaySquare, X } from 'lucide-react';
 import { useState, useEffect, useMemo, memo } from 'react';
 import StudyIcon from './StudyIcon';
+import YTPlayer from './YTPlayer';
 import { getSyllabus, getUserProfile, getSyllabusConfig } from '../utils/store';
 
 const Dashboard = memo(({ onNavigate }) => {
     const [progress, setProgress] = useState({});
     const [userProfile] = useState(() => getUserProfile() || { name: 'Aspirant', targetExam: 'JEE Mains 2027', examDate: '2027-01-25' });
     const [config, setConfig] = useState(getSyllabusConfig());
+    const [ytLink, setYtLink] = useState('');
+    const [activeYtUrl, setActiveYtUrl] = useState(null);
 
 
     // Calculate actual progress from syllabus data
@@ -186,7 +189,7 @@ const Dashboard = memo(({ onNavigate }) => {
             {/* Quick Actions */}
             <div className="bg-surface border border-zinc-800 rounded-xl p-6 mb-8">
                 <h2 className="text-xl font-semibold mb-4">Quick Actions</h2>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
                     <button
                         onClick={() => onNavigate && onNavigate('study')}
                         className="p-4 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-left transition-colors flex flex-col items-start gap-2"
@@ -209,6 +212,47 @@ const Dashboard = memo(({ onNavigate }) => {
                         <div className="text-sm font-medium">Track Syllabus</div>
                     </button>
                 </div>
+                
+                {/* YouTube App Exception Player Input */}
+                <div className="flex items-center gap-2 mt-4 p-3 bg-zinc-900/50 rounded-lg border border-zinc-800/50">
+                    <PlaySquare size={20} className="text-red-500 shrink-0 ml-1" />
+                    <input 
+                        type="text" 
+                        placeholder="Paste YouTube Video Link to play inline..."
+                        value={ytLink}
+                        onChange={(e) => setYtLink(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter' && ytLink.trim()) {
+                                setActiveYtUrl(ytLink.trim());
+                                setYtLink('');
+                            }
+                        }}
+                        className="flex-1 bg-transparent border-none outline-none text-sm text-white placeholder:text-zinc-600 px-2"
+                    />
+                    <button 
+                        onClick={() => {
+                            if (ytLink.trim()) {
+                                setActiveYtUrl(ytLink.trim());
+                                setYtLink('');
+                            }
+                        }}
+                        className="px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-500 text-xs font-semibold rounded-md transition-colors"
+                    >
+                        Play
+                    </button>
+                </div>
+                
+                {/* Inline YT Player */}
+                {activeYtUrl && (
+                    <div className="mt-4 rounded-xl overflow-hidden border border-zinc-800/50 relative">
+                        <div className="absolute top-2 right-2 z-10 flex gap-2">
+                            <button onClick={() => setActiveYtUrl(null)} className="p-1.5 bg-black/60 hover:bg-red-500/80 rounded-md text-white backdrop-blur-sm transition-colors shadow-lg">
+                                <X size={16} />
+                            </button>
+                        </div>
+                        <YTPlayer url={activeYtUrl} />
+                    </div>
+                )}
             </div>
 
             {/* Subject-wise Progress */}

@@ -166,8 +166,10 @@ autoUpdater.logger = console;
 
 const Store = require('electron-store');
 let FocusManager = require('./focusManager.cjs');
+let PacManager = require('./pacManager.cjs');
 
 let focusManager = new FocusManager();
+let pacManager = new PacManager();
 
 const { setupGeminiChat, init: initGeminiChat, clearChatContext: clearChatContextFn } = require('./geminiChat.cjs');
 const keyManager = require('./keyManager.cjs');
@@ -1336,10 +1338,12 @@ function createWindow(options = { initialSplash: false }) {
 
         // FORCE QUIT on main window close
         mainWindow.on('close', async (e) => {
-            if (focusManager && focusManager.getIsBlocking()) {
+            const isBlocking = (focusManager && focusManager.getIsBlocking()) || (pacManager && pacManager.getIsBlocking());
+            if (isBlocking) {
                 e.preventDefault();
                 try {
-                    await focusManager.stopFocusMode();
+                    if (pacManager && pacManager.getIsBlocking()) await pacManager.stopFocusMode();
+                    if (focusManager && focusManager.getIsBlocking()) await focusManager.stopFocusMode();
                     mainWindow.destroy();
                     app.quit();
                 } catch (err) {
@@ -1466,6 +1470,66 @@ app.on('will-quit', () => console.log('[Main] will-quit event'));
 let focusWindow = null;
 let isForceClosing = false; // Flag to bypass warning dialog
 let liveStudyWindow = null;
+let ytWindow = null;
+
+function createYTWindow(url) {
+    if (ytWindow && !ytWindow.isDestroyed()) {
+        // If it exists, update URL and focus
+        if (isDev) {
+            ytWindow.loadURL(`http://localhost:5174?mode=yt-player&url=${encodeURIComponent(url)}`);
+        } else {
+            ytWindow.loadFile(path.join(__dirname, '../dist/index.html'), {
+                query: { mode: 'yt-player', url: url }
+            });
+        }
+        ytWindow.focus();
+        return;
+    }
+
+    ytWindow = new BrowserWindow({
+        width: 1000,
+        height: 600,
+        webPreferences: {
+            nodeIntegration: true,
+            contextIsolation: false,
+            preload: path.join(__dirname, 'preload.cjs'),
+            webSecurity: false
+        },
+        icon: path.join(__dirname, '../public/Orbit_Logo.ico'),
+        frame: false,
+        backgroundColor: '#000000',
+        show: false,
+        title: 'Orbit - YouTube Player'
+    });
+
+    if (isDev) {
+        ytWindow.loadURL(`http://localhost:5174?mode=yt-player&url=${encodeURIComponent(url)}`);
+    } else {
+        ytWindow.loadFile(path.join(__dirname, '../dist/index.html'), {
+            query: { mode: 'yt-player', url: url }
+        });
+    }
+
+    ytWindow.once('ready-to-show', () => {
+        ytWindow.show();
+    });
+
+    ytWindow.webContents.setWindowOpenHandler(({ url }) => {
+        require('electron').shell.openExternal(url);
+        return { action: 'deny' };
+    });
+
+    ytWindow.webContents.on('will-navigate', (e, url) => {
+        if (!url.startsWith('http://localhost') && !url.includes('index.html')) {
+            e.preventDefault();
+            require('electron').shell.openExternal(url);
+        }
+    });
+
+    ytWindow.on('closed', () => {
+        ytWindow = null;
+    });
+}
 
 function createFocusWindow() {
     if (focusWindow && !focusWindow.isDestroyed()) {
@@ -1793,7 +1857,12 @@ ipcMain.handle('submit-honesty-result', (event, { isHonest }) => {
 // NEW: Focus Mode / DNS Handlers (Correcting Missing Bridge)
 ipcMain.handle('start-focus-mode', async () => {
     try {
-        if (focusManager) {
+        const mode = globalStore.get('blockingMode') || 'DNS';
+        if (mode === 'PAC' && pacManager) {
+            pacManager.setBlocklist(focusManager.getBlocklist());
+            await pacManager.startFocusMode(focusManager.getBlocklist());
+            return { success: true };
+        } else if (focusManager) {
             await focusManager.startFocusMode();
             return { success: true };
         }
@@ -1807,10 +1876,13 @@ ipcMain.handle('start-focus-mode', async () => {
 
 ipcMain.handle('stop-focus-mode', async () => {
     try {
-        if (focusManager) {
-            await focusManager.stopFocusMode();
-            return { success: true };
+        if (pacManager && pacManager.getIsBlocking()) {
+            await pacManager.stopFocusMode();
         }
+        if (focusManager && focusManager.getIsBlocking()) {
+            await focusManager.stopFocusMode();
+        }
+        return { success: true };
     } catch (e) {
         console.error('[Main] Stop Focus Mode Failed:', e);
         // Propagate error (e.g. UAC rejected)
@@ -1822,9 +1894,11 @@ ipcMain.handle('stop-focus-mode', async () => {
 ipcMain.handle('update-blocklist', async (event, sites) => {
     if (focusManager) {
         focusManager.setBlocklist(sites);
-        return true;
     }
-    return false;
+    if (pacManager) {
+        pacManager.setBlocklist(sites);
+    }
+    return true;
 });
 
 function createPDFWindow(bookData) {
@@ -2196,6 +2270,13 @@ ipcMain.handle('system:getCapability', async () => {
 
 app.whenReady().then(async () => {
     console.log(`[${Date.now()}] Background initialization started`);
+
+    // Ensure Electron app completely bypasses the OS proxy (like PAC files) 
+    // This creates an "App Exception" where internal tools and YouTube embeds keep working!
+    const { session } = require('electron');
+    if (session.defaultSession) {
+        session.defaultSession.setProxy({ proxyRules: 'direct://' });
+    }
 
     // Initialize global store now that app is ready
     globalStore = new Store({
@@ -3081,6 +3162,7 @@ app.whenReady().then(async () => {
         return { success: copied };
     });
 
+
     // ─ Clear in-memory chat context (called before account switch) ──────────────────────────
     // Prevents old account's conversation from leaking into new session.
     const { clearChatContext } = require('./geminiChat.cjs');
@@ -3108,6 +3190,32 @@ app.whenReady().then(async () => {
     const newCount = appOpenCount + 1;
     globalStore.set('appOpenCount', newCount);
 
+    if (appOpenCount % 3 === 0) {
+        try {
+            backupLocalDbSilently();
+        } catch (e) {
+            console.error('[Main] Backup on boot failed:', e);
+        }
+    }
+
+    // --- YT Player IPC Handlers ---
+    ipcMain.handle('open-yt-player', (event, url) => {
+        createYTWindow(url);
+        return true;
+    });
+    ipcMain.handle('close-yt-player', (event) => {
+        if (ytWindow && !ytWindow.isDestroyed()) {
+            ytWindow.close();
+        }
+        return true;
+    });
+    ipcMain.handle('toggle-yt-player-fullscreen', (event) => {
+        if (ytWindow && !ytWindow.isDestroyed()) {
+            ytWindow.setFullScreen(!ytWindow.isFullScreen());
+        }
+        return true;
+    });
+
     if (newCount % 20 === 0) {
         // Run scan and cleanup silently in background
         setTimeout(async () => {
@@ -3127,8 +3235,11 @@ app.whenReady().then(async () => {
     // Initialize Focus Manager (Crash Recovery + State Load)
     FocusManager = require('./focusManager.cjs');
     focusManager = new FocusManager();
+    PacManager = require('./pacManager.cjs');
+    pacManager = new PacManager();
     try {
         await focusManager.init(currentAccount);
+        await pacManager.init(currentAccount);
     } catch (error) {
         if (error.message === 'DNS_CORRUPTION_DETECTED') {
             // Show interactive "Fix it" dialog
@@ -3354,11 +3465,13 @@ ipcMain.handle('account-switched', async (event, accountName) => {
 
     // 1. TEARDOWN
     await closeAuxiliaryWindows();
-    await focusManager.stopFocusMode();
+    if (pacManager) await pacManager.stopFocusMode();
+    if (focusManager) await focusManager.stopFocusMode();
 
     // 2. SWITCH
     currentAccount = accountName;
-    await focusManager.setAccount(accountName);
+    if (focusManager) await focusManager.setAccount(accountName);
+    if (pacManager) await pacManager.setAccount(accountName);
     return true;
 });
 
@@ -3369,14 +3482,16 @@ ipcMain.handle('delete-account-folder', async (event, accountName) => {
 
     // 1. TEARDOWN
     await closeAuxiliaryWindows();
-    await focusManager.stopFocusMode();
+    if (pacManager) await pacManager.stopFocusMode();
+    if (focusManager) await focusManager.stopFocusMode();
 
     // 2. Try Soft Action first
     const success = await executeAccountAction('DELETE', accountName);
     if (success) {
         console.log('[Main IPC] Soft Delete successful. Reloading...');
         currentAccount = globalStore.get('currentAccount') || 'Account 1';
-        await focusManager.setAccount(currentAccount);
+        if (focusManager) await focusManager.setAccount(currentAccount);
+        if (pacManager) await pacManager.setAccount(currentAccount);
         if (mainWindow) {
             if (isDev) mainWindow.loadURL('http://localhost:5174');
             else mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
@@ -3399,14 +3514,16 @@ ipcMain.handle('hard-reset-account', async (event, accountName, options = {}) =>
 
     // 1. TEARDOWN
     await closeAuxiliaryWindows();
-    await focusManager.stopFocusMode();
+    if (pacManager) await pacManager.stopFocusMode();
+    if (focusManager) await focusManager.stopFocusMode();
 
     // 2. Try Soft Action first
     const success = await executeAccountAction('RESET', accountName, null, options);
     if (success) {
         console.log('[Main IPC] Soft Reset successful. Reloading...');
         currentAccount = globalStore.get('currentAccount') || 'Account 1';
-        await focusManager.setAccount(currentAccount);
+        if (focusManager) await focusManager.setAccount(currentAccount);
+        if (pacManager) await pacManager.setAccount(currentAccount);
         if (mainWindow) {
             if (isDev) mainWindow.loadURL('http://localhost:5174');
             else mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
@@ -3429,14 +3546,16 @@ ipcMain.handle('rename-account-folder', async (event, oldName, newName) => {
 
     // 1. TEARDOWN
     await closeAuxiliaryWindows();
-    await focusManager.stopFocusMode();
+    if (pacManager) await pacManager.stopFocusMode();
+    if (focusManager) await focusManager.stopFocusMode();
 
     // 2. Try Soft Action first
     const success = await executeAccountAction('RENAME', oldName, newName);
     if (success) {
         console.log('[Main IPC] Soft Rename successful. Reloading...');
         currentAccount = globalStore.get('currentAccount') || 'Account 1';
-        await focusManager.setAccount(currentAccount);
+        if (focusManager) await focusManager.setAccount(currentAccount);
+        if (pacManager) await pacManager.setAccount(currentAccount);
         if (mainWindow) {
             if (isDev) mainWindow.loadURL('http://localhost:5174');
             else mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
@@ -3516,7 +3635,7 @@ ipcMain.handle('get-focus-status', async () => {
     return {
         success: true,
         urls: focusManager.getBlocklist(),
-        isActive: focusManager.getIsBlocking()
+        isActive: focusManager.getIsBlocking() || (pacManager && pacManager.getIsBlocking())
     };
 });
 
@@ -5529,13 +5648,15 @@ async function performExitCleanup() {
     console.log('[Main] Performing Exit/DNS cleanup...');
     // disableFocusLock(); // Removed feature
 
-    if (focusManager && focusManager.getIsBlocking()) {
-        console.log('[Main] Focus Mode active on exit. Restoring DNS...');
+    const isBlocking = (focusManager && focusManager.getIsBlocking()) || (pacManager && pacManager.getIsBlocking());
+    if (isBlocking) {
+        console.log('[Main] Focus Mode active on exit. Restoring DNS/PAC...');
         try {
-            await focusManager.stopFocusMode(true);
-            console.log('[Main] DNS restored.');
+            if (pacManager && pacManager.getIsBlocking()) await pacManager.stopFocusMode();
+            if (focusManager && focusManager.getIsBlocking()) await focusManager.stopFocusMode(true);
+            console.log('[Main] Settings restored.');
         } catch (e) {
-            console.error('[Main] Failed to restore DNS on exit:', e);
+            console.error('[Main] Failed to restore settings on exit:', e);
         }
     }
 }

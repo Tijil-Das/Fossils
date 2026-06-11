@@ -821,6 +821,7 @@ export default function LudoGame({ onNavigate }) {
   // RENDER — ACTIVE GAME (AI or Friend)
   // ══════════════════════════════════════════════════════════════════════════════
 
+  return (
     <div className="h-full w-full flex overflow-hidden bg-zinc-950 font-sans text-white relative">
 
       {/* ── Sidebar ── */}

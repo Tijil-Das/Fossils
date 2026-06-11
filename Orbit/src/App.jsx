@@ -74,6 +74,7 @@ const GameSection = lazy(() => import('./components/GameSection'));
 const TicTacToe = lazy(() => import('./components/TicTacToe'));
 const ChessGame = lazy(() => import('./components/ChessGame'));
 const LudoGame = lazy(() => import('./components/LudoGame'));
+const YTPlayer = lazy(() => import('./components/YTPlayer'));
 import GeminiChat from './components/GeminiChat';
 import CallOverlay from './components/CallOverlay';
 import callManager from './call/callManager';
@@ -121,6 +122,9 @@ const isGameWindow = urlParams.get('game') === 'true';
 const isFocusWindow = urlParams.get('mode') === 'focus';
 // Live Study Room window detection
 const isLiveStudyWindow = urlParams.get('mode') === 'live-study';
+// YT Player window detection
+const isYtPlayerWindow = urlParams.get('mode') === 'yt-player';
+const ytUrlParam = urlParams.get('url');
 
 
 // --- Components ---
@@ -241,6 +245,13 @@ function WindowContent() {
     );
   }
 
+  if (isYtPlayerWindow) {
+    return (
+      <Suspense fallback={<LoadingSpinner />}>
+        <YTPlayer url={decodeURIComponent(ytUrlParam || '')} />
+      </Suspense>
+    );
+  }
 
   return null;
 }

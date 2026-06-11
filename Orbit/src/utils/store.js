@@ -24,7 +24,8 @@ const globalStore = new Store({
     schema: {
         currentAccount: { type: 'string' }, // No default 'Default' here, handled in code
         knownAccounts: { type: 'array', default: [] },
-        appSettings: { type: 'object', default: { openMode: 'windowed' } }
+        appSettings: { type: 'object', default: { openMode: 'windowed' } },
+        blockingMode: { type: 'string', default: 'DNS' }
     }
 });
 
@@ -345,6 +346,10 @@ export const setHonestyCheck = (cfg) => stores.profile?.set('honestyCheck', { ..
 // Block Warning Config
 export const getBlockWarningDismissed = () => stores.profile?.get('blockWarningDismissed') ?? false;
 export const setBlockWarningDismissed = (dismissed) => stores.profile?.set('blockWarningDismissed', dismissed);
+
+// Blocking Mode
+export const getBlockingMode = () => globalStore.get('blockingMode') || 'DNS';
+export const setBlockingMode = (mode) => globalStore.set('blockingMode', mode);
 
 // Custom AI Models Config
 export const getCustomModels = () => stores.profile?.get('customModels') || {}; // { bytez: [], openrouter: [] }
