@@ -7,6 +7,7 @@ import { getUserProfile } from '../utils/store';
 import { getWallClockTime } from '../wallClock.js';
 import ProfilePictureCropper from './ProfilePictureCropper';
 import GroupInterface from './GroupInterface';
+import ChatInterface from './ChatInterface';
 
 const Sharing = () => {
     const [showAddMenu, setShowAddMenu] = useState(false);
@@ -33,6 +34,7 @@ const Sharing = () => {
 
     // Active Group UI State
     const [activeGroup, setActiveGroup] = useState(null);
+    const [activeChat, setActiveChat] = useState(null);
 
     const authProfile = getUserProfile();
 
@@ -258,6 +260,7 @@ const Sharing = () => {
                                     await window.electron.invoke('clear-chat-unseen', userId);
                                     setUnseenChatIds(prev => { const n = new Set(prev); n.delete(userId); return n; });
                                 }
+                                setActiveChat(chat);
                             }}
                             className={`relative bg-zinc-900 border rounded-2xl p-4 flex items-center gap-4 hover:border-indigo-500/30 transition-colors cursor-pointer group ${
                                 unseenChatIds.has(userId)
@@ -451,6 +454,12 @@ const Sharing = () => {
             <GroupInterface 
                 group={activeGroup} 
                 onClose={() => setActiveGroup(null)} 
+            />
+
+            {/* Active Chat Interface */}
+            <ChatInterface 
+                chat={activeChat} 
+                onClose={() => setActiveChat(null)} 
             />
 
             {/* Online Friends / Call Panel */}

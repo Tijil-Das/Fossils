@@ -1037,6 +1037,196 @@ function initNetworkingIpc(getAccountFn) {
         }
     });
 
+    /**
+     * 'submit-chat-doubt'
+     */
+    ipcMain.handle('submit-chat-doubt', async (event, { chatUserId, resourceId, userId, dbtValue, utcTimestamp }) => {
+        try {
+            const env = getEnv();
+            const tursoDbtsUrl = env.orbit_dbts_ans_URL;
+            const tursoDbtsToken = env.orbit_dbts_ans_TOKEN;
+
+            if (!tursoDbtsUrl || !tursoDbtsToken) throw new Error('orbit-dbts-ans credentials missing');
+
+            const dbtId = Array.from({ length: 8 }, () =>
+                'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 62)]
+            ).join('');
+
+            const ts = typeof utcTimestamp === 'number' ? utcTimestamp : new Date(utcTimestamp).getTime();
+
+            // 1: Save locally
+            networkingDb.addGroupDoubt(chatUserId, dbtId, ts, resourceId, userId, dbtValue);
+
+            // 2: Sync local activity
+            networkingDb.syncGroupActivities(chatUserId, {
+                [ts + 1]: {
+                    code: '50.1', // CODE_DOUBT_ASKED
+                    user_id: userId,
+                    meta: { dbt_id: dbtId },
+                    human_readable: null
+                }
+            });
+
+            // 3: Write to Turso orbit-dbts-ans channel table
+            const doubtPayload = {
+                [ts]: {
+                    user_id: userId,
+                    type: 'dbt',
+                    res_id: resourceId,
+                    dbt_id: dbtId,
+                    dbt_value: dbtValue
+                }
+            };
+            const activityPayload = {
+                [ts + 1]: {
+                    user_id: userId,
+                    type: 'recent_activity',
+                    code: '50.1',
+                    dbt_id: dbtId
+                }
+            };
+
+            const dbtsClient = createTursoClient({ url: tursoDbtsUrl, authToken: tursoDbtsToken });
+            const dbtsTx = await dbtsClient.transaction('write');
+            try {
+                const chanResult = await dbtsTx.execute({
+                    sql: 'SELECT doubts_and_answers FROM channel WHERE user_id = ?',
+                    args: [chatUserId]
+                });
+
+                let chanData = [];
+                if (chanResult.rows.length > 0 && chanResult.rows[0].doubts_and_answers) {
+                    chanData = JSON.parse(chanResult.rows[0].doubts_and_answers);
+                }
+                if (!Array.isArray(chanData)) chanData = [];
+
+                chanData.push(doubtPayload, activityPayload);
+
+                if (chanData.length > 230) {
+                    chanData.sort((a, b) => parseInt(Object.keys(a)[0], 10) - parseInt(Object.keys(b)[0], 10));
+                    chanData = chanData.slice(-230);
+                }
+
+                if (chanResult.rows.length > 0) {
+                    await dbtsTx.execute({
+                        sql: 'UPDATE channel SET doubts_and_answers = ? WHERE user_id = ?',
+                        args: [JSON.stringify(chanData), chatUserId]
+                    });
+                } else {
+                    await dbtsTx.execute({
+                        sql: 'INSERT INTO channel (user_id, doubts_and_answers) VALUES (?, ?)',
+                        args: [chatUserId, JSON.stringify(chanData)]
+                    });
+                }
+
+                await dbtsTx.commit();
+            } catch (e) {
+                await dbtsTx.rollback();
+                throw e;
+            }
+
+            return { success: true, dbtId };
+        } catch (error) {
+            console.error('[NetworkingIpc] submit-chat-doubt error:', error.message);
+            return { success: false, error: error.message };
+        }
+    });
+
+    /**
+     * 'submit-chat-answer'
+     */
+    ipcMain.handle('submit-chat-answer', async (event, { chatUserId, dbtId, userId, ansValue, utcTimestamp }) => {
+        try {
+            const env = getEnv();
+            const tursoDbtsUrl = env.orbit_dbts_ans_URL;
+            const tursoDbtsToken = env.orbit_dbts_ans_TOKEN;
+
+            if (!tursoDbtsUrl || !tursoDbtsToken) throw new Error('orbit-dbts-ans credentials missing');
+
+            const ansId = Array.from({ length: 7 }, () =>
+                'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 62)]
+            ).join('');
+
+            const ts = typeof utcTimestamp === 'number' ? utcTimestamp : new Date(utcTimestamp).getTime();
+
+            // 1: Save locally
+            networkingDb.addGroupAnswer(chatUserId, ansId, dbtId, ts, userId, ansValue);
+
+            // 2: Sync local activity
+            networkingDb.syncGroupActivities(chatUserId, {
+                [ts + 1]: {
+                    code: '50.2', // CODE_ANSWER_GIVEN
+                    user_id: userId,
+                    meta: { ans_id: ansId },
+                    human_readable: null
+                }
+            });
+
+            // 3: Write to Turso orbit-dbts-ans channel table
+            const answerPayload = {
+                [ts]: {
+                    user_id: userId,
+                    type: 'ans',
+                    dbt_id: dbtId,
+                    ans_id: ansId,
+                    ans_value: ansValue
+                }
+            };
+            const activityPayload = {
+                [ts + 1]: {
+                    user_id: userId,
+                    type: 'recent_activity',
+                    code: '50.2',
+                    ans_id: ansId
+                }
+            };
+
+            const dbtsClient = createTursoClient({ url: tursoDbtsUrl, authToken: tursoDbtsToken });
+            const dbtsTx = await dbtsClient.transaction('write');
+            try {
+                const chanResult = await dbtsTx.execute({
+                    sql: 'SELECT doubts_and_answers FROM channel WHERE user_id = ?',
+                    args: [chatUserId]
+                });
+
+                let chanData = [];
+                if (chanResult.rows.length > 0 && chanResult.rows[0].doubts_and_answers) {
+                    chanData = JSON.parse(chanResult.rows[0].doubts_and_answers);
+                }
+                if (!Array.isArray(chanData)) chanData = [];
+
+                chanData.push(answerPayload, activityPayload);
+
+                if (chanData.length > 230) {
+                    chanData.sort((a, b) => parseInt(Object.keys(a)[0], 10) - parseInt(Object.keys(b)[0], 10));
+                    chanData = chanData.slice(-230);
+                }
+
+                if (chanResult.rows.length > 0) {
+                    await dbtsTx.execute({
+                        sql: 'UPDATE channel SET doubts_and_answers = ? WHERE user_id = ?',
+                        args: [JSON.stringify(chanData), chatUserId]
+                    });
+                } else {
+                    await dbtsTx.execute({
+                        sql: 'INSERT INTO channel (user_id, doubts_and_answers) VALUES (?, ?)',
+                        args: [chatUserId, JSON.stringify(chanData)]
+                    });
+                }
+
+                await dbtsTx.commit();
+            } catch (e) {
+                await dbtsTx.rollback();
+                throw e;
+            }
+
+            return { success: true, ansId };
+        } catch (error) {
+            console.error('[NetworkingIpc] submit-chat-answer error:', error.message);
+            return { success: false, error: error.message };
+        }
+    });
+
     ipcMain.handle('get-group-notices', async (event, groupId) => {
         try {
             return networkingDb.getGroupNotices(groupId);

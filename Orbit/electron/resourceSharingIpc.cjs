@@ -202,6 +202,54 @@ async function upsertResourceToSharingDb(dbUrl, dbToken, groupId, payloadObj) {
 }
 
 /**
+ * Upsert JSON payloads into a resource-sharing-{b} Turso DB for chats (max 230 objects).
+ * Uses the `personal` table's `resources` column for the given user_id.
+ */
+async function upsertChatResourceToSharingDb(dbUrl, dbToken, chatUserId, payloadObjs) {
+    const client = createTursoClient({ url: dbUrl, authToken: dbToken });
+    const tx = await client.transaction('write');
+    try {
+        const result = await tx.execute({
+            sql: 'SELECT resources FROM personal WHERE user_id = ?',
+            args: [chatUserId]
+        });
+
+        let data = [];
+        if (result.rows.length > 0 && result.rows[0].resources) {
+            data = JSON.parse(result.rows[0].resources);
+        }
+        if (!Array.isArray(data)) data = [];
+
+        // Push all new objects
+        for (const obj of payloadObjs) {
+            data.push(obj);
+        }
+
+        if (data.length > 230) {
+            data.sort((a, b) => parseInt(Object.keys(a)[0], 10) - parseInt(Object.keys(b)[0], 10));
+            data = data.slice(-230);
+        }
+
+        if (result.rows.length > 0) {
+            await tx.execute({
+                sql: 'UPDATE personal SET resources = ? WHERE user_id = ?',
+                args: [JSON.stringify(data), chatUserId]
+            });
+        } else {
+            await tx.execute({
+                sql: 'INSERT INTO personal (user_id, resources) VALUES (?, ?)',
+                args: [chatUserId, JSON.stringify(data)]
+            });
+        }
+
+        await tx.commit();
+    } catch (e) {
+        await tx.rollback();
+        throw e;
+    }
+}
+
+/**
  * Append a lean recent activity to grp_data Turso (max 70).
  */
 async function appendGrpDataActivity(grpUrl, grpToken, groupId, ts, code, userId, meta) {
@@ -480,6 +528,270 @@ function initResourceSharingIpc(getAccountFn) {
                 try { fs.unlinkSync(compressedPath); } catch (_) {}
             }
             console.error('[ResourceSharingIpc] submit-group-resource error:', error.message);
+            return { success: false, error: error.message };
+        }
+    });
+
+    /**
+     * 'submit-chat-resource'
+     * Main handler for chats. Compresses, uploads to Drive, registers in Turso personal table.
+     */
+    ipcMain.handle('submit-chat-resource', async (event, {
+        chatUserId, userId, accessToken,
+        resourceName, type, filePath, link,
+        utcTimestamp
+    }) => {
+        let compressedPath = null;
+
+        try {
+            if (!resourceName || resourceName.length > 70) {
+                return { success: false, error: 'Resource name must be 1–70 characters.' };
+            }
+
+            if (type === 'file') {
+                if (!filePath) return { success: false, error: 'No file path provided.' };
+                const ext = path.extname(filePath).toLowerCase();
+                if (![...ALLOWED_EXTENSIONS, '.pdf'].includes(ext)) {
+                    return { success: false, error: `Unsupported file type: ${ext}` };
+                }
+                const stat = fs.statSync(filePath);
+                if (stat.size > MAX_FILE_BYTES) {
+                    return { success: false, error: 'File exceeds 1 MB limit.' };
+                }
+            } else if (type === 'link') {
+                if (!link) return { success: false, error: 'No link provided.' };
+            } else {
+                return { success: false, error: 'Invalid resource type. Must be "file" or "link".' };
+            }
+
+            const env = getEnv();
+            const supabaseUrl = vaultManager.getSupabaseUrl();
+            const supabaseAnonKey = vaultManager.getSupabaseAnonKey();
+            const googleClientId = env.PRIMARY_GOOGLE_CLIENT_ID;
+
+            if (!supabaseUrl || !supabaseAnonKey) throw new Error('Supabase credentials missing.');
+
+            const storageMode = env.resource_sharing_mode || 'google_drive';
+            if (storageMode !== 'google_drive') {
+                return { success: false, error: `Storage mode "${storageMode}" is not yet supported for chat resource sharing.` };
+            }
+
+            if (!googleClientId) throw new Error('Missing PRIMARY_GOOGLE_CLIENT_ID in Credentials.env.');
+
+            const a = generateRandomInt(5); // Drive account (1–5)
+            const b = generateRandomInt(3); // Turso DB shard (1–3)
+
+            const driveCredentials = await fetchD1DriveCredentials(a);
+
+            const resId = genId(10);
+            let finalFilePath = null;
+
+            if (type === 'file') {
+                try {
+                    compressedPath = await twoStageCompress(filePath, resId);
+                    finalFilePath = compressedPath;
+                } catch (compErr) {
+                    console.warn('[ResourceSharingIpc] Compression failed, using original:', compErr.message);
+                    finalFilePath = filePath;
+                }
+            }
+
+            const oAuth = new google.auth.OAuth2(googleClientId);
+            oAuth.setCredentials({
+                access_token: driveCredentials.access_token,
+                refresh_token: driveCredentials.refresh_token
+            });
+
+            try {
+                const tokenRes = await oAuth.getAccessToken();
+                if (tokenRes?.token) driveCredentials.access_token = tokenRes.token;
+            } catch (tokenErr) {
+                console.warn('[ResourceSharingIpc] Token refresh check failed:', tokenErr.message);
+            }
+
+            const ts = typeof utcTimestamp === 'number' ? utcTimestamp : new Date(utcTimestamp).getTime();
+
+            // 1: Save resource locally BEFORE any network writes
+            networkingDb.addGroupResource(
+                `chat:${chatUserId}`, resId, ts, userId,
+                resourceName, type,
+                type === 'file' ? filePath : null,
+                type === 'link' ? link : null,
+                null,
+                a
+            );
+
+            // 2: Sync local recent activity (code 50.4)
+            networkingDb.syncGroupActivities(chatUserId, {
+                [ts + 1]: {
+                    code: CODE_RESOURCE_SHARED,
+                    user_id: userId,
+                    meta: { res_id: resId },
+                    human_readable: null // Handled dynamically in ChatInterface
+                }
+            });
+
+            // 3: Upload file to Google Drive
+            let driveFileId = null;
+            if (type === 'file') {
+                const driveResult = await uploadFileToDrive(oAuth, driveCredentials.folder_id, finalFilePath, resId);
+                driveFileId = driveResult.driveFileId;
+
+                if (compressedPath && compressedPath !== filePath && fs.existsSync(compressedPath)) {
+                    try { fs.unlinkSync(compressedPath); } catch (_) {}
+                    compressedPath = null;
+                }
+            }
+
+            // 4: Register in Supabase `resources_sh`
+            await insertToSupabaseResourcesSh({
+                supabaseUrl,
+                supabaseAnonKey,
+                accessToken,
+                resId,
+                driveId: driveFileId,
+                driveNo: a
+            });
+
+            // 5: Upload resource payload & activity payload to resource-sharing-{b} Turso
+            const sharingDbUrlKey = `resource_sharing_${b}_URL`;
+            const sharingDbTokenKey = `resource_sharing_${b}_TOKEN`;
+            const sharingDbUrl = env[sharingDbUrlKey];
+            const sharingDbToken = env[sharingDbTokenKey];
+
+            if (!sharingDbUrl || !sharingDbToken) {
+                throw new Error(`resource-sharing-${b} credentials missing`);
+            }
+
+            const resourcePayload = {
+                [ts]: {
+                    type: 'resource',
+                    subtype: type,
+                    user_id: userId,
+                    drive_id: driveFileId,
+                    'drive_no.': a,
+                    id: resId
+                }
+            };
+            const activityPayload = {
+                [ts + 1]: {
+                    user_id: userId,
+                    type: 'recent_activity',
+                    code: CODE_RESOURCE_SHARED,
+                    res_id: resId
+                }
+            };
+
+            await upsertChatResourceToSharingDb(sharingDbUrl, sharingDbToken, chatUserId, [resourcePayload, activityPayload]);
+
+            return { success: true, resId };
+
+        } catch (error) {
+            if (compressedPath && fs.existsSync(compressedPath)) {
+                try { fs.unlinkSync(compressedPath); } catch (_) {}
+            }
+            console.error('[ResourceSharingIpc] submit-chat-resource error:', error.message);
+            return { success: false, error: error.message };
+        }
+    });
+
+    /**
+     * 'submit-chat-notice'
+     * Main handler for chat notices.
+     */
+    ipcMain.handle('submit-chat-notice', async (event, { chatUserId, userId, heading, body, utcTimestamp }) => {
+        try {
+            if (!heading || heading.trim().length === 0) throw new Error('Notice heading is required');
+            if ((heading.length + (body?.length || 0)) > 180) throw new Error('Total notice length (heading + body) must not exceed 180 characters');
+
+            // Generate an 8-character random notice_id
+            const noticeId = Array.from({ length: 8 }, () =>
+                'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'.charAt(Math.floor(Math.random() * 62))
+            ).join('');
+
+            const ts = typeof utcTimestamp === 'number' ? utcTimestamp : new Date(utcTimestamp).getTime();
+
+            // 1: Save locally
+            networkingDb.addGroupNotice(chatUserId, noticeId, ts, userId, heading, body || '');
+            
+            // 2: Sync local activity
+            networkingDb.syncGroupActivities(chatUserId, {
+                [ts + 1]: {
+                    code: '50.3', // CODE_NOTICE_ADDED
+                    user_id: userId,
+                    meta: { notice_id: noticeId },
+                    human_readable: null
+                }
+            });
+
+            const env = getEnv();
+            const tursoDbtsUrl = env.orbit_dbts_ans_URL;
+            const tursoDbtsToken = env.orbit_dbts_ans_TOKEN;
+
+            if (!tursoDbtsUrl || !tursoDbtsToken) {
+                throw new Error('orbit-dbts-ans credentials missing');
+            }
+
+            const noticePayload = {
+                [ts]: {
+                    user_id: userId,
+                    notice_id: noticeId,
+                    heading: heading,
+                    body: body || ''
+                }
+            };
+
+            const activityPayload = {
+                [ts + 1]: {
+                    user_id: userId,
+                    type: 'recent_activity',
+                    code: '50.3',
+                    notice_id: noticeId
+                }
+            };
+
+            const dbtsClient = createTursoClient({ url: tursoDbtsUrl, authToken: tursoDbtsToken });
+            const dbtsTx = await dbtsClient.transaction('write');
+            try {
+                const chanResult = await dbtsTx.execute({
+                    sql: 'SELECT notices FROM channel WHERE user_id = ?',
+                    args: [chatUserId]
+                });
+
+                let chanData = [];
+                if (chanResult.rows.length > 0 && chanResult.rows[0].notices) {
+                    chanData = JSON.parse(chanResult.rows[0].notices);
+                }
+                if (!Array.isArray(chanData)) chanData = [];
+
+                chanData.push(noticePayload, activityPayload);
+
+                if (chanData.length > 230) {
+                    chanData.sort((a, b) => parseInt(Object.keys(a)[0], 10) - parseInt(Object.keys(b)[0], 10));
+                    chanData = chanData.slice(-230);
+                }
+
+                if (chanResult.rows.length > 0) {
+                    await dbtsTx.execute({
+                        sql: 'UPDATE channel SET notices = ? WHERE user_id = ?',
+                        args: [JSON.stringify(chanData), chatUserId]
+                    });
+                } else {
+                    await dbtsTx.execute({
+                        sql: 'INSERT INTO channel (user_id, notices) VALUES (?, ?)',
+                        args: [chatUserId, JSON.stringify(chanData)]
+                    });
+                }
+
+                await dbtsTx.commit();
+            } catch (e) {
+                await dbtsTx.rollback();
+                throw e;
+            }
+
+            return { success: true, noticeId };
+        } catch (error) {
+            console.error('[ResourceSharingIpc] submit-chat-notice error:', error.message);
             return { success: false, error: error.message };
         }
     });
