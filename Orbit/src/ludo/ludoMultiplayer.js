@@ -29,6 +29,7 @@ import {
   P2P_LUDO_CHAT,
   P2P_LUDO_PING,
   P2P_LUDO_PONG,
+  P2P_LUDO_PASS,
 } from '../utils/values.js';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -195,8 +196,8 @@ function _handleP2PData(payload) {
   if (!payload?.data?.code) return;
   const { code, gameId } = payload.data;
 
-  // Only handle Ludo codes 4000–4008
-  if (code < 4000 || code > 4008) return;
+  // Only handle Ludo codes 4000–4009
+  if (code < 4000 || code > 4009) return;
 
   // Reject cross-session messages (except invites)
   if (gameId && _state.gameId && gameId !== _state.gameId) return;
@@ -292,6 +293,15 @@ function _handleP2PData(payload) {
 
     case P2P_LUDO_PONG: {
       _state.lastPong = Date.now();
+      break;
+    }
+
+    case P2P_LUDO_PASS: {
+      if (_state.phase !== 'active') return;
+      // Opponent had no legal moves — advance the turn on our side too
+      for (const cb of _listeners) {
+        try { cb({ ..._state, _remotePass: true }); } catch (_) {}
+      }
       break;
     }
 
@@ -419,6 +429,12 @@ const ludoMultiplayer = {
         }
       })();
     }
+  },
+
+  /** Broadcast a turn pass (no legal moves). */
+  async sendPass() {
+    if (_state.phase !== 'active') return;
+    await _sendGame({ code: P2P_LUDO_PASS, gameId: _state.gameId });
   },
 
   /**

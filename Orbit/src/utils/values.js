@@ -334,3 +334,7 @@ export const P2P_LUDO_PING = 4007;
 
 /** Heartbeat pong. Payload: { code, gameId, seq: number } */
 export const P2P_LUDO_PONG = 4008;
+
+/** A player has no legal moves and passes the turn. Payload: { code, gameId } */
+export const P2P_LUDO_PASS = 4009;
+

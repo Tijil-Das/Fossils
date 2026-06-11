@@ -519,6 +519,15 @@ export default function LudoGame({ onNavigate }) {
           try { return applyMove(prev, { id: tokenId, action, nextPos }); } catch { return prev; }
         });
       }
+
+      // Remote player had no legal moves — pass their turn on our side too
+      if (snap._remotePass) {
+        const rColor = myColorRef.current === 'red' ? 'green' : 'red';
+        setGameState(prev => {
+          if (prev.turn !== rColor) return prev;
+          return passTurn(prev);
+        });
+      }
     });
 
     return () => unsub();
@@ -644,13 +653,17 @@ export default function LudoGame({ onNavigate }) {
     handleAITurn();
   }, [gameState, gameMode]);
 
-  // Auto-pass if human has no legal moves (both modes)
+  // Auto-pass if local player has no legal moves after rolling (both modes)
   useEffect(() => {
     if (gameState.phase !== 'move') return;
     const isMyTurn = gameMode === 'friend' ? gameState.turn === myColor : gameState.turn === 'red';
     if (!isMyTurn) return;
     const legalMoves = getLegalMoves(gameState, gameState.dice);
     if (legalMoves.length === 0) {
+      // Notify the opponent that we're passing before advancing our own state
+      if (gameMode === 'friend') {
+        ludoMultiplayer.sendPass();
+      }
       setTimeout(() => setGameState(prev => passTurn(prev)), 1500);
     }
   }, [gameState, gameMode, myColor]);
