@@ -15,57 +15,64 @@ export function sendData(targetDeviceId, data, senderDeviceId) {
     const topic = crypto.createHash('sha256').update(targetDeviceId).digest();
 
     const cleanup = () => {
-      swarm.destroy();
+      try { swarm.destroy(); } catch (_) {}
     };
 
     swarm.on('connection', (conn) => {
       isConnected = true;
       clearTimeout(timeout);
 
-      conn.on('error', () => {
-        if (!isFinished) {
-          isFinished = true;
-          reject(new Error("Connection closed before data was sent"));
-          cleanup();
-        }
-      });
-      
-      conn.on('close', () => {
-        if (!isFinished) {
-          isFinished = true;
-          reject(new Error("Connection closed before data was sent"));
-          cleanup();
-        }
-      });
-
-      const envelope = {
-        from: senderDeviceId,
-        sentAt: Date.now(),
-        data: data
-      };
-      
-      const serializedData = JSON.stringify(envelope);
-      
-      conn.end(serializedData, () => {
+      // 'finish' fires when all outgoing data has been flushed to the wire.
+      // This is the correct success signal — do NOT rely on the end() callback
+      // because on Hyperswarm NoiseSecretStream, the remote closing its side
+      // triggers a local 'close' before the write callback fires.
+      conn.once('finish', () => {
         if (!isFinished) {
           isFinished = true;
           resolve();
         }
         cleanup();
       });
+
+      // Real network/protocol errors only
+      conn.once('error', (err) => {
+        if (!isFinished) {
+          isFinished = true;
+          reject(new Error('Send error: ' + (err?.message || err)));
+        }
+        cleanup();
+      });
+
+      // NOTE: 'close' is intentionally NOT used as a failure signal here.
+      // It fires after the remote closes its reading side (normal teardown)
+      // and would cause false rejections even when data was delivered.
+
+      const envelope = {
+        from: senderDeviceId,
+        sentAt: Date.now(),
+        data: data
+      };
+
+      const serializedData = JSON.stringify(envelope);
+
+      // Write data, then signal end-of-stream. 'finish' fires on successful flush.
+      conn.write(serializedData);
+      conn.end();
     });
 
+    // Increased to 30s — Hyperswarm DHT propagation can take longer on first join
     const timeout = setTimeout(() => {
       if (!isConnected) {
         isFinished = true;
         reject(new Error("Peer not found or unreachable"));
         cleanup();
       }
-    }, 20000);
+    }, 30000);
 
     swarm.join(topic, { server: false, client: true });
   });
 }
+
 
 // ── Persistent (call-scoped) socket management ─────────────────────────────
 // Each active call keeps one Hyperswarm swarm+connection open for signaling.
