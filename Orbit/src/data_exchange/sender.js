@@ -22,15 +22,22 @@ export function sendData(targetDeviceId, data, senderDeviceId) {
       isConnected = true;
       clearTimeout(timeout);
 
-      // 'finish' fires when all outgoing data has been flushed to the wire.
-      // This is the correct success signal — do NOT rely on the end() callback
-      // because on Hyperswarm NoiseSecretStream, the remote closing its side
-      // triggers a local 'close' before the write callback fires.
+      // 'finish' fires when all our outgoing data has been flushed to the wire.
+      // Resolve the promise here — but do NOT destroy the swarm yet!
+      // Calling swarm.destroy() here sends a TCP RST which can kill the data
+      // on the receiver before their 'end' event fires.
       conn.once('finish', () => {
         if (!isFinished) {
           isFinished = true;
           resolve();
         }
+        // Let the connection drain naturally. Cleanup happens on 'close'.
+      });
+
+      // Destroy the swarm only after the connection fully closes (both FINs
+      // exchanged). This ensures the receiver has time to read all data before
+      // we send anything that could interrupt the stream.
+      conn.once('close', () => {
         cleanup();
       });
 
@@ -43,10 +50,6 @@ export function sendData(targetDeviceId, data, senderDeviceId) {
         cleanup();
       });
 
-      // NOTE: 'close' is intentionally NOT used as a failure signal here.
-      // It fires after the remote closes its reading side (normal teardown)
-      // and would cause false rejections even when data was delivered.
-
       const envelope = {
         from: senderDeviceId,
         sentAt: Date.now(),
@@ -55,7 +58,9 @@ export function sendData(targetDeviceId, data, senderDeviceId) {
 
       const serializedData = JSON.stringify(envelope);
 
-      // Write data, then signal end-of-stream. 'finish' fires on successful flush.
+      // Write data, then half-close our side of the stream.
+      // The receiver will get 'end', process data, then close their side.
+      // That triggers our 'close' event above which cleans up the swarm.
       conn.write(serializedData);
       conn.end();
     });
