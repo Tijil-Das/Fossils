@@ -659,6 +659,8 @@ function MainAppContent() {
         callManager.init(deviceId);
         // Initialize chess multiplayer P2P listener
         chessMultiplayer.init(deviceId);
+        // Initialize ludo multiplayer P2P listener (must match chess pattern)
+        ludoMultiplayer.init(deviceId);
 
         // Global handler for discovery probes
         cleanupP2PData = window.electron.onP2PData((payload) => {
