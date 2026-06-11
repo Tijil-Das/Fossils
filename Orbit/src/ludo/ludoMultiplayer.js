@@ -160,17 +160,58 @@ function _stopHeartbeat() {
   if (_pingInterval) { clearInterval(_pingInterval); _pingInterval = null; }
 }
 
+// ── Persistent game socket ────────────────────────────────────────────────────
+// One long-lived Hyperswarm connection per game session.
+// Once established, DICE/MOVE/PING/CHAT go through it with near-zero latency.
+// Falls back to fire-and-forget (sendP2PData) if the persistent conn isn't
+// ready yet (e.g. on the very first DICE packet right after game start).
+
+let _gameConnTarget = null;
+
+async function _openGameConn() {
+  if (!_state.remoteDeviceId || !_state.myDeviceId) return;
+  if (_gameConnTarget === _state.remoteDeviceId) return; // already open
+  try {
+    await window.electron.openGameConnection({
+      target: _state.remoteDeviceId,
+      sender: _state.myDeviceId,
+    });
+    _gameConnTarget = _state.remoteDeviceId;
+    console.log('[LudoMP] Persistent game connection opened to', _state.remoteDeviceId);
+  } catch (e) {
+    console.warn('[LudoMP] Could not open persistent game connection:', e.message);
+  }
+}
+
+async function _closeGameConn() {
+  if (!_gameConnTarget) return;
+  try { await window.electron.closeGameConnection({ target: _gameConnTarget }); } catch (_) {}
+  _gameConnTarget = null;
+}
+
 /**
- * _sendGame — alias for _send.
- * All game-phase packets use the fire-and-forget path (sendP2PData) which
- * calls conn.end(), ensuring the receiver's 'end' event fires and the
- * opponent actually receives the data.
+ * _sendGame — send a game-phase message.
+ * Uses the persistent Hyperswarm socket for instant delivery; falls back to
+ * fire-and-forget if the persistent connection isn't established yet.
  */
-const _sendGame = _send;
+async function _sendGame(data) {
+  if (!_state.remoteDeviceId || !_state.myDeviceId) return;
+  try {
+    await window.electron.sendGameData({
+      target: _state.remoteDeviceId,
+      data,
+      sender: _state.myDeviceId,
+    });
+  } catch (e) {
+    console.warn('[LudoMP] sendGameData failed, falling back to fire-and-forget:', e.message);
+    await _send(data);
+  }
+}
 
 function _reset(keepListener = true) {
   _stopHeartbeat();
   if (_inviteTimeout) { clearTimeout(_inviteTimeout); _inviteTimeout = null; }
+  _closeGameConn();
   _state = {
     phase: 'idle',
     gameId: null,
@@ -222,6 +263,7 @@ function _handleP2PData(payload) {
       if (_state.phase !== 'inviting') return;
       _setState({ phase: 'active' });
       _startHeartbeat();
+      _openGameConn(); // open persistent socket to the invitee (non-blocking)
       break;
     }
 
@@ -236,9 +278,13 @@ function _handleP2PData(payload) {
 
     case P2P_LUDO_DICE: {
       if (_state.phase !== 'active') return;
-      // Notify subscribers with the remote dice roll
+      // noMoves: true means the sender had no legal moves — treat as an auto-pass.
+      // Embedding this in the DICE packet avoids a separate PASS packet that
+      // could arrive out of order and break the turn sequence.
       for (const cb of _listeners) {
-        try { cb({ ..._state, _remoteDice: payload.data.diceRoll }); } catch (_) {}
+        try {
+          cb({ ..._state, _remoteDice: payload.data.diceRoll, _remoteDiceNoMoves: !!payload.data.noMoves });
+        } catch (_) {}
       }
       break;
     }
@@ -397,11 +443,12 @@ const ludoMultiplayer = {
   async accept() {
     if (_state.phase !== 'invited') return;
     if (_inviteTimeout) { clearTimeout(_inviteTimeout); _inviteTimeout = null; }
-    // Transition to active IMMEDIATELY so the invitee's UI never stalls,
-    // then send the ACCEPT packet in the background with retry.
+    // Transition to active IMMEDIATELY so the invitee's UI never stalls.
     _setState({ phase: 'active' });
     _startHeartbeat();
-    // Non-blocking retry — if it all fails, the challenger will time out
+    // Open persistent socket back to the challenger (non-blocking)
+    _openGameConn();
+    // Send ACCEPT via reliable retry — challenger will start the game on receipt
     _sendWithRetry({ code: P2P_LUDO_ACCEPT, gameId: _state.gameId }).catch(() => {});
   },
 
@@ -431,19 +478,14 @@ const ludoMultiplayer = {
     }
   },
 
-  /** Broadcast a turn pass (no legal moves). */
-  async sendPass() {
-    if (_state.phase !== 'active') return;
-    await _sendGame({ code: P2P_LUDO_PASS, gameId: _state.gameId });
-  },
-
   /**
    * Broadcast our dice roll to the opponent.
    * @param {number} diceRoll  — result of the dice (1–6)
+   * @param {boolean} noMoves  — true if the roller has no legal moves (auto-pass)
    */
-  async sendDice(diceRoll) {
+  async sendDice(diceRoll, noMoves = false) {
     if (_state.phase !== 'active') return;
-    await _sendGame({ code: P2P_LUDO_DICE, gameId: _state.gameId, diceRoll });
+    await _sendGame({ code: P2P_LUDO_DICE, gameId: _state.gameId, diceRoll, noMoves });
   },
 
   /**

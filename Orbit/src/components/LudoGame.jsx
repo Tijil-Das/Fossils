@@ -494,11 +494,16 @@ export default function LudoGame({ onNavigate }) {
         setGameResult(null);
       }
 
-      // Remote dice roll received — read remoteColor from ref
+      // Remote dice roll received
       if (snap._remoteDice !== undefined) {
         const rColor = myColorRef.current === 'red' ? 'green' : 'red';
         setGameState(prev => {
           if (prev.turn !== rColor || prev.phase !== 'roll') return prev;
+          // If noMoves is set, the sender had no legal moves — advance the turn
+          // atomically (no separate PASS packet that could race with DICE).
+          if (snap._remoteDiceNoMoves) {
+            return passTurn({ ...prev, dice: snap._remoteDice });
+          }
           return {
             ...prev,
             dice: snap._remoteDice,
@@ -660,11 +665,9 @@ export default function LudoGame({ onNavigate }) {
     if (!isMyTurn) return;
     const legalMoves = getLegalMoves(gameState, gameState.dice);
     if (legalMoves.length === 0) {
-      // Notify the opponent that we're passing before advancing our own state
-      if (gameMode === 'friend') {
-        ludoMultiplayer.sendPass();
-      }
-      setTimeout(() => setGameState(prev => passTurn(prev)), 1500);
+      // Remote already knows (noMoves flag was sent with the DICE packet).
+      // Just advance the local state after a brief visual delay.
+      setTimeout(() => setGameState(prev => passTurn(prev)), 1200);
     }
   }, [gameState, gameMode, myColor]);
 
@@ -676,7 +679,10 @@ export default function LudoGame({ onNavigate }) {
     const roll = Math.floor(Math.random() * 6) + 1;
 
     if (gameMode === 'friend') {
-      await ludoMultiplayer.sendDice(roll);
+      // Compute noMoves BEFORE updating state so the remote knows immediately
+      // — no separate PASS packet needed (eliminates ordering race conditions).
+      const noMoves = getLegalMoves({ ...gameState, dice: roll }, roll).length === 0;
+      await ludoMultiplayer.sendDice(roll, noMoves);
     }
 
     setGameState(prev => ({

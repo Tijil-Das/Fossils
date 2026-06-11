@@ -2,7 +2,6 @@ const req = typeof window !== 'undefined' ? window.require : global.nodeRequire;
 const Hyperswarm = req('hyperswarm');
 const crypto = req('crypto');
 
-
 let dataCallbacks = [];
 let currentSwarm = null;
 
@@ -18,6 +17,21 @@ export function isReceiving() {
   return currentSwarm !== null;
 }
 
+function dispatchEnvelope(jsonStr) {
+  try {
+    const envelope = JSON.parse(jsonStr);
+    const wrappedData = {
+      from: envelope.from,
+      sentAt: envelope.sentAt,
+      data: envelope.data,
+      receivedAt: Date.now()
+    };
+    dataCallbacks.forEach(cb => cb(wrappedData));
+  } catch {
+    // malformed JSON — ignore silently
+  }
+}
+
 export function startReceiver(deviceId) {
   if (currentSwarm) {
     currentSwarm.destroy();
@@ -26,38 +40,37 @@ export function startReceiver(deviceId) {
   const swarm = new Hyperswarm();
   currentSwarm = swarm;
 
-  swarm.on('connection', (conn, info) => {
-    const chunks = [];
+  swarm.on('connection', (conn) => {
+    // buffer accumulates incoming bytes until a complete message is ready.
+    let buffer = '';
 
     conn.on('error', (err) => {
       console.warn('[DataExchange Receiver] Connection error caught:', err.message);
     });
 
     conn.on('data', (chunk) => {
-      chunks.push(chunk);
+      buffer += chunk.toString();
+
+      // ── Persistent-connection path ──────────────────────────────────────────
+      // sender.js (openPersistentConnection) writes each message as:
+      //   JSON.stringify(envelope) + '\n'
+      // So we dispatch every complete newline-delimited message immediately,
+      // giving near-zero latency for game packets (DICE, MOVE, PING…).
+      let idx;
+      while ((idx = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, idx).trim();
+        buffer = buffer.slice(idx + 1);
+        if (line) dispatchEnvelope(line);
+      }
     });
 
     conn.on('end', () => {
-      if (dataCallbacks.length > 0) {
-        const fullBuffer = Buffer.concat(chunks);
-        if (fullBuffer.length === 0) {
-          console.warn('[DataExchange] Received malformed or empty data');
-          return;
-        }
-
-        try {
-          const envelope = JSON.parse(fullBuffer.toString());
-          const wrappedData = {
-            from: envelope.from,
-            sentAt: envelope.sentAt,
-            data: envelope.data,
-            receivedAt: Date.now()
-          };
-          dataCallbacks.forEach(cb => cb(wrappedData));
-        } catch (err) {
-          console.warn('[DataExchange] Received malformed or empty data');
-        }
-      }
+      // ── Fire-and-forget path ─────────────────────────────────────────────────
+      // sender.js (sendData) writes the whole envelope as a single JSON blob and
+      // calls conn.end() — no newline terminator.  The remaining buffer (which
+      // had no '\n') is the complete message.
+      const remaining = buffer.trim();
+      if (remaining) dispatchEnvelope(remaining);
     });
   });
 
