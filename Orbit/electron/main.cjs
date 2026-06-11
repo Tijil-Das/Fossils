@@ -7302,6 +7302,49 @@ import('../src/data_exchange/index.js').then(({ startReceiver, onData, sendData,
             return { success: false, error: err.message };
         }
     });
+    // Game Session: Persistent Hyperswarm socket
+    // One long-lived connection per session: DICE/MOVE/PING/CHAT all go over it.
+    const _gameConns = new Map(); // targetDeviceId -> handle
+
+    ipcMain.handle('game:open-connection', async (event, { target, sender }) => {
+        try {
+            if (_gameConns.has(target)) return { success: true, cached: true };
+            const handle = await openPersistentConnection(target, sender, (envelope) => {
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('p2p-receive-data', envelope);
+                }
+            });
+            _gameConns.set(target, handle);
+            return { success: true };
+        } catch (err) {
+            console.error('[Game] game:open-connection error:', err.message);
+            throw err;
+        }
+    });
+
+    ipcMain.handle('game:send-data', async (event, { target, data, sender }) => {
+        try {
+            const handle = _gameConns.get(target);
+            if (handle) {
+                handle.send(data);
+                return { success: true, via: 'persistent' };
+            }
+            await sendData(target, data, sender);
+            return { success: true, via: 'fire-and-forget' };
+        } catch (err) {
+            throw err;
+        }
+    });
+
+    ipcMain.handle('game:close-connection', async (event, { target }) => {
+        try {
+            const handle = _gameConns.get(target);
+            if (handle) { handle.close(); _gameConns.delete(target); }
+            return { success: true };
+        } catch (err) {
+            return { success: false, error: err.message };
+        }
+    });
 
     ipcMain.on('get-supabase-url', (event) => {
         event.returnValue = vaultManager.getSupabaseUrl();

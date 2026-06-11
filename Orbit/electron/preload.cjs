@@ -22,6 +22,9 @@ window.electron = {
         return () => ipcRenderer.removeListener('p2p-receive-data', subscription);
     },
     sendP2PData: (payload) => ipcRenderer.invoke('p2p-send-data', payload),
+    openGameConnection: (payload) => ipcRenderer.invoke('game:open-connection', payload),
+    sendGameData: (payload) => ipcRenderer.invoke('game:send-data', payload),
+    closeGameConnection: (payload) => ipcRenderer.invoke('game:close-connection', payload),
 
     // EXPOSE FULL INSTANCE for checks like (window.electron && window.electron.ipcRenderer)
     ipcRenderer: ipcRenderer,
