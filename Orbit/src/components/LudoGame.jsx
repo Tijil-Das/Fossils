@@ -444,8 +444,10 @@ export default function LudoGame({ onNavigate }) {
   const chatBottomRef = useRef(null);
 
   // Use refs so event-handler closures always see the latest value without re-subscribing
-  const myColorRef   = useRef(ludoMultiplayer.state.myColor || 'red');
-  const friendStepRef = useRef(friendStep);
+  const myColorRef        = useRef(ludoMultiplayer.state.myColor || 'red');
+  const friendStepRef     = useRef(friendStep);
+  const pendingPassTimerRef = useRef(null);  // tracks remote-noMoves passTurn timeout
+  const lastTurnStartRef  = useRef(0);       // timestamp when it last became my turn to roll
 
   // myColor derived from the state
   const myColor = mpState.myColor || 'red';
@@ -497,20 +499,39 @@ export default function LudoGame({ onNavigate }) {
       // Remote dice roll received
       if (snap._remoteDice !== undefined) {
         const rColor = myColorRef.current === 'red' ? 'green' : 'red';
-        setGameState(prev => {
-          if (prev.turn !== rColor || prev.phase !== 'roll') return prev;
-          // If noMoves is set, the sender had no legal moves — advance the turn
-          // atomically (no separate PASS packet that could race with DICE).
-          if (snap._remoteDiceNoMoves) {
-            return passTurn({ ...prev, dice: snap._remoteDice });
-          }
-          return {
-            ...prev,
-            dice: snap._remoteDice,
-            phase: 'move',
-            message: `${rColor.toUpperCase()} rolled a ${snap._remoteDice}. Selecting token…`,
-          };
-        });
+        if (snap._remoteDiceNoMoves) {
+          // Show the dice roll briefly, then advance the turn after the SAME
+          // delay as the sender's auto-pass (700 ms). This keeps both sides in
+          // sync: neither can roll before the other's state has also advanced.
+          const rColorCap = rColor;
+          const diceVal   = snap._remoteDice;
+          setGameState(prev => {
+            if (prev.turn !== rColorCap || prev.phase !== 'roll') return prev;
+            return {
+              ...prev,
+              dice: diceVal,
+              phase: 'move',
+              message: `${rColorCap.toUpperCase()} rolled ${diceVal} — no moves, passing!`,
+            };
+          });
+          clearTimeout(pendingPassTimerRef.current);
+          pendingPassTimerRef.current = setTimeout(() => {
+            setGameState(prev => {
+              if (prev.turn !== rColorCap || prev.phase !== 'move') return prev;
+              return passTurn(prev);
+            });
+          }, 700);
+        } else {
+          setGameState(prev => {
+            if (prev.turn !== rColor || prev.phase !== 'roll') return prev;
+            return {
+              ...prev,
+              dice: snap._remoteDice,
+              phase: 'move',
+              message: `${rColor.toUpperCase()} rolled a ${snap._remoteDice}. Selecting token…`,
+            };
+          });
+        }
       }
 
       // Remote move received
@@ -526,6 +547,7 @@ export default function LudoGame({ onNavigate }) {
       }
 
       // Remote player had no legal moves — pass their turn on our side too
+      // (kept as safety-net in case noMoves wasn't set in the DICE packet)
       if (snap._remotePass) {
         const rColor = myColorRef.current === 'red' ? 'green' : 'red';
         setGameState(prev => {
@@ -535,7 +557,7 @@ export default function LudoGame({ onNavigate }) {
       }
     });
 
-    return () => unsub();
+    return () => { unsub(); clearTimeout(pendingPassTimerRef.current); };
     // Only re-subscribe when gameMode changes; refs handle the rest
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameMode]);
@@ -543,6 +565,15 @@ export default function LudoGame({ onNavigate }) {
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [mpState.chatMessages]);
+
+  // ── Track when it becomes MY turn (for roll cooldown) ───────────────────────
+  useEffect(() => {
+    if (gameMode !== 'friend') return;
+    const isMyTurn = gameState.turn === myColor;
+    if (isMyTurn && gameState.phase === 'roll') {
+      lastTurnStartRef.current = Date.now();
+    }
+  }, [gameState.turn, gameState.phase, myColor, gameMode]);
 
   // ── Canvas draw ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -665,9 +696,11 @@ export default function LudoGame({ onNavigate }) {
     if (!isMyTurn) return;
     const legalMoves = getLegalMoves(gameState, gameState.dice);
     if (legalMoves.length === 0) {
-      // Remote already knows (noMoves flag was sent with the DICE packet).
-      // Just advance the local state after a brief visual delay.
-      setTimeout(() => setGameState(prev => passTurn(prev)), 1200);
+      // Use 700 ms in friend mode — mirrors the 700 ms shown on the receiver side
+      // so both sides advance their turns at the same moment, preventing the
+      // "roll too fast" desync where the remote rolls before local state advanced.
+      const delay = gameMode === 'friend' ? 700 : 1000;
+      setTimeout(() => setGameState(prev => passTurn(prev)), delay);
     }
   }, [gameState, gameMode, myColor]);
 
@@ -675,6 +708,12 @@ export default function LudoGame({ onNavigate }) {
   const handleRoll = async () => {
     const isMyTurn = gameMode === 'friend' ? gameState.turn === myColor : gameState.turn === 'red';
     if (!isMyTurn || gameState.phase !== 'roll') return;
+
+    // Roll cooldown: prevent rolling for 900 ms after the turn starts.
+    // This ensures both sides have advanced their state before accepting a new
+    // DICE packet — eliminates the "fast roll" hang where the opponent rolls
+    // while the local state is still mid-transition.
+    if (gameMode === 'friend' && Date.now() - lastTurnStartRef.current < 900) return;
 
     const roll = Math.floor(Math.random() * 6) + 1;
 
