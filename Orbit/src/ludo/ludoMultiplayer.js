@@ -134,8 +134,11 @@ async function _sendWithRetry(data, maxAttempts = 4) {
 
 // ── Heartbeat ─────────────────────────────────────────────────────────────────
 
-const PING_INTERVAL_MS = 15000;
-const PONG_TIMEOUT_MS  = 30000;
+// Generous timeouts — each new Hyperswarm swarm needs DHT lookup + NAT punching
+// which can take 5–15s. Using a persistent connection avoids this per-message,
+// but we still want loose timeouts in case a single ping is dropped.
+const PING_INTERVAL_MS = 60000;  // ping every 60s
+const PONG_TIMEOUT_MS  = 180000; // abandon if no pong for 3 min
 
 function _startHeartbeat() {
   _stopHeartbeat();
@@ -144,7 +147,7 @@ function _startHeartbeat() {
     if (_state.phase !== 'active') { _stopHeartbeat(); return; }
     const seq = ++_state.pingSeq;
     _setState({ pingSeq: seq });
-    await _send({ code: P2P_LUDO_PING, gameId: _state.gameId, seq });
+    await _sendGame({ code: P2P_LUDO_PING, gameId: _state.gameId, seq });
     if (Date.now() - _state.lastPong > PONG_TIMEOUT_MS) {
       console.warn('[LudoMP] Remote appears disconnected (no pong).');
       ludoMultiplayer.abandon('Connection lost — opponent may have disconnected.');
@@ -156,11 +159,56 @@ function _stopHeartbeat() {
   if (_pingInterval) { clearInterval(_pingInterval); _pingInterval = null; }
 }
 
-// ── Reset ──────────────────────────────────────────────────────────────────────
+// ── Reset ────────────────────────────────────────────────────────────────
+
+// Persistent game connection handle (set when game starts, cleared on reset)
+let _gameConnTarget = null;
+
+async function _openGameConn() {
+  if (!_state.remoteDeviceId || !_state.myDeviceId) return;
+  if (_gameConnTarget === _state.remoteDeviceId) return; // already open
+  try {
+    await window.electron.openGameConnection({
+      target: _state.remoteDeviceId,
+      sender: _state.myDeviceId,
+    });
+    _gameConnTarget = _state.remoteDeviceId;
+    console.log('[LudoMP] Persistent game connection opened to', _state.remoteDeviceId);
+  } catch (e) {
+    console.warn('[LudoMP] Could not open persistent game connection:', e.message);
+    // Game will fall back to fire-and-forget via game:send-data
+  }
+}
+
+async function _closeGameConn() {
+  if (!_gameConnTarget) return;
+  try {
+    await window.electron.closeGameConnection({ target: _gameConnTarget });
+  } catch (_) {}
+  _gameConnTarget = null;
+}
+
+/**
+ * _sendGame — send a game-phase message via the persistent connection.
+ * Falls back to fire-and-forget if no persistent conn is up yet.
+ */
+async function _sendGame(data) {
+  if (!_state.remoteDeviceId || !_state.myDeviceId) return;
+  try {
+    await window.electron.sendGameData({
+      target: _state.remoteDeviceId,
+      data,
+      sender: _state.myDeviceId,
+    });
+  } catch (e) {
+    console.warn('[LudoMP] sendGame failed:', e.message);
+  }
+}──────
 
 function _reset(keepListener = true) {
   _stopHeartbeat();
   if (_inviteTimeout) { clearTimeout(_inviteTimeout); _inviteTimeout = null; }
+  _closeGameConn();
   _state = {
     phase: 'idle',
     gameId: null,
@@ -212,6 +260,7 @@ function _handleP2PData(payload) {
       if (_state.phase !== 'inviting') return;
       _setState({ phase: 'active' });
       _startHeartbeat();
+      _openGameConn();
       break;
     }
 
@@ -276,8 +325,9 @@ function _handleP2PData(payload) {
 
     case P2P_LUDO_PING: {
       if (_state.remoteDeviceId) {
-        window.electron.sendP2PData({
-          target: payload.from,
+        // PONG goes through the game connection too
+        window.electron.sendGameData({
+          target: payload.from || _state.remoteDeviceId,
           data: { code: P2P_LUDO_PONG, gameId: _state.gameId, seq: payload.data.seq },
           sender: _state.myDeviceId,
         }).catch(() => {});
@@ -386,6 +436,8 @@ const ludoMultiplayer = {
     // then send the ACCEPT packet in the background with retry.
     _setState({ phase: 'active' });
     _startHeartbeat();
+    // Open persistent game connection (non-blocking)
+    _openGameConn();
     // Non-blocking retry — if it all fails, the challenger will time out
     _sendWithRetry({ code: P2P_LUDO_ACCEPT, gameId: _state.gameId }).catch(() => {});
   },
@@ -422,7 +474,7 @@ const ludoMultiplayer = {
    */
   async sendDice(diceRoll) {
     if (_state.phase !== 'active') return;
-    await _send({ code: P2P_LUDO_DICE, gameId: _state.gameId, diceRoll });
+    await _sendGame({ code: P2P_LUDO_DICE, gameId: _state.gameId, diceRoll });
   },
 
   /**
@@ -433,13 +485,13 @@ const ludoMultiplayer = {
    */
   async sendMove(tokenId, action, nextPos) {
     if (_state.phase !== 'active') return;
-    await _send({ code: P2P_LUDO_MOVE, gameId: _state.gameId, tokenId, action, nextPos });
+    await _sendGame({ code: P2P_LUDO_MOVE, gameId: _state.gameId, tokenId, action, nextPos });
   },
 
   /** Resign the game. */
   async resign() {
     if (_state.phase !== 'active') return;
-    await _send({ code: P2P_LUDO_RESIGN, gameId: _state.gameId });
+    await _sendGame({ code: P2P_LUDO_RESIGN, gameId: _state.gameId });
     _reset();
   },
 
@@ -449,7 +501,7 @@ const ludoMultiplayer = {
     const msg = { from: 'You', text: message.trim(), ts: Date.now() };
     _state.chatMessages = [..._state.chatMessages, msg];
     _notify();
-    await _send({ code: P2P_LUDO_CHAT, gameId: _state.gameId, message: message.trim() });
+    await _sendGame({ code: P2P_LUDO_CHAT, gameId: _state.gameId, message: message.trim() });
   },
 
   /** Leave/abandon the current game. */
