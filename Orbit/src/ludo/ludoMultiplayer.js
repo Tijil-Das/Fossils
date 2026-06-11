@@ -105,6 +105,33 @@ async function _send(data) {
   }
 }
 
+/**
+ * _sendWithRetry — attempt up to maxAttempts times with exponential back-off.
+ * Returns true if at least one attempt succeeded.
+ */
+async function _sendWithRetry(data, maxAttempts = 4) {
+  if (!_state.remoteDeviceId || !_state.myDeviceId) return false;
+  const delays = [0, 1500, 3500, 7000]; // ms before each attempt
+  for (let i = 0; i < maxAttempts; i++) {
+    if (delays[i] > 0) await new Promise(r => setTimeout(r, delays[i]));
+    // Abort if the session changed while we were waiting
+    if (!_state.remoteDeviceId || !_state.myDeviceId) return false;
+    try {
+      await window.electron.sendP2PData({
+        target: _state.remoteDeviceId,
+        data,
+        sender: _state.myDeviceId,
+      });
+      console.log(`[LudoMP] send succeeded on attempt ${i + 1}`);
+      return true;
+    } catch (e) {
+      console.warn(`[LudoMP] send attempt ${i + 1}/${maxAttempts} failed:`, e.message);
+    }
+  }
+  console.error('[LudoMP] All send attempts failed. Message may be lost.');
+  return false;
+}
+
 // ── Heartbeat ─────────────────────────────────────────────────────────────────
 
 const PING_INTERVAL_MS = 15000;
@@ -322,25 +349,25 @@ const ludoMultiplayer = {
       remoteName: targetName,
     });
 
-    try {
-      await window.electron.sendP2PData({
-        target: targetDeviceId,
-        data: {
-          code: P2P_LUDO_INVITE,
-          gameId,
-          challengerUserId: getSelfUserId(),
-          challengerName: getSelfName(),
-          challengerDeviceId: myDeviceId,
-        },
-        sender: myDeviceId,
-      });
-    } catch (e) {
-      console.error('[LudoMP] Failed to send invite:', e);
+    // Use retry — DHT join takes a few seconds so early attempts may fail
+    const sent = await _sendWithRetry({
+      code: P2P_LUDO_INVITE,
+      gameId,
+      challengerUserId: getSelfUserId(),
+      challengerName: getSelfName(),
+      challengerDeviceId: myDeviceId,
+    });
+
+    if (!sent) {
+      console.error('[LudoMP] Could not deliver invite after retries.');
       _reset();
+      for (const cb of _listeners) {
+        try { cb({ ..._state, _inviteTimedOut: true }); } catch (_) {}
+      }
       return;
     }
 
-    // Auto-cancel after 60s with no response
+    // Auto-cancel after 90s with no response
     _inviteTimeout = setTimeout(() => {
       if (_state.phase === 'inviting') {
         _reset();
@@ -348,23 +375,45 @@ const ludoMultiplayer = {
           try { cb({ ..._state, _inviteTimedOut: true }); } catch (_) {}
         }
       }
-    }, 60000);
+    }, 90000);
   },
 
   /** Accept an incoming invite. */
   async accept() {
     if (_state.phase !== 'invited') return;
     if (_inviteTimeout) { clearTimeout(_inviteTimeout); _inviteTimeout = null; }
-    await _send({ code: P2P_LUDO_ACCEPT, gameId: _state.gameId });
+    // Transition to active IMMEDIATELY so the invitee's UI never stalls,
+    // then send the ACCEPT packet in the background with retry.
     _setState({ phase: 'active' });
     _startHeartbeat();
+    // Non-blocking retry — if it all fails, the challenger will time out
+    _sendWithRetry({ code: P2P_LUDO_ACCEPT, gameId: _state.gameId }).catch(() => {});
   },
 
   /** Reject an incoming invite. */
   async reject() {
     if (_state.phase !== 'invited') return;
-    await _send({ code: P2P_LUDO_REJECT, gameId: _state.gameId });
+    const savedRemote = _state.remoteDeviceId;
+    const savedDeviceId = _state.myDeviceId;
+    const savedGameId = _state.gameId;
     _reset();
+    // Try to notify challenger; best-effort with retry
+    if (savedRemote && savedDeviceId) {
+      (async () => {
+        const delays = [0, 1500, 3500];
+        for (const d of delays) {
+          if (d > 0) await new Promise(r => setTimeout(r, d));
+          try {
+            await window.electron.sendP2PData({
+              target: savedRemote,
+              data: { code: P2P_LUDO_REJECT, gameId: savedGameId },
+              sender: savedDeviceId,
+            });
+            break;
+          } catch (_) {}
+        }
+      })();
+    }
   },
 
   /**

@@ -334,7 +334,9 @@ function MainAppContent() {
 
   const handleLudoInviteAccept = useCallback(async () => {
     setLudoInvite(null);
+    // accept() immediately sets phase to 'active' and fires retry sends in background.
     await ludoMultiplayer.accept();
+    // Navigate after state is active so LudoGame mounts with the right phase.
     setCurrentView('ludo');
   }, []);
 
