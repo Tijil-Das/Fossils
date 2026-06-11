@@ -338,3 +338,28 @@ export const P2P_LUDO_PONG = 4008;
 /** A player has no legal moves and passes the turn. Payload: { code, gameId } */
 export const P2P_LUDO_PASS = 4009;
 
+// ── Tic-Tac-Toe Multiplayer Protocol Codes ────────────────────────────────────
+
+/** Challenger invites a friend to a TTT game. Payload: { code, gameId, challengerUserId, challengerName, challengerDeviceId, boardSize } */
+export const P2P_TTT_INVITE = 5000;
+
+/** Invited player accepts. Payload: { code, gameId } */
+export const P2P_TTT_ACCEPT = 5001;
+
+/** Invited player declines. Payload: { code, gameId } */
+export const P2P_TTT_REJECT = 5002;
+
+/** A player places their mark. Payload: { code, gameId, cellIndex, boardSize } */
+export const P2P_TTT_MOVE = 5003;
+
+/** A player resigns/abandons. Payload: { code, gameId } */
+export const P2P_TTT_RESIGN = 5004;
+
+/** In-game chat. Payload: { code, gameId, message: string } */
+export const P2P_TTT_CHAT = 5005;
+
+/** Heartbeat ping. Payload: { code, gameId, seq: number } */
+export const P2P_TTT_PING = 5006;
+
+/** Heartbeat pong. Payload: { code, gameId, seq: number } */
+export const P2P_TTT_PONG = 5007;

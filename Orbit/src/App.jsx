@@ -43,11 +43,14 @@ import {
   P2P_CALL_PRESENCE_REPLY,
   P2P_CHESS_INVITE,
   P2P_LUDO_INVITE,
+  P2P_TTT_INVITE,
 } from './utils/values.js';
 import chessMultiplayer from './chess/chessMultiplayer.js';
 import { ChessInviteOverlay } from './components/ChessGame';
 import ludoMultiplayer from './ludo/ludoMultiplayer.js';
 import { LudoInviteOverlay } from './components/LudoInviteOverlay';
+import tttMultiplayer from './ticTacToe/tttMultiplayer.js';
+import { TicTacToeInviteOverlay } from './components/TicTacToe';
 
 
 
@@ -344,6 +347,27 @@ function MainAppContent() {
     setLudoInvite(null);
     await ludoMultiplayer.reject();
   }, []);
+
+  // --- Incoming Tic-Tac-Toe Invite ---
+  const [tttInvite, setTttInvite] = useState(null); // { remoteName, boardSize }
+
+  useEffect(() => {
+    const unsub = tttMultiplayer.onInvite((snap) => {
+      setTttInvite({ remoteName: snap.remoteName, boardSize: snap.boardSize || 3 });
+    });
+    return () => unsub();
+  }, []);
+
+  const handleTttInviteAccept = useCallback(async () => {
+    setTttInvite(null);
+    await tttMultiplayer.accept();
+    setCurrentView('tictactoe');
+  }, []);
+
+  const handleTttInviteReject = useCallback(async () => {
+    setTttInvite(null);
+    await tttMultiplayer.reject();
+  }, [])
 
   // --- Incoming file-share banners ---
   const [incomingShares, setIncomingShares] = useState([]);
@@ -663,6 +687,8 @@ function MainAppContent() {
         chessMultiplayer.init(deviceId);
         // Initialize ludo multiplayer P2P listener (must match chess pattern)
         ludoMultiplayer.init(deviceId);
+        // Initialize ttt multiplayer P2P listener
+        tttMultiplayer.init(deviceId);
 
         // Global handler for discovery probes
         cleanupP2PData = window.electron.onP2PData((payload) => {
@@ -949,10 +975,10 @@ function MainAppContent() {
               }).catch(e => console.warn('[P2P] Failed to send 1304 CALL_PRESENCE_REPLY:', e));
             }).catch(e => console.warn('[P2P] Could not get session for presence reply:', e));
           } else if (payload.data.code === P2P_CHESS_INVITE) {
-            // CHESS_INVITE (3000): a friend is challenging us to chess.
-            // chessMultiplayer singleton already handles state — fire the global handler
-            // which will call setChessInvite() via the onInvite subscription.
-            // (Handler is registered below; nothing to do here.)
+            // CHESS_INVITE (3000): handled entirely by chessMultiplayer singleton.
+          } else if (payload.data.code === P2P_TTT_INVITE) {
+            // TTT_INVITE (5000): handled entirely by tttMultiplayer singleton.
+            // setTttInvite() fires via the onInvite subscription.
           }
         });
 
@@ -1089,11 +1115,18 @@ function MainAppContent() {
           onReject={handleChessInviteReject}
         />
 
-        {/* Ludo Invite Overlay — shown globally whenever a friend challenges us to Ludo */}
+        {/* Ludo Invite Overlay */}
         <LudoInviteOverlay
           invite={ludoInvite}
           onAccept={handleLudoInviteAccept}
           onReject={handleLudoInviteReject}
+        />
+
+        {/* Tic-Tac-Toe Invite Overlay */}
+        <TicTacToeInviteOverlay
+          invite={tttInvite}
+          onAccept={handleTttInviteAccept}
+          onReject={handleTttInviteReject}
         />
 
         {/* Token Status Overlay */}
