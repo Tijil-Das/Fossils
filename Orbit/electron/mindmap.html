@@ -2045,7 +2045,17 @@ function renderEdges() {
     const ty = toEl.offsetTop + toEl.offsetHeight/2;
 
     const eSt = e.style || {};
-    const type = eSt.type || (globalEdgeStyle === 'curved' ? 'bezier' : globalEdgeStyle);
+    let resolvedType = eSt.type;
+    if (!resolvedType) {
+        // Inherit from closest branchConnector
+        let cur = getNode(e.from);
+        while (cur) {
+            if (cur.branchConnector) { resolvedType = cur.branchConnector; break; }
+            cur = getNode(cur.parentId);
+        }
+        if (!resolvedType) resolvedType = globalEdgeStyle === 'curved' ? 'bezier' : globalEdgeStyle;
+    }
+    const type = resolvedType;
     const color = eSt.color || (e.crossLink ? '#a855f7' : (type === 'sharp' ? '#4a5080' : '#3d4270'));
     const thick = eSt.thickness === 'thick' ? 3 : eSt.thickness === 'thin' ? 1 : 2;
 
@@ -2670,6 +2680,17 @@ function smartAutoLayout() {
 const LAYOUT_CYCLE = ['radial', 'tree-horizontal', 'tree-binary', 'fishbone', 'tree-vertical', 'list-vertical', 'sequence', 'quadrant'];
 let layoutCycleIdx = 0;
 
+function runLayoutAlgorithm(rootId, type, baseX, baseY) {
+    if (type === 'tree-vertical') layoutTreeVertical(rootId, baseX, baseY);
+    else if (type === 'tree-horizontal') layoutTreeHorizontal(rootId, baseX, baseY);
+    else if (type === 'tree-binary') layoutTreeBinary(rootId, baseX, baseY);
+    else if (type === 'fishbone') layoutFishbone(rootId, baseX, baseY);
+    else if (type === 'quadrant') layoutQuadrant(rootId, baseX, baseY);
+    else if (type === 'list-vertical') layoutListVertical(rootId, baseX, baseY);
+    else if (type === 'sequence') layoutSequence(rootId, baseX, baseY);
+    else layoutRadial(rootId, baseX, baseY);
+}
+
 function doLayout(type) {
   if (!nodes.length) return;
   pushUndo();
@@ -2683,16 +2704,26 @@ function doLayout(type) {
   let offsetX = 0;
   
   roots.forEach(root => {
-    if (type === 'tree-vertical') layoutTreeVertical(root.id, offsetX, 0);
-    else if (type === 'tree-horizontal') layoutTreeHorizontal(root.id, offsetX, 0);
-    else if (type === 'tree-binary') layoutTreeBinary(root.id, offsetX, 0);
-    else if (type === 'fishbone') layoutFishbone(root.id, offsetX, 0);
-    else if (type === 'quadrant') layoutQuadrant(root.id, offsetX, 0);
-    else if (type === 'list-vertical') layoutListVertical(root.id, offsetX, 0);
-    else if (type === 'sequence') layoutSequence(root.id, offsetX, 0);
-    else layoutRadial(root.id, offsetX, 0);
+    // 1. Run global layout
+    runLayoutAlgorithm(root.id, type, offsetX, 0);
     
-    const allInTree = [root.id, ...getDescendants(root.id)];
+    // 2. Post-process branch layouts
+    const descendants = getDescendants(root.id);
+    const branchRoots = descendants.filter(id => getNode(id)?.branchLayout);
+    // Process them top-down
+    const getDepth = id => {
+        let n = getNode(id), d = 0;
+        while(n && n.parentId) { n = getNode(n.parentId); d++; }
+        return d;
+    };
+    branchRoots.sort((a,b) => getDepth(a) - getDepth(b));
+    
+    branchRoots.forEach(bId => {
+        const bn = getNode(bId);
+        runLayoutAlgorithm(bn.id, bn.branchLayout, bn.x, bn.y);
+    });
+    
+    const allInTree = [root.id, ...descendants];
     const maxX = Math.max(...allInTree.map(id => getNode(id)?.x || 0));
     offsetX = maxX + 400;
   });
@@ -3104,6 +3135,41 @@ function showCtx(items, x, y) {
 }
 window.addEventListener('click', () => ctxMenu.style.display='none');
 
+function promptBranchColor(nodeId) {
+    const input = document.createElement('input');
+    input.type = 'color';
+    const n = getNode(nodeId);
+    input.value = n.branchColor || '#6c63ff';
+    input.onchange = e => {
+        pushUndo();
+        n.branchColor = e.target.value;
+        if (window.autoColour && window.isAutoColourActive) {
+            const res = window.autoColour(nodes, edges, window.currentAutoColourSettings || { mode: 'smart', mood: 'auto', theme: 'dark', layout: selectedLayout });
+            nodes = res.nodes; edges = res.edges;
+        }
+        dirtyAll = true; scheduleRender();
+    };
+    input.click();
+}
+
+function promptBranchLayout(nodeId, x, y) {
+    const menu = LAYOUT_CYCLE.map(layout => ({
+        icon: '📐',
+        label: layout,
+        action: () => { pushUndo(); getNode(nodeId).branchLayout = layout; doLayout(); }
+    }));
+    showCtx(menu, x, y);
+}
+
+function promptBranchConnector(nodeId, x, y) {
+    const menu = ['bezier', 'sharp', 'straight', 'elbow'].map(type => ({
+        icon: '〰',
+        label: type,
+        action: () => { pushUndo(); getNode(nodeId).branchConnector = type; dirtyAll=true; scheduleRender(); }
+    }));
+    showCtx(menu, x, y);
+}
+
 function showNodeCtx(nodeId, x, y) {
   if (!selectedIds.has(nodeId)) { selectedIds = new Set([nodeId]); updateSelectionUI(); }
   const n = getNode(nodeId);
@@ -3134,6 +3200,12 @@ function showNodeCtx(nodeId, x, y) {
     { icon:'✦', label:'Rewrite with AI', action:()=>aiRewriteNode(nodeId) },
     { icon:'📎', label:'Add note', action:()=>openNotePanel(nodeId) },
     { icon:'🔗', label:'Add/edit link', kb:'Ctrl+K', action:()=>{ document.getElementById('link-input').value=n?.style?.link||''; togglePopover('pop-link','sb-link'); } },
+    '-',
+    { icon:'🎨', label:'Set Branch Color', action:()=>promptBranchColor(nodeId) },
+    { icon:'📐', label:'Set Branch Layout >', action:()=>promptBranchLayout(nodeId, x, y) },
+    { icon:'〰', label:'Set Branch Connector >', action:()=>promptBranchConnector(nodeId, x, y) },
+    { icon:'⬚', label:'Select All Descendants', action:()=>{ selectedIds = new Set([nodeId, ...getDescendants(nodeId)]); updateSelectionUI(); } },
+    { icon:'🧹', label:'Clear Branch Styles', action:()=>{ pushUndo(); delete n.branchColor; delete n.branchLayout; delete n.branchConnector; if (window.autoColour && window.isAutoColourActive) { const res = window.autoColour(nodes, edges, window.currentAutoColourSettings || { mode: 'smart', mood: 'auto', theme: 'dark', layout: selectedLayout }); nodes = res.nodes; edges = res.edges; } doLayout(); dirtyAll=true; scheduleRender(); } },
     '-',
     { icon:'🗑️', label:'Delete', kb:'Del', danger:true, action:()=>deleteNodes([nodeId]) },
   );

@@ -288,6 +288,31 @@ function isUserStyled(node) {
 
 // ─── 7. COLOURATION STRATEGIES ───────────────────────────────────────────────
 
+function getBranchColor(nodeId, byId) {
+  let cur = byId[nodeId];
+  while(cur) {
+     if(cur.branchColor) return cur.branchColor;
+     cur = byId[cur.parentId];
+  }
+  return null;
+}
+
+function buildSiblingIndexMap(nodes, childrenMap) {
+  const siblingMap = {};
+  nodes.forEach(n => {
+     if (!n.parentId) {
+         const roots = nodes.filter(x => !x.parentId);
+         siblingMap[n.id] = roots.findIndex(r => r.id === n.id);
+     }
+  });
+  Object.values(childrenMap).forEach(children => {
+    children.forEach((childId, i) => {
+      siblingMap[childId] = i;
+    });
+  });
+  return siblingMap;
+}
+
 /**
  * STRATEGY: subtree-hue-wheel
  * Each level-1 branch (subtree) gets its own hue from the palette.
@@ -296,6 +321,7 @@ function isUserStyled(node) {
 function strategySubtreeHueWheel(nodes, depthMap, childrenMap, palette, themeConfig, angle) {
   const roots = getRoots(nodes);
   const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const siblingIndexMap = buildSiblingIndexMap(nodes, childrenMap);
 
   // Assign palette index to each level-1 child group
   const paletteAssignments = {}; // nodeId → paletteIndex
@@ -310,17 +336,44 @@ function strategySubtreeHueWheel(nodes, depthMap, childrenMap, palette, themeCon
     const depth = depthMap[node.id] ?? 0;
 
     // Root node — special treatment
-    if (depth === 0) return { ...node, _computedStyle: { type: 'root' } };
+    if (depth === 0) {
+      const branchOverride = getBranchColor(node.id, byId);
+      if (branchOverride) {
+         return { ...node, _computedStyle: { type: 'root', border: branchOverride } };
+      }
+      return { ...node, _computedStyle: { type: 'root' } };
+    }
 
-    // Find the subtree palette
-    const subtreeRootId = getSubtreeRoot(node.id, depthMap, nodes);
-    const paletteIdx = paletteAssignments[subtreeRootId] ?? 0;
-    const [baseHex1, baseHex2] = palette[paletteIdx];
+    const branchOverride = getBranchColor(node.id, byId);
+    let baseHex1, baseHex2;
+
+    if (branchOverride) {
+      baseHex1 = branchOverride;
+      baseHex2 = rotateHue(branchOverride, 20); // slight gradient for custom branch colour
+    } else {
+      const subtreeRootId = getSubtreeRoot(node.id, depthMap, nodes);
+      const paletteIdx = paletteAssignments[subtreeRootId] ?? 0;
+      const pal = palette[paletteIdx];
+      baseHex1 = pal[0];
+      baseHex2 = pal[1];
+    }
 
     // Darken progressively with depth
     const darken = (depth - 1) * themeConfig.darkenPerLevel;
-    const c1 = adjustL(baseHex1, -darken);
-    const c2 = adjustL(baseHex2, -darken);
+    
+    // Sibling & child hue shifting for hierarchy distinction
+    const siblingIdx = siblingIndexMap[node.id] || 0;
+    // Shift hues by 15deg per sibling to make them distinct, alternating.
+    // We add depth * 8deg to make children distinctly different hues from parent.
+    const hueShift = (depth > 1) ? ((siblingIdx * 15) + (depth * 8)) * (siblingIdx % 2 === 0 ? 1 : -1) : 0;
+    
+    let c1 = adjustL(baseHex1, -darken);
+    let c2 = adjustL(baseHex2, -darken);
+
+    if (hueShift !== 0 && !branchOverride) { // Do not shift custom branch overrides too heavily
+      c1 = rotateHue(c1, hueShift);
+      c2 = rotateHue(c2, hueShift);
+    }
 
     return {
       ...node,
@@ -617,8 +670,13 @@ function strategySequenceTimeline(nodes, depthMap, childrenMap, palette, themeCo
 }
 
 // ─── 8. ROOT NODE FINALIZER ───────────────────────────────────────────────────
-function applyRootStyle(node, theme) {
-  const rootStyle = THEME_ROOT_STYLE[theme] || THEME_ROOT_STYLE.dark;
+function applyRootStyle(node, theme, computed) {
+  const rootStyle = { ...(THEME_ROOT_STYLE[theme] || THEME_ROOT_STYLE.dark) };
+  if (computed && computed.border) {
+    // If the root has a branch override colour, apply it here
+    rootStyle.border = computed.border;
+    rootStyle.gradient = makeGradient(computed.border, rotateHue(computed.border, 30), 135);
+  }
   return {
     ...node.style,
     ...rootStyle,
@@ -721,7 +779,7 @@ function autoColour(nodes, edges = [], options = {}) {
     if (mode === 'smart' && isUserStyled(node)) return cleanNode;
 
     if (computed.type === 'root') {
-      return { ...cleanNode, style: applyRootStyle(cleanNode, theme) };
+      return { ...cleanNode, style: applyRootStyle(cleanNode, theme, computed) };
     }
 
     if (computed.type === 'gradient') {

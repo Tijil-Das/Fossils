@@ -4016,6 +4016,29 @@ ipcMain.handle('show-save-dialog', async (event, defaultName) => {
     return result.canceled ? null : result.filePath;
 });
 
+// Show save dialog for Mind Map
+ipcMain.handle('mindmap:show-save-dialog', async (event, defaultName) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showSaveDialog(win, {
+        title: 'Save Mind Map',
+        defaultPath: defaultName || 'mindmap.html',
+        filters: [{ name: 'HTML Files', extensions: ['html'] }]
+    });
+    return result.canceled ? null : result.filePath;
+});
+
+// Write mindmap file to disk
+ipcMain.handle('mindmap:write-file', async (event, filePath, data) => {
+    try {
+        if (!filePath) return { success: false, error: 'No path provided' };
+        fs.writeFileSync(filePath, data, 'utf-8');
+        return { success: true, path: filePath };
+    } catch (error) {
+        console.error('Error saving Mind Map:', error);
+        return { success: false, error: error.message };
+    }
+});
+
 // ============================================
 // NOTE EDITOR FILE HANDLERS
 // ============================================
