@@ -268,6 +268,9 @@
       position: absolute;
       top: 0;
       left: 0;
+      width: 0;
+      height: 0;
+      overflow: visible;
       z-index: 3
     }
 
@@ -3300,6 +3303,7 @@
     let isSelBoxing = false, selBoxStart = {};
 
     let availableModels = [], activeModelId = '';
+    let aiAbortController = null;
     let selectedLayout = 'radial';
     let globalEdgeStyle = 'curved';
     let isGenerating = false;
@@ -4612,21 +4616,25 @@
       const rootNodes = nodes.filter(n => !n.parentId);
       if (!rootNodes.length) return;
 
-      const virtualRoot = buildLayoutTree(rootNodes[0].id);
-      const cvs = { width: cWrap.clientWidth || 800, height: cWrap.clientHeight || 600 };
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const virtualRoot = buildLayoutTree(rootNodes[0].id);
+          const cvs = { width: cWrap.clientWidth || 800, height: cWrap.clientHeight || 600 };
 
-      if (typeof LayoutEngine !== 'undefined' && LayoutEngine[methodName]) {
-        LayoutEngine[methodName](virtualRoot, cvs);
-        
-        const targetPositions = {};
-        function flatten(n) {
-          targetPositions[n.id] = { x: n.absX, y: n.absY };
-          if (n.children) n.children.forEach(flatten);
-        }
-        flatten(virtualRoot);
-        
-        animateIntoLayout(targetPositions);
-      }
+          if (typeof LayoutEngine !== 'undefined' && LayoutEngine[methodName]) {
+            LayoutEngine[methodName](virtualRoot, cvs);
+            
+            const targetPositions = {};
+            function flatten(n) {
+              targetPositions[n.id] = { x: n.absX, y: n.absY };
+              if (n.children) n.children.forEach(flatten);
+            }
+            flatten(virtualRoot);
+            
+            animateIntoLayout(targetPositions);
+          }
+        });
+      });
     }
 
     function animateIntoLayout(targetPositions) {
@@ -5811,7 +5819,12 @@
     }
 
     const COVERAGE_MODES = {
-      micro: "micro", brief: "brief", quick: "quick", standard: "standard", complete: "complete", exhaustive: "exhaustive"
+      micro: { instruction: "Create a very tiny, minimalist mind map." },
+      brief: { instruction: "Create a brief and concise mind map." },
+      quick: { instruction: "Create a quick overview mind map." },
+      standard: { instruction: "Create a standard, well-structured mind map." },
+      complete: { instruction: "Create a complete and detailed mind map." },
+      exhaustive: { instruction: "Create an exhaustive and extremely detailed mind map." }
     };
     
     const COVERAGE_CAPS = {
@@ -5961,7 +5974,8 @@ User Instruction: ${prompt}`;
 
       document.getElementById('ai-panel').classList.remove('open');
 
-      const coverageRule = COVERAGE_MODES[coverageMode].instruction + `\nHard limit: generate a maximum of ${COVERAGE_CAPS[coverageMode]?.maxNodes || 90} nodes total across the entire map.\nIf you are approaching the limit, prioritize depth on the most important branches and stop adding new level-1 branches.\nQuality over quantity — 80 excellent specific nodes beats 280 vague ones every time.`;
+      const maxNodes = COVERAGE_CAPS[coverageMode]?.maxNodes || 90;
+      const coverageRule = COVERAGE_MODES[coverageMode].instruction + `\nHARD LIMIT: Generate a MAXIMUM of ${maxNodes} nodes total across the entire map. You MUST NOT exceed this limit under any circumstances. Plan the actual content thoroughly to fit the best information within this exact cap. Each block has no character limit, so use detailed text inside nodes rather than creating too many nodes. Quality over quantity - fewer excellent, detailed nodes are better than a sprawling map of vague ones.`;
       const styleRule = STYLE_PROMPTS[styleMode] || STYLE_PROMPTS['brainstorm'];
 
       const layoutContext = {
@@ -5978,6 +5992,8 @@ User Instruction: ${prompt}`;
       const basePrompt = `You are an expert tutor and aesthetic layout designer preparing a mind map. Return ONLY valid JSON.
 ${coverageRule}
 ${styleRule}
+
+CRITICAL LAYOUT INSTRUCTION: DO NOT INCLUDE ANY X OR Y COORDINATES IN YOUR OUTPUT. Return ONLY the structural content and style. The app will handle the layout.
 
 Nodes can optionally include a "style" object:
 { "shape": "rounded|pill|diamond|hexagon|circle|rectangle", "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
@@ -6177,7 +6193,8 @@ Nodes can optionally include a "style" object:
       let styleMode = document.getElementById('ai-style-select')?.value || 'brainstorm';
       const EXAM_KEYWORDS = ["exam", "isc", "cbse", "icse", "revision", "study", "notes", "test", "board", "syllabus", "chapter", "class"];
       if (EXAM_KEYWORDS.some(k => topic.toLowerCase().includes(k))) { coverageMode = 'standard'; styleMode = 'exam'; }
-      const coverageRule = COVERAGE_MODES[coverageMode].instruction + `\nHard limit: generate a maximum of ${COVERAGE_CAPS[coverageMode]?.maxNodes || 90} nodes total across the entire map.\nIf you are approaching the limit, prioritize depth on the most important branches and stop adding new level-1 branches.\nQuality over quantity — 80 excellent specific nodes beats 280 vague ones every time.`;
+      const maxNodes = COVERAGE_CAPS[coverageMode]?.maxNodes || 90;
+      const coverageRule = COVERAGE_MODES[coverageMode].instruction + `\nHARD LIMIT: Generate a MAXIMUM of ${maxNodes} nodes total across the entire map. You MUST NOT exceed this limit under any circumstances. Plan the actual content thoroughly to fit the best information within this exact cap. Each block has no character limit, so use detailed text inside nodes rather than creating too many nodes. Quality over quantity - fewer excellent, detailed nodes are better than a sprawling map of vague ones.`;
       const styleRule = STYLE_PROMPTS[styleMode] || STYLE_PROMPTS['brainstorm'];
       const basePrompt = `You are an expert tutor and aesthetic layout designer preparing a mind map. Return ONLY valid JSON.\n${coverageRule}\n${styleRule}\nCRITICAL LAYOUT INSTRUCTION: DO NOT INCLUDE ANY X OR Y COORDINATES IN YOUR OUTPUT. Return ONLY the structural content and style. The app will handle the layout.\nNodes can optionally include a "style" object:\n{ "shape": "rounded|pill|diamond|hexagon|circle|rectangle", "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
       const maxTokens = coverageMode === 'exhaustive' ? 6000 : 4000;
