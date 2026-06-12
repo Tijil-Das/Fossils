@@ -1151,10 +1151,11 @@ body:not(.presentation) .pres-spotlight{display:none}
       <div style="flex:1">
         <div class="field-label">Coverage</div>
         <select class="ai-select" id="ai-coverage-select">
+          <option value="micro">Micro 🔬</option>
+          <option value="brief">Brief 📝</option>
           <option value="quick">Quick ⚡</option>
           <option value="standard" selected>Standard 📋</option>
-          <option value="complete">Complete 📚</option>
-          <option value="exhaustive">Exhaustive 🔬</option>
+          <option value="complete">Complete 🧠</option>
         </select>
       </div>
       <div style="flex:1">
@@ -1370,6 +1371,7 @@ body:not(.presentation) .pres-spotlight{display:none}
     return false;
   };
 </script>
+<script src="layoutEngine.js"></script>
 <script src="autoColour.js"></script>
 
 <script>
@@ -1689,6 +1691,10 @@ function closeModal(id) {
     customPromptActiveResolver(null);
     customPromptActiveResolver = null;
   }
+  if (id === 'fallback-modal' && fallbackResolve) {
+    fallbackResolve(null);
+    fallbackResolve = null;
+  }
 }
 function openModal(id) {
   closePopover();
@@ -1789,14 +1795,27 @@ function clientToCanvas(cx, cy) {
 
 function fitToScreen() {
   if (!nodes.length) return;
-  const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y);
-  const minX = Math.min(...xs)-60, maxX = Math.max(...xs)+260;
-  const minY = Math.min(...ys)-60, maxY = Math.max(...ys)+120;
-  const w = maxX - minX, h = maxY - minY;
+  
+  // Computes the bounding box of all nodes
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  nodes.forEach(n => {
+      const el = document.getElementById('node-' + n.id);
+      const w = n.width || (el ? el.offsetWidth : 180);
+      const h = n.height || (el ? el.offsetHeight : 60);
+      if (n.x < minX) minX = n.x;
+      if (n.y < minY) minY = n.y;
+      if (n.x + w > maxX) maxX = n.x + w;
+      if (n.y + h > maxY) maxY = n.y + h;
+  });
+
+  const pad = 60;
+  const w = (maxX - minX) + (pad * 2);
+  const h = (maxY - minY) + (pad * 2);
   const cw = cWrap.clientWidth, ch = cWrap.clientHeight;
-  vp.scale = Math.min(Math.max(Math.min((cw-80)/w, (ch-80)/h), 0.1), 1.2);
-  vp.x = cw/2 - (minX + w/2) * vp.scale;
-  vp.y = ch/2 - (minY + h/2) * vp.scale;
+  
+  vp.scale = Math.min(Math.max(Math.min(cw/w, ch/h), 0.1), 1.2);
+  vp.x = cw/2 - (minX + (maxX - minX)/2) * vp.scale;
+  vp.y = ch/2 - (minY + (maxY - minY)/2) * vp.scale;
   applyVP();
 }
 
@@ -2104,15 +2123,54 @@ function renderNodes() {
       }
   });
 
+  let animatingCount = 0;
+
   // Create or update existing nodes (Smart Diffing)
   nodes.forEach(n => {
       const existing = document.getElementById('node-' + n.id);
       if (existing) {
-          buildNodeEl(n, existing);
+          const oldX = parseFloat(existing.style.left);
+          const oldY = parseFloat(existing.style.top);
+          if (!isNaN(oldX) && !isNaN(oldY) && (oldX !== n.x || oldY !== n.y) && Math.abs(oldX - n.x) + Math.abs(oldY - n.y) > 2) {
+            animatingCount++;
+            const startX = oldX, startY = oldY;
+            const endX = n.x, endY = n.y;
+            const startTime = performance.now();
+            
+            // Temporarily trick buildNodeEl to keep old pos
+            const tempX = n.x, tempY = n.y;
+            n.x = oldX; n.y = oldY;
+            buildNodeEl(n, existing);
+            n.x = tempX; n.y = tempY;
+
+            function step(time) {
+              const t = Math.min((time - startTime) / 400, 1);
+              const ease = 1 - Math.pow(1 - t, 3);
+              existing.style.left = startX + (endX - startX) * ease + 'px';
+              existing.style.top = startY + (endY - startY) * ease + 'px';
+              if (t < 1) {
+                requestAnimationFrame(step);
+              } else {
+                animatingCount--;
+                buildNodeEl(n, existing); // final snap
+              }
+            }
+            requestAnimationFrame(step);
+          } else {
+            buildNodeEl(n, existing);
+          }
       } else {
           nodesLayer.appendChild(buildNodeEl(n));
       }
   });
+
+  if (animatingCount > 0) {
+    function animEdges() {
+      renderEdges();
+      if (animatingCount > 0) requestAnimationFrame(animEdges);
+    }
+    requestAnimationFrame(animEdges);
+  }
 }
 
 function getOrthogonalPath(fx, fy, tx, ty, breakOffset = 0.5) {
@@ -2168,21 +2226,16 @@ function renderEdges() {
     const type = resolvedType;
     const color = eSt.color || (e.crossLink ? '#a855f7' : (type === 'sharp' ? '#4a5080' : '#3d4270'));
     const thick = eSt.thickness === 'thick' ? 3 : eSt.thickness === 'thin' ? 1 : 2;
+    const bOffset = e.breakOffset !== undefined ? e.breakOffset : 0.5;
 
     let d, dots = [];
-    const bOffset = e.breakOffset !== undefined ? e.breakOffset : 0.5;
-    if (type === 'straight') {
-      d = `M${fx},${fy} L${tx},${ty}`;
-    } else if (type === 'sharp') {
-      const ortho = getOrthogonalPath(fx, fy, tx, ty, bOffset);
-      d = ortho.path;
-      dots = ortho.dots;
-    } else if (type === 'elbow') {
-      const mx = fx + (tx - fx) * bOffset;
-      d = `M${fx},${fy} L${mx},${fy} L${mx},${ty} L${tx},${ty}`;
+    const direction = Math.abs(tx - fx) > Math.abs(ty - fy) ? 'horizontal' : 'vertical';
+    if (direction === 'horizontal') {
+      const cx = (fx + tx) / 2;
+      d = `M ${fx} ${fy} C ${cx} ${fy}, ${cx} ${ty}, ${tx} ${ty}`;
     } else {
-      const cp1x = fx + (tx-fx)*0.5, cp2x = tx - (tx-fx)*0.5;
-      d = `M${fx},${fy} C${cp1x},${fy} ${cp2x},${ty} ${tx},${ty}`;
+      const cy = (fy + ty) / 2;
+      d = `M ${fx} ${fy} C ${fx} ${cy}, ${tx} ${cy}, ${tx} ${ty}`;
     }
 
     // Invisible hit area
@@ -2790,213 +2843,63 @@ function smartAutoLayout() {
 const LAYOUT_CYCLE = ['radial', 'tree-horizontal', 'tree-binary', 'fishbone', 'tree-vertical', 'list-vertical', 'sequence', 'quadrant'];
 let layoutCycleIdx = 0;
 
-function runLayoutAlgorithm(rootId, type, baseX, baseY) {
-    if (type === 'tree-vertical') layoutTreeVertical(rootId, baseX, baseY);
-    else if (type === 'tree-horizontal') layoutTreeHorizontal(rootId, baseX, baseY);
-    else if (type === 'tree-binary') layoutTreeBinary(rootId, baseX, baseY);
-    else if (type === 'fishbone') layoutFishbone(rootId, baseX, baseY);
-    else if (type === 'quadrant') layoutQuadrant(rootId, baseX, baseY);
-    else if (type === 'list-vertical') layoutListVertical(rootId, baseX, baseY);
-    else if (type === 'sequence') layoutSequence(rootId, baseX, baseY);
-    else layoutRadial(rootId, baseX, baseY);
+function measureNodes(rootNode) {
+  function measure(node) {
+    const el = document.getElementById(`node-${node.id}`);
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      node.width = rect.width;
+      node.height = rect.height;
+    } else {
+      node.width = Math.max(120, (node.text || '').length * 8);
+      node.height = 50;
+    }
+    if (node.children) node.children.forEach(measure);
+  }
+  measure(rootNode);
 }
 
-function doLayout(type) {
+async function doLayout(layoutType) {
   if (!nodes.length) return;
   pushUndo();
+
+  if (!layoutType || !LAYOUT_CYCLE.includes(layoutType)) {
+    layoutType = selectedLayout || 'radial';
+  }
+  selectedLayout = layoutType;
+
+  const layoutKey = {
+    'radial': 'radial',
+    'tree-horizontal': 'horizontalTree',
+    'tree-vertical': 'verticalTree',
+    'tree-binary': 'binaryTree',
+    'fishbone': 'fishbone',
+    'quadrant': 'quadrant',
+    'list-vertical': 'verticalList',
+    'sequence': 'sequence',
+  }[layoutType] || 'radial';
+
+  const virtualRoot = { id: 'root', children: [] };
+  const rootNodes = nodes.filter(n => !n.parentId);
+
+  function buildTree(nId) {
+      const node = getNode(nId);
+      if (!node) return null;
+      node.children = getChildren(nId).map(c => buildTree(c.id)).filter(Boolean);
+      return node;
+  }
   
-  if (!type || !LAYOUT_CYCLE.includes(type)) {
-    type = selectedLayout || 'radial';
-  }
-  selectedLayout = type;
+  rootNodes.forEach(r => virtualRoot.children.push(buildTree(r.id)));
 
-  const roots = nodes.filter(n => !n.parentId);
-  let offsetX = 0;
-  
-  roots.forEach(root => {
-    // 1. Run global layout
-    runLayoutAlgorithm(root.id, type, offsetX, 0);
-    
-    // 2. Post-process branch layouts
-    const descendants = getDescendants(root.id);
-    const branchRoots = descendants.filter(id => getNode(id)?.branchLayout);
-    // Process them top-down
-    const getDepth = id => {
-        let n = getNode(id), d = 0;
-        while(n && n.parentId) { n = getNode(n.parentId); d++; }
-        return d;
-    };
-    branchRoots.sort((a,b) => getDepth(a) - getDepth(b));
-    
-    branchRoots.forEach(bId => {
-        const bn = getNode(bId);
-        runLayoutAlgorithm(bn.id, bn.branchLayout, bn.x, bn.y);
-    });
-    
-    const allInTree = [root.id, ...descendants];
-    const maxX = Math.max(...allInTree.map(id => getNode(id)?.x || 0));
-    offsetX = maxX + 400;
-  });
-  
-  dirtyAll = true; scheduleRender();
-  setTimeout(fitToScreen, 60);
-}
+  measureNodes(virtualRoot);
 
-function layoutTreeVertical(rootId, baseX, baseY) {
-  const H_GAP = 60, V_GAP = 120, NODE_W = 220;
-  const widths = {};
-  function measure(id) {
-    const ch = getChildren(id);
-    if (!ch.length) return widths[id] = NODE_W;
-    let w = 0; ch.forEach((c,i) => { w += measure(c.id); if(i<ch.length-1) w += H_GAP; });
-    return widths[id] = Math.max(NODE_W, w);
+  if (window.computeLayout) {
+    await window.computeLayout(virtualRoot, layoutKey);
   }
-  measure(rootId);
-  function assign(id, cx, yl) {
-    const n = getNode(id); if(n) { n.x = cx - 100 + baseX; n.y = yl + baseY; }
-    const ch = getChildren(id);
-    let sx = cx - widths[id]/2;
-    ch.forEach(c => { assign(c.id, sx + widths[c.id]/2, yl + V_GAP); sx += widths[c.id] + H_GAP; });
-  }
-  assign(rootId, 0, 0);
-}
 
-function layoutTreeHorizontal(rootId, baseX, baseY) {
-  const H_GAP = 280, V_GAP = 30, NODE_H = 60;
-  const heights = {};
-  function measure(id) {
-    const ch = getChildren(id);
-    if (!ch.length) return heights[id] = NODE_H;
-    let h = 0; ch.forEach((c,i) => { h += measure(c.id); if(i<ch.length-1) h += V_GAP; });
-    return heights[id] = Math.max(NODE_H, h);
-  }
-  measure(rootId);
-  function assign(id, xl, cy) {
-    const n = getNode(id); if(n) { n.x = xl + baseX; n.y = cy - 30 + baseY; }
-    const ch = getChildren(id);
-    let sy = cy - heights[id]/2;
-    ch.forEach(c => { assign(c.id, xl + H_GAP, sy + heights[c.id]/2); sy += heights[c.id] + V_GAP; });
-  }
-  assign(rootId, 0, 0);
-}
-
-function layoutTreeBinary(rootId, baseX, baseY) {
-  const H_GAP = 120, V_GAP = 140, NODE_W = 200;
-  const widths = {};
-  function measure(id) {
-    const ch = getChildren(id).slice(0, 2);
-    if (!ch.length) return widths[id] = NODE_W;
-    let w = 0; ch.forEach((c,i) => { w += measure(c.id); if(i<ch.length-1) w += H_GAP; });
-    return widths[id] = Math.max(NODE_W, w);
-  }
-  measure(rootId);
-  function assign(id, cx, yl) {
-    const n = getNode(id); if(n) { n.x = cx - 100 + baseX; n.y = yl + baseY; }
-    const ch = getChildren(id).slice(0, 2);
-    let sx = cx - widths[id]/2;
-    ch.forEach(c => { assign(c.id, sx + widths[c.id]/2, yl + V_GAP); sx += widths[c.id] + H_GAP; });
-  }
-  assign(rootId, 0, 0);
-}
-
-function layoutListVertical(rootId, baseX, baseY) {
-  let cy = baseY;
-  function assign(id, indent) {
-    const n = getNode(id);
-    if(n) { n.x = baseX + indent * 40; n.y = cy; cy += 80; }
-    getChildren(id).forEach(c => assign(c.id, indent + 1));
-  }
-  assign(rootId, 0);
-}
-
-function layoutSequence(rootId, baseX, baseY) {
-  let cx = baseX;
-  function assign(id) {
-    const n = getNode(id);
-    if(n) { n.x = cx; n.y = baseY; cx += 280; }
-    const ch = getChildren(id);
-    if(ch.length > 0) {
-      assign(ch[0].id);
-      let cy = baseY + 120;
-      for(let i=1; i<ch.length; i++) {
-        const cn = getNode(ch[i].id);
-        if(cn) { cn.x = n.x; cn.y = cy; cy += 90; }
-      }
-    }
-  }
-  assign(rootId);
-}
-
-function layoutQuadrant(rootId, baseX, baseY) {
-  const n = getNode(rootId);
-  if (n) { n.x = baseX; n.y = baseY; }
-  const ch = getChildren(rootId);
-  const positions = [
-    { dx: -350, dy: -250, sigX: -1, sigY: -1 },
-    { dx: 350,  dy: -250, sigX: 1,  sigY: -1 },
-    { dx: -350, dy: 250,  sigX: -1, sigY: 1 },
-    { dx: 350,  dy: 250,  sigX: 1,  sigY: 1 }
-  ];
-  
-  ch.forEach((c, i) => {
-    const pos = positions[i % 4];
-    c.x = baseX + pos.dx;
-    c.y = baseY + pos.dy;
-    
-    const subCh = getChildren(c.id);
-    subCh.forEach((sc, j) => {
-      sc.x = c.x + (pos.sigX * 40);
-      sc.y = c.y + (pos.sigY * 70) + (j * 70 * pos.sigY);
-    });
-  });
-  // Add smart layout to cycle if not present, though it's separate.
-}
-
-function layoutFishbone(rootId, baseX, baseY) {
-  const n = getNode(rootId);
-  if (n) { n.x = baseX + 800; n.y = baseY; }
-  const causes = getChildren(rootId);
-  
-  causes.forEach((c, i) => {
-    const isTop = i % 2 === 0;
-    const distance = 250 + Math.floor(i / 2) * 250;
-    c.x = baseX + 800 - distance;
-    c.y = baseY + (isTop ? -200 : 200);
-    
-    const sub = getChildren(c.id);
-    sub.forEach((sc, j) => {
-      sc.x = c.x - 40 - (j * 40);
-      sc.y = c.y + (isTop ? -60 : 60) + (j * (isTop ? -60 : 60));
-    });
-  });
-}
-
-function layoutRadial(rootId, cx, cy) {
-  const n = getNode(rootId); if(n) { n.x = cx - 100; n.y = cy - 20; }
-  const L1 = getChildren(rootId);
-  if (!L1.length) return;
-  const R1 = 300;
-  const aStep1 = (Math.PI * 2) / L1.length;
-  L1.forEach((c1, i) => {
-    const a1 = i * aStep1 - Math.PI/2;
-    c1.x = cx + R1*Math.cos(a1) - 100; c1.y = cy + R1*Math.sin(a1) - 20;
-    const L2 = getChildren(c1.id);
-    if (!L2.length) return;
-    const R2 = 560; const wedge = Math.min(Math.PI*0.85, aStep1 * 0.9);
-    const aStep2 = L2.length > 1 ? wedge/(L2.length-1) : 0;
-    L2.forEach((c2, j) => {
-      const a2 = L2.length===1 ? a1 : a1 - wedge/2 + j*aStep2;
-      c2.x = cx + R2*Math.cos(a2) - 100; c2.y = cy + R2*Math.sin(a2) - 20;
-      const L3 = getChildren(c2.id);
-      if (!L3.length) return;
-      const R3 = 800; const w3 = Math.min(Math.PI*0.5, aStep2 * 0.9);
-      const aStep3 = L3.length > 1 ? w3/(L3.length-1) : 0;
-      L3.forEach((c3, k) => {
-        const a3 = L3.length===1 ? a2 : a2 - w3/2 + k*aStep3;
-        c3.x = cx + R3*Math.cos(a3) - 100; c3.y = cy + R3*Math.sin(a3) - 20;
-      });
-    });
-  });
+  dirtyAll = true; 
+  scheduleRender();
+  setTimeout(fitToScreen, 50);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -3726,6 +3629,7 @@ async function doSave() {
     .replace(/let currentThemeId\s*=\s*'.*?';/, `let currentThemeId='${currentThemeId}';`);
 
   if (window.electron?.invoke) {
+
     const p = await window.electron.invoke('mindmap:show-save-dialog', (mapMeta.title||'mindmap') + '.html');
     if (p) { await window.electron.invoke('mindmap:write-file', p, fullHtml); showToast('Saved!','success'); }
   } else {
@@ -3747,7 +3651,7 @@ if (btnExport) {
 }
 // Layout handled by btn-layout-select onchange
 document.getElementById('btn-theme').onclick = () => {
-  buildThemeModal();
+    buildThemeModal();
   openModal('theme-modal');
 };
 
@@ -3898,15 +3802,29 @@ async function callAI(options) {
   try {
     if (model.provider === 'gemini') {
       const key = await window.electron.invoke('get-gemini-api-key').catch(()=>null);
-      const bodyObj = { system_instruction:{parts:[{text:system}]}, contents:[{role:'user',parts:[{text:userMsg}]}] };
-      if (maxTokens) bodyObj.generationConfig = { maxOutputTokens: maxTokens };
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${key}`,{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(bodyObj)
+      const bodyObj = {
+        system_instruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: userMsg }] }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: maxTokens || 8192
+        }
+      };
+      if (!model.id.startsWith('gemma')) {
+        bodyObj.generationConfig.responseMimeType = "application/json";
+      }
+      const res = await window.electron.invoke('proxy-ai-fetch', {
+        url: `https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${key}`,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bodyObj)
       });
-      const d=await res.json();
+      if (!res.ok) {
+        throw new Error(res.error || res.data?.error?.message || `Gemini API Error ${res.status}`);
+      }
+      const d = res.data;
       if (d.error) throw new Error(d.error.message || 'Gemini API Error');
-      raw=d.candidates?.[0]?.content?.parts?.[0]?.text||'[]';
+      raw = d.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
     } else if (model.provider === 'puter') {
       const status = await window.electron.invoke('puter:get-status').catch(()=>({}));
       if (!status.isSignedIn) throw new Error('Not signed into Puter. Please sign in via the main app Settings.');
@@ -3958,10 +3876,26 @@ async function callAI(options) {
     }
   } catch (err) {
     const msg = (err.message || '').toLowerCase();
-    if (msg.includes('quota') || msg.includes('exhausted') || msg.includes('429') || msg.includes('rate limit')) {
+    if (msg.includes('quota') || msg.includes('exhausted') || msg.includes('429') || msg.includes('rate limit') || msg.includes('exceeded') || msg.includes('unexpected token') || msg.includes('fetch failed')) {
       console.warn('Token exhaustion detected. Pausing for fallback...', err);
       showToast('Tokens exhausted. Paused generation.', 'error');
-      await showModelFallbackDialog();
+      
+      const prevLabel = document.getElementById('spinner-label').textContent;
+      const prevSub = document.getElementById('spinner-sub').textContent;
+      const prevProgressState = JSON.parse(JSON.stringify(currentProgressState));
+      const prevTopic = document.getElementById('pp-topic').textContent;
+      hideSpinner(); hideGenerationProgress();
+      
+      const chosenModel = await showModelFallbackDialog();
+      if (!chosenModel) {
+        throw new Error('Fallback cancelled by user.');
+      }
+      
+      if (prevProgressState && prevProgressState.length > 0) {
+        showGenerationProgress(prevTopic, prevProgressState);
+      } else {
+        showSpinner(prevLabel, prevSub);
+      }
       return callAI(options); // Retry exactly as before
     }
     throw err;
@@ -4101,10 +4035,11 @@ function scoreMapQuality(nodeList) {
 }
 
 const COVERAGE_MODES = {
+  micro:      { max_tokens: 300,  instruction: "Cover only the 2-3 most absolute core concepts." },
+  brief:      { max_tokens: 500,  instruction: "Cover the top 3-4 aspects briefly." },
   quick:      { max_tokens: 800,  instruction: "Cover only the 4-5 most essential aspects. Prioritize what matters most." },
   standard:   { max_tokens: 1800, instruction: "Cover all major aspects with 2-3 levels of detail each." },
-  complete:   { max_tokens: 3500, instruction: "Cover every significant aspect exhaustively. Go as deep as the topic demands — do not stop early. A student must be able to study entirely from this map." },
-  exhaustive: { max_tokens: 6000, instruction: "Treat this as a comprehensive reference document in mind map form. Cover every angle — main content, sub-content, examples, exceptions, edge cases, context, significance, comparisons, and applications. Do not stop until the topic has no more meaningful branches to add. Depth is unlimited — go as deep as needed." }
+  complete:   { max_tokens: 4000, instruction: "Create a highly detailed, comprehensive map covering every possible sub-topic and nuance." }
 };
 
 const STYLE_PROMPTS = {
@@ -4112,7 +4047,29 @@ const STYLE_PROMPTS = {
   educator: "Educator style → clear structure, blue/green palettes, emphasis on hierarchy.",
   analytical: "Analytical style → cool blues/teals, consistent geometry, arrows emphasized.",
   creative: "Creative style → warm purples/golds, banner shapes for acts, character circles.",
-  exam: `STYLING RULES FOR EXAM MAPS:
+  exam: `You are an ISC/ICSE/CBSE board exam expert and a top-scoring student who has memorized every detail of the syllabus. You are creating a mind map that replaces a student's entire set of revision notes.
+
+CONTENT RULES — ZERO TOLERANCE FOR VIOLATION:
+- Every leaf node must contain ONE of: a direct quote, an examiner keyword, a specific scene reference, a character action with act+scene, a literary device with named example, a marks-worthy analytical point, or a fact an examiner would reward
+- BANNED node types — never generate these: vague summaries ("ambition is bad"), category labels with no content ("themes"), generic observations ("Macbeth changes"), obvious statements ("Lady Macbeth is ambitious")
+- Character nodes must follow this exact structure per character:
+  - Full name + role (one node)
+  - 3-5 key actions with act/scene reference e.g. "Murders Duncan — Act 2 Sc 2"
+  - 2-3 direct quotes with attribution e.g. "Is this a dagger which I see before me — Act 2"
+  - Key traits as examiner would phrase them e.g. "Tragic hero — noble but fatally flawed"
+  - Relationship to other characters e.g. "Foil to Macbeth — represents loyalty"
+- Theme nodes must follow this exact structure per theme:
+  - Theme name + one-line examiner definition
+  - 3 specific scenes where it appears with act/scene
+  - How Shakespeare presents it (technique + effect)
+  - A model answer phrase an examiner would give full marks for
+- Literary device nodes must include: device name, exact quote demonstrating it, act/scene, effect on reader
+- Plot nodes must be: chronological, cause→effect phrased e.g. "Witches prophesy → Macbeth tempted → Duncan murdered → Macbeth crowned"
+- Exam tips must be REAL tips: "Examiners expect you to distinguish between Macbeth's ambition (external trigger) and Lady Macbeth's (cold calculation)", "Always quote Act + Scene not just act"
+- Key quotes branch must have 8-12 quotes minimum, each with: the quote (truncated max 10 words), speaker, act/scene, what to use it to prove
+- Context branch must include: Jacobean society norms, King James I and witchcraft, Divine Right of Kings, historical Macbeth vs Shakespeare's version, why Shakespeare changed history
+
+STYLING RULES FOR EXAM MAPS:
 - Root node: large, bold, high-contrast gradient bg, glow: true
 - Level-1 branch labels: each gets a distinct bg color from this palette — use one per branch consistently: #1e3a5f (blue), #2d1b4e (purple), #1a3a2a (green), #3a1a1a (red/dark), #2a2a1a (gold/dark), #1a2a3a (teal)
 - Key quotes nodes: italic: true, borderStyle: "dashed", bg slightly lighter than parent
@@ -4127,7 +4084,7 @@ function flattenNestedMap(rootObj) {
   const result = [];
   function traverse(node, parentId) {
     const id = uid();
-    result.push({ id, text: node.text || 'Node', parentId, style: node.style || {} });
+    result.push({ id, text: node.text || 'Node', parentId, x: node.x !== undefined ? node.x : 0, y: node.y !== undefined ? node.y : 0, style: node.style || {} });
     if (Array.isArray(node.children)) {
       node.children.forEach(c => traverse(c, id));
     }
@@ -4159,7 +4116,7 @@ async function doEditMap() {
   if (nodes.length === 0) return showToast('Mind map is empty', 'warn');
 
   document.getElementById('ai-panel').classList.remove('open');
-  showSpinner('Editing...', 'Applying your changes');
+  showGenerationProgress('Editing Map', [{ id: 'op', label: 'Applying changes...', status: 'generating' }]);
 
   const currentMapJson = JSON.stringify(buildNestedMap(), null, 2);
   const basePrompt = `You are an expert mind map editor. I will give you the current mind map in JSON format and an instruction.
@@ -4180,7 +4137,7 @@ User Instruction: ${prompt}`;
     const parsed = JSON.parse(clean);
     
     let flatNodes = flattenNestedMap(parsed);
-    nodes = flatNodes.map((n,i)=>({ id:n.id, text:n.text, parentId:n.parentId, x:0, y:0, style:n.style, _animDelay:i*40 }));
+    nodes = flatNodes.map((n,i)=>({ id:n.id, text:n.text, parentId:n.parentId, x:n.x, y:n.y, style:n.style, _animDelay:i*40 }));
     edges = [];
     nodes.forEach(n=>{ if(n.parentId&&nodes.find(p=>p.id===n.parentId)) edges.push({id:uid(),from:n.parentId,to:n.id,style:{},label:''}); });
     
@@ -4190,8 +4147,8 @@ User Instruction: ${prompt}`;
     console.error(err);
     showToast(`Edit failed: ${err.message}`, 'error');
   } finally {
-    hideSpinner();
-    smartAutoLayout();
+    hideSpinner(); hideGenerationProgress();
+    setTimeout(fitToScreen, 50);
     renderAll();
   }
 }
@@ -4206,13 +4163,13 @@ async function doGenerate() {
 
   const EXAM_KEYWORDS = ["exam", "isc", "cbse", "icse", "revision", "study", "notes", "test", "board", "syllabus", "chapter", "class"];
   if (EXAM_KEYWORDS.some(k => topic.toLowerCase().includes(k))) {
-    coverageMode = 'complete';
+    coverageMode = 'standard';
     styleMode = 'exam';
     const cSel = document.getElementById('ai-coverage-select');
     const sSel = document.getElementById('ai-style-select');
-    if (cSel) cSel.value = 'complete';
+    if (cSel) cSel.value = 'standard';
     if (sSel) sSel.value = 'exam';
-    showToast('📚 Exam topic detected — switched to Complete coverage', 'info');
+    showToast('📚 Exam topic detected — switched to Standard coverage', 'info');
   }
 
   document.getElementById('ai-panel').classList.remove('open');
@@ -4220,24 +4177,61 @@ async function doGenerate() {
   const coverageRule = COVERAGE_MODES[coverageMode].instruction;
   const styleRule = STYLE_PROMPTS[styleMode] || STYLE_PROMPTS['brainstorm'];
 
-  const basePrompt = `You are an expert tutor preparing a mind map. Return ONLY valid JSON.
+  const layoutContext = {
+    canvasWidth: canvas.offsetWidth,
+    canvasHeight: canvas.offsetHeight,
+    rootX: canvas.offsetWidth / 2,
+    rootY: canvas.offsetHeight / 2,
+    nodeWidth: 180,
+    nodeHeight: 52,
+    minNodeGap: 40,
+    edgeRouting: window.currentEdgeMode || 'curved',
+  };
+
+  const basePrompt = `You are an expert tutor and aesthetic layout designer preparing a mind map. Return ONLY valid JSON.
 ${coverageRule}
 ${styleRule}
-Nodes can optionally include a "style" object:
-{ "shape": "rounded|pill|diamond|hexagon|circle|rectangle", "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
+
+LAYOUT RULES — you must output x,y coordinates for EVERY node:
+- Root node is always at x:0, y:0 (origin)
+- All coordinates are OFFSETS from root center
+- Canvas is ${layoutContext.canvasWidth}×${layoutContext.canvasHeight}px
+- Average node size is ${layoutContext.nodeWidth}×${layoutContext.nodeHeight}px
+- Minimum gap between any two nodes: ${layoutContext.minNodeGap}px — NEVER place nodes closer than this
+- Never place two nodes such that their bounding boxes overlap: 
+  overlap = |x1-x2| < ${layoutContext.nodeWidth + layoutContext.minNodeGap} AND |y1-y2| < ${layoutContext.nodeHeight + layoutContext.minNodeGap}
+
+AESTHETIC LAYOUT PRINCIPLES — follow these exactly:
+1. RADIAL BALANCE: level-1 branches must be distributed around the root at equal angular intervals. For N branches: angle_i = (360/N) * i degrees. Branch radius from root: 280px. Place level-1 node at: x = cos(angle_i) * 280, y = sin(angle_i) * 280
+2. SUBTREE CONTAINMENT: all children of a branch must be clustered around their parent — never let a child of Branch A appear closer to Branch B than to Branch A
+3. GOLDEN RATIO SPACING: prefer spacing ratios of 1:1.618 between levels. Level 1 radius: 280px. Level 2 radius: 280+180=460px. Level 3: 460+110=570px
+4. VISUAL WEIGHT BALANCE: if one branch has more children than others, give it more angular space — weight the angle distribution by child count
+5. EDGE CROSSING MINIMIZATION: arrange children of each branch so that edges to them do not cross each other
+6. BREATHING ROOM: clusters of nodes should have empty space between them — the human eye needs whitespace to parse a mind map
+7. GRAVITY ANCHORING: heavier/more important branches (more children, larger nodes) should sit at natural gravity points — bottom-center or left-right of root. Lighter branches float to top.
+8. TEXT CLEARANCE: no node's bounding box should overlap any edge line — maintain 12px clearance between edges and non-connected nodes
+
+Nodes MUST include "x" and "y" coordinates, and can optionally include a "style" object:
+{ "x": 0, "y": 0, "shape": "rounded|pill|diamond|hexagon|circle|rectangle", "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
 
   try {
-    if (coverageMode === 'quick' || coverageMode === 'standard') {
-      showSpinner('Generating...', 'Crafting your mind map');
-      const raw = await callAI(`${basePrompt}\nGenerate a mind map for "${topic}". Format: { "root": { "text": "...", "style": {}, "children": [ { "text": "...", "style": {}, "children": [...] } ] } }`);
+    if (['micro', 'brief', 'quick', 'standard'].includes(coverageMode)) {
+      showGenerationProgress(topic, [{ id: 'core', label: 'Generating core concepts', status: 'generating' }]);
+      const raw = await callAI(`${basePrompt}\nGenerate a mind map for "${topic}". Format: { "root": { "text": "...", "x": 0, "y": 0, "style": {}, "children": [ { "text": "...", "x": 200, "y": 100, "style": {}, "children": [...] } ] } }`);
+      updateBranchProgress('core', 'done');
       const clean = raw.replace(/```json/g,'').replace(/```/g,'').trim();
       const parsed = JSON.parse(clean);
+      applyAIPositions(parsed, layoutContext.rootX, layoutContext.rootY);
+      
       let flatNodes = flattenNestedMap(parsed);
-      nodes = flatNodes.map((n,i)=>({ id:n.id, text:n.text, parentId:n.parentId, x:0, y:0, style:n.style, _animDelay:i*40 }));
+      nodes = flatNodes.map((n,i)=>({ id:n.id, text:n.text, parentId:n.parentId, x:n.absX || n.x || 0, y:n.absY || n.y || 0, style:n.style, _animDelay:i*40 }));
       edges = [];
       nodes.forEach(n=>{ if(n.parentId&&nodes.find(p=>p.id===n.parentId)) edges.push({id:uid(),from:n.parentId,to:n.id,style:{},label:''}); });
       selectedLayout = selectedLayoutType;
-      doLayout(selectedLayout);
+      
+      resolveCollisions(nodes);
+      
+      await validateAndEnrichCompleteness(topic, basePrompt);
       showToast(`Generated! ${nodes.length} nodes`,'success');
     } else {
       await generateExhaustiveMap(topic, coverageMode, basePrompt, selectedLayoutType);
@@ -4245,12 +4239,17 @@ Nodes can optionally include a "style" object:
   } catch(err) {
     console.error(err);
     showToast(`Generation failed: ${err.message}`, 'error');
-  } finally {
-    hideSpinner();
-    hideGenerationProgress();
-    smartAutoLayout(); // <--- TRIGER SMART AUTO LAYOUT AFTER GENERATION
-    renderAll();
+    if (currentProgressState && currentProgressState.length > 0) {
+      if (currentProgressState[0].id === 'core') updateBranchProgress('core', 'error');
+      setTimeout(() => { hideSpinner(); hideGenerationProgress(); renderAll(); }, 3500);
+      setTimeout(fitToScreen, 50);
+      return;
+    }
   }
+  
+  hideSpinner(); hideGenerationProgress();
+  setTimeout(fitToScreen, 50);
+  renderAll();
 }
 
 let currentProgressState = [];
@@ -4298,17 +4297,18 @@ async function generateExhaustiveMap(topic, coverageMode, basePrompt, selectedLa
   try {
     const skelRaw = await callAI({
       system: basePrompt,
-      user: `Generate ONLY the root node and level-1 branch names for: "${topic}".\nThese are the main categories. No children yet.\nReturn JSON: { "root": { "text": "...", "style": {}, "children": [{ "text": "Branch 1", "style": {}, "children": [] }] } }\nGenerate as many level-1 branches as the topic genuinely needs.`,
+      user: `Generate ONLY the root node and level-1 branch names for: "${topic}".\nThese are the main categories. No children yet.\nReturn JSON: { "root": { "text": "...", "x": 0, "y": 0, "style": {}, "children": [{ "text": "Branch 1", "x": 280, "y": 0, "style": {}, "children": [] }] } }\nGenerate as many level-1 branches as the topic genuinely needs.`,
       maxTokens
     });
     
     const skel = extractJSON(skelRaw);
+    const layoutContext = { rootX: canvas.offsetWidth / 2, rootY: canvas.offsetHeight / 2 };
+    applyAIPositions(skel, layoutContext.rootX, layoutContext.rootY);
     let flatNodes = flattenNestedMap(skel);
-    nodes = flatNodes.map((n,i)=>({ id:n.id, text:n.text, parentId:n.parentId, x:0, y:0, style:n.style, _animDelay:i*40 }));
+    nodes = flatNodes.map((n,i)=>({ id:n.id, text:n.text, parentId:n.parentId, x:n.absX || 0, y:n.absY || 0, style:n.style, _animDelay:i*40 }));
     edges = [];
     nodes.forEach(n=>{ if(n.parentId&&nodes.find(p=>p.id===n.parentId)) edges.push({id:uid(),from:n.parentId,to:n.id,style:{},label:''}); });
     selectedLayout = selectedLayoutType;
-    doLayout(selectedLayout);
 
     const rootId = nodes.find(n => !n.parentId)?.id;
     const branches = nodes.filter(n => n.parentId === rootId);
@@ -4323,7 +4323,7 @@ async function generateExhaustiveMap(topic, coverageMode, basePrompt, selectedLa
         const contextList = branches.filter((_, j) => j !== i).map(b => b.text).join(", ");
         const expansionRaw = await callAI({
           system: basePrompt,
-          user: `You are expanding the branch "${branch.text}" in a mind map about "${topic}".\nOther branches in this map (do NOT duplicate their content): \n${contextList}\n\nGo as deep as the content demands for THIS branch specifically.\nFor an exam topic every leaf must contain a real fact, quote, example or analysis point — not a vague label.\nReturn ONLY the children array for this branch as JSON:\n{ "children": [ { "text": "...", "style": {}, "children": [...] } ] }`,
+          user: `You are expanding the branch "${branch.text}" in a mind map about "${topic}".\nOther branches in this map (do NOT duplicate their content): \n${contextList}\n\nGo as deep as the content demands for THIS branch specifically.\nFor an exam topic every leaf must contain a real fact, quote, example or analysis point — not a vague label.\nReturn ONLY the children array for this branch as JSON:\n{ "children": [ { "text": "...", "x": 400, "y": -100, "style": {}, "children": [...] } ] }`,
           maxTokens
         });
 
@@ -4333,19 +4333,20 @@ async function generateExhaustiveMap(topic, coverageMode, basePrompt, selectedLa
         }
 
         const flatSub = [];
+        applyAIPositions(expansion, branch.x, branch.y);
         function traverse(cNode, pId) {
           const id = uid();
-          flatSub.push({ id, text: cNode.text || 'Node', parentId: pId, style: cNode.style||{} });
+          flatSub.push({ id, text: cNode.text || 'Node', parentId: pId, x: cNode.absX || cNode.x || 0, y: cNode.absY || cNode.y || 0, style: cNode.style||{} });
           if (Array.isArray(cNode.children)) cNode.children.forEach(child => traverse(child, id));
         }
         expansion.children.forEach(c => traverse(c, branch.id));
 
         flatSub.forEach((n, idx) => {
-          nodes.push({ id:n.id, text:n.text, parentId:n.parentId, x:branch.x, y:branch.y, style:n.style, _animDelay:idx*20 });
+          nodes.push({ id:n.id, text:n.text, parentId:n.parentId, x:n.x, y:n.y, style:n.style, _animDelay:idx*20 });
           edges.push({ id:uid(), from:n.parentId, to:n.id, style:{}, label:'' });
         });
         
-        doLayout(selectedLayout);
+        setTimeout(fitToScreen, 50);
         updateBranchProgress(branch.id, "done");
 
       } catch (err) {
@@ -4358,6 +4359,8 @@ async function generateExhaustiveMap(topic, coverageMode, basePrompt, selectedLa
       await new Promise(r => setTimeout(r, 300));
     }
 
+    resolveCollisions(nodes);
+    await validateAndEnrichCompleteness(topic, basePrompt);
     validateCompleteness(nodes, coverageMode);
     showToast(`✓ Mind map complete — ${nodes.length} nodes generated`, 'success');
   } catch(err) {
@@ -4374,17 +4377,17 @@ async function retryBranchExpansion(branchId) {
   let coverageMode = document.getElementById('ai-coverage-select')?.value || 'standard';
   let styleMode = document.getElementById('ai-style-select')?.value || 'brainstorm';
   const EXAM_KEYWORDS = ["exam", "isc", "cbse", "icse", "revision", "study", "notes", "test", "board", "syllabus", "chapter", "class"];
-  if (EXAM_KEYWORDS.some(k => topic.toLowerCase().includes(k))) { coverageMode = 'complete'; styleMode = 'exam'; }
+  if (EXAM_KEYWORDS.some(k => topic.toLowerCase().includes(k))) { coverageMode = 'standard'; styleMode = 'exam'; }
   const coverageRule = COVERAGE_MODES[coverageMode].instruction;
   const styleRule = STYLE_PROMPTS[styleMode] || STYLE_PROMPTS['brainstorm'];
-  const basePrompt = `You are an expert tutor preparing a mind map. Return ONLY valid JSON.\n${coverageRule}\n${styleRule}\nNodes can optionally include a "style" object:\n{ "shape": "rounded|pill|diamond|hexagon|circle|rectangle", "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
+  const basePrompt = `You are an expert tutor and aesthetic layout designer preparing a mind map. Return ONLY valid JSON.\n${coverageRule}\n${styleRule}\nCRITICAL LAYOUT INSTRUCTION: You MUST define exact absolute "x" and "y" coordinates for EVERY node to create a highly aesthetic, visually stunning layout. Ensure nodes do not overlap.\nNodes MUST include "x" and "y" coordinates, and can optionally include a "style" object:\n{ "x": 0, "y": 0, "shape": "rounded|pill|diamond|hexagon|circle|rectangle", "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
   const maxTokens = coverageMode === 'exhaustive' ? 6000 : 4000;
 
   const rootId = branch.parentId;
   const branches = nodes.filter(n => n.parentId === rootId);
   const contextList = branches.filter(b => b.id !== branchId).map(b => b.text).join(", ");
   
-  showSpinner('Retrying...', `Expanding ${branch.text}`);
+  showGenerationProgress('Retrying', [{ id: 'op', label: `Expanding ${branch.text}`, status: 'generating' }]);
   try {
     const expansionRaw = await callAI({
       system: basePrompt,
@@ -4396,21 +4399,21 @@ async function retryBranchExpansion(branchId) {
     const flatSub = [];
     function traverse(cNode, pId) {
       const id = uid();
-      flatSub.push({ id, text: cNode.text || 'Node', parentId: pId, style: cNode.style||{} });
+      flatSub.push({ id, text: cNode.text || 'Node', parentId: pId, x: cNode.x !== undefined ? cNode.x : 0, y: cNode.y !== undefined ? cNode.y : 0, style: cNode.style||{} });
       if (Array.isArray(cNode.children)) cNode.children.forEach(child => traverse(child, id));
     }
     expansion.children.forEach(c => traverse(c, branch.id));
     flatSub.forEach((n, idx) => {
-      nodes.push({ id:n.id, text:n.text, parentId:n.parentId, x:branch.x, y:branch.y, style:n.style, _animDelay:idx*20 });
+      nodes.push({ id:n.id, text:n.text, parentId:n.parentId, x:n.x, y:n.y, style:n.style, _animDelay:idx*20 });
       edges.push({ id:uid(), from:n.parentId, to:n.id, style:{}, label:'' });
     });
     branch._failedExpansion = false;
-    doLayout(selectedLayout);
+    setTimeout(fitToScreen, 50);
     showToast(`✓ Branch expanded`, 'success');
   } catch(e) {
     showToast(`Failed to expand again: ${e.message}`, 'warn');
   } finally {
-    hideSpinner();
+    hideSpinner(); hideGenerationProgress();
   }
 }
 
@@ -4445,7 +4448,7 @@ async function aiEnrichNode(nodeId) {
   const n = getNode(nodeId); if(!n) return;
   const rootNode = nodes.find(r => !r.parentId);
   
-  showSpinner('Enriching...','Going deeper on this node');
+  showGenerationProgress('Enriching', [{ id: 'op', label: 'Going deeper...', status: 'generating' }]);
   try {
     const prompt = `The node '${n.text}' in a mind map about '${rootNode ? rootNode.text : 'general topic'}' is too shallow. 
 Generate 3–5 specific, insightful child nodes that go deeper than surface level.
@@ -4475,12 +4478,12 @@ Each child must reveal something non-obvious. Max 7 words each. Return JSON arra
       showToast('No new insights generated.', 'warn');
     }
   } catch(err) { showToast('AI error: '+err.message,'warn'); }
-  finally { hideSpinner(); }
+  finally { hideSpinner(); hideGenerationProgress(); }
 }
 
 async function aiCritique() {
   if (!nodes.length) return showToast('Map is empty','warn');
-  showSpinner('Analyzing map...','AI is reviewing your mind map');
+  showGenerationProgress('Evaluating', [{ id: 'op', label: 'Reviewing map...', status: 'generating' }]);
   try {
     const mapJson = JSON.stringify(nodes.map(n=>({id:n.id,text:n.text,parentId:n.parentId})));
     const result = await callAI(`Here is a mind map as JSON: ${mapJson}. Critique it: what's unclear, what's missing, what's well-structured? Return 3-5 actionable bullet points. No JSON needed, just plain text.`);
@@ -4488,12 +4491,12 @@ async function aiCritique() {
     document.getElementById('ai-tools-result').style.display = 'block';
     showToast('Critique ready!','success');
   } catch(err) { showToast('AI error: '+err.message,'warn'); }
-  finally { hideSpinner(); }
+  finally { hideSpinner(); hideGenerationProgress(); }
 }
 
 async function aiSummarize() {
   if (!nodes.length) return showToast('Map is empty','warn');
-  showSpinner('Summarizing...','');
+  showGenerationProgress('Summarizing', [{ id: 'op', label: 'Processing...', status: 'generating' }]);
   try {
     const mapJson = JSON.stringify(nodes.map(n=>({text:n.text,parentId:n.parentId})));
     const result = await callAI(`Summarize this mind map in 2-3 sentences: ${mapJson}. Return plain text only.`);
@@ -4501,12 +4504,12 @@ async function aiSummarize() {
     document.getElementById('ai-tools-result').style.display = 'block';
     showToast('Summary ready!','success');
   } catch(err) { showToast('AI error: '+err.message,'warn'); }
-  finally { hideSpinner(); }
+  finally { hideSpinner(); hideGenerationProgress(); }
 }
 
 async function aiWhatsMissing() {
   if (!nodes.length) return showToast('Map is empty','warn');
-  showSpinner('Finding gaps...','');
+  showGenerationProgress('Finding Gaps', [{ id: 'op', label: 'Processing...', status: 'generating' }]);
   try {
     const mapJson = JSON.stringify(nodes.map(n=>({text:n.text,parentId:n.parentId})));
     const raw = await callAI(`Analyze this mind map and suggest 3-5 missing branches. Return as JSON array of {text, parentText} where parentText is the existing node to attach it to. Map: ${mapJson}`);
@@ -4515,7 +4518,7 @@ async function aiWhatsMissing() {
     buildGhostSuggestions(suggestions);
     showToast('Found ' + suggestions.length + ' suggestions!','success');
   } catch(err) { showToast('AI error: '+err.message,'warn'); }
-  finally { hideSpinner(); }
+  finally { hideSpinner(); hideGenerationProgress(); }
 }
 
 function buildGhostSuggestions(suggestions) {
@@ -4539,15 +4542,37 @@ function buildGhostSuggestions(suggestions) {
 
 async function aiRewriteNode(nodeId) {
   const n = getNode(nodeId); if(!n) return;
-  showSpinner('Rewriting...','');
+  const inst = await showCustomPrompt('Rewrite Instructions', 'Enter instructions for AI (e.g., "Make it more professional", "Expand details"):');
+  if (inst === null) return;
+  
+  showGenerationProgress('Rewriting', [{ id: 'op', label: 'Processing...', status: 'generating' }]);
   try {
-    const raw = await callAI(`Give 3 alternative phrasings for this mind map node: "${n.text}". Return as JSON array of strings: ["alt1","alt2","alt3"]`);
-    const clean = raw.replace(/```json/g,'').replace(/```/g,'').trim();
-    const alts = JSON.parse(clean);
-    const choice = await showRewritePopover(alts, nodeId);
-    if (choice) { pushUndo(); n.text = choice; markDirty(nodeId); showToast('Node rewritten!','success'); }
+    function serializeSubtree(rootId) {
+      const root = nodes.find(nd=>nd.id===rootId);
+      if (!root) return null;
+      const children = nodes.filter(nd=>nd.parentId===rootId).map(c=>serializeSubtree(c.id));
+      const res = { text: root.text };
+      if (children.length > 0) res.children = children;
+      return res;
+    }
+    const subtree = serializeSubtree(nodeId);
+    
+    const raw = await callAI(`Rewrite the following mind map node based on the user's instructions.
+User instructions: "${inst}"
+Current node and its subtree context:
+${JSON.stringify(subtree, null, 2)}
+Return ONLY the new text for the main node itself, do not return JSON, just the raw text.`);
+    
+    pushUndo(); 
+    n.text = raw.replace(/["']/g,'').trim(); 
+    markDirty(nodeId); 
+    renderAll();
+    showToast('Node rewritten!','success');
   } catch(err) { showToast('AI error: '+err.message,'warn'); }
-  finally { hideSpinner(); }
+  finally { 
+    updateBranchProgress('op', 'done');
+    setTimeout(hideGenerationProgress, 1000);
+  }
 }
 
 function showRewritePopover(alts, nodeId) {
@@ -4586,16 +4611,27 @@ async function sendChatMessage() {
   const mapJson = JSON.stringify(nodes.slice(0,50).map(n=>({text:n.text,parentId:n.parentId})));
   const systemCtx = `You are an AI assistant helping a user analyze and improve their mind map. Current map (truncated): ${mapJson}`;
   try {
-    showSpinner('AI thinking...','');
+    showGenerationProgress('AI', [{ id: 'op', label: 'Thinking...', status: 'generating' }]);
     const model = availableModels.find(m=>m.id===activeModelId);
     let raw='';
     if (model?.provider==='gemini') {
       const key=await window.electron.invoke('get-gemini-api-key').catch(()=>null);
-      const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${key}`,{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({ system_instruction:{parts:[{text:systemCtx}]}, contents:[{role:'user',parts:[{text:msg}]}] })
+      const res = await window.electron.invoke('proxy-ai-fetch', {
+        url: `https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${key}`,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemCtx }] },
+          contents: [{ role: 'user', parts: [{ text: msg }] }],
+          generationConfig: { maxOutputTokens: 8192 }
+        })
       });
-      const d=await res.json(); raw=d.candidates?.[0]?.content?.parts?.[0]?.text||'No response';
+      if (!res.ok) {
+        throw new Error(res.error || res.data?.error?.message || `Gemini API Error ${res.status}`);
+      }
+      const d = res.data;
+      if (d.error) throw new Error(d.error.message || 'Gemini API Error');
+      raw = d.candidates?.[0]?.content?.parts?.[0]?.text || 'No response';
     } else if (model) {
       const provs=await window.electron.invoke('get-all-providers');
       const pCfg=provs.find(p=>p.id===model.provider);
@@ -4608,7 +4644,7 @@ async function sendChatMessage() {
     } else { raw='Please select a model first.'; }
     appendChatMsg(raw,'ai');
   } catch(err){ appendChatMsg('Error: '+err.message,'ai'); }
-  finally{ hideSpinner(); }
+  finally{ hideSpinner(); hideGenerationProgress(); }
 }
 
 function appendChatMsg(text, role) {
@@ -4703,6 +4739,17 @@ document.getElementById('btn-ai-panel').onclick = () => {
 };
 document.getElementById('btn-close-ai').onclick = () => document.getElementById('ai-panel').classList.remove('open');
 document.getElementById('btn-generate').onclick = doGenerate;
+
+if (window.electron && window.electron.on) {
+  window.electron.on('start-mindmap-generation', (data) => {
+      const { prompt } = data;
+      document.getElementById('ai-topic').value = prompt;
+      const cSel = document.getElementById('ai-coverage-select');
+      if (cSel) cSel.value = 'standard';
+      document.getElementById('ai-panel').classList.add('open');
+      setTimeout(doGenerate, 300);
+  });
+}
 document.getElementById('btn-edit-map').onclick = doEditMap;
 document.getElementById('btn-critique').onclick = aiCritique;
 document.getElementById('btn-summarize').onclick = aiSummarize;
@@ -4874,6 +4921,102 @@ if (!nodes.length) {
 dirtyAll = true;
 scheduleRender();
 setTimeout(fitToScreen, 200);
+
+const BANNED_LEAF_PATTERNS = [
+  /^[A-Z][a-z]+ (is|are|was|were) [a-z]+$/,  // "Macbeth is ambitious"
+  /^(Key |Main |Important )?(themes?|motifs?|ideas?|aspects?|elements?)$/i,
+  /^.{1,12}$/,  // any node under 12 characters is almost certainly useless
+];
+
+function hasBannedContent(nodeText) {
+  return BANNED_LEAF_PATTERNS.some(p => p.test(nodeText.trim()));
+}
+
+async function validateAndEnrichCompleteness(topic, basePrompt) {
+  const leafNodes = nodes.filter(n => !nodes.some(child => child.parentId === n.id));
+  const badLeaves = leafNodes.filter(n => hasBannedContent(n.text));
+  if (badLeaves.length > leafNodes.length * 0.3) {
+    showGenerationProgress(topic, [{ id: 'enrich', label: `\${badLeaves.length} nodes look vague. Re-enriching...`, status: 'generating' }]);
+    await reEnrichLeaves(badLeaves, topic, basePrompt);
+    updateBranchProgress('enrich', 'done');
+    setTimeout(hideGenerationProgress, 2000);
+  }
+}
+
+async function reEnrichLeaves(badLeaves, topic, systemPrompt) {
+  const parents = [...new Set(badLeaves.map(n => n.parentId))].filter(Boolean);
+  for (const parentId of parents) {
+    const parent = nodes.find(n => n.id === parentId);
+    if (!parent) continue;
+    const pChildren = nodes.filter(n => n.parentId === parentId);
+    try {
+      const raw = await callAI({
+        system: systemPrompt,
+        user: `The following child nodes of "\${parent.text}" in a mind map about "\${topic}" are too vague and useless for exam revision:\n\${pChildren.map(c => "- " + c.text).join("\n")}\n\nReplace them with specific, examinable content — quotes, act/scene references, examiner keywords, analytical points.\nReturn ONLY the replacement children array as JSON: { "children": [...] }`,
+        maxTokens: 2000
+      });
+      const replacement = extractJSON(raw);
+      if (replacement && replacement.children) {
+        // remove old children
+        pChildren.forEach(c => {
+          nodes = nodes.filter(n => n.id !== c.id);
+          edges = edges.filter(e => e.to !== c.id);
+        });
+        // add new
+        const flatSub = [];
+        function traverse(cNode, pId) {
+          const id = uid();
+          flatSub.push({ id, text: cNode.text || 'Node', parentId: pId, x: cNode.x !== undefined ? cNode.x : 0, y: cNode.y !== undefined ? cNode.y : 0, style: cNode.style||{} });
+          if (Array.isArray(cNode.children)) cNode.children.forEach(child => traverse(child, id));
+        }
+        replacement.children.forEach(c => traverse(c, parentId));
+        flatSub.forEach((n, idx) => {
+          nodes.push({ id:n.id, text:n.text, parentId:n.parentId, x:n.x, y:n.y, style:n.style, _animDelay:idx*20 });
+          edges.push({ id:uid(), from:n.parentId, to:n.id, style:{}, label:'' });
+        });
+      }
+    } catch(e) { console.error('Enrich failed for', parent.text, e); }
+  }
+}
+
+function applyAIPositions(mapJSON, rootCanvasX, rootCanvasY) {
+  function applyRecursive(node, parentAbsX, parentAbsY) {
+    node.absX = rootCanvasX + (node.x || 0);
+    node.absY = rootCanvasY + (node.y || 0);
+    if (node.children) {
+      for (const child of node.children) applyRecursive(child, node.absX, node.absY);
+    }
+  }
+  applyRecursive(mapJSON.root || mapJSON, 0, 0);
+}
+
+function resolveCollisions(nodesArr, iterations = 50) {
+  const nodeWidth = 180;
+  const nodeHeight = 52;
+  const minGap = 40;
+  for (let iter = 0; iter < iterations; iter++) {
+    let moved = false;
+    for (let i = 0; i < nodesArr.length; i++) {
+      for (let j = i + 1; j < nodesArr.length; j++) {
+        const dx = nodesArr[j].absX - nodesArr[i].absX;
+        const dy = nodesArr[j].absY - nodesArr[i].absY;
+        const minDX = nodeWidth + minGap;
+        const minDY = nodeHeight + minGap;
+        if (Math.abs(dx) < minDX && Math.abs(dy) < minDY) {
+          const pushX = (minDX - Math.abs(dx)) / 2 * Math.sign(dx || 1);
+          const pushY = (minDY - Math.abs(dy)) / 2 * Math.sign(dy || 1);
+          if (Math.abs(pushX) < Math.abs(pushY)) {
+            nodesArr[j].absX += pushX; nodesArr[i].absX -= pushX;
+          } else {
+            nodesArr[j].absY += pushY; nodesArr[i].absY -= pushY;
+          }
+          moved = true;
+        }
+      }
+    }
+    if (!moved) break;
+  }
+}
 
 </script>
 </body>

@@ -2047,6 +2047,12 @@ ipcMain.on('broadcast-note-updated', (event, data) => {
     });
 });
 
+ipcMain.on('trigger-mindmap-generation', (event, data) => {
+    if (mindmapWindow && !mindmapWindow.isDestroyed()) {
+        mindmapWindow.webContents.send('start-mindmap-generation', data);
+    }
+});
+
 // ============================================
 // OLLAMA IPC HANDLERS (STUBBED & DEACTIVATED)
 // ============================================

@@ -807,21 +807,9 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             setMessages(prev => [
                 ...prev,
                 { role: 'user', content: userText, parts: userParts },
-                { role: 'model', content: '', parts: [], generating: true, type: 'mindmap' }
+                { role: 'model', content: 'Sure, I am generating an interactive mind map on the canvas for you now!', parts: [{ text: 'Sure, I am generating an interactive mind map on the canvas for you now!' }] }
             ]);
-            setIsGeneratingMindMap(true);
-            const result = await window.electron.invoke('generate-mind-map', { prompt: userText });
-            setIsGeneratingMindMap(false);
-            if (!result.success) {
-                setError(result.error || 'Mind map generation failed.');
-                setMessages(prev => prev.slice(0, prev.length - 1));
-                return;
-            }
-            if (result.quota) setQuota(result.quota);
-            setMessages(prev => [
-                ...prev.slice(0, prev.length - 1),
-                { role: 'model', content: result.html, parts: [{ text: "Mind Map Generated" }], type: 'mindmap' }
-            ]);
+            window.electron.send('trigger-mindmap-generation', { prompt: userText });
             return;
         }
         // ---- Normal Chat / Agent Mode ----
@@ -1889,8 +1877,20 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                             <div className="ai-message-bubble py-3 text-[14px] leading-relaxed text-white/90 min-w-0 w-full">
                                                 <MessageAttachments parts={msg.parts} onImageClick={setZoomedImage} />
                                                 {msg.generating && isGeneratingMindMap && idx === messages.length - 1 ? (
-                                                    <div className="mt-1 flex items-center">
-                                                        <img src="/Active AI.png" alt="AI Thinking" className="w-7 h-7 object-cover rounded-full ai-thinking shadow-sm shadow-black/50" />
+                                                    <div className="mt-2 w-full max-w-sm bg-[#0f1117]/90 border border-white/10 rounded-lg shadow-xl overflow-hidden backdrop-blur-md">
+                                                        <div className="bg-black/40 px-3 py-2 border-b border-white/10 flex items-center gap-2">
+                                                            <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></div>
+                                                            <span className="text-xs font-semibold text-white/90">Generating Mind Map...</span>
+                                                        </div>
+                                                        <div className="p-3">
+                                                            <div className="flex items-center gap-3 text-sm">
+                                                                <span className="text-blue-400 animate-spin flex items-center justify-center">⟳</span>
+                                                                <span className="text-white/80">Drafting layout & core concepts</span>
+                                                            </div>
+                                                        </div>
+                                                        <div className="h-1 bg-zinc-800 w-full relative overflow-hidden">
+                                                            <div className="absolute inset-y-0 left-0 bg-blue-500/70 animate-pulse w-full" style={{ animationDuration: '2s' }}></div>
+                                                        </div>
                                                     </div>
                                                 ) : msg.type === 'mindmap' && !msg.generating ? (
                                                     <div className="w-full flex-1">

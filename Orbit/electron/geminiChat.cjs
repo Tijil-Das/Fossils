@@ -1826,7 +1826,7 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
                 const effectivePrompt = supportsSystemInstruction ? prompt : `${instruction}\n\n${prompt}`;
                 const response = await fetch(`${GEMINI_API_BASE}/models/${model}:generateContent?key=${apiKey}`, {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: effectivePrompt }] }], ...(supportsSystemInstruction && { systemInstruction: { parts: [{ text: instruction }] } }), generationConfig: { temperature: 0.2 } })
+                    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: effectivePrompt }] }], ...(supportsSystemInstruction && { systemInstruction: { parts: [{ text: instruction }] } }), generationConfig: { temperature: 0.2, maxOutputTokens: 8192 } })
                 });
                 if (!response.ok) { const t = await response.text(); throw new Error(`Mind Map error ${response.status}: ${t}`); }
                 const data = await response.json();
