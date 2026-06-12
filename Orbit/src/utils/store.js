@@ -1371,6 +1371,15 @@ export const renameFolder = (id, newName) => {
     }
 };
 
+export const updateFolder = (id, updates) => {
+    const folders = getFolders();
+    const i = folders.findIndex(f => f.id === id);
+    if (i !== -1) {
+        folders[i] = { ...folders[i], ...updates };
+        setFolders(folders);
+    }
+};
+
 export const deleteFolder = async (id) => {
     const folders = getFolders();
     // Find all descendant folder IDs (recursive)

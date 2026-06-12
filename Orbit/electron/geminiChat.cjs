@@ -625,6 +625,73 @@ function setupGeminiChat() {
             }
         }
 
+        // Helper: Probe a single OpenAI-compatible or Anthropic model to ensure it is functional
+        async function probeOpenAIModel(model, providerCfg, apiKey) {
+            try {
+                let url, body, headers;
+                
+                if (providerCfg.format === 'anthropic') {
+                    url = `${providerCfg.baseURL}/v1/messages`;
+                    headers = {
+                        'x-api-key': apiKey,
+                        'anthropic-version': '2023-06-01',
+                        'content-type': 'application/json'
+                    };
+                    body = JSON.stringify({
+                        model: model.id,
+                        messages: [{ role: 'user', content: '.' }],
+                        max_tokens: 1
+                    });
+                } else {
+                    url = `${providerCfg.baseURL}/chat/completions`;
+                    headers = {
+                        'Authorization': `Bearer ${apiKey}`,
+                        'content-type': 'application/json'
+                    };
+                    body = JSON.stringify({
+                        model: model.id,
+                        messages: [{ role: 'user', content: '.' }],
+                        max_tokens: 1
+                    });
+                }
+
+                const r = await fetch(url, { 
+                    method: 'POST', 
+                    headers, 
+                    body, 
+                    signal: AbortSignal.timeout(API_VALIDATION_PROBE_TIMEOUT_MS || 5000) 
+                });
+                
+                if (r.ok) return { ...model, available: true, provider: providerCfg.id, providerName: providerCfg.name };
+                
+                const raw = await r.text();
+                let errJson = {};
+                try { errJson = JSON.parse(raw); } catch (_) {}
+                const code = r.status;
+                const message = errJson?.error?.message || '';
+
+                if (code === 404) return null;
+                if (code === 401 || code === 403) return null; // Invalid key or forbidden
+                
+                // Rate limits usually mean the model is functional but we are over quota. 
+                // We keep it unless it explicitly says we have 0 quota.
+                if (code === 429) {
+                    if (/limit: 0/i.test(message) || /insufficient_quota/i.test(errJson?.error?.code)) return null;
+                    return { ...model, available: true, provider: providerCfg.id, providerName: providerCfg.name };
+                }
+                
+                // If it failed for another reason (e.g. context length, invalid request type), 
+                // we might conservatively keep it, but since we sent a very basic chat request,
+                // if it fails with 400 Bad Request, it might not be a standard chat model.
+                if (code >= 400 && code < 500) return null;
+
+                return { ...model, available: true, provider: providerCfg.id, providerName: providerCfg.name };
+            } catch {
+                // Timeouts or network errors: conservatively keep the model
+                return { ...model, available: true, provider: providerCfg.id, providerName: providerCfg.name };
+            }
+        }
+
         // \u2500\u2500 GEMINI (unchanged probe logic) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
         let geminiKey = null;
         try { geminiKey = await keyManager.getApiKey(); } catch { /* no key */ }
@@ -740,8 +807,13 @@ function setupGeminiChat() {
                 models = await fetchOpenAIModels(providerCfg, apiKey);
             }
 
-            for (const m of models) {
-                allModels.push({ ...m, provider: providerCfg.id, providerName: providerCfg.name, available: true });
+            // Probe each model to ensure connectivity
+            const pLimit = 5; // Process in small batches to respect basic rate limits
+            for (let i = 0; i < models.length; i += pLimit) {
+                const batch = models.slice(i, i + pLimit);
+                const probeResults = await Promise.allSettled(batch.map(m => probeOpenAIModel(m, providerCfg, apiKey)));
+                const probed = probeResults.filter(r => r.status === 'fulfilled' && r.value !== null).map(r => r.value);
+                allModels.push(...probed);
             }
         }));
 
@@ -846,9 +918,24 @@ function setupGeminiChat() {
                 return parseValidationStatus(providerCfg.name, res.status, errJson, raw);
             }
         } catch (e) {
-            if (e.name === 'TimeoutError' || e.name === 'AbortError')
-                return { valid: false, status: 'unreachable', friendly: `Couldn\u2019t reach ${providerCfg.name} \u2014 request timed out. Check your internet connection.` };
-            return { valid: false, status: 'unreachable', friendly: `Couldn\u2019t reach ${providerCfg.name}. Check your internet connection.` };
+            const isTimeout = e.name === 'TimeoutError' || e.name === 'AbortError';
+            const statusMsg = isTimeout
+                ? `Couldn’t reach ${providerCfg.name} — request timed out.`
+                : `Couldn’t reach ${providerCfg.name}.`;
+
+            if (trimmed.length >= 20) {
+                return {
+                    valid: true,
+                    status: 'unreachable',
+                    friendly: `${statusMsg} Saved offline!`
+                };
+            }
+
+            return {
+                valid: false,
+                status: 'unreachable',
+                friendly: `${statusMsg} Check your internet connection.`
+            };
         }
     });
 

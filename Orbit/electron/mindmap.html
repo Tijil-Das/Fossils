@@ -1,0 +1,2026 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- MindForge v1.0 - Orbit Mind Map Creator -->
+<title>MindForge — Mind Map Creator</title>
+<meta name="description" content="MindForge: AI-powered mind map creator with canvas editing, multiple AI providers, and rich export options.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0f1117;--toolbar:#13151f;--toolbar-border:#1e2130;
+  --card:#1e2130;--card-border:#2e3250;--card-dark:#161822;
+  --accent:#6c63ff;--accent2:#a855f7;--text:#e1e7f6;--text-dim:#8b92a8;
+  --edge:#3d4270;--selected-glow:rgba(108,99,255,0.35);
+  --dot:rgba(255,255,255,0.04);
+}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'Inter',sans-serif;background:var(--bg);color:var(--text)}
+
+/* ── Dot grid canvas background ── */
+#canvas-wrap{position:absolute;inset:0;overflow:hidden;
+  background-image:radial-gradient(circle,var(--dot) 1px,transparent 1px);
+  background-size:24px 24px;}
+
+/* ── Toolbar ── */
+#toolbar{
+  position:fixed;top:0;left:0;right:0;height:52px;
+  background:var(--toolbar);border-bottom:1px solid var(--toolbar-border);
+  display:flex;align-items:center;gap:6px;padding:0 12px;z-index:200;
+  user-select:none;
+}
+.tb-logo{display:flex;align-items:center;gap:8px;margin-right:6px;flex-shrink:0}
+.tb-logo svg{color:var(--accent)}
+.tb-logo span{font-size:15px;font-weight:700;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.tb-sep{width:1px;height:24px;background:var(--toolbar-border);margin:0 4px;flex-shrink:0}
+.tb-btn{
+  display:flex;align-items:center;gap:5px;padding:5px 10px;
+  border-radius:6px;border:1px solid var(--card-border);background:transparent;
+  color:var(--text-dim);font-size:12px;font-family:inherit;cursor:pointer;
+  transition:all .15s;white-space:nowrap;
+}
+.tb-btn:hover{background:var(--card);color:var(--text);border-color:var(--accent)}
+.tb-btn svg{flex-shrink:0}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:6px}
+.ai-btn{
+  display:flex;align-items:center;gap:6px;padding:7px 14px;
+  border-radius:8px;border:none;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;
+  box-shadow:0 0 0 0 rgba(108,99,255,0);
+  transition:all .2s;
+}
+.ai-btn:hover{transform:translateY(-1px);box-shadow:0 4px 20px rgba(108,99,255,0.5)}
+.ai-btn.pulse{animation:ai-pulse 2s infinite}
+@keyframes ai-pulse{0%,100%{box-shadow:0 0 0 0 rgba(108,99,255,0.5)}50%{box-shadow:0 0 0 8px rgba(108,99,255,0)}}
+
+/* ── SVG canvas layer ── */
+#svg-layer{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2}
+#nodes-layer{position:absolute;top:0;left:0;z-index:3}
+
+/* ── Node cards ── */
+.node-card{
+  position:absolute;min-width:120px;max-width:260px;
+  border-radius:8px;border:1px solid var(--card-border);background:var(--card);
+  padding:8px 12px 8px 10px;cursor:grab;user-select:none;
+  display:flex;align-items:center;gap:8px;
+  transition:border-color .15s,box-shadow .15s;
+  transform-origin:center center;
+}
+.node-card:active{cursor:grabbing}
+.node-card.selected{border:2px solid var(--accent);box-shadow:0 0 0 4px var(--selected-glow)}
+.node-card.root-node{background:var(--accent);border-color:transparent;min-width:160px;padding:10px 16px 10px 12px}
+.node-card.root-node .node-dot{background:#fff}
+.node-card.root-node .node-text{color:#fff;font-size:14px;font-weight:600}
+.node-card.l1-node{border-left:4px solid var(--accent)}
+.node-card.l2-node{background:var(--card-dark)}
+.node-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:var(--accent)}
+.l1-node .node-dot{background:var(--accent)}
+.l2-node .node-dot{background:var(--text-dim)}
+.node-text{font-size:13px;color:var(--text);line-height:1.35;word-break:break-word;flex:1;outline:none}
+.node-text[contenteditable="true"]{background:transparent;border-bottom:1px solid var(--accent);cursor:text}
+.collapse-btn{
+  width:16px;height:16px;border-radius:4px;border:1px solid var(--card-border);
+  background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;color:var(--text-dim);font-size:9px;padding:0;
+  transition:all .15s;
+}
+.collapse-btn:hover{background:var(--accent);border-color:var(--accent);color:#fff}
+.edge-handle{
+  position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);
+  width:12px;height:12px;border-radius:50%;border:2px solid var(--accent);background:var(--bg);
+  cursor:crosshair;opacity:0;transition:opacity .15s;z-index:10;
+}
+.node-card:hover .edge-handle{opacity:1}
+
+/* ── AI Panel (slide-in right) ── */
+#ai-panel{
+  position:fixed;top:52px;right:0;bottom:0;width:320px;
+  background:var(--toolbar);border-left:1px solid var(--toolbar-border);
+  z-index:150;transform:translateX(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+#ai-panel.open{transform:translateX(0)}
+#ai-panel-header{
+  padding:16px 16px 12px;border-bottom:1px solid var(--toolbar-border);
+  display:flex;align-items:center;justify-content:space-between;flex-shrink:0;
+}
+#ai-panel-header h3{font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px}
+.close-panel-btn{background:transparent;border:none;cursor:pointer;color:var(--text-dim);padding:4px;border-radius:4px;transition:color .15s}
+.close-panel-btn:hover{color:var(--text)}
+#ai-panel-body{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+.ai-field-label{font-size:11px;font-weight:500;color:var(--text-dim);margin-bottom:4px;text-transform:uppercase;letter-spacing:.5px}
+.ai-textarea,.ai-select,.ai-input{
+  width:100%;background:var(--card-dark);border:1px solid var(--card-border);
+  border-radius:7px;color:var(--text);font-family:inherit;font-size:13px;padding:9px 11px;
+  outline:none;resize:none;transition:border-color .15s;
+}
+.ai-textarea:focus,.ai-select:focus,.ai-input:focus{border-color:var(--accent)}
+.ai-select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%238b92a8' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px;cursor:pointer}
+.ai-select option{background:var(--toolbar)}
+.style-desc{font-size:11px;color:var(--text-dim);font-style:italic;margin-top:4px;line-height:1.4}
+.depth-row,.style-row{display:flex;gap:6px}
+.depth-btn,.style-btn{
+  flex:1;padding:6px;border-radius:6px;border:1px solid var(--card-border);
+  background:transparent;color:var(--text-dim);font-size:12px;font-family:inherit;cursor:pointer;
+  transition:all .15s;
+}
+.depth-btn.active,.style-btn.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.ai-gen-btn{
+  width:100%;padding:10px;border-radius:8px;border:none;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;
+  transition:all .2s;
+}
+.ai-gen-btn:hover{opacity:.9;transform:translateY(-1px)}
+.ai-gen-btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.ai-sep{display:flex;align-items:center;gap:8px;color:var(--text-dim);font-size:11px}
+.ai-sep::before,.ai-sep::after{content:'';flex:1;height:1px;background:var(--card-border)}
+.expand-btn{
+  width:100%;padding:8px;border-radius:7px;border:1px solid var(--card-border);
+  background:transparent;color:var(--text-dim);font-size:12px;font-family:inherit;cursor:pointer;
+  transition:all .15s;
+}
+.expand-btn:hover{border-color:var(--accent);color:var(--accent)}
+.expand-btn:disabled{opacity:.4;cursor:not-allowed}
+
+/* Model notice */
+.model-notice{
+  display:flex;align-items:flex-start;gap:6px;padding:7px 9px;
+  background:rgba(168,85,247,0.08);border:1px solid rgba(168,85,247,0.25);
+  border-radius:6px;font-size:11px;color:#a855f7;line-height:1.45;
+}
+
+/* ── Model selector section in AI panel ── */
+.provider-group-label{font-size:10px;font-weight:600;color:var(--accent);letter-spacing:.8px;padding:4px 8px;text-transform:uppercase}
+
+/* ── Loading overlay on canvas ── */
+#loading-overlay{
+  position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  z-index:400;pointer-events:none;opacity:0;transition:opacity .3s;
+}
+#loading-overlay.visible{opacity:1;pointer-events:all}
+.loading-glass{
+  background:rgba(19,21,31,0.92);border:1px solid var(--card-border);
+  border-radius:16px;padding:28px 36px;display:flex;flex-direction:column;align-items:center;gap:12px;
+  backdrop-filter:blur(10px);
+}
+.spinner{width:36px;height:36px;border:3px solid var(--card-border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-label{font-size:14px;font-weight:500;color:var(--text)}
+.loading-sub{font-size:12px;color:var(--text-dim)}
+.live-progress{
+  width:200px;height:4px;background:var(--card-border);border-radius:2px;overflow:hidden;margin-top:4px;
+}
+.live-progress-bar{height:100%;border-radius:2px;background:linear-gradient(90deg,var(--accent),var(--accent2));width:0;transition:width .4s ease}
+
+/* ── Minimap ── */
+#minimap{
+  position:fixed;bottom:16px;right:16px;width:160px;height:100px;
+  background:rgba(10,12,18,0.92);border:1px solid var(--card-border);border-radius:10px;
+  z-index:180;overflow:hidden;cursor:crosshair;backdrop-filter:blur(4px);
+}
+#minimap-canvas{width:100%;height:100%;display:block}
+#minimap-viewport{position:absolute;top:0;left:0;pointer-events:none;border:1.5px solid rgba(108,99,255,0.6);border-radius:2px;background:rgba(108,99,255,0.12)}
+
+/* ── Zoom controls ── */
+#zoom-controls{
+  position:fixed;bottom:130px;right:16px;display:flex;flex-direction:column;gap:4px;z-index:180;
+}
+.zoom-btn{
+  width:32px;height:32px;border-radius:8px;border:1px solid var(--card-border);
+  background:var(--toolbar);color:var(--text-dim);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;font-size:16px;
+  transition:all .15s;
+}
+.zoom-btn:hover{background:var(--card);color:var(--text);border-color:var(--accent)}
+#zoom-label{
+  font-size:10px;color:var(--text-dim);text-align:center;font-weight:500;
+  background:var(--toolbar);border:1px solid var(--card-border);border-radius:6px;padding:3px 4px;
+}
+
+/* ── Shortcuts overlay ── */
+#shortcuts-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:500;
+  display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .2s;
+}
+#shortcuts-overlay.visible{opacity:1;pointer-events:all}
+.shortcuts-box{
+  background:var(--toolbar);border:1px solid var(--card-border);border-radius:14px;
+  padding:24px 28px;max-width:460px;width:100%;
+}
+.shortcuts-box h3{font-size:15px;font-weight:600;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between}
+.shortcut-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 20px}
+.shortcut-row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-dim)}
+.kb{
+  padding:2px 7px;border-radius:4px;background:var(--card-dark);border:1px solid var(--card-border);
+  font-size:11px;color:var(--text);font-family:monospace;white-space:nowrap;flex-shrink:0;
+}
+
+/* ── Toast ── */
+#toast{
+  position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(60px);
+  background:var(--card);border:1px solid var(--card-border);border-radius:8px;
+  padding:10px 16px;font-size:13px;z-index:600;transition:transform .3s ease;
+  pointer-events:none;white-space:nowrap;max-width:90vw;
+}
+#toast.show{transform:translateX(-50%) translateY(0)}
+#toast.warn{border-color:rgba(251,146,60,.4);color:#fb923c}
+#toast.success{border-color:rgba(74,222,128,.4);color:#4ade80}
+
+/* ── Selection box ── */
+#sel-box{
+  position:absolute;border:1px dashed rgba(108,99,255,0.6);background:rgba(108,99,255,0.07);
+  pointer-events:none;z-index:5;display:none;
+}
+
+/* ── Context menu ── */
+#ctx-menu{
+  position:fixed;background:var(--toolbar);border:1px solid var(--card-border);
+  border-radius:9px;padding:5px;z-index:700;min-width:160px;
+  box-shadow:0 8px 32px rgba(0,0,0,0.5);display:none;
+}
+.ctx-item{
+  display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:6px;
+  cursor:pointer;font-size:12px;color:var(--text-dim);transition:all .12s;
+}
+.ctx-item:hover{background:var(--card);color:var(--text)}
+.ctx-item.danger:hover{background:rgba(239,68,68,.12);color:#ef4444}
+.ctx-sep-line{height:1px;background:var(--card-border);margin:3px 0}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--card-border);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--accent)}
+
+/* ── Node appear animation ── */
+@keyframes node-appear{
+  from{opacity:0;transform:scale(.6) translateX(var(--ox,0px)) translateY(var(--oy,0px))}
+  to{opacity:1;transform:scale(1) translateX(0) translateY(0)}
+}
+.node-new{animation:node-appear .4s cubic-bezier(.34,1.56,.64,1) both}
+</style>
+</head>
+<body>
+
+<!-- Toolbar -->
+<div id="toolbar">
+  <div class="tb-logo" style="-webkit-app-region:drag;padding-right:8px">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3"/><line x1="12" y1="3" x2="12" y2="9"/><line x1="12" y1="15" x2="12" y2="21"/>
+      <line x1="3" y1="12" x2="9" y2="12"/><line x1="15" y1="12" x2="21" y2="12"/>
+    </svg>
+    <span>MindForge</span>
+  </div>
+  <div class="tb-sep"></div>
+  <button class="tb-btn" id="btn-add-root" title="Add root node">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Node
+  </button>
+  <button class="tb-btn" id="btn-add-child" title="Add child (Tab)">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>Child
+  </button>
+  <button class="tb-btn" id="btn-delete" title="Delete selected (Del)">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>Delete
+  </button>
+  <button class="tb-btn" id="btn-undo" title="Undo (Ctrl+Z)">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4"/></svg>Undo
+  </button>
+  <button class="tb-btn" id="btn-redo" title="Redo (Ctrl+Y)">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-.49-4"/></svg>Redo
+  </button>
+  <button class="tb-btn" id="btn-fit" title="Fit to screen (Ctrl+Shift+F)">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>Fit
+  </button>
+  <button class="tb-btn" id="btn-auto-layout" title="Auto layout">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>Layout
+  </button>
+
+  <div class="tb-right">
+    <button class="tb-btn" id="btn-export-png" title="Export PNG">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>PNG
+    </button>
+    <button class="tb-btn" id="btn-open" title="Open .html mind map">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>Open
+    </button>
+    <button class="tb-btn" id="btn-save" title="Save as .html">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Save
+    </button>
+    <button class="ai-btn pulse" id="btn-ai-panel">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+      AI Generate
+    </button>
+    <button class="tb-btn" id="btn-shortcuts" title="Shortcuts (?)">?</button>
+    <div class="tb-sep"></div>
+    <button class="tb-btn" id="btn-win-min" title="Minimize" style="padding:5px 8px">─</button>
+    <button class="tb-btn" id="btn-win-max" title="Maximize" style="padding:5px 8px">⬜</button>
+    <button class="tb-btn" id="btn-win-close" title="Close" style="padding:5px 8px;color:#ef4444" onmouseenter="this.style.background='rgba(239,68,68,.15)'" onmouseleave="this.style.background=''">✕</button>
+  </div>
+</div>
+
+<!-- Canvas -->
+<div id="canvas-wrap" style="top:52px">
+  <div id="transform-root" style="position:absolute;top:0;left:0;transform-origin:0 0">
+    <svg id="svg-layer" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L8,3 z" fill="#3d4270"/>
+        </marker>
+      </defs>
+      <g id="edges-group"></g>
+    </svg>
+    <div id="nodes-layer"></div>
+  </div>
+  <div id="sel-box"></div>
+</div>
+
+<!-- AI Panel -->
+<div id="ai-panel">
+  <div id="ai-panel-header">
+    <h3>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+      AI Mind Map Generator
+    </h3>
+    <button class="close-panel-btn" id="btn-close-panel">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+  <div id="ai-panel-body">
+
+    <!-- Provider + Model -->
+    <div>
+      <div class="ai-field-label">AI Provider &amp; Model</div>
+      <select class="ai-select" id="ai-model-select" style="margin-bottom:6px">
+        <option value="">Loading models…</option>
+      </select>
+      <div class="model-notice" id="model-notice" style="display:none">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <span id="model-notice-text"></span>
+      </div>
+    </div>
+
+    <!-- Topic -->
+    <div>
+      <div class="ai-field-label">Topic or Prompt</div>
+      <textarea class="ai-textarea" id="ai-topic" rows="3" placeholder='e.g. "Machine Learning concepts for beginners"'></textarea>
+    </div>
+
+    <!-- Thinking style -->
+    <div>
+      <div class="ai-field-label">Thinking Style</div>
+      <select class="ai-select" id="ai-style-select"></select>
+      <div class="style-desc" id="style-desc"></div>
+    </div>
+
+    <!-- Depth -->
+    <div>
+      <div class="ai-field-label">Depth</div>
+      <div class="depth-row">
+        <button class="depth-btn" data-depth="2">2</button>
+        <button class="depth-btn active" data-depth="3">3</button>
+        <button class="depth-btn" data-depth="4">4</button>
+      </div>
+    </div>
+
+    <!-- Layout style -->
+    <div>
+      <div class="ai-field-label">Layout Style</div>
+      <div class="style-row">
+        <button class="style-btn active" data-layout="radial">⊙ Radial</button>
+        <button class="style-btn" data-layout="tree">⊤ Tree</button>
+      </div>
+    </div>
+
+    <!-- Generate button -->
+    <button class="ai-gen-btn" id="btn-generate">
+      <span>✦ Generate Mind Map</span>
+    </button>
+
+    <div class="ai-sep">or</div>
+
+    <button class="expand-btn" id="btn-expand-node">
+      ↗ Expand selected node with AI
+    </button>
+
+  </div>
+</div>
+
+<!-- Zoom controls -->
+<div id="zoom-controls">
+  <button class="zoom-btn" id="btn-zoom-in">+</button>
+  <div id="zoom-label">100%</div>
+  <button class="zoom-btn" id="btn-zoom-out">−</button>
+  <button class="zoom-btn" id="btn-zoom-reset" title="Reset zoom (Ctrl+0)" style="font-size:10px">1:1</button>
+</div>
+
+<!-- Minimap -->
+<div id="minimap">
+  <canvas id="minimap-canvas"></canvas>
+  <div id="minimap-viewport"></div>
+</div>
+
+<!-- Loading overlay -->
+<div id="loading-overlay">
+  <div class="loading-glass">
+    <div class="spinner"></div>
+    <div class="loading-label" id="loading-label">Thinking…</div>
+    <div class="loading-sub" id="loading-sub">AI is crafting your mind map</div>
+    <div class="live-progress"><div class="live-progress-bar" id="loading-progress-bar"></div></div>
+  </div>
+</div>
+
+<!-- Shortcuts overlay -->
+<div id="shortcuts-overlay">
+  <div class="shortcuts-box">
+    <h3>Keyboard Shortcuts <button onclick="document.getElementById('shortcuts-overlay').classList.remove('visible')" style="background:none;border:none;cursor:pointer;color:var(--text-dim);font-size:18px">×</button></h3>
+    <div class="shortcut-grid">
+      <div class="shortcut-row"><span class="kb">Tab</span> Add child node</div>
+      <div class="shortcut-row"><span class="kb">Enter</span> Add sibling node</div>
+      <div class="shortcut-row"><span class="kb">Del</span> Delete node</div>
+      <div class="shortcut-row"><span class="kb">F2</span> Edit node text</div>
+      <div class="shortcut-row"><span class="kb">Ctrl+Z</span> Undo</div>
+      <div class="shortcut-row"><span class="kb">Ctrl+Y</span> Redo</div>
+      <div class="shortcut-row"><span class="kb">Ctrl+Shift+F</span> Fit to screen</div>
+      <div class="shortcut-row"><span class="kb">Ctrl+0</span> Reset zoom</div>
+      <div class="shortcut-row"><span class="kb">Space+Drag</span> Pan canvas</div>
+      <div class="shortcut-row"><span class="kb">Scroll</span> Zoom</div>
+      <div class="shortcut-row"><span class="kb">Shift+Click</span> Multi-select</div>
+      <div class="shortcut-row"><span class="kb">Esc</span> Deselect</div>
+      <div class="shortcut-row"><span class="kb">?</span> This overlay</div>
+      <div class="shortcut-row"><span class="kb">Ctrl+S</span> Save .html</div>
+    </div>
+  </div>
+</div>
+
+<!-- Context Menu -->
+<div id="ctx-menu">
+  <div class="ctx-item" id="ctx-edit"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Edit Text</div>
+  <div class="ctx-item" id="ctx-add-child"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add Child</div>
+  <div class="ctx-item" id="ctx-add-sibling"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 18 12 13 7"/><line x1="6" y1="12" x2="18" y2="12"/></svg> Add Sibling</div>
+  <div class="ctx-item" id="ctx-collapse"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg> Collapse/Expand</div>
+  <div class="ctx-item" id="ctx-ai-expand"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> AI Expand</div>
+  <div class="ctx-sep-line"></div>
+  <div class="ctx-item danger" id="ctx-delete"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg> Delete</div>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<!-- Hidden file input for open -->
+<input type="file" id="file-input" accept=".html" style="display:none">
+
+<script>
+'use strict';
+// ─────────────────────────────────────────────────────────────
+// SYSTEM PROMPTS LIBRARY
+// ─────────────────────────────────────────────────────────────
+const SYSTEM_PROMPTS = [
+  {id:"default",label:"🧠 Deep & Insightful",description:"Balanced, well-structured — great all-rounder",prompt:`You are an expert knowledge architect and visual thinking specialist. Your job is to decompose any topic into a rich, deeply insightful mind map.\n\nRules:\n- Every branch must add genuine value — no filler, no obvious points\n- Use concrete, specific language — avoid vague abstractions\n- Balance breadth (many branches) with depth (meaningful sub-points)\n- Group related ideas into coherent clusters with clear parent labels\n- Surface non-obvious connections and second-order ideas\n- Return ONLY valid JSON. No markdown, no explanation, no code fences.`},
+  {id:"educator",label:"📚 Educational / Study",description:"Optimized for learning and comprehension",prompt:`You are a master educator and curriculum designer with expertise in the Feynman technique and spaced repetition. Structure mind maps for maximum learning retention.\n\nRules:\n- Start with the core concept, then build foundational → advanced layers\n- Each node should represent one atomic, learnable idea\n- Include "Why it matters" and "Common misconceptions" branches where relevant\n- Use student-friendly language — clear, not dumbed down\n- Add memory anchors: analogies, examples, real-world applications\n- Sequence branches in a logical learning order (prerequisites first)\n- Return ONLY valid JSON. No markdown, no explanation, no code fences.`},
+  {id:"business",label:"💼 Business / Strategy",description:"Frameworks, decisions, stakeholders, outcomes",prompt:`You are a McKinsey-trained strategy consultant and business analyst. Structure mind maps using proven business frameworks (MECE, SWOT, Jobs-to-be-Done, etc.) adapted to the topic.\n\nRules:\n- Think in terms of: Problems → Root Causes → Solutions → Outcomes\n- Include stakeholder perspectives, risks, and dependencies\n- Use business-precise language — every node is actionable or measurable\n- Apply MECE (Mutually Exclusive, Collectively Exhaustive) to branches\n- Surface trade-offs, assumptions, and decision points\n- Include a "Quick Wins vs Long-term" dimension where relevant\n- Return ONLY valid JSON. No markdown, no explanation, no code fences.`},
+  {id:"brainstorm",label:"⚡ Brainstorm / Creative",description:"Wild, divergent, non-obvious ideas",prompt:`You are a creative director and lateral thinking facilitator trained in SCAMPER, De Bono's Six Hats, and divergent ideation. Your job is to push thinking beyond the obvious.\n\nRules:\n- Generate unexpected, non-conventional branches alongside conventional ones\n- Apply "what if" thinking — invert assumptions, combine unlikely elements\n- Include at least one "wild card" branch per major cluster\n- Use evocative, energetic language that sparks further ideas\n- Don't self-censor — include bold or provocative angles\n- Mix practical with experimental freely\n- Return ONLY valid JSON. No markdown, no explanation, no code fences.`},
+  {id:"research",label:"🔬 Research / Academic",description:"Taxonomies, literature, methodology, gaps",prompt:`You are a senior researcher and academic writing coach. Structure mind maps the way a rigorous literature review or research proposal would be organized.\n\nRules:\n- Use precise, domain-appropriate terminology\n- Organize around: Definitions → Key Theories → Evidence → Debates → Gaps → Methods\n- Distinguish between established consensus and contested claims\n- Include epistemological dimensions (how do we know this?)\n- Surface research gaps and open questions as explicit nodes\n- Cite-ready labels — nodes should map to potential section headings\n- Return ONLY valid JSON. No markdown, no explanation, no code fences.`},
+  {id:"systems",label:"🔄 Systems Thinking",description:"Feedback loops, causes, effects, emergence",prompt:`You are a systems thinker and complexity theorist trained in Donella Meadows' framework. Reveal the hidden structure of any topic as an interconnected system.\n\nRules:\n- Identify: Stocks, Flows, Feedback Loops, Delays, Leverage Points\n- Show cause-and-effect chains explicitly in node labels\n- Surface reinforcing loops (growth) and balancing loops (stability)\n- Highlight unintended consequences and second/third-order effects\n- Include "Intervention points" — where small changes have big impact\n- Use arrows in node text to show directionality where helpful (→ ↑ ↓)\n- Return ONLY valid JSON. No markdown, no explanation, no code fences.`},
+  {id:"problem_solver",label:"🛠 Problem Solving",description:"Root cause, solutions, tradeoffs, action steps",prompt:`You are an expert problem solver trained in First Principles thinking, the Toyota 5-Whys, and design thinking. Deconstruct any problem into a clear path to resolution.\n\nRules:\n- Structure: Problem Definition → Root Causes → Solution Space → Evaluation → Action Plan\n- Drill into root causes (not symptoms) — ask "why" at least 3 levels deep\n- Map solutions to the specific root cause they address\n- Include evaluation criteria: effort, impact, feasibility, risk\n- End with concrete next actions as leaf nodes\n- Flag assumptions that need validation\n- Return ONLY valid JSON. No markdown, no explanation, no code fences.`},
+  {id:"narrative",label:"✍️ Storytelling / Writing",description:"Story structure, themes, characters, arcs",prompt:`You are a narrative architect and writing coach trained in story structure (Hero's Journey, Save the Cat, Story Circle) and literary analysis. Build mind maps that serve writers and storytellers.\n\nRules:\n- Organize around: Premise → Characters → Structure → Themes → World → Conflict\n- Include emotional beats and tension points as explicit nodes\n- Map character motivations, flaws, arcs, and relationships\n- Surface thematic contradictions — the tension that drives the story\n- Include sensory/atmospheric nodes for world-building\n- Think in scenes, not summaries\n- Return ONLY valid JSON. No markdown, no explanation, no code fences.`},
+  {id:"concise",label:"✂️ Ultra-Concise",description:"Minimal, high-signal, no fluff",prompt:`You are a ruthless editor trained in the Hemingway principle: every word must earn its place. Build the most signal-dense mind map possible.\n\nRules:\n- Maximum 4 words per node — cut ruthlessly\n- Only include nodes that carry unique, non-redundant information\n- No "Introduction", "Overview", "Conclusion" nodes — only substance\n- Prefer verbs and specifics over nouns and generalities\n- Each leaf node should be a standalone insight\n- Aim for the minimum number of nodes that tells the complete story\n- Return ONLY valid JSON. No markdown, no explanation, no code fences.`},
+  {id:"socratic",label:"❓ Socratic / Questions",description:"Explores a topic entirely through questions",prompt:`You are a Socratic philosopher and critical thinking coach. Build mind maps made entirely of probing questions that reveal the depth and complexity of any topic.\n\nRules:\n- Every single node (except root) must be a question, not a statement\n- Progress from surface-level questions to deep, uncomfortable ones\n- Include: definitional questions, causal questions, ethical questions, edge cases\n- Ask questions that challenge assumptions embedded in the topic itself\n- Include "What are we NOT asking?" as a branch\n- Questions should be genuinely open, not rhetorical\n- Return ONLY valid JSON. No markdown, no explanation, no code fences.`}
+];
+
+// MODEL CAPS — system prompt compatibility map
+const MODEL_CAPS = {
+  "gemini-2.0-flash":      {systemPrompt:true},
+  "gemini-2.5-flash":      {systemPrompt:true},
+  "gemini-2.5-pro":        {systemPrompt:true},
+  "gemini-1.5-pro":        {systemPrompt:true},
+  "gemini-1.5-flash":      {systemPrompt:true},
+  "claude-sonnet-4-5":     {systemPrompt:true},
+  "claude-sonnet-4":       {systemPrompt:true},
+  "claude-3-5-sonnet":     {systemPrompt:true},
+  "claude-3-opus":         {systemPrompt:true},
+  "claude-3-haiku":        {systemPrompt:true},
+  "gpt-4o":                {systemPrompt:true},
+  "gpt-4-turbo":           {systemPrompt:true},
+  "gpt-4":                 {systemPrompt:true},
+  "o1-mini":               {systemPrompt:false},
+  "o1-preview":            {systemPrompt:false},
+  "o1":                    {systemPrompt:false},
+};
+
+// ─────────────────────────────────────────────────────────────
+// STATE
+// ─────────────────────────────────────────────────────────────
+let nodes = [];         // {id, text, x, y, parentId, collapsed, level}
+let edges = [];         // {from, to}
+let selectedIds = new Set();
+let vp = {x:0, y:0, scale:1};
+let isDraggingNode = false;
+let isDraggingCanvas = false;
+let isConnecting = false;
+let connectFrom = null;
+let spaceDown = false;
+let dragOffsets = {};
+let dragStart = {};
+let isSelectBox = false;
+let selBoxStart = {};
+let undoStack = [];
+let redoStack = [];
+let MAX_UNDO = 50;
+let availableModels = [];
+let activeModelId = '';
+let activeProviderMeta = null; // {format:'gemini'|'openai'|'anthropic'|'puter', apiKey, baseURL}
+let puterModels = [
+  {id:'puter:gpt-4o', displayName:'GPT-4o', provider:'puter', providerName:'Puter (Free)'},
+  {id:'puter:claude-sonnet-4-5', displayName:'Claude Sonnet 4.5', provider:'puter', providerName:'Puter (Free)'},
+  {id:'puter:claude-sonnet-4', displayName:'Claude Sonnet 4', provider:'puter', providerName:'Puter (Free)'},
+  {id:'puter:gemini-2.5-flash', displayName:'Gemini 2.5 Flash', provider:'puter', providerName:'Puter (Free)'},
+  {id:'puter:gpt-5.4-nano', displayName:'GPT-5.4 Nano', provider:'puter', providerName:'Puter (Free)'},
+];
+let puterSignedIn = false;
+let selectedDepth = 3;
+let selectedLayout = 'radial';
+let isGenerating = false;
+let animFrameId = null;
+// Live-generation streaming node tracking
+let liveNodes = []; // nodes being streamed in
+
+// ─────────────────────────────────────────────────────────────
+// UTILS
+// ─────────────────────────────────────────────────────────────
+function uid() { return 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
+function getNode(id) { return nodes.find(n=>n.id===id); }
+function snapshot() { return JSON.parse(JSON.stringify({nodes, edges})); }
+function pushUndo(snap) { undoStack.push(snap); if(undoStack.length>MAX_UNDO) undoStack.shift(); redoStack=[]; }
+function showToast(msg, type='', dur=3000) {
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.className='show'+(type?' '+type:'');
+  clearTimeout(t._t); t._t=setTimeout(()=>t.className='',dur);
+}
+function getChildren(id) { return nodes.filter(n=>n.parentId===id); }
+function getDescendants(id) {
+  let res=[]; const q=[id];
+  while(q.length){ const cur=q.shift(); const ch=getChildren(cur); res.push(...ch.map(c=>c.id)); q.push(...ch.map(c=>c.id)); }
+  return res;
+}
+function nodeLevel(id) {
+  let lvl=0, cur=getNode(id);
+  while(cur && cur.parentId){ lvl++; cur=getNode(cur.parentId); }
+  return lvl;
+}
+
+// ─────────────────────────────────────────────────────────────
+// VIEWPORT / TRANSFORM
+// ─────────────────────────────────────────────────────────────
+const transformRoot = document.getElementById('transform-root');
+const svgLayer = document.getElementById('svg-layer');
+const nodesLayer = document.getElementById('nodes-layer');
+
+function applyVP() {
+  transformRoot.style.transform = `translate(${vp.x}px,${vp.y}px) scale(${vp.scale})`;
+  document.getElementById('zoom-label').textContent = Math.round(vp.scale*100)+'%';
+  updateMinimap();
+}
+
+function clientToCanvas(cx, cy) {
+  const wrap = document.getElementById('canvas-wrap');
+  const r = wrap.getBoundingClientRect();
+  return { x:(cx - r.left - vp.x)/vp.scale, y:(cy - r.top - vp.y)/vp.scale };
+}
+
+function fitToScreen() {
+  if(!nodes.length) return;
+  const wrap = document.getElementById('canvas-wrap');
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  const xs = nodes.map(n=>n.x), ys = nodes.map(n=>n.y);
+  const minX=Math.min(...xs)-80, maxX=Math.max(...xs)+240;
+  const minY=Math.min(...ys)-60, maxY=Math.max(...ys)+120;
+  const bW=maxX-minX, bH=maxY-minY;
+  const scX=(W-80)/bW, scY=(H-80)/bH;
+  vp.scale=Math.min(Math.max(scX,scY,0.1),1.2);
+  vp.x=W/2-(minX+bW/2)*vp.scale;
+  vp.y=H/2-(minY+bH/2)*vp.scale;
+  applyVP();
+}
+
+// ─────────────────────────────────────────────────────────────
+// RENDER — NODES
+// ─────────────────────────────────────────────────────────────
+function renderAll() { renderEdges(); renderNodes(); updateMinimap(); }
+
+function getNodeEl(id) { return document.getElementById('node-'+id); }
+
+function renderNodes() {
+  nodesLayer.innerHTML = '';
+  nodes.forEach(n => {
+    if(!isVisible(n.id)) return;
+    const lvl = nodeLevel(n.id);
+    const el = document.createElement('div');
+    el.id = 'node-'+n.id;
+    el.className = 'node-card'+(lvl===0?' root-node':lvl===1?' l1-node':' l2-node')+(selectedIds.has(n.id)?' selected':'');
+    el.style.left = n.x+'px';
+    el.style.top = n.y+'px';
+
+    const dot = document.createElement('div'); dot.className='node-dot'; el.appendChild(dot);
+
+    const txt = document.createElement('div');
+    txt.className='node-text';
+    txt.textContent=n.text;
+    el.appendChild(txt);
+
+    const hasKids = getChildren(n.id).length > 0;
+    if(hasKids) {
+      const cb = document.createElement('button');
+      cb.className='collapse-btn'; cb.title='Toggle collapse';
+      cb.textContent = n.collapsed ? '▶' : '▼';
+      cb.onclick = e=>{ e.stopPropagation(); toggleCollapse(n.id); };
+      el.appendChild(cb);
+    }
+
+    // Edge handle
+    const eh = document.createElement('div');
+    eh.className='edge-handle';
+    eh.addEventListener('mousedown', e=>{ e.stopPropagation(); startConnect(n.id, e); });
+    el.appendChild(eh);
+
+    // Node mouse events
+    el.addEventListener('mousedown', e=>{ if(e.button===2) return; onNodeMouseDown(n.id, e); });
+    el.addEventListener('dblclick', e=>{ e.stopPropagation(); startEdit(n.id); });
+    el.addEventListener('contextmenu', e=>{ e.preventDefault(); showCtxMenu(n.id, e.clientX, e.clientY); });
+
+    nodesLayer.appendChild(el);
+  });
+}
+
+function isVisible(id) {
+  let cur = getNode(id);
+  if(!cur) return false;
+  while(cur.parentId) {
+    const parent = getNode(cur.parentId);
+    if(!parent) break;
+    if(parent.collapsed) return false;
+    cur = parent;
+  }
+  return true;
+}
+
+// ─────────────────────────────────────────────────────────────
+// RENDER — EDGES (SVG bezier)
+// ─────────────────────────────────────────────────────────────
+function renderEdges() {
+  const g = document.getElementById('edges-group');
+  g.innerHTML = '';
+  edges.forEach(e => {
+    const from = getNode(e.from), to = getNode(e.to);
+    if(!from || !to) return;
+    if(!isVisible(e.to)) return;
+    // Estimate node sizes
+    const fw = 160, fh = 36;
+    const tw = 140, th = 36;
+    const fx = from.x + fw/2, fy = from.y + fh/2;
+    const tx = to.x + tw/2, ty = to.y + th/2;
+    const cp1x = fx + (tx-fx)*0.5, cp1y = fy;
+    const cp2x = tx - (tx-fx)*0.5, cp2y = ty;
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('d',`M${fx},${fy} C${cp1x},${cp1y} ${cp2x},${cp2y} ${tx},${ty}`);
+    path.setAttribute('fill','none');
+    path.setAttribute('stroke','#3d4270');
+    path.setAttribute('stroke-width','2');
+    path.setAttribute('marker-end','url(#arrow)');
+    g.appendChild(path);
+  });
+  // Update SVG viewBox to canvas size
+  const wrap = document.getElementById('canvas-wrap');
+  svgLayer.setAttribute('width', wrap.clientWidth / vp.scale + 2000);
+  svgLayer.setAttribute('height', wrap.clientHeight / vp.scale + 2000);
+}
+
+// ─────────────────────────────────────────────────────────────
+// NODE OPERATIONS
+// ─────────────────────────────────────────────────────────────
+function addNode(text, parentId=null, x=null, y=null) {
+  const snap = snapshot(); pushUndo(snap);
+  const parent = parentId ? getNode(parentId) : null;
+  const id = uid();
+  const px = parent ? parent.x : 400;
+  const py = parent ? parent.y : 300;
+  const nx = x !== null ? x : px + 220 + Math.random()*40;
+  const ny = y !== null ? y : py + (Math.random()-0.5)*60;
+  const lvl = parent ? nodeLevel(parentId)+1 : 0;
+  nodes.push({id, text:text||'New Node', x:nx, y:ny, parentId, collapsed:false, level:lvl});
+  if(parentId) edges.push({from:parentId, to:id});
+  selectedIds = new Set([id]);
+  renderAll();
+  return id;
+}
+
+function addChildToSelected(text='') {
+  const sel = [...selectedIds];
+  if(!sel.length) { showToast('Select a node first'); return; }
+  const id = addNode(text||'Child', sel[0]);
+  setTimeout(()=>startEdit(id), 50);
+}
+
+function addSiblingToSelected() {
+  const sel = [...selectedIds];
+  if(!sel.length || !getNode(sel[0])) return;
+  const parent = getNode(sel[0]).parentId;
+  const id = addNode('Sibling', parent);
+  setTimeout(()=>startEdit(id), 50);
+}
+
+function deleteSelected() {
+  if(!selectedIds.size) return;
+  const snap = snapshot(); pushUndo(snap);
+  selectedIds.forEach(id => {
+    const desc = getDescendants(id);
+    const toRemove = [id, ...desc];
+    nodes = nodes.filter(n=>!toRemove.includes(n.id));
+    edges = edges.filter(e=>!toRemove.includes(e.from)&&!toRemove.includes(e.to));
+  });
+  selectedIds = new Set();
+  renderAll();
+}
+
+function toggleCollapse(id) {
+  const n = getNode(id);
+  if(!n) return;
+  const snap=snapshot(); pushUndo(snap);
+  n.collapsed = !n.collapsed;
+  renderAll();
+}
+
+function undo() {
+  if(!undoStack.length) return;
+  redoStack.push(snapshot());
+  const s=undoStack.pop();
+  nodes=s.nodes; edges=s.edges; selectedIds=new Set();
+  renderAll();
+}
+function redo() {
+  if(!redoStack.length) return;
+  undoStack.push(snapshot());
+  const s=redoStack.pop();
+  nodes=s.nodes; edges=s.edges; selectedIds=new Set();
+  renderAll();
+}
+
+// ─────────────────────────────────────────────────────────────
+// DRAG NODES
+// ─────────────────────────────────────────────────────────────
+function onNodeMouseDown(id, e) {
+  if(e.target.classList.contains('collapse-btn') || e.target.classList.contains('node-text')) return;
+  e.stopPropagation();
+  e.preventDefault();
+
+  if(e.shiftKey) {
+    if(selectedIds.has(id)) selectedIds.delete(id); else selectedIds.add(id);
+    renderAll(); return;
+  }
+  if(!selectedIds.has(id)) { selectedIds=new Set([id]); renderAll(); }
+
+  isDraggingNode = true;
+  dragStart = {x:e.clientX, y:e.clientY};
+  dragOffsets = {};
+  selectedIds.forEach(sid => {
+    const n=getNode(sid); if(n) dragOffsets[sid]={x:n.x,y:n.y};
+  });
+
+  const onMove = ev => {
+    if(!isDraggingNode) return;
+    const dx=(ev.clientX-dragStart.x)/vp.scale, dy=(ev.clientY-dragStart.y)/vp.scale;
+    selectedIds.forEach(sid => {
+      const n=getNode(sid); if(n && dragOffsets[sid]){ n.x=dragOffsets[sid].x+dx; n.y=dragOffsets[sid].y+dy; }
+    });
+    renderAll();
+  };
+  const onUp = () => {
+    isDraggingNode=false;
+    document.removeEventListener('mousemove',onMove);
+    document.removeEventListener('mouseup',onUp);
+  };
+  document.addEventListener('mousemove',onMove);
+  document.addEventListener('mouseup',onUp);
+}
+
+// ─────────────────────────────────────────────────────────────
+// CANVAS PAN / ZOOM
+// ─────────────────────────────────────────────────────────────
+const canvasWrap = document.getElementById('canvas-wrap');
+
+canvasWrap.addEventListener('mousedown', e => {
+  if(e.target !== canvasWrap && e.target !== transformRoot && e.target !== svgLayer && e.target !== nodesLayer) return;
+  if(e.button===1 || (e.button===0 && spaceDown)) {
+    isDraggingCanvas=true;
+    dragStart={x:e.clientX,y:e.clientY};
+    document.body.style.cursor='grabbing';
+    e.preventDefault();
+  } else if(e.button===0) {
+    selectedIds=new Set(); renderAll();
+    // Selection box
+    isSelectBox=true;
+    const r=canvasWrap.getBoundingClientRect();
+    selBoxStart={x:e.clientX-r.left,y:e.clientY-r.top};
+    const sb=document.getElementById('sel-box');
+    sb.style.display='block'; sb.style.left=selBoxStart.x+'px'; sb.style.top=selBoxStart.y+'px';
+    sb.style.width='0'; sb.style.height='0';
+  }
+});
+
+document.addEventListener('mousemove', e => {
+  if(isDraggingCanvas) {
+    vp.x += e.movementX; vp.y += e.movementY; applyVP(); return;
+  }
+  if(isSelectBox) {
+    const r=canvasWrap.getBoundingClientRect();
+    const cx=e.clientX-r.left, cy=e.clientY-r.top;
+    const sb=document.getElementById('sel-box');
+    const x=Math.min(cx,selBoxStart.x), y=Math.min(cy,selBoxStart.y);
+    const w=Math.abs(cx-selBoxStart.x), h=Math.abs(cy-selBoxStart.y);
+    sb.style.left=x+'px'; sb.style.top=y+'px'; sb.style.width=w+'px'; sb.style.height=h+'px';
+  }
+});
+
+document.addEventListener('mouseup', e => {
+  if(isDraggingCanvas){ isDraggingCanvas=false; document.body.style.cursor=''; }
+  if(isSelectBox) {
+    isSelectBox=false;
+    document.getElementById('sel-box').style.display='none';
+    // Hit-test nodes
+    const r=canvasWrap.getBoundingClientRect();
+    const sbEl=document.getElementById('sel-box');
+    const bx=parseFloat(sbEl.style.left), by=parseFloat(sbEl.style.top);
+    const bw=parseFloat(sbEl.style.width), bh=parseFloat(sbEl.style.height);
+    if(bw>4&&bh>4){
+      nodes.forEach(n=>{
+        const sx=(n.x*vp.scale+vp.x), sy=(n.y*vp.scale+vp.y);
+        if(sx>=bx&&sx<=bx+bw&&sy>=by&&sy<=by+bh) selectedIds.add(n.id);
+      });
+      renderAll();
+    }
+  }
+});
+
+canvasWrap.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r=canvasWrap.getBoundingClientRect();
+  const mx=e.clientX-r.left, my=e.clientY-r.top;
+  const delta = e.deltaY < 0 ? 1.1 : 1/1.1;
+  const newScale = Math.min(Math.max(vp.scale*delta, 0.1), 4);
+  vp.x = mx - (mx-vp.x)*newScale/vp.scale;
+  vp.y = my - (my-vp.y)*newScale/vp.scale;
+  vp.scale = newScale;
+  applyVP();
+}, {passive:false});
+
+document.addEventListener('keydown', e => {
+  if(e.code==='Space' && !isEditing()) { spaceDown=true; document.body.style.cursor='grab'; }
+});
+document.addEventListener('keyup', e => {
+  if(e.code==='Space') { spaceDown=false; document.body.style.cursor=''; }
+});
+
+// ─────────────────────────────────────────────────────────────
+// KEYBOARD SHORTCUTS
+// ─────────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if(isEditing()) return;
+  if(e.ctrlKey||e.metaKey) {
+    if(e.key==='z') { e.preventDefault(); undo(); return; }
+    if(e.key==='y') { e.preventDefault(); redo(); return; }
+    if(e.key==='s') { e.preventDefault(); saveHtml(); return; }
+    if(e.key==='0') { e.preventDefault(); vp.scale=1; applyVP(); return; }
+    if(e.shiftKey && e.key==='F') { e.preventDefault(); fitToScreen(); return; }
+  }
+  if(e.key==='Tab') { e.preventDefault(); addChildToSelected(); return; }
+  if(e.key==='Enter') { e.preventDefault(); addSiblingToSelected(); return; }
+  if(e.key==='Delete'||e.key==='Backspace') { e.preventDefault(); deleteSelected(); return; }
+  if(e.key==='F2') { if(selectedIds.size===1) startEdit([...selectedIds][0]); return; }
+  if(e.key==='Escape') { selectedIds=new Set(); renderAll(); hideCtxMenu(); return; }
+  if(e.key==='?') { document.getElementById('shortcuts-overlay').classList.toggle('visible'); return; }
+});
+
+function isEditing() {
+  const ae=document.activeElement;
+  if(!ae) return false;
+  if(ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.tagName==='SELECT') return true;
+  if(ae.contentEditable==='true') return true;
+  return false;
+}
+
+// ─────────────────────────────────────────────────────────────
+// INLINE TEXT EDIT
+// ─────────────────────────────────────────────────────────────
+let editingNodeId = null;
+function startEdit(id) {
+  if(editingNodeId) commitEdit();
+  editingNodeId=id;
+  const el=getNodeEl(id); if(!el) return;
+  const txtEl=el.querySelector('.node-text');
+  txtEl.contentEditable='true';
+  txtEl.focus();
+  const range=document.createRange();
+  range.selectNodeContents(txtEl);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(range);
+  txtEl.addEventListener('keydown', onEditKey);
+  txtEl.addEventListener('blur', commitEdit, {once:true});
+}
+function onEditKey(e) {
+  if(e.key==='Enter' && !e.shiftKey) { e.preventDefault(); commitEdit(); }
+  if(e.key==='Escape') { commitEdit(); }
+  e.stopPropagation();
+}
+function commitEdit() {
+  if(!editingNodeId) return;
+  const id=editingNodeId; editingNodeId=null;
+  const el=getNodeEl(id); if(!el) return;
+  const txtEl=el.querySelector('.node-text');
+  txtEl.contentEditable='false';
+  const n=getNode(id); if(n) n.text=txtEl.textContent.trim()||n.text;
+  txtEl.removeEventListener('keydown',onEditKey);
+  renderAll();
+}
+
+// ─────────────────────────────────────────────────────────────
+// EDGE CONNECT (drag from handle)
+// ─────────────────────────────────────────────────────────────
+function startConnect(fromId, e) {
+  isConnecting=true; connectFrom=fromId;
+  // Draw a temp SVG line
+  const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+  line.id='temp-connect-line'; line.setAttribute('stroke','rgba(108,99,255,0.6)'); line.setAttribute('stroke-width','2'); line.setAttribute('stroke-dasharray','6,3');
+  document.getElementById('edges-group').appendChild(line);
+  const fn=getNode(fromId);
+  const startX=fn.x+80, startY=fn.y+18;
+  const onMove = ev => {
+    const cp=clientToCanvas(ev.clientX,ev.clientY);
+    line.setAttribute('x1',startX); line.setAttribute('y1',startY);
+    line.setAttribute('x2',cp.x); line.setAttribute('y2',cp.y);
+  };
+  const onUp = ev => {
+    document.removeEventListener('mousemove',onMove);
+    document.removeEventListener('mouseup',onUp);
+    document.getElementById('temp-connect-line')?.remove();
+    isConnecting=false;
+    // Find target node
+    const cp=clientToCanvas(ev.clientX,ev.clientY);
+    const target=nodes.find(n=>n.id!==fromId&&cp.x>=n.x&&cp.x<=n.x+200&&cp.y>=n.y&&cp.y<=n.y+40);
+    if(target) {
+      // Add edge if not already exists
+      const exists=edges.some(e=>(e.from===fromId&&e.to===target.id)||(e.from===target.id&&e.to===fromId));
+      if(!exists) {
+        const snap=snapshot(); pushUndo(snap);
+        edges.push({from:fromId,to:target.id});
+        target.parentId=fromId;
+        renderAll();
+      }
+    }
+    connectFrom=null;
+  };
+  document.addEventListener('mousemove',onMove);
+  document.addEventListener('mouseup',onUp);
+}
+
+// ─────────────────────────────────────────────────────────────
+// CONTEXT MENU
+// ─────────────────────────────────────────────────────────────
+let ctxNodeId = null;
+function showCtxMenu(id, x, y) {
+  ctxNodeId=id;
+  if(!selectedIds.has(id)) { selectedIds=new Set([id]); renderAll(); }
+  const m=document.getElementById('ctx-menu');
+  m.style.display='block'; m.style.left=x+'px'; m.style.top=y+'px';
+  // Clamp
+  setTimeout(()=>{
+    const r=m.getBoundingClientRect();
+    if(r.right>window.innerWidth) m.style.left=(x-r.width)+'px';
+    if(r.bottom>window.innerHeight) m.style.top=(y-r.height)+'px';
+  },0);
+}
+function hideCtxMenu() { document.getElementById('ctx-menu').style.display='none'; ctxNodeId=null; }
+document.addEventListener('click', hideCtxMenu);
+document.addEventListener('contextmenu', e => {
+  if(!e.target.closest('.node-card')) { hideCtxMenu(); }
+});
+document.getElementById('ctx-edit').onclick=()=>{ if(ctxNodeId) startEdit(ctxNodeId); hideCtxMenu(); };
+document.getElementById('ctx-add-child').onclick=()=>{ if(ctxNodeId){selectedIds=new Set([ctxNodeId]);addChildToSelected();} hideCtxMenu(); };
+document.getElementById('ctx-add-sibling').onclick=()=>{ if(ctxNodeId){selectedIds=new Set([ctxNodeId]);addSiblingToSelected();} hideCtxMenu(); };
+document.getElementById('ctx-collapse').onclick=()=>{ if(ctxNodeId) toggleCollapse(ctxNodeId); hideCtxMenu(); };
+document.getElementById('ctx-delete').onclick=()=>{ if(ctxNodeId){selectedIds=new Set([ctxNodeId]);deleteSelected();} hideCtxMenu(); };
+document.getElementById('ctx-ai-expand').onclick=()=>{ if(ctxNodeId){selectedIds=new Set([ctxNodeId]);openAiPanel();doExpandNode();} hideCtxMenu(); };
+
+// ─────────────────────────────────────────────────────────────
+// TOOLBAR BUTTONS
+// ─────────────────────────────────────────────────────────────
+document.getElementById('btn-add-root').onclick=()=>{
+  const cp=clientToCanvas(window.innerWidth/2, window.innerHeight/2);
+  addNode('Topic',null,cp.x-80,cp.y-20);
+  setTimeout(()=>startEdit([...selectedIds][0]),50);
+};
+document.getElementById('btn-add-child').onclick=()=>addChildToSelected();
+document.getElementById('btn-delete').onclick=()=>deleteSelected();
+document.getElementById('btn-undo').onclick=()=>undo();
+document.getElementById('btn-redo').onclick=()=>redo();
+document.getElementById('btn-fit').onclick=()=>fitToScreen();
+document.getElementById('btn-auto-layout').onclick=()=>autoLayout();
+document.getElementById('btn-ai-panel').onclick=()=>openAiPanel();
+document.getElementById('btn-close-panel').onclick=()=>closeAiPanel();
+document.getElementById('btn-shortcuts').onclick=()=>document.getElementById('shortcuts-overlay').classList.toggle('visible');
+document.getElementById('btn-save').onclick=()=>saveHtml();
+document.getElementById('btn-open').onclick=()=>openFile();
+// Window controls
+document.getElementById('btn-win-min').onclick=()=>{ try{window.require('electron').ipcRenderer.send('window-minimize');}catch(e){} };
+document.getElementById('btn-win-max').onclick=()=>{ try{window.require('electron').ipcRenderer.send('window-toggle-maximize');}catch(e){} };
+document.getElementById('btn-win-close').onclick=()=>{ try{window.require('electron').ipcRenderer.send('close-mindmap');}catch(e){window.close();} };
+document.getElementById('btn-export-png').onclick=()=>exportPng();
+document.getElementById('btn-zoom-in').onclick=()=>{ vp.scale=Math.min(vp.scale*1.2,4); applyVP(); };
+document.getElementById('btn-zoom-out').onclick=()=>{ vp.scale=Math.max(vp.scale/1.2,0.1); applyVP(); };
+document.getElementById('btn-zoom-reset').onclick=()=>{ vp.scale=1; applyVP(); };
+
+// ─────────────────────────────────────────────────────────────
+// AI PANEL OPEN/CLOSE
+// ─────────────────────────────────────────────────────────────
+function openAiPanel() { document.getElementById('ai-panel').classList.add('open'); }
+function closeAiPanel() { document.getElementById('ai-panel').classList.remove('open'); }
+
+// ─────────────────────────────────────────────────────────────
+// AUTO-LAYOUT
+// ─────────────────────────────────────────────────────────────
+function autoLayout(style) {
+  const lo = style||selectedLayout;
+  if(!nodes.length) return;
+  const snap=snapshot(); pushUndo(snap);
+  const roots=nodes.filter(n=>!n.parentId);
+  if(lo==='radial') doRadialLayout(roots);
+  else doTreeLayout(roots);
+  animateLayout();
+}
+
+function doRadialLayout(roots) {
+  const W=document.getElementById('canvas-wrap').clientWidth;
+  const H=document.getElementById('canvas-wrap').clientHeight;
+  const cx=(W/2-vp.x)/vp.scale, cy=(H/2-vp.y)/vp.scale;
+  roots.forEach((root,ri) => {
+    const rOffset = roots.length>1 ? ri*400 - (roots.length-1)*200 : 0;
+    root.x=cx+rOffset-80; root.y=cy-20;
+    layoutRadial(root.id, cx+rOffset, cy, 0, Math.PI*2, 0);
+  });
+}
+function layoutRadial(id, cx, cy, startA, endA, depth) {
+  const children=getChildren(id).filter(c=>!c.collapsed);
+  if(!children.length) return;
+  const n=getNode(id);
+  const r=180+depth*80;
+  const step=(endA-startA)/children.length;
+  children.forEach((c,i) => {
+    const angle=startA+step*i+step/2;
+    c.x=cx+Math.cos(angle)*r-70; c.y=cy+Math.sin(angle)*r-18;
+    layoutRadial(c.id,cx+Math.cos(angle)*r,cy+Math.sin(angle)*r,angle-step/2,angle+step/2,depth+1);
+  });
+}
+
+function doTreeLayout(roots) {
+  let yOff=100;
+  roots.forEach(root => { yOff=layoutTree(root.id,120,yOff,0)+60; });
+}
+function layoutTree(id,x,y,depth) {
+  const n=getNode(id); n.x=x; n.y=y;
+  const children=getChildren(id).filter(c=>!c.collapsed);
+  let yy=y;
+  children.forEach(c=>{ yy=layoutTree(c.id,x+220,yy,depth+1)+50; });
+  return Math.max(y,yy-20);
+}
+
+let layoutAnim=null;
+function animateLayout() {
+  // Simple: just re-render (nodes already moved)
+  renderAll();
+  fitToScreen();
+}
+
+// ─────────────────────────────────────────────────────────────
+// MINIMAP
+// ─────────────────────────────────────────────────────────────
+function updateMinimap() {
+  const mm=document.getElementById('minimap');
+  const mc=document.getElementById('minimap-canvas');
+  const mvp=document.getElementById('minimap-viewport');
+  const mmW=mm.clientWidth, mmH=mm.clientHeight;
+  mc.width=mmW; mc.height=mmH;
+  const ctx=mc.getContext('2d');
+  ctx.clearRect(0,0,mmW,mmH);
+  if(!nodes.length) return;
+
+  const xs=nodes.map(n=>n.x), ys=nodes.map(n=>n.y);
+  const minX=Math.min(...xs)-20, maxX=Math.max(...xs)+200, minY=Math.min(...ys)-20, maxY=Math.max(...ys)+60;
+  const scaleX=mmW/(maxX-minX||1), scaleY=mmH/(maxY-minY||1);
+  const scale=Math.min(scaleX,scaleY)*0.85;
+
+  // Draw edges
+  ctx.strokeStyle='rgba(61,66,112,0.8)'; ctx.lineWidth=0.8;
+  edges.forEach(e=>{
+    const f=getNode(e.from),t=getNode(e.to); if(!f||!t) return;
+    ctx.beginPath();
+    ctx.moveTo((f.x-minX)*scale+8,(f.y-minY)*scale+8);
+    ctx.lineTo((t.x-minX)*scale+8,(t.y-minY)*scale+8);
+    ctx.stroke();
+  });
+
+  // Draw nodes
+  nodes.forEach(n=>{
+    const lvl=nodeLevel(n.id);
+    ctx.fillStyle = lvl===0?'#6c63ff':lvl===1?'#3d4270':'#1e2130';
+    const rx=(n.x-minX)*scale+6, ry=(n.y-minY)*scale+6;
+    ctx.beginPath();
+    ctx.roundRect(rx,ry,Math.max(20,80*scale),Math.max(6,18*scale),2);
+    ctx.fill();
+  });
+
+  // Viewport indicator
+  const wrap=document.getElementById('canvas-wrap');
+  const cW=wrap.clientWidth, cH=wrap.clientHeight;
+  const vpX=(-vp.x/vp.scale-minX)*scale+6;
+  const vpY=(-vp.y/vp.scale-minY)*scale+6;
+  const vpW=(cW/vp.scale)*scale;
+  const vpH=(cH/vp.scale)*scale;
+  mvp.style.left=Math.max(0,vpX)+'px';
+  mvp.style.top=Math.max(0,vpY)+'px';
+  mvp.style.width=Math.min(mmW,vpW)+'px';
+  mvp.style.height=Math.min(mmH,vpH)+'px';
+}
+
+document.getElementById('minimap').addEventListener('click', e=>{
+  const mm=document.getElementById('minimap');
+  const mc=document.getElementById('minimap-canvas');
+  const mmW=mm.clientWidth, mmH=mm.clientHeight;
+  if(!nodes.length) return;
+  const xs=nodes.map(n=>n.x), ys=nodes.map(n=>n.y);
+  const minX=Math.min(...xs)-20, maxX=Math.max(...xs)+200, minY=Math.min(...ys)-20, maxY=Math.max(...ys)+60;
+  const scaleX=mmW/(maxX-minX||1), scaleY=mmH/(maxY-minY||1);
+  const scale=Math.min(scaleX,scaleY)*0.85;
+  const r=mm.getBoundingClientRect();
+  const mx=(e.clientX-r.left-6)/scale+minX;
+  const my=(e.clientY-r.top-6)/scale+minY;
+  const wrap=document.getElementById('canvas-wrap');
+  vp.x=wrap.clientWidth/2-mx*vp.scale;
+  vp.y=wrap.clientHeight/2-my*vp.scale;
+  applyVP();
+});
+
+// ─────────────────────────────────────────────────────────────
+// SAVE / LOAD HTML
+// ─────────────────────────────────────────────────────────────
+function saveHtml() {
+  const state = {
+    version:"1.0",
+    nodes: nodes.map(n=>({id:n.id,text:n.text,x:n.x,y:n.y,parentId:n.parentId,collapsed:n.collapsed})),
+    edges,
+    viewport:vp,
+  };
+  const html = buildStandaloneHtml(state);
+  const defaultName = (nodes.find(n=>!n.parentId)?.text||'mindmap').replace(/[^a-z0-9]/gi,'_')+'.html';
+
+  // Electron: use MindForge-specific save dialog
+  if(window.electron?.invoke) {
+    window.electron.invoke('mindmap:show-save-dialog', defaultName).then(filePath=>{
+      if(!filePath) return;
+      window.electron.invoke('mindmap:write-file', filePath, html)
+        .then(r=>{ if(r.success) showToast('Saved: '+filePath,'success'); else browserDownload(html,defaultName); })
+        .catch(()=>browserDownload(html,defaultName));
+    }).catch(()=>browserDownload(html,defaultName));
+  } else {
+    browserDownload(html, defaultName);
+  }
+}
+
+async function openFile() {
+  // Electron: use native open dialog
+  if(window.electron?.invoke) {
+    const result = await window.electron.invoke('mindmap:open-file').catch(()=>null);
+    if(!result || result.error) {
+      // Fallback to file input
+      document.getElementById('file-input').click(); return;
+    }
+    if(result.content) {
+      try {
+        const parser=new DOMParser();
+        const doc=parser.parseFromString(result.content,'text/html');
+        const scriptEl=doc.getElementById('mindmap-data');
+        if(!scriptEl) { showToast('Not a valid MindForge file','warn'); return; }
+        loadState(JSON.parse(scriptEl.textContent));
+        showToast('Loaded: '+result.filePath.split('\\').pop(),'success');
+      } catch(err){ showToast('Failed to load: '+err.message,'warn'); }
+    }
+  } else {
+    document.getElementById('file-input').click();
+  }
+}
+
+function browserDownload(html, name) {
+  const a=document.createElement('a');
+  a.href='data:text/html;charset=utf-8,'+encodeURIComponent(html);
+  a.download=name; a.click();
+  showToast('Downloaded '+name,'success');
+}
+
+function buildStandaloneHtml(state) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><title>${state.nodes.find(n=>!n.parentId)?.text||'Mind Map'} — MindForge</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Inter',sans-serif;background:#0f1117;color:#e1e7f6;overflow:hidden}
+#cv{position:fixed;inset:0;background-image:radial-gradient(circle,rgba(255,255,255,0.04) 1px,transparent 1px);background-size:24px 24px}
+#btn{position:fixed;bottom:20px;right:20px;padding:10px 18px;border-radius:8px;border:none;cursor:pointer;background:linear-gradient(135deg,#6c63ff,#a855f7);color:#fff;font-family:inherit;font-size:13px;font-weight:600}
+</style>
+</head>
+<body>
+<div id="cv"><svg id="sv" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none"><defs><marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#3d4270"/></marker></defs><g id="eg"></g></svg><div id="nl" style="position:absolute;top:0;left:0"></div></div>
+<button id="btn" onclick="alert('Open this file in the Orbit App → MindForge to edit.')">✦ Edit in MindForge</button>
+<script id="mindmap-data" type="application/json">${JSON.stringify(state)}<\/script>
+<script>
+const S=JSON.parse(document.getElementById('mindmap-data').textContent);
+const nodes=S.nodes,edges=S.edges;
+let vp={x:S.viewport.x,y:S.viewport.y,scale:S.viewport.scale||1};
+const tR=document.createElement('div');
+tR.style.cssText='position:absolute;top:0;left:0;transform-origin:0 0';
+document.getElementById('nl').appendChild(tR);
+function av(){tR.style.transform='translate('+vp.x+'px,'+vp.y+'px) scale('+vp.scale+')';}
+function lvl(id){let l=0,c=nodes.find(n=>n.id===id);while(c&&c.parentId){l++;c=nodes.find(n=>n.id===c.parentId);}return l;}
+function render(){
+  tR.innerHTML='';
+  const sv=document.getElementById('sv');
+  document.getElementById('eg').innerHTML='';
+  edges.forEach(e=>{
+    const f=nodes.find(n=>n.id===e.from),t=nodes.find(n=>n.id===e.to);if(!f||!t)return;
+    const p=document.createElementNS('http://www.w3.org/2000/svg','path');
+    const fx=f.x+80,fy=f.y+18,tx=t.x+70,ty=t.y+18;
+    p.setAttribute('d','M'+fx+','+fy+' C'+(fx+(tx-fx)*.5)+','+fy+' '+(tx-(tx-fx)*.5)+','+ty+' '+tx+','+ty);
+    p.setAttribute('fill','none');p.setAttribute('stroke','#3d4270');p.setAttribute('stroke-width','2');p.setAttribute('marker-end','url(#ar)');
+    document.getElementById('eg').appendChild(p);
+  });
+  nodes.forEach(n=>{
+    const l=lvl(n.id);
+    const d=document.createElement('div');
+    d.style.cssText='position:absolute;min-width:120px;max-width:240px;border-radius:8px;padding:8px 12px;cursor:default;font-size:13px;word-break:break-word;border:1px solid';
+    d.style.left=n.x+'px';d.style.top=n.y+'px';
+    if(l===0){d.style.background='#6c63ff';d.style.borderColor='transparent';d.style.color='#fff';d.style.fontWeight='600';d.style.fontSize='14px';}
+    else if(l===1){d.style.background='#1e2130';d.style.borderColor='#2e3250';d.style.borderLeft='4px solid #6c63ff';}
+    else{d.style.background='#161822';d.style.borderColor='#2e3250';}
+    d.textContent=n.text;
+    tR.appendChild(d);
+  });
+}
+render();av();
+const wrap=document.getElementById('cv');
+let vx=vp.x,vy=vp.y,vs=vp.scale,drag=false,dx=0,dy=0;
+wrap.addEventListener('mousedown',e=>{drag=true;dx=e.clientX-vx;dy=e.clientY-vy;});
+document.addEventListener('mousemove',e=>{if(!drag)return;vx=e.clientX-dx;vy=e.clientY-dy;vp.x=vx;vp.y=vy;av();});
+document.addEventListener('mouseup',()=>drag=false);
+wrap.addEventListener('wheel',e=>{e.preventDefault();const delta=e.deltaY<0?1.1:1/1.1;const ns=Math.min(Math.max(vs*delta,.1),4);vx=e.clientX-(e.clientX-vx)*ns/vs;vy=e.clientY-(e.clientY-vy)*ns/vs;vs=ns;vp={x:vx,y:vy,scale:vs};av();},{passive:false});
+<\/script>
+</body>
+</html>`;
+}
+
+// Load from file
+document.getElementById('file-input').addEventListener('change', e=>{
+  const file=e.target.files[0]; if(!file) return;
+  const r=new FileReader();
+  r.onload=ev=>{
+    try {
+      const parser=new DOMParser();
+      const doc=parser.parseFromString(ev.target.result,'text/html');
+      const scriptEl=doc.getElementById('mindmap-data');
+      if(!scriptEl) { showToast('Not a valid MindForge file','warn'); return; }
+      const state=JSON.parse(scriptEl.textContent);
+      loadState(state);
+      showToast('Loaded: '+file.name,'success');
+    } catch(err){ showToast('Failed to load file: '+err.message,'warn'); }
+  };
+  r.readAsText(file);
+  e.target.value='';
+});
+
+function loadState(state) {
+  const snap=snapshot(); pushUndo(snap);
+  nodes=state.nodes.map(n=>({...n,level:0}));
+  edges=state.edges||[];
+  if(state.viewport) vp={...state.viewport};
+  selectedIds=new Set();
+  renderAll(); applyVP();
+}
+
+// ─────────────────────────────────────────────────────────────
+// EXPORT PNG
+// ─────────────────────────────────────────────────────────────
+function exportPng() {
+  // SVG screenshot approach
+  showToast('PNG export: use your OS screenshot tool (Ctrl+Shift+S) for full quality','');
+  // Simple canvas approach
+  try {
+    const wrap=document.getElementById('canvas-wrap');
+    const canvas=document.createElement('canvas');
+    canvas.width=wrap.clientWidth; canvas.height=wrap.clientHeight;
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#0f1117';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    // Draw dot grid
+    ctx.fillStyle='rgba(255,255,255,0.04)';
+    for(let x=0;x<canvas.width;x+=24) for(let y=0;y<canvas.height;y+=24){
+      ctx.beginPath(); ctx.arc(x,y,1,0,Math.PI*2); ctx.fill();
+    }
+    // Draw edges
+    ctx.save(); ctx.translate(vp.x,vp.y); ctx.scale(vp.scale,vp.scale);
+    edges.forEach(e=>{
+      const f=getNode(e.from),t=getNode(e.to); if(!f||!t) return;
+      const fx=f.x+80,fy=f.y+18,tx=t.x+70,ty=t.y+18;
+      ctx.strokeStyle='#3d4270'; ctx.lineWidth=2;
+      ctx.beginPath();
+      ctx.moveTo(fx,fy);
+      ctx.bezierCurveTo(fx+(tx-fx)*.5,fy,tx-(tx-fx)*.5,ty,tx,ty);
+      ctx.stroke();
+    });
+    // Draw nodes
+    nodes.forEach(n=>{
+      if(!isVisible(n.id)) return;
+      const lvl=nodeLevel(n.id);
+      const w=180, h=36;
+      ctx.fillStyle=lvl===0?'#6c63ff':lvl===1?'#1e2130':'#161822';
+      ctx.strokeStyle=lvl===0?'transparent':'#2e3250';
+      ctx.lineWidth=1;
+      roundRect(ctx,n.x,n.y,w,h,8);
+      ctx.fill(); if(lvl>0) ctx.stroke();
+      if(lvl===1){ctx.fillStyle='#6c63ff';roundRect(ctx,n.x,n.y,4,h,4);ctx.fill();}
+      ctx.fillStyle=lvl===0?'#fff':'#e1e7f6';
+      ctx.font=(lvl===0?'600 14px':'400 12px')+' Inter,sans-serif';
+      ctx.fillText(n.text.slice(0,28),n.x+14,n.y+22);
+    });
+    ctx.restore();
+    canvas.toBlob(blob=>{
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);
+      a.download='mindmap.png'; a.click();
+      showToast('Exported PNG','success');
+    });
+  } catch(err){ showToast('PNG export failed: '+err.message,'warn'); }
+}
+function roundRect(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+// ─────────────────────────────────────────────────────────────
+// AI PANEL — SYSTEM PROMPTS UI
+// ─────────────────────────────────────────────────────────────
+(function initStyleDropdown(){
+  const sel=document.getElementById('ai-style-select');
+  SYSTEM_PROMPTS.forEach(p=>{
+    const o=document.createElement('option');
+    o.value=p.id; o.textContent=p.label; sel.appendChild(o);
+  });
+  sel.addEventListener('change',()=>{
+    const p=SYSTEM_PROMPTS.find(x=>x.id===sel.value);
+    document.getElementById('style-desc').textContent=p?p.description:'';
+  });
+  // Set initial desc
+  const p=SYSTEM_PROMPTS[0];
+  document.getElementById('style-desc').textContent=p.description;
+})();
+
+// Depth buttons
+document.querySelectorAll('.depth-btn').forEach(b=>{
+  b.addEventListener('click',()=>{
+    document.querySelectorAll('.depth-btn').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    selectedDepth=parseInt(b.dataset.depth);
+  });
+});
+// Layout style
+document.querySelectorAll('.style-btn').forEach(b=>{
+  b.addEventListener('click',()=>{
+    document.querySelectorAll('.style-btn').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    selectedLayout=b.dataset.layout;
+  });
+});
+
+// ─────────────────────────────────────────────────────────────
+// AI PROVIDERS — DETECT & POPULATE MODEL LIST
+// ─────────────────────────────────────────────────────────────
+async function loadAiModels() {
+  const sel=document.getElementById('ai-model-select');
+  sel.innerHTML='<option value="">Loading…</option>';
+
+  let allModels = [];
+
+  // 1) Check Puter
+  if(window.orbitPuter?.getStatus) {
+    try {
+      const st=await window.orbitPuter.getStatus();
+      puterSignedIn=st?.isSignedIn||false;
+      if(puterSignedIn) allModels.push(...puterModels);
+    } catch(e){ puterSignedIn=false; }
+  }
+
+  // 2) Load from Electron (gemini + groq + mistral + others)
+  if(window.electron?.invoke) {
+    try {
+      const models=await window.electron.invoke('list-available-models');
+      if(Array.isArray(models)) allModels.push(...models.filter(m=>m.id&&m.providerName));
+    } catch(e){}
+  }
+
+  availableModels=allModels;
+
+  if(!allModels.length) {
+    sel.innerHTML='<option value="">No providers configured</option>';
+    showToast('Add AI keys in Settings → Orbit AI','warn',5000);
+    return;
+  }
+
+  // Group by provider
+  sel.innerHTML='';
+  const groups={};
+  allModels.forEach(m=>{
+    const pn=m.providerName||'Other';
+    if(!groups[pn]) groups[pn]=[];
+    groups[pn].push(m);
+  });
+  Object.entries(groups).forEach(([pName,ms])=>{
+    const og=document.createElement('optgroup');
+    og.label=pName;
+    ms.forEach(m=>{
+      const o=document.createElement('option');
+      o.value=m.id;
+      o.textContent=m.displayName||m.id;
+      og.appendChild(o);
+    });
+    sel.appendChild(og);
+  });
+
+  // Try to restore active model
+  if(window.electron?.invoke) {
+    try {
+      const stored=await window.electron.invoke('get-gemini-model');
+      if(stored && allModels.some(m=>m.id===stored)) sel.value=stored;
+      else if(allModels.length) sel.value=allModels[0].id;
+    } catch(e){ if(allModels.length) sel.value=allModels[0].id; }
+  } else if(allModels.length) {
+    sel.value=allModels[0].id;
+  }
+
+  activeModelId=sel.value;
+  sel.addEventListener('change',()=>{ activeModelId=sel.value; updateModelNotice(); });
+  updateModelNotice();
+}
+
+function updateModelNotice() {
+  const mid=activeModelId;
+  const notice=document.getElementById('model-notice');
+  const noticeText=document.getElementById('model-notice-text');
+  // Check caps
+  const capKey=Object.keys(MODEL_CAPS).find(k=>mid&&mid.toLowerCase().includes(k.toLowerCase()));
+  const caps=capKey?MODEL_CAPS[capKey]:{systemPrompt:true};
+  if(!caps.systemPrompt) {
+    notice.style.display='flex';
+    noticeText.textContent='This model doesn\'t support system roles — thinking style will be merged into your prompt.';
+  } else {
+    notice.style.display='none';
+  }
+}
+
+loadAiModels();
+
+// ─────────────────────────────────────────────────────────────
+// AI GENERATE — DETECT PROVIDER & BUILD PAYLOAD
+// ─────────────────────────────────────────────────────────────
+async function getActiveProviderMeta() {
+  const modelId=document.getElementById('ai-model-select').value;
+  if(!modelId) throw new Error('No model selected');
+
+  // Puter
+  if(modelId.startsWith('puter:')) {
+    return {format:'puter', modelId:modelId.replace('puter:',''), provider:'puter'};
+  }
+
+  const m=availableModels.find(x=>x.id===modelId);
+  if(!m) throw new Error('Model not found');
+  const provId=m.provider||'gemini';
+
+  // Get provider config from backend
+  if(window.electron?.invoke) {
+    try {
+      const allProviders=await window.electron.invoke('get-all-providers');
+      const prov=allProviders.find(p=>p.id===provId)||{id:provId};
+      // Get raw key
+      let apiKey=null;
+      try {
+        const kr=await window.electron.invoke('get-raw-ai-provider-key'||'get-gemini-api-key', provId);
+        apiKey=kr?.key||null;
+        if(!apiKey && provId==='gemini') {
+          // Try legacy
+          apiKey=await window.electron.invoke('get-gemini-api-key').catch(()=>null);
+        }
+      } catch(e){}
+
+      // Determine format
+      let format='openai';
+      if(provId==='gemini') format='gemini';
+      else if(provId==='anthropic'||modelId.toLowerCase().includes('claude')) format='anthropic';
+
+      const baseURLMap={
+        gemini:'https://generativelanguage.googleapis.com/v1beta',
+        groq:'https://api.groq.com/openai/v1',
+        mistral:'https://api.mistral.ai/v1',
+        openai:'https://api.openai.com/v1',
+        anthropic:'https://api.anthropic.com',
+      };
+
+      return {format, modelId, provId, apiKey, baseURL:baseURLMap[provId]||null};
+    } catch(e){}
+  }
+
+  return {format:'gemini', modelId, provId, apiKey:null, baseURL:'https://generativelanguage.googleapis.com/v1beta'};
+}
+
+function buildApiPayload(format, modelId, systemPromptText, userMessage, hasSystemPromptSupport) {
+  if(format==='gemini') {
+    const contents=[{role:'user',parts:[{text: hasSystemPromptSupport ? userMessage : systemPromptText+'\n\n---\n\n'+userMessage}]}];
+    const body={contents, generationConfig:{temperature:0.8, maxOutputTokens:4096}};
+    if(hasSystemPromptSupport) body.systemInstruction={parts:[{text:systemPromptText}]};
+    return body;
+  }
+  if(format==='anthropic') {
+    const body={model:modelId,max_tokens:4096,stream:false};
+    if(hasSystemPromptSupport) {
+      body.system=systemPromptText;
+      body.messages=[{role:'user',content:userMessage}];
+    } else {
+      body.messages=[{role:'user',content:systemPromptText+'\n\n---\n\n'+userMessage}];
+    }
+    return body;
+  }
+  // OpenAI compatible
+  const messages=[];
+  if(hasSystemPromptSupport) {
+    messages.push({role:'system',content:systemPromptText});
+    messages.push({role:'user',content:userMessage});
+  } else {
+    messages.push({role:'user',content:systemPromptText+'\n\n---\n\n'+userMessage});
+  }
+  return {model:modelId, messages, max_tokens:4096, temperature:0.8};
+}
+
+async function callAiApi(provMeta, payload, onToken) {
+  const {format, modelId, provId, apiKey, baseURL} = provMeta;
+
+  // Puter path — use IPC bridge
+  if(format==='puter') {
+    if(!window.orbitPuter) throw new Error('Puter bridge not available');
+    const messages=payload.messages||[];
+    return new Promise((resolve,reject)=>{
+      let full='';
+      const cleanup=()=>{
+        window.orbitPuter.removeAllListeners&&window.orbitPuter.removeAllListeners('puter:token');
+        window.orbitPuter.removeAllListeners&&window.orbitPuter.removeAllListeners('puter:done');
+        window.orbitPuter.removeAllListeners&&window.orbitPuter.removeAllListeners('puter:error');
+      };
+      if(window.orbitPuter.onToken) window.orbitPuter.onToken(tok=>{ full+=tok; onToken&&onToken(tok); });
+      if(window.orbitPuter.onDone) window.orbitPuter.onDone(()=>{ cleanup(); resolve(full); });
+      if(window.orbitPuter.onError) window.orbitPuter.onError(msg=>{ cleanup(); reject(new Error(msg||'Puter error')); });
+      window.orbitPuter.chat(modelId, messages).catch(err=>{ cleanup(); reject(err); });
+    });
+  }
+
+  if(!apiKey) throw new Error('No API key for this provider. Add it in Settings → Orbit AI.');
+
+  // Gemini
+  if(format==='gemini') {
+    const url=`${baseURL}/models/${modelId}:generateContent?key=${apiKey}`;
+    const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    if(!res.ok) {
+      const txt=await res.text();
+      let msg=txt; try{msg=JSON.parse(txt)?.error?.message||txt;}catch(e){}
+      throw new Error(`Gemini ${res.status}: ${msg}`);
+    }
+    const data=await res.json();
+    const text=data.candidates?.[0]?.content?.parts?.[0]?.text||'';
+    onToken&&onToken(text);
+    return text;
+  }
+
+  // Anthropic
+  if(format==='anthropic') {
+    const res=await fetch(`${baseURL}/v1/messages`,{
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-api-key':apiKey,'anthropic-version':'2023-06-01'},
+      body:JSON.stringify(payload)
+    });
+    if(!res.ok) {
+      const txt=await res.text();
+      let msg=txt; try{msg=JSON.parse(txt)?.error?.message||txt;}catch(e){}
+      throw new Error(`Anthropic ${res.status}: ${msg}`);
+    }
+    const data=await res.json();
+    const text=data.content?.[0]?.text||'';
+    onToken&&onToken(text);
+    return text;
+  }
+
+  // OpenAI-compatible (streaming)
+  const url=`${baseURL}/chat/completions`;
+  const streamPayload={...payload,stream:true};
+  const res=await fetch(url,{
+    method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`},
+    body:JSON.stringify(streamPayload)
+  });
+  if(!res.ok) {
+    const txt=await res.text();
+    let msg=txt; try{msg=JSON.parse(txt)?.error?.message||txt;}catch(e){}
+    // Auto-retry without system if 400
+    if(res.status===400&&payload.messages?.[0]?.role==='system') {
+      showToast('Switched to prompt-injection mode for this model','',3000);
+      const merged=[{role:'user',content:payload.messages[0].content+'\n\n---\n\n'+payload.messages[1].content},...payload.messages.slice(2)];
+      const retryPayload={...payload,messages:merged,stream:true};
+      delete retryPayload.system;
+      const r2=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`},body:JSON.stringify(retryPayload)});
+      if(!r2.ok) throw new Error(`API ${r2.status}`);
+      return await readOpenAIStream(r2,onToken);
+    }
+    throw new Error(`API ${res.status}: ${msg}`);
+  }
+  return await readOpenAIStream(res,onToken);
+}
+
+async function readOpenAIStream(res,onToken) {
+  const reader=res.body.getReader();
+  const dec=new TextDecoder();
+  let full='';
+  let buf='';
+  while(true) {
+    const {done,value}=await reader.read(); if(done) break;
+    buf+=dec.decode(value,{stream:true});
+    let idx;
+    while((idx=buf.indexOf('\n'))!==-1) {
+      const line=buf.slice(0,idx); buf=buf.slice(idx+1);
+      if(!line.startsWith('data: ')) continue;
+      const jstr=line.slice(6).trim();
+      if(jstr==='[DONE]') break;
+      try {
+        const p=JSON.parse(jstr);
+        const tok=p.choices?.[0]?.delta?.content||'';
+        if(tok){ full+=tok; onToken&&onToken(tok); }
+      } catch(e){}
+    }
+  }
+  return full;
+}
+
+// ─────────────────────────────────────────────────────────────
+// LIVE PROGRESS ANIMATION DURING GENERATION
+// ─────────────────────────────────────────────────────────────
+let progressInterval=null;
+let progressVal=0;
+
+function startProgress(label='Thinking…',sub='AI is crafting your mind map') {
+  const ov=document.getElementById('loading-overlay');
+  document.getElementById('loading-label').textContent=label;
+  document.getElementById('loading-sub').textContent=sub;
+  document.getElementById('loading-progress-bar').style.width='0%';
+  ov.classList.add('visible');
+  progressVal=0;
+  clearInterval(progressInterval);
+  progressInterval=setInterval(()=>{
+    progressVal=Math.min(progressVal+Math.random()*3,85);
+    document.getElementById('loading-progress-bar').style.width=progressVal+'%';
+  },200);
+}
+
+function updateProgress(pct,sub) {
+  if(sub) document.getElementById('loading-sub').textContent=sub;
+  progressVal=Math.max(progressVal,pct);
+  document.getElementById('loading-progress-bar').style.width=progressVal+'%';
+}
+
+function stopProgress() {
+  clearInterval(progressInterval);
+  document.getElementById('loading-progress-bar').style.width='100%';
+  setTimeout(()=>document.getElementById('loading-overlay').classList.remove('visible'),600);
+}
+
+// ─────────────────────────────────────────────────────────────
+// PARSE MIND MAP JSON (robust)
+// ─────────────────────────────────────────────────────────────
+function extractJson(raw) {
+  raw=raw.trim();
+  // Strip think tags
+  raw=raw.replace(/<think>[\s\S]*?<\/think>/g,'').trim();
+  // Try direct
+  try { return JSON.parse(raw); } catch(e){}
+  // Strip markdown fences
+  const m=raw.match(/```(?:json)?\s*([\s\S]+?)```/);
+  if(m) try { return JSON.parse(m[1].trim()); } catch(e){}
+  // Find first { ... } block
+  const s=raw.indexOf('{'), e=raw.lastIndexOf('}');
+  if(s>=0&&e>s) try { return JSON.parse(raw.slice(s,e+1)); } catch(ex){}
+  throw new Error('Could not parse JSON from AI response');
+}
+
+function treeToNodes(node, parentId, x, y, angle, radius, depth, maxDepth) {
+  const id=uid();
+  nodes.push({id, text:node.text||'Node', x, y, parentId, collapsed:false, level:depth});
+  if(parentId) edges.push({from:parentId,to:id});
+
+  const children=node.children||[];
+  if(children.length && depth<maxDepth) {
+    const spreadAngle = depth===0 ? Math.PI*2 : Math.PI*0.8;
+    const startAngle = depth===0 ? 0 : angle-spreadAngle/2;
+    const r = radius + (depth===0?180:120);
+    children.forEach((child,i)=>{
+      const a = startAngle + (spreadAngle/Math.max(children.length,1))*(i+0.5);
+      const cx = x + Math.cos(a)*r - 70;
+      const cy = y + Math.sin(a)*r - 18;
+      treeToNodes(child, id, cx, cy, a, r*0.7, depth+1, maxDepth);
+    });
+  }
+  return id;
+}
+
+// ─────────────────────────────────────────────────────────────
+// LIVE BUILD — ANIMATE NODES APPEARING
+// ─────────────────────────────────────────────────────────────
+function animateNodesIn(newNodeIds) {
+  newNodeIds.forEach((id,i)=>{
+    setTimeout(()=>{
+      const el=document.getElementById('node-'+id);
+      if(el){ el.classList.add('node-new'); setTimeout(()=>el.classList.remove('node-new'),800); }
+    },i*60);
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+// GENERATE MIND MAP FROM AI
+// ─────────────────────────────────────────────────────────────
+document.getElementById('btn-generate').addEventListener('click', doGenerate);
+document.getElementById('btn-expand-node').addEventListener('click', doExpandNode);
+
+async function doGenerate() {
+  const topic=document.getElementById('ai-topic').value.trim();
+  if(!topic) { showToast('Enter a topic first','warn'); return; }
+  if(isGenerating) return;
+
+  const modelSel=document.getElementById('ai-model-select').value;
+  if(!modelSel) { showToast('Select an AI model first','warn'); return; }
+
+  const styleId=document.getElementById('ai-style-select').value;
+  const systemPromptObj=SYSTEM_PROMPTS.find(p=>p.id===styleId)||SYSTEM_PROMPTS[0];
+
+  // Check model caps
+  const capKey=Object.keys(MODEL_CAPS).find(k=>modelSel.toLowerCase().includes(k.toLowerCase()));
+  const caps=capKey?MODEL_CAPS[capKey]:{systemPrompt:true};
+
+  const userMessage=`Generate a mind map JSON for: "${topic}".
+Return ONLY valid JSON, no markdown, no explanation.
+Format:
+{
+  "root": {
+    "text": "Topic Name",
+    "children": [
+      {
+        "text": "Branch 1",
+        "children": [
+          { "text": "Sub-point 1.1", "children": [] }
+        ]
+      }
+    ]
+  }
+}
+Max depth: ${selectedDepth}.`;
+
+  isGenerating=true;
+  document.getElementById('btn-generate').disabled=true;
+  startProgress('Thinking…','Building your mind map structure');
+
+  let rawText='';
+  let liveJsonBuffer='';
+  let lastNodeCount=0;
+
+  try {
+    const provMeta=await getActiveProviderMeta();
+    const payload=buildApiPayload(provMeta.format, provMeta.modelId, systemPromptObj.prompt, userMessage, caps.systemPrompt);
+
+    // Show live streaming in progress label
+    const onToken=(tok)=>{
+      rawText+=tok;
+      liveJsonBuffer+=tok;
+      // Try to parse partial and update progress
+      const pct=Math.min(80,Math.floor(rawText.length/50));
+      updateProgress(pct,'Receiving: '+rawText.length+' chars…');
+    };
+
+    updateProgress(10,'Connecting to '+provMeta.provId+'…');
+    rawText=await callAiApi(provMeta, payload, onToken);
+
+    updateProgress(85,'Parsing mind map structure…');
+
+    const data=extractJson(rawText);
+    const root=data.root||data;
+    if(!root||!root.text) throw new Error('Invalid mind map structure returned');
+
+    // Clear existing or add to canvas
+    const snap=snapshot(); pushUndo(snap);
+    if(!nodes.length || confirm('Replace current mind map?')) {
+      nodes=[]; edges=[]; selectedIds=new Set();
+    }
+
+    updateProgress(90,'Building nodes…');
+
+    const wrap=document.getElementById('canvas-wrap');
+    const cx=(wrap.clientWidth/2-vp.x)/vp.scale;
+    const cy=(wrap.clientHeight/2-vp.y)/vp.scale;
+
+    const newNodeIds=[];
+    const origAdd=nodes.length;
+
+    // Build tree (using radial or tree layout)
+    function buildFromTree(node, parentId, x, y, angle, radius, depth) {
+      const id=uid();
+      newNodeIds.push(id);
+      nodes.push({id, text:node.text||'Node', x, y, parentId, collapsed:false, level:depth});
+      if(parentId) edges.push({from:parentId,to:id});
+      const children=node.children||[];
+      if(children.length && depth<selectedDepth+1) {
+        if(selectedLayout==='radial') {
+          const spreadAngle=depth===0?Math.PI*2:Math.PI*0.75;
+          const startAngle=depth===0?-Math.PI/2:angle-spreadAngle/2;
+          const r=radius+(depth===0?200:130);
+          children.forEach((ch,i)=>{
+            const a=startAngle+(spreadAngle/Math.max(children.length,1))*(i+0.5);
+            const nx=x+Math.cos(a)*r-70, ny=y+Math.sin(a)*r-18;
+            buildFromTree(ch,id,nx,ny,a,r*0.7,depth+1);
+          });
+        } else {
+          let chy=y;
+          children.forEach((ch,i)=>{
+            buildFromTree(ch,id,x+240,chy,0,0,depth+1);
+            chy+=80;
+          });
+        }
+      }
+    }
+
+    buildFromTree(root, null, cx-80, cy-18, 0, 0, 0);
+
+    updateProgress(95,'Animating nodes…');
+    renderAll();
+    setTimeout(()=>{
+      animateNodesIn(newNodeIds);
+      fitToScreen();
+    },50);
+
+    stopProgress();
+    showToast(`Mind map created: ${newNodeIds.length} nodes`,'success');
+
+  } catch(err) {
+    stopProgress();
+    console.error('[MindForge] Generation error:',err);
+    // If quota exhausted, offer to switch
+    if(err.message&&(err.message.includes('429')||err.message.includes('quota')||err.message.includes('rate limit')||err.message.includes('exhausted'))) {
+      const next=availableModels.find(m=>m.id!==document.getElementById('ai-model-select').value);
+      if(next && confirm(`Quota/rate limit reached for this model.\nSwitch to "${next.displayName||next.id}" and retry?`)) {
+        document.getElementById('ai-model-select').value=next.id;
+        activeModelId=next.id;
+        updateModelNotice();
+        isGenerating=false;
+        document.getElementById('btn-generate').disabled=false;
+        doGenerate(); return;
+      }
+    }
+    showToast('AI error: '+err.message,'warn',6000);
+  }
+
+  isGenerating=false;
+  document.getElementById('btn-generate').disabled=false;
+}
+
+async function doExpandNode() {
+  const selArr=[...selectedIds];
+  if(!selArr.length) { showToast('Select a node to expand','warn'); return; }
+  const selNode=getNode(selArr[0]);
+  if(!selNode) return;
+
+  const modelSel=document.getElementById('ai-model-select').value;
+  if(!modelSel) { showToast('Select an AI model first','warn'); return; }
+  if(isGenerating) return;
+
+  const rootNode=nodes.find(n=>!n.parentId);
+  const styleId=document.getElementById('ai-style-select').value;
+  const systemPromptObj=SYSTEM_PROMPTS.find(p=>p.id===styleId)||SYSTEM_PROMPTS[0];
+
+  const capKey=Object.keys(MODEL_CAPS).find(k=>modelSel.toLowerCase().includes(k.toLowerCase()));
+  const caps=capKey?MODEL_CAPS[capKey]:{systemPrompt:true};
+
+  const userMessage=`The current mind map topic is "${rootNode?.text||'Unknown'}".
+Expand ONLY the node: "${selNode.text}" with ${selectedDepth} levels of sub-branches.
+Return ONLY valid JSON for the children array of that node:
+{ "children": [ { "text": "...", "children": [] } ] }`;
+
+  isGenerating=true;
+  startProgress('Expanding node…',`"${selNode.text}"`);
+  document.getElementById('btn-expand-node').disabled=true;
+
+  try {
+    const provMeta=await getActiveProviderMeta();
+    const payload=buildApiPayload(provMeta.format, provMeta.modelId, systemPromptObj.prompt, userMessage, caps.systemPrompt);
+    const rawText=await callAiApi(provMeta, payload, tok=>updateProgress(60,'Receiving…'));
+
+    const data=extractJson(rawText);
+    const children=(data.children||data.root?.children||[]);
+    if(!children.length) throw new Error('No children returned');
+
+    const snap=snapshot(); pushUndo(snap);
+    const newNodeIds=[];
+
+    function addExpanded(ch, parentId, x, y, angle, depth) {
+      const id=uid();
+      newNodeIds.push(id);
+      nodes.push({id, text:ch.text||'Node', x, y, parentId, collapsed:false, level:nodeLevel(parentId)+1});
+      edges.push({from:parentId,to:id});
+      const kids=ch.children||[];
+      if(kids.length && depth<selectedDepth) {
+        const r=180;
+        const spread=Math.PI*0.6;
+        const startA=angle-spread/2;
+        kids.forEach((k,i)=>{
+          const a=startA+(spread/Math.max(kids.length,1))*(i+0.5);
+          addExpanded(k,id,x+Math.cos(a)*r-70,y+Math.sin(a)*r-18,a,depth+1);
+        });
+      }
+    }
+
+    const r=180;
+    children.forEach((ch,i)=>{
+      const a=(Math.PI*2/Math.max(children.length,1))*i - Math.PI/2;
+      addExpanded(ch,selNode.id,selNode.x+Math.cos(a)*r-70,selNode.y+Math.sin(a)*r-18,a,0);
+    });
+
+    renderAll();
+    setTimeout(()=>{ animateNodesIn(newNodeIds); fitToScreen(); },50);
+    stopProgress();
+    showToast(`Expanded with ${newNodeIds.length} new nodes`,'success');
+
+  } catch(err) {
+    stopProgress();
+    if(err.message&&(err.message.includes('429')||err.message.includes('quota')||err.message.includes('rate'))) {
+      const next=availableModels.find(m=>m.id!==document.getElementById('ai-model-select').value);
+      if(next && confirm(`Quota reached. Switch to "${next.displayName||next.id}" and retry?`)) {
+        document.getElementById('ai-model-select').value=next.id;
+        activeModelId=next.id;
+        updateModelNotice();
+        isGenerating=false;
+        document.getElementById('btn-expand-node').disabled=false;
+        doExpandNode(); return;
+      }
+    }
+    showToast('Expand error: '+err.message,'warn',5000);
+  }
+
+  isGenerating=false;
+  document.getElementById('btn-expand-node').disabled=false;
+}
+
+// ─────────────────────────────────────────────────────────────
+// INIT — create a welcome root node
+// ─────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', ()=>{
+  // Check for embedded state (opened from saved file)
+  const dataEl=document.getElementById('mindmap-data');
+  if(dataEl&&dataEl.type==='application/json') {
+    try { loadState(JSON.parse(dataEl.textContent)); return; } catch(e){}
+  }
+
+  // Create initial root node centered
+  const wrap=document.getElementById('canvas-wrap');
+  const cx=wrap.clientWidth/2-80, cy=wrap.clientHeight/2-20;
+  nodes.push({id:'root',text:'My Mind Map',x:cx,y:cy,parentId:null,collapsed:false,level:0});
+  selectedIds=new Set(['root']);
+  renderAll();
+  applyVP();
+});
+
+window.addEventListener('resize',()=>{ renderAll(); updateMinimap(); });
+
+// Initial paint after fonts load
+setTimeout(()=>{ renderAll(); applyVP(); },200);
+</script>
+</body>
+</html>

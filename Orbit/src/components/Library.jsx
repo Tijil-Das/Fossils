@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, memo, useMemo, useCallback } from 'react';
 import { Plus, Book, Trash2, Clock, Pencil, Check, X, Pin, FileEdit, Download, Settings, FolderPlus, Folder, ChevronRight, Home } from 'lucide-react';
-import { getLibrary, addBook, removeBook, updateBook, getAnnotationsFresh, flushSave, invalidateCache, getCurrentAccount, getFolders, createFolder, renameFolder, deleteFolder, moveBooksToFolder, getLibrarySettings, setLibrarySettings, togglePinBook, removeBooksBulk } from '../utils/store';
+import { getLibrary, addBook, removeBook, updateBook, getAnnotationsFresh, flushSave, invalidateCache, getCurrentAccount, getFolders, createFolder, renameFolder, updateFolder, deleteFolder, moveBooksToFolder, getLibrarySettings, setLibrarySettings, togglePinBook, removeBooksBulk } from '../utils/store';
 import SelectionOverlay from './SelectionOverlay';
 
 const Library = memo(({ onOpenBook }) => {
@@ -214,6 +214,11 @@ const Library = memo(({ onOpenBook }) => {
 
     const handleRenameFolder = (folderId, newName) => {
         renameFolder(folderId, newName);
+        setFoldersState(getFolders());
+    };
+
+    const handleUpdateFolderColor = (folderId, newColor) => {
+        updateFolder(folderId, { color: newColor });
         setFoldersState(getFolders());
     };
 
@@ -630,7 +635,7 @@ const Library = memo(({ onOpenBook }) => {
 
                     <label className="cursor-pointer px-4 py-2 bg-primary hover:bg-blue-600 text-white rounded-lg transition-colors flex items-center gap-2 font-medium">
                         <Plus size={20} />
-                        Add PDF
+                        Add Asset
                         <input
                             type="file"
                             accept=".pdf"
@@ -716,7 +721,7 @@ const Library = memo(({ onOpenBook }) => {
                         <Folder size={20} className="text-primary" />
                         Folders
                     </h2>
-                    <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-6 gap-6">
+                    <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-6 gap-8">
                         {currentFolders.map((folder) => (
                             <FolderCard
                                 key={folder.id}
@@ -724,6 +729,7 @@ const Library = memo(({ onOpenBook }) => {
                                 onClick={() => setActiveFolder(folder.id)}
                                 onDelete={handleDeleteFolder}
                                 onRename={handleRenameFolder}
+                                onUpdateColor={handleUpdateFolderColor}
                                 isDragOver={dragOverFolder === folder.id}
                                 onDragOver={(e) => handleDragOver(e, folder.id)}
                                 onDragLeave={handleDragLeave}
@@ -833,11 +839,144 @@ const Library = memo(({ onOpenBook }) => {
 
 Library.displayName = 'Library';
 
+// Folder Color Palette Definition
+const FOLDER_PALETTE = [
+    // 10 Vivid replacements for the dark muted ones
+    { name: 'Bright Slate', base: '#4A7BFF', highlight: '#6B97FF' },
+    { name: 'Vivid Navy', base: '#1A4FCC', highlight: '#2562FF' },
+    { name: 'Bright Sage', base: '#2AAF5E', highlight: '#35D975' },
+    { name: 'Vivid Plum', base: '#9B2FCC', highlight: '#BF3DFF' },
+    { name: 'Neon Teal', base: '#0ABFBF', highlight: '#0DEDEC' },
+    { name: 'Sky Blue', base: '#1A8FD4', highlight: '#22B4FF' },
+    { name: 'Lime Green', base: '#5AAF0A', highlight: '#72D90D' },
+    { name: 'Bright Indigo', base: '#4230CC', highlight: '#533DFF' },
+    { name: 'Tangerine', base: '#E06A10', highlight: '#FF8520' },
+    { name: 'Hot Pink', base: '#CC1A6F', highlight: '#FF2288' },
+    // 10 Vivid ones we kept
+    { name: 'Electric Blue', base: '#1A6FD4', highlight: '#2A8AFF' },
+    { name: 'Vivid Teal', base: '#0E8A8A', highlight: '#12ADAD' },
+    { name: 'Emerald Green', base: '#1A8A4A', highlight: '#22AD5E' },
+    { name: 'Bright Cobalt', base: '#2247CC', highlight: '#2D5CFF' },
+    { name: 'Royal Purple', base: '#6A2DC7', highlight: '#8438F5' },
+    { name: 'Hot Coral', base: '#C43D2E', highlight: '#F04E3A' },
+    { name: 'Vivid Magenta', base: '#A8266A', highlight: '#D42F85' },
+    { name: 'Golden Amber', base: '#C47F0A', highlight: '#F5A012' },
+    { name: 'Bright Crimson', base: '#B52233', highlight: '#E22A40' },
+    { name: 'Cyan Frost', base: '#0A7A9A', highlight: '#0E9DC4' },
+];
+
+// Hex darkening utility for gradient depth
+const darkenColor = (hex, percent) => {
+    if (!hex) return '#000000';
+    let cleanHex = hex.replace("#", "");
+    if (cleanHex.length === 3) {
+        cleanHex = cleanHex[0] + cleanHex[0] + cleanHex[1] + cleanHex[1] + cleanHex[2] + cleanHex[2];
+    }
+    let num = parseInt(cleanHex, 16),
+        amt = Math.round(2.55 * percent),
+        R = (num >> 16) - amt,
+        G = (num >> 8 & 0x00FF) - amt,
+        B = (num & 0x0000FF) - amt;
+    return "#" + (
+        0x1000000 +
+        (R < 0 ? 0 : R > 255 ? 255 : R) * 0x10000 +
+        (G < 0 ? 0 : G > 255 ? 255 : G) * 0x100 +
+        (B < 0 ? 0 : B > 255 ? 255 : B)
+    ).toString(16).slice(1);
+};
+
+// Custom Modern Minimal Folder Icon
+const FolderIcon = ({ isDragOver, colorName }) => {
+    const colorObj = FOLDER_PALETTE.find(c => c.name === colorName) || FOLDER_PALETTE[0];
+    const baseColor = colorObj.base;
+    const highlightColor = colorObj.highlight;
+
+    const colorId = colorObj.name.replace(/\s+/g, '');
+    const backGradId = `folderBackGrad-${colorId}`;
+    const frontGradId = `folderFrontGrad-${colorId}`;
+    const backBorderId = `folderBackBorder-${colorId}`;
+    const frontBorderId = `folderFrontBorder-${colorId}`;
+
+    return (
+        <svg
+            viewBox="0 0 100 75"
+            className="w-[180px] h-[135px] transition-transform duration-300 select-none"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+        >
+            <defs>
+                {/* Back flap gradient: Highlight tone for upper face */}
+                <linearGradient id={backGradId} x1="0" y1="14" x2="0" y2="70" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor={highlightColor} />
+                    <stop offset="100%" stopColor={baseColor} />
+                </linearGradient>
+
+                {/* Front flap gradient: Base tone for folder body fading to deeper */}
+                <linearGradient id={frontGradId} x1="0" y1="22" x2="0" y2="70" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor={baseColor} />
+                    <stop offset="100%" stopColor={darkenColor(baseColor, 12)} />
+                </linearGradient>
+
+                {/* Back flap border */}
+                <linearGradient id={backBorderId} x1="0" y1="14" x2="0" y2="70" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor={highlightColor} stopOpacity="0.4" />
+                    <stop offset="100%" stopColor={baseColor} stopOpacity="0.6" />
+                </linearGradient>
+
+                {/* Front flap border */}
+                <linearGradient id={frontBorderId} x1="0" y1="22" x2="0" y2="70" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor={highlightColor} stopOpacity="0.3" />
+                    <stop offset="100%" stopColor={baseColor} stopOpacity="0.5" />
+                </linearGradient>
+
+                {/* Gentle drop shadow for the back flap to stand out from the canvas */}
+                <filter id="softBackShadow" x="-15%" y="-15%" width="130%" height="130%" filterUnits="userSpaceOnUse">
+                    <feDropShadow dx="0" dy="3" stdDeviation="3.5" floodColor="#000000" floodOpacity="0.35" />
+                </filter>
+
+                {/* Soft shadow cast by the front flap onto the back flap */}
+                <filter id="frontFlapShadow" x="-10%" y="-5%" width="120%" height="115%" filterUnits="userSpaceOnUse">
+                    <feDropShadow dx="0" dy="2.5" stdDeviation="2" floodColor="#000000" floodOpacity="0.25" />
+                </filter>
+            </defs>
+
+            {/* Back Flap + Small Tab */}
+            <path
+                d="M 8,67 V 10 A 3.5,3.5 0 0 1 11.5,6.5 H 28 A 3.5,3.5 0 0 1 31.5,10 L 35,14 H 88.5 A 3.5,3.5 0 0 1 92,17.5 V 67 A 3.5,3.5 0 0 1 88.5,70.5 H 11.5 A 3.5,3.5 0 0 1 8,67 Z"
+                fill={`url(#${backGradId})`}
+                stroke={`url(#${backBorderId})`}
+                strokeWidth="1"
+                filter="url(#softBackShadow)"
+            />
+
+            {/* Front Flap */}
+            <path
+                d="M 8,67 V 17.5 A 3.5,3.5 0 0 1 11.5,14 H 88.5 A 3.5,3.5 0 0 1 92,17.5 V 67 A 3.5,3.5 0 0 1 88.5,70.5 H 11.5 A 3.5,3.5 0 0 1 8,67 Z"
+                fill={`url(#${frontGradId})`}
+                stroke={`url(#${frontBorderId})`}
+                strokeWidth="1"
+                filter="url(#frontFlapShadow)"
+            />
+
+            {/* Subtle line highlight on the front flap's top edge */}
+            <path
+                d="M 12,15 H 88"
+                stroke={highlightColor}
+                strokeWidth="0.8"
+                strokeLinecap="round"
+                opacity="0.3"
+            />
+        </svg>
+    );
+};
+
 // Folder Card Component
-const FolderCard = memo(({ folder, onClick, onDelete, onRename, isDragOver, onDragOver, onDragLeave, onDrop }) => {
+const FolderCard = memo(({ folder, onClick, onDelete, onRename, onUpdateColor, isDragOver, onDragOver, onDragLeave, onDrop }) => {
     const [isEditing, setIsEditing] = useState(false);
     const [editedName, setEditedName] = useState(folder.name);
+    const [previewColor, setPreviewColor] = useState(null);
     const inputRef = useRef(null);
+    const cardRef = useRef(null);
 
     useEffect(() => {
         if (isEditing && inputRef.current) {
@@ -846,65 +985,70 @@ const FolderCard = memo(({ folder, onClick, onDelete, onRename, isDragOver, onDr
         }
     }, [isEditing]);
 
-
     const handleSaveName = () => {
         if (editedName.trim()) {
             onRename(folder.id, editedName.trim());
         } else {
             setEditedName(folder.name);
-            setIsEditing(false); // Ensure we exit edit mode even if name didn't change (e.g. empty)
         }
         setIsEditing(false);
     };
 
+    // Save and close on click outside the card ref
+    useEffect(() => {
+        if (!isEditing) return;
+        const handleOutsideClick = (e) => {
+            if (cardRef.current && !cardRef.current.contains(e.target)) {
+                handleSaveName();
+            }
+        };
+        document.addEventListener('mousedown', handleOutsideClick);
+        return () => document.removeEventListener('mousedown', handleOutsideClick);
+    }, [isEditing, editedName]);
+
     return (
         <div
+            ref={cardRef}
             onClick={() => !isEditing && onClick()}
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            className={`group flex flex-col items-center justify-center p-1 rounded-lg transition-all cursor-pointer relative ${isDragOver ? 'bg-blue-500/10 scale-105' : ''}`}
+            className={`group flex flex-col items-center justify-center p-2 rounded-xl transition-all cursor-pointer relative ${isDragOver ? 'bg-zinc-800/30 border border-zinc-700/30 scale-102' : ''}`}
         >
-            <div className="relative group-hover:scale-105 transition-transform duration-300">
-                <Folder
-                    size={170}
-                    strokeWidth={1.5}
-                    className={`text-blue-500 transition-all`}
-                    fill="rgba(59, 130, 246, 0.2)" // Blue fill with transparency
-                />
+            <div className="relative group-hover:scale-102 transition-transform duration-300 flex items-center justify-center">
+                <FolderIcon isDragOver={isDragOver} colorName={previewColor || folder.color} />
 
                 {/* Overlay buttons */}
-                <div className="absolute top-1 right-1 flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                <div className="absolute top-2 right-2 flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-10">
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
                             setEditedName(folder.name);
                             setIsEditing(true);
                         }}
-                        className="p-1.5 bg-zinc-900/90 hover:bg-blue-500 text-zinc-400 hover:text-white rounded-full border border-zinc-700 shadow-xl backdrop-blur-md"
-                        title="Rename"
+                        className="p-1.5 bg-zinc-900/90 hover:bg-blue-600 text-zinc-400 hover:text-white rounded-full border border-zinc-700/80 shadow-xl backdrop-blur-md transition-colors"
+                        title="Rename & Customize Color"
                     >
-                        <Pencil size={12} />
+                        <Pencil size={11} />
                     </button>
                     <button
                         onClick={(e) => onDelete(e, folder.id)}
-                        className="p-1.5 bg-zinc-900/90 hover:bg-red-500 text-zinc-400 hover:text-white rounded-full border border-zinc-700 shadow-xl backdrop-blur-md"
+                        className="p-1.5 bg-zinc-900/90 hover:bg-red-600 text-zinc-400 hover:text-white rounded-full border border-zinc-700/80 shadow-xl backdrop-blur-md transition-colors"
                         title="Delete"
                     >
-                        <Trash2 size={12} />
+                        <Trash2 size={11} />
                     </button>
                 </div>
             </div>
 
-            <div className="w-full text-center z-10 mt-[-12px]">
+            <div className="w-full text-center z-10 mt-1 flex flex-col gap-2 items-center">
                 {isEditing ? (
-                    <div className="flex gap-1 justify-center" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex flex-col gap-2 items-center w-full" onClick={(e) => e.stopPropagation()}>
                         <input
                             ref={inputRef}
                             type="text"
                             value={editedName}
                             onChange={(e) => setEditedName(e.target.value)}
-                            onBlur={handleSaveName}
                             onKeyDown={(e) => {
                                 if (e.key === 'Enter') handleSaveName();
                                 if (e.key === 'Escape') {
@@ -912,11 +1056,36 @@ const FolderCard = memo(({ folder, onClick, onDelete, onRename, isDragOver, onDr
                                     setIsEditing(false);
                                 }
                             }}
-                            className="w-full max-w-[140px] px-2 py-0.5 bg-zinc-900 border border-zinc-700 rounded text-sm text-center focus:outline-none focus:border-blue-500"
+                            className="w-full max-w-[150px] px-2 py-0.5 bg-zinc-900 border border-zinc-700 rounded text-sm text-center focus:outline-none focus:border-zinc-500 text-zinc-300"
                         />
+                        
+                        {/* 20 aesthetic colors palette dot grid (5x4) */}
+                        <div className="grid grid-cols-5 gap-1 p-1 bg-zinc-900 border border-zinc-700/50 rounded-lg max-w-[150px] w-fit">
+                            {FOLDER_PALETTE.map((c) => (
+                                <button
+                                    key={c.name}
+                                    type="button"
+                                    title={c.name}
+                                    onMouseEnter={() => setPreviewColor(c.name)}
+                                    onMouseLeave={() => setPreviewColor(null)}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        onUpdateColor(folder.id, c.name);
+                                    }}
+                                    className={`w-3.5 h-3.5 rounded-full border transition-all ${
+                                        (folder.color || 'Bright Slate') === c.name 
+                                            ? 'border-white scale-110 ring-1 ring-white/30' 
+                                            : 'border-zinc-700/60 hover:border-zinc-400 hover:scale-105'
+                                    }`}
+                                    style={{
+                                        background: `linear-gradient(135deg, ${c.highlight} 0%, ${c.base} 100%)`
+                                    }}
+                                />
+                            ))}
+                        </div>
                     </div>
                 ) : (
-                    <h3 className="font-medium truncate text-sm text-zinc-300 group-hover:text-blue-400 transition-colors max-w-[150px] mx-auto" title={folder.name}>
+                    <h3 className="font-normal truncate text-[15px] text-zinc-400 group-hover:text-zinc-300 transition-colors max-w-[154px] mx-auto" title={folder.name}>
                         {folder.name}
                     </h3>
                 )}

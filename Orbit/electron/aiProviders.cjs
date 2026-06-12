@@ -23,10 +23,9 @@ const PROVIDERS = {
         baseURL: 'https://generativelanguage.googleapis.com/v1beta',
         format: 'gemini',
         defaultModel: 'gemini-2.0-flash',
-        keyPlaceholder: 'AIza…',
+        keyPlaceholder: 'AIza… or AQ…',
         keyHint: 'Get your key at: aistudio.google.com/apikey',
         keyHintUrl: 'https://aistudio.google.com/apikey',
-        keyPattern: '^AIza[A-Za-z0-9_-]{35,}$',
         supportsModelList: true,
         supportsVision: true,
         supportsWebSearch: true,
@@ -45,7 +44,6 @@ const PROVIDERS = {
         keyPlaceholder: 'gsk_…',
         keyHint: 'Get your key at: console.groq.com/keys',
         keyHintUrl: 'https://console.groq.com/keys',
-        keyPattern: '^gsk_[A-Za-z0-9_-]{40,}$',
         supportsModelList: true,
         supportsVision: true,        // llama-3.2-vision family
         supportsWebSearch: false,
@@ -64,7 +62,6 @@ const PROVIDERS = {
         keyPlaceholder: 'your-key',
         keyHint: 'Get your key at: admin.mistral.ai/organization/api-keys',
         keyHintUrl: 'https://admin.mistral.ai/organization/api-keys',
-        keyPattern: '^[A-Za-z0-9]{32,}$',
         supportsModelList: true,
         supportsVision: true,         // pixtral-* models support vision
         supportsWebSearch: true,

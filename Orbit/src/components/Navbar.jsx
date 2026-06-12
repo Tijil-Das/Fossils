@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { LayoutDashboard, FileText, TrendingUp, Settings, NotebookPen, Music, Gamepad2, Bot } from 'lucide-react';
+import { LayoutDashboard, FileText, TrendingUp, Settings, NotebookPen, Music, Gamepad2, Bot, GitBranch } from 'lucide-react';
 import StudyIcon from './StudyIcon';
 import LibraryIcon from './LibraryIcon';
 import PlannerIcon from './PlannerIcon';
@@ -9,6 +9,7 @@ const navItems = [
     { id: 'planner', label: 'Planner', icon: PlannerIcon },
     { id: 'library', label: 'Library', icon: LibraryIcon },
     { id: 'notebook', label: 'Notebook', icon: NotebookPen },
+    { id: 'mindmap', label: 'MindForge', icon: GitBranch, isExternal: true },
     { id: 'game', label: 'Game', icon: Gamepad2 },
     { id: 'music', label: 'Music', icon: Music },
     { id: 'study', label: 'Study', icon: StudyIcon },
@@ -56,7 +57,11 @@ const Navbar = memo(({ currentView, setCurrentView, mode = 'fixed', onToggleGemi
                         >
                             <button
                                 onClick={() => {
-                                    setCurrentView(item.id);
+                                    if (item.isExternal) {
+                                        window.require('electron').ipcRenderer.invoke(`open-${item.id}`).catch(console.error);
+                                    } else {
+                                        setCurrentView(item.id);
+                                    }
                                 }}
                                 className={`group w-[33px] h-[33px] rounded-lg flex items-center justify-center transition-all duration-200
                                     ${currentView === item.id

@@ -2458,37 +2458,8 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                                             // — Default column layout —
                                             <>
                                                 <div className="flex flex-col text-left w-full">
-                                                    <div className="px-3 py-1.5 bg-[#1f1f22] border-b border-[#27272a] text-[10px] font-bold text-[#71717a] uppercase tracking-widest">
-                                                        Local
-                                                    </div>
-                                                    <div className="p-2 gap-1 grid grid-cols-2 border-b border-[#27272a] bg-[#18181b]">
-                                                        {(!installedModels || installedModels.length === 0) ? (
-                                                            <div className="col-span-2 text-[11px] text-[#71717a] px-1 py-1 italic">No local models installed</div>
-                                                        ) : (
-                                                            installedModels.map(m => {
-                                                                const isCurMatch = m.name === activeModel || m.name === `${activeModel}:latest` || `${m.name}:latest` === activeModel;
-                                                                const modelEntry = MODELS.find(mod => mod.id === m.name || `${mod.id}:latest` === m.name || mod.id === `${m.name}:latest`) || { name: m.name, id: m.name };
-                                                                return (
-                                                                    <button
-                                                                        key={m.name}
-                                                                        id={`model-btn-${m.name.replace(/[^a-zA-Z0-9-]/g, '-')}`}
-                                                                        onClick={() => handleSelectModel(m.name, modelEntry, 'local')}
-                                                                        className={cn(
-                                                                            'w-full px-2 py-1.5 flex flex-col items-start gap-0.5 rounded hover:bg-[#27272a] transition-colors',
-                                                                            isCurMatch && 'bg-[#2563eb]/20'
-                                                                        )}
-                                                                    >
-                                                                        <span className={cn('text-[12px] font-medium leading-tight text-left', isCurMatch ? 'text-[#60a5fa]' : 'text-[#d4d4d8]')}>
-                                                                            {modelEntry.name}
-                                                                        </span>
-                                                                        <span className="text-[10px] text-[#71717a]">{modelEntry.sizeGB ? `${modelEntry.sizeGB}GB` : m.size}</span>
-                                                                    </button>
-                                                                );
-                                                            })
-                                                        )}
-                                                    </div>
                                                     <div className="px-3 py-1.5 bg-[#1f1f22] border-b border-[#27272a] text-[10px] font-bold text-[#71717a] uppercase tracking-widest flex items-center justify-between">
-                                                        <span>API</span>
+                                                        <span>API Models</span>
                                                     </div>
                                                 </div>
                                             <div className="overflow-x-auto overflow-y-hidden" style={{ scrollbarWidth: 'thin', scrollbarColor: '#3f3f46 transparent' }}>

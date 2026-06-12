@@ -2048,142 +2048,25 @@ ipcMain.on('broadcast-note-updated', (event, data) => {
 });
 
 // ============================================
-// OLLAMA IPC HANDLERS
+// OLLAMA IPC HANDLERS (STUBBED & DEACTIVATED)
 // ============================================
-ipcMain.handle('ollama:isInstalled', () => checkOllamaInstalled());
-ipcMain.handle('ollama:isRunning', () => checkOllamaRunning());
-ipcMain.handle('ollama:startServe', () => {
-    startOllamaServe();
-});
-ipcMain.handle('ollama:getModels', () => getInstalledModels());
-ipcMain.handle('ollama:getGpuInfo', () => getOllamaGpuInfo());
-ipcMain.handle('ollama:restartWithGpu', () => killAndRestartOllamaServe());
+ipcMain.handle('ollama:isInstalled', () => false);
+ipcMain.handle('ollama:isRunning', () => false);
+ipcMain.handle('ollama:startServe', () => {});
+ipcMain.handle('ollama:getModels', () => []);
+ipcMain.handle('ollama:getGpuInfo', () => ({ gpu: false, device: 'unknown', vramUsed: 0 }));
+ipcMain.handle('ollama:restartWithGpu', () => ({ restarted: false }));
 
-ipcMain.handle('ollama:pullModel', async (event, modelName) => {
-    return await pullModel(modelName, ({ status, percent }) => {
-        if (!event.sender.isDestroyed()) event.sender.send('ollama:pullProgress', { modelName, status, percent });
-    });
-});
+ipcMain.handle('ollama:pullModel', async () => {});
 
-ipcMain.handle('ollama:chatStream', async (event, { modelName, messages }) => {
-    return await chatStream(
-        modelName,
-        messages,
-        (token) => { if (!event.sender.isDestroyed()) event.sender.send('ollama:token', token); },
-        () => { if (!event.sender.isDestroyed()) event.sender.send('ollama:done'); },
-        (error) => { if (!event.sender.isDestroyed()) event.sender.send('ollama:error', error); }
-    );
+ipcMain.handle('ollama:chatStream', async (event) => {
+    if (!event.sender.isDestroyed()) {
+        event.sender.send('ollama:error', 'Local models are currently deactivated.');
+    }
 });
 
-ipcMain.handle('ollama:installOllama', async (event) => {
-    return new Promise((resolve, reject) => {
-        const https = require('https');
-        const fs = require('fs');
-        const os = require('os');
-        const path = require('path');
-        const { execFile } = require('child_process');
-
-        const targetZip = path.join(os.tmpdir(), 'ollama-windows-amd64.zip');
-        const extractDir = path.join(os.tmpdir(), 'ollama-extract');
-        const targetBinDir = path.join(os.homedir(), '.ollama', 'bin');
-        const targetExe = path.join(targetBinDir, 'ollama.exe');
-
-        if (!event.sender.isDestroyed()) {
-            event.sender.send('ollama:installProgress', { stage: 'downloading', label: 'Downloading AI engine...', percent: 0 });
-        }
-
-        const file = fs.createWriteStream(targetZip);
-
-        const downloadFile = (url) => {
-            https.get(url, (response) => {
-                if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
-                    return downloadFile(response.headers.location);
-                }
-                if (response.statusCode !== 200) {
-                    return reject(new Error(`Failed to download: ${response.statusCode}`));
-                }
-
-                const totalBytes = parseInt(response.headers['content-length'] || 0, 10);
-                let downloadedBytes = 0;
-                let lastSentTime = 0;
-
-                response.on('data', (chunk) => {
-                    downloadedBytes += chunk.length;
-                    if (totalBytes > 0) {
-                        const now = Date.now();
-                        if (now - lastSentTime > 100) {
-                            const percent = (downloadedBytes / totalBytes) * 100;
-                            if (!event.sender.isDestroyed()) {
-                                event.sender.send('ollama:installProgress', { stage: 'downloading', label: 'Downloading AI engine...', percent });
-                            }
-                            lastSentTime = now;
-                        }
-                    }
-                });
-
-                response.pipe(file);
-                file.on('finish', () => {
-                    file.close(() => {
-                        if (!event.sender.isDestroyed()) {
-                            event.sender.send('ollama:installProgress', { stage: 'extracting', label: 'Unpacking...', percent: null });
-                        }
-
-                        const { exec } = require('child_process');
-                        exec(`powershell -NoProfile -NonInteractive -Command "Expand-Archive -Path '${targetZip}' -DestinationPath '${extractDir}' -Force"`, (error) => {
-                            if (error) {
-                                return reject(error);
-                            }
-
-                            try {
-                                if (!event.sender.isDestroyed()) {
-                                    event.sender.send('ollama:installProgress', { stage: 'installing', label: 'Installing AI engine...', percent: null });
-                                }
-                                fs.mkdirSync(targetBinDir, { recursive: true });
-                                const extractedExe = path.join(extractDir, 'ollama.exe');
-
-                                if (!fs.existsSync(targetExe)) {
-                                    try {
-                                        fs.copyFileSync(extractedExe, targetExe);
-                                    } catch (copyErr) {
-                                        if (copyErr.code !== 'EBUSY') throw copyErr;
-                                    }
-                                }
-
-                                // Add to PATH for this process
-                                if (!process.env.PATH.includes(targetBinDir)) {
-                                    process.env.PATH = `${targetBinDir};${process.env.PATH}`;
-                                }
-
-                                fs.unlinkSync(targetZip);
-                                fs.rmSync(extractDir, { recursive: true, force: true });
-                            } catch (fsErr) {
-                                return reject(fsErr);
-                            }
-
-                            if (!event.sender.isDestroyed()) {
-                                event.sender.send('ollama:installProgress', { stage: 'starting', label: 'Starting AI engine...', percent: null });
-                            }
-                            startOllamaServe();
-
-                            setTimeout(async () => {
-                                const isRunning = await checkOllamaRunning();
-                                if (isRunning) {
-                                    resolve(true);
-                                } else {
-                                    reject(new Error('Ollama installed but failed to start'));
-                                }
-                            }, 2000);
-                        });
-                    });
-                });
-            }).on('error', (err) => {
-                fs.unlink(targetZip, () => { });
-                reject(err);
-            });
-        };
-
-        downloadFile('https://ollama.com/download/ollama-windows-amd64.zip');
-    });
+ipcMain.handle('ollama:installOllama', async () => {
+    throw new Error('Local models installation is deactivated.');
 });
 
 // ============================================
