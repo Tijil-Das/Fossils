@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>MindForge Pro — Mind Map Creator</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://js.puter.com/v2/"></script>
 <style>
 /* ════════════════════════════════════════════════════════════
    RESET & DESIGN TOKENS
@@ -37,7 +38,10 @@ html,body{width:100%;height:100%;overflow:hidden;font-family:'Inter',sans-serif;
   display:flex;align-items:center;gap:4px;padding:0 140px 0 10px;
   z-index:900;user-select:none;transition:var(--transition-theme);
   -webkit-app-region: drag;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
+#toolbar::-webkit-scrollbar { height: 0px; display: none; }
 .tb-logo{display:flex;align-items:center;gap:7px;margin-right:4px;padding-right:4px;-webkit-app-region:drag;flex-shrink:0}
 .tb-logo svg{color:var(--accent)}
 .tb-logo span{font-size:14px;font-weight:700;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
@@ -361,8 +365,9 @@ html,body{width:100%;height:100%;overflow:hidden;font-family:'Inter',sans-serif;
 .history-item{
   background:var(--card);border:1px solid var(--card-border);border-radius:7px;
   padding:8px 10px;cursor:pointer;font-size:11.5px;color:var(--text-dim);
-  transition:all .15s;
+  transition:all .1s;
 }
+
 .history-item:hover{border-color:var(--accent);color:var(--text)}
 .history-item .hi-time{font-size:10px;color:var(--text-dim);margin-top:3px}
 .ghost-suggestion{
@@ -504,6 +509,41 @@ html,body{width:100%;height:100%;overflow:hidden;font-family:'Inter',sans-serif;
   display:flex;align-items:center;justify-content:center;transition:all .15s;
 }
 .align-btn:hover{background:var(--card);color:var(--text)}
+
+/* AI PROGRESS OVERLAY */
+.progress-panel {
+  position: fixed; bottom: 20px; left: 20px; width: 320px;
+  background: rgba(13,15,23,0.92); backdrop-filter: blur(8px);
+  border: 1px solid var(--card-border); border-radius: 8px;
+  color: var(--text); font-size: 13px; z-index: 9999;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.5); display: none; flex-direction: column;
+}
+.progress-panel.visible { display: flex; }
+.pp-header { padding: 12px 16px; border-bottom: 1px solid var(--card-border); font-weight: 600; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-list { padding: 8px 16px; max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.pp-item { display: flex; align-items: center; gap: 8px; }
+.pp-item.pending { color: var(--text-dim); }
+.pp-item.generating { color: var(--accent); }
+.pp-item.done { color: #4ade80; }
+.pp-item.error { color: #f87171; }
+.pp-icon { font-size: 14px; width: 16px; text-align: center; }
+.pp-item.generating .pp-icon { animation: spin 1s linear infinite; display: inline-block; }
+.pp-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-footer { padding: 12px 16px; border-top: 1px solid var(--card-border); display: flex; align-items: center; gap: 12px; }
+.pp-bar { flex: 1; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; overflow: hidden; }
+.pp-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.3s; }
+.pp-count { font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+
+/* NODE RETRY BUTTON */
+.node-retry {
+  position: absolute; top: -10px; right: -10px; width: 24px; height: 24px;
+  background: #ef4444; color: #fff; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px; cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+  opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 10;
+}
+.node-card:hover .node-retry { opacity: 1; pointer-events: all; }
+.node-retry:hover { background: #dc2626; transform: scale(1.1); }
 
 /* ════════════════════════════════════════════════════════════
    SPINNER OVERLAY
@@ -713,24 +753,27 @@ body:not(.presentation) .pres-spotlight{display:none}
 
 /* Responsive Toolbar styling to guarantee AI button visibility */
 .tb-btn-txt {
-  margin-left: 2px;
+  display: none;
 }
-@media (max-width: 1350px) {
-  .tb-btn-txt {
-    display: none;
-  }
+.tb-logo span {
+  display: inline;
+}
+.tb-btn {
+  padding: 0 8px;
+}
+#btn-edge-style {
+  width: 36px !important;
+  padding: 0 !important;
+  text-align: center;
+  text-align-last: center;
+}
+
+@media (max-width: 1100px) {
   .tb-logo span {
     display: none;
   }
-  .tb-btn {
-    padding: 0 8px;
-  }
-  #btn-edge-style {
-    width: 36px !important;
-    padding: 0 !important;
-    text-align: center;
-    text-align-last: center;
-  }
+}
+
 .edge-drag-handle {
   transition: r 0.15s ease, stroke-width 0.15s ease;
 }
@@ -738,9 +781,49 @@ body:not(.presentation) .pres-spotlight{display:none}
   r: 8 !important;
   stroke-width: 2 !important;
 }
+
+/* ════════════════════════════════════════════════════════════
+   AUTO COLOUR PANEL
+   ═══════════════════════════════════════════════════════════ */
+#autocolour-panel {
+  position: fixed; top: 48px; right: 0; bottom: 0; width: 280px;
+  background: var(--toolbar); border-left: 1px solid var(--toolbar-border);
+  z-index: 800; transform: translateX(100%); transition: transform .3s cubic-bezier(.4,0,.2,1);
+  display: flex; flex-direction: column;
+}
+#autocolour-panel.open { transform: translateX(0); }
+
+.ac-chip-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.ac-chip {
+  padding: 4px 10px; border-radius: 20px;
+  border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04);
+  color: var(--text-dim); font-size: 11.5px; cursor: pointer; transition: all 0.15s ease;
+  font-family: inherit; outline: none;
+}
+.ac-chip:hover { border-color: rgba(108,99,255,0.4); color: var(--text); }
+.ac-chip.active { border-color: rgba(108,99,255,0.7); background: rgba(108,99,255,0.25); color: #a78bfa; font-weight: 600; }
+
+.ac-toggle {
+  width: 34px; height: 18px; border-radius: 9px;
+  background: rgba(255,255,255,0.12); position: relative;
+  cursor: pointer; transition: background 0.2s ease;
+  flex-shrink: 0; border: none; outline: none; padding: 0;
+}
+.ac-toggle.active { background: #6c63ff; }
+.ac-toggle-knob {
+  position: absolute; top: 2px; left: 2px;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; transition: left 0.2s ease;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+}
+.ac-toggle.active .ac-toggle-knob { left: 18px; }
+
+.ac-preview { display: flex; gap: 4px; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 10px; }
+.ac-preview-bar { flex: 1; border-radius: 2px; }
 </style>
 </head>
 <body>
+<div id="toast"></div>
 
 <!-- TOOLBAR -->
 <div id="toolbar">
@@ -748,6 +831,8 @@ body:not(.presentation) .pres-spotlight{display:none}
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><line x1="12" y1="3" x2="12" y2="9"/><line x1="12" y1="15" x2="12" y2="21"/><line x1="3" y1="12" x2="9" y2="12"/><line x1="15" y1="12" x2="21" y2="12"/></svg>
     <span>MindForge</span>
   </div>
+  <div class="tb-sep"></div>
+  <button class="ai-btn" id="btn-ai-panel">✦ AI</button>
   <div class="tb-sep"></div>
   <!-- File -->
   <button class="tb-btn" id="btn-new" data-tip="New map">
@@ -784,8 +869,14 @@ body:not(.presentation) .pres-spotlight{display:none}
   <button class="tb-btn" id="btn-fit" data-tip="Fit to screen (Ctrl+Shift+F)">
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span class="tb-btn-txt">Fit</span>
   </button>
-  <button class="tb-btn" id="btn-layout" data-tip="Auto layout (Ctrl+L)">
+  <button class="tb-btn" id="btn-layout" data-tip="Cycle layout (Ctrl+L)">
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/></svg><span class="tb-btn-txt">Layout</span>
+  </button>
+  <button class="tb-btn" id="btn-auto-layout" data-tip="Smart Auto Layout" style="color: #6c63ff; border-color: #6c63ff;">
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg><span class="tb-btn-txt">Smart Auto</span>
+  </button>
+  <button class="tb-btn" id="btn-autocolour" data-tip="Auto Colour Panel" style="color: #a855f7; border-color: #a855f7;">
+    ✦🎨 <span class="tb-btn-txt">Auto Colour</span>
   </button>
   <button class="tb-btn" id="btn-search" data-tip="Search nodes (Ctrl+F)">
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="tb-btn-txt">Find</span>
@@ -802,10 +893,6 @@ body:not(.presentation) .pres-spotlight{display:none}
     <button class="tb-btn" id="btn-theme" data-tip="Change theme">🎨</button>
     <button class="tb-btn" id="btn-presentation" data-tip="Presentation mode (Ctrl+Shift+P)">📽️</button>
     <button class="tb-btn" id="btn-shortcuts" data-tip="Keyboard shortcuts (?)">?</button>
-    <div class="tb-sep"></div>
-    <button class="ai-btn" id="btn-ai-panel">✦ AI</button>
-    <div class="tb-sep"></div>
-
   </div>
 </div>
 
@@ -1095,6 +1182,40 @@ body:not(.presentation) .pres-spotlight{display:none}
   <textarea id="note-text" placeholder="Write a note about this node..."></textarea>
 </div>
 
+<!-- AUTO COLOUR PANEL -->
+<div id="autocolour-panel">
+  <div class="panel-header">
+    <h3>✦ Auto-colour</h3>
+    <button class="tb-btn" id="btn-close-autocolour" style="width:24px;height:24px;padding:0;justify-content:center">✕</button>
+  </div>
+  <div class="panel-body" style="gap:14px; padding:16px; display:flex; flex-direction:column;">
+    <div>
+      <div class="field-label">Mood</div>
+      <div class="ac-chip-group" id="ac-mood-chips" style="margin-bottom:12px;"></div>
+      <!-- Palette preview -->
+      <div class="ac-preview" id="ac-palette-preview"></div>
+    </div>
+    <div style="height:1px; background:var(--toolbar-border); margin:4px 0;"></div>
+    <div style="display:flex; align-items:center; justify-content:space-between;">
+      <span style="font-size:12px; color:var(--text-dim);">Preserve manually styled nodes</span>
+      <button id="ac-toggle-preserve" class="ac-toggle active" aria-label="Preserve custom styles">
+        <div class="ac-toggle-knob"></div>
+      </button>
+    </div>
+    <button class="gen-btn" id="btn-ac-apply" style="margin-top:14px;">✦ Auto-colour</button>
+  </div>
+</div>
+
+<!-- AI PROGRESS OVERLAY -->
+<div id="ai-progress-overlay" class="progress-panel">
+  <div class="pp-header">✦ Generating: <span id="pp-topic"></span></div>
+  <div class="pp-list" id="pp-list"></div>
+  <div class="pp-footer">
+    <div class="pp-bar"><div class="pp-fill" id="pp-fill"></div></div>
+    <span class="pp-count" id="pp-count">0 of 0</span>
+  </div>
+</div>
+
 <!-- SPINNER -->
 <div id="spinner">
   <div class="spinner-ring"></div>
@@ -1188,6 +1309,17 @@ body:not(.presentation) .pres-spotlight{display:none}
 </div>
 
 <input type="file" id="file-input" accept=".html" style="display:none">
+
+<script>
+  window.onerror = function(message, source, lineno, colno, error) {
+    const div = document.createElement('div');
+    div.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#ef4444;color:white;padding:20px;z-index:999999;font-family:monospace;white-space:pre-wrap;';
+    div.textContent = 'ERR: ' + message + '\nFile: ' + source + ' (Line ' + lineno + ')\nStack: ' + (error ? error.stack : '');
+    document.body.appendChild(div);
+    return false;
+  };
+</script>
+<script src="autoColour.js"></script>
 
 <script>
 'use strict';
@@ -1446,6 +1578,17 @@ let presNodeOrder = [], presIndex = 0;
 let copiedStyle = null;
 let focusModeActive = false;
 
+let activeMood = 'auto';
+let preserveManuallyStyled = true;
+let acChipsInitialized = false;
+const MOOD_PREVIEW_COLORS = {
+  auto:      ['#6c63ff','#f43f5e','#10b981','#3b82f6','#f59e0b','#ec4899'],
+  energetic: ['#6c63ff','#f43f5e','#10b981','#3b82f6','#f59e0b','#ec4899'],
+  calm:      ['#5b7fa6','#7c9e87','#a07c9e','#9e7c5b','#5b7a9e','#7d9e7c'],
+  focus:     ['#2563eb','#7c3aed','#0891b2','#047857','#1d4ed8','#6d28d9'],
+  creative:  ['#ff6b6b','#6bcb77','#ff6bcd','#ffd93d','#ff9f43','#a29bfe'],
+};
+
 let searchMatches = [], searchIndex = 0;
 let currentNoteNodeId = null;
 
@@ -1578,15 +1721,22 @@ function renderAll() {
   dirtyNodeIds.clear();
 }
 
-function buildNodeEl(n) {
+function buildNodeEl(n, existingEl) {
   const st = n.style || {};
   const isRoot = !n.parentId;
   const isSelected = selectedIds.has(n.id);
   const isGhost = n.ghost;
 
-  const el = document.createElement('div');
-  el.id = 'node-' + n.id;
-  el.className = 'node-card' + ' shape-' + (st.shape || 'rounded') + (isRoot ? ' root-node' : '') + (isSelected ? ' selected' : '') + (isGhost ? ' ghost-node' : '');
+  const el = existingEl || document.createElement('div');
+  if (!existingEl) {
+      el.id = 'node-' + n.id;
+  }
+  
+  const newClass = 'node-card' + ' shape-' + (st.shape || 'rounded') + (isRoot ? ' root-node' : '') + (isSelected ? ' selected' : '') + (isGhost ? ' ghost-node' : '');
+  if (el.className !== newClass && !el.className.includes('editing')) {
+      el.className = newClass;
+  }
+  
   el.style.left = n.x + 'px';
   el.style.top = n.y + 'px';
 
@@ -1597,11 +1747,33 @@ function buildNodeEl(n) {
   } else if (st.color) {
     el.style.background = st.color;
     el.style.borderColor = 'transparent';
+  } else {
+    el.style.background = '';
+    el.style.borderColor = '';
   }
 
   if (n._animDelay !== undefined) {
     el.classList.add('node-animating');
     el.style.animationDelay = n._animDelay + 'ms';
+  }
+
+  if (existingEl) {
+    // If it's already in the DOM, we only update its inner text and styles if it's NOT currently being edited
+    if (editNodeId !== n.id) {
+        let txtNode = el.querySelector('.node-text');
+        if (txtNode) {
+            if (txtNode.textContent !== n.text) txtNode.textContent = n.text;
+            txtNode.style.fontSize = st.fontSize ? st.fontSize + 'px' : '';
+            txtNode.style.fontWeight = st.bold ? '700' : '';
+            txtNode.style.fontStyle = st.italic ? 'italic' : '';
+            txtNode.style.color = (st.color || st.gradient) ? '#fff' : '';
+        }
+        
+        // Handle badge, note, link updates visually (simplified by just not wiping them during edit)
+        // If we want to be fully rigorous we should diff children, but text is the main issue.
+        // For now, we avoid tearing down the DOM structure to preserve listeners.
+    }
+    return el;
   }
 
   const inner = document.createElement('div');
@@ -1640,10 +1812,8 @@ function buildNodeEl(n) {
   if (st.fontSize) txt.style.fontSize = st.fontSize + 'px';
   if (st.bold) txt.style.fontWeight = '700';
   if (st.italic) txt.style.fontStyle = 'italic';
-  // auto contrast text
   if (st.color || st.gradient) txt.style.color = '#fff';
 
-  // Inline editing events on the text element itself
   txt.addEventListener('mousedown', e => {
     e.stopPropagation();
     if (e.button !== 0 || spaceDown) return;
@@ -1660,7 +1830,7 @@ function buildNodeEl(n) {
   });
 
   txt.addEventListener('keydown', e => {
-    e.stopPropagation(); // prevent window shortcut listener from triggering
+    e.stopPropagation(); 
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       commitEdit();
@@ -1679,21 +1849,18 @@ function buildNodeEl(n) {
   inner.appendChild(textRow);
   el.appendChild(inner);
 
-  // Badge
   if (st.badge) {
     const badge = document.createElement('div');
     badge.className = 'node-badge';
     badge.style.background = BADGE_COLORS[st.badge] || st.badge;
     el.appendChild(badge);
   }
-  // Link icon
   if (st.link) {
     const li = document.createElement('span');
     li.className = 'node-link-icon'; li.textContent = '🔗'; li.title = st.link;
     li.onclick = e => { e.stopPropagation(); window.open(st.link, '_blank'); };
     el.appendChild(li);
   }
-  // Note icon
   if (st.note) {
     const ni = document.createElement('span');
     ni.className = 'node-note-icon'; ni.textContent = '📎';
@@ -1702,12 +1869,19 @@ function buildNodeEl(n) {
     el.appendChild(ni);
   }
 
-  // Events
   el.addEventListener('mousedown', e => { if(e.button!==0||spaceDown) return; e.stopPropagation(); onNodeMouseDown(n.id, e); });
   el.addEventListener('dblclick', e => { e.stopPropagation(); startEdit(n.id); });
   el.addEventListener('contextmenu', e => { e.preventDefault(); showNodeCtx(n.id, e.clientX, e.clientY); });
 
-  // AI Enrich button
+  if (n._failedExpansion) {
+    const retryBtn = document.createElement('div');
+    retryBtn.className = 'node-retry';
+    retryBtn.innerHTML = '↺';
+    retryBtn.title = 'Retry Expansion';
+    retryBtn.onclick = (e) => { e.stopPropagation(); retryBranchExpansion(n.id); };
+    el.appendChild(retryBtn);
+  }
+
   const enrich = document.createElement('div');
   enrich.className = 'node-enrich-btn';
   enrich.textContent = '✦';
@@ -1808,20 +1982,27 @@ function renderFreeElements() {
 
 function renderNodes() {
   renderFreeElements();
-  if (dirtyAll) {
-    nodesLayer.innerHTML = '';
-    nodes.forEach(n => nodesLayer.appendChild(buildNodeEl(n)));
-  } else {
-    dirtyNodeIds.forEach(id => {
-      const old = document.getElementById('node-' + id);
-      const n = getNode(id);
-      if (!n && old) { old.remove(); return; }
-      if (n) {
-        const fresh = buildNodeEl(n);
-        if (old) old.replaceWith(fresh); else nodesLayer.appendChild(fresh);
+  
+  // Create a map of active node IDs
+  const nodeMap = new Set(nodes.map(n => n.id));
+
+  // Remove nodes that are no longer in the map
+  Array.from(nodesLayer.children).forEach(el => {
+      const id = el.id.replace('node-', '');
+      if (!nodeMap.has(id)) {
+          el.remove();
       }
-    });
-  }
+  });
+
+  // Create or update existing nodes (Smart Diffing)
+  nodes.forEach(n => {
+      const existing = document.getElementById('node-' + n.id);
+      if (existing) {
+          buildNodeEl(n, existing);
+      } else {
+          nodesLayer.appendChild(buildNodeEl(n));
+      }
+  });
 }
 
 function getOrthogonalPath(fx, fy, tx, ty, breakOffset = 0.5) {
@@ -1864,7 +2045,7 @@ function renderEdges() {
     const ty = toEl.offsetTop + toEl.offsetHeight/2;
 
     const eSt = e.style || {};
-    const type = globalEdgeStyle !== 'curved' ? globalEdgeStyle : (eSt.type || 'bezier');
+    const type = eSt.type || (globalEdgeStyle === 'curved' ? 'bezier' : globalEdgeStyle);
     const color = eSt.color || (e.crossLink ? '#a855f7' : (type === 'sharp' ? '#4a5080' : '#3d4270'));
     const thick = eSt.thickness === 'thick' ? 3 : eSt.thickness === 'thin' ? 1 : 2;
 
@@ -2029,26 +2210,33 @@ function addSibling(above=false) {
 // ═══════════════════════════════════════════════════════════════════
 //  NODE MOUSE HANDLING
 // ═══════════════════════════════════════════════════════════════════
+let dragMoved = false;
+
 function onNodeMouseDown(id, e) {
   if (!selectedIds.has(id)) {
     if (!e.shiftKey && !e.ctrlKey) selectedIds = new Set([id]);
     else selectedIds.add(id);
-    updateSelectionUI();
+    updateSelectionUI(true); // Suppress popout on mousedown
+  } else {
+    // Already selected, we still hide it while preparing to drag
+    hideStyleBar();
   }
   isDraggingNode = true;
+  dragMoved = false;
+  window.nodeDragStart = { x: e.clientX, y: e.clientY };
   const cv = clientToCanvas(e.clientX, e.clientY);
   nodes.forEach(n => {
     if (selectedIds.has(n.id)) dragOffsets[n.id] = { dx: n.x - cv.x, dy: n.y - cv.y };
   });
 }
 
-function updateSelectionUI() {
+function updateSelectionUI(suppressPopout = false) {
   document.querySelectorAll('.node-card').forEach(el => {
     const id = el.id.replace('node-', '');
     el.classList.toggle('selected', selectedIds.has(id));
   });
   if (selectedIds.size === 1) {
-    showStyleBar([...selectedIds][0]);
+    if (!suppressPopout) showStyleBar([...selectedIds][0]);
     updateBreadcrumb([...selectedIds][0]);
   } else { hideStyleBar(); document.getElementById('breadcrumb').classList.remove('visible'); }
   document.getElementById('align-bar').classList.toggle('visible', selectedIds.size > 1);
@@ -2271,23 +2459,214 @@ document.getElementById('sb-italic').onclick = () => {
 //  NOTE PANEL
 // ═══════════════════════════════════════════════════════════════════
 function openNotePanel(nodeId) {
+  closeAutoColourPanel();
   currentNoteNodeId = nodeId;
   const n = getNode(nodeId); if (!n) return;
   document.getElementById('note-text').value = n.style?.note || '';
   document.getElementById('note-panel').classList.add('open');
 }
-document.getElementById('btn-close-note').onclick = () => {
+document.getElementById('btn-close-note').onclick = closeNotePanel;
+
+function openAutoColourPanel() {
+  closeNodeStudio();
+  closeNotePanel();
+  document.getElementById('ai-panel').classList.remove('open');
+  document.getElementById('autocolour-panel').classList.add('open');
+  
+  if (!acChipsInitialized && window.MOODS) {
+    initializeAcChips();
+    acChipsInitialized = true;
+  }
+  updateMoodUI();
+}
+
+function closeAutoColourPanel() {
+  document.getElementById('autocolour-panel').classList.remove('open');
+}
+
+function closeNotePanel() {
   if (currentNoteNodeId) {
     const val = document.getElementById('note-text').value;
     applyStyle({ note: val });
     currentNoteNodeId = null;
   }
   document.getElementById('note-panel').classList.remove('open');
-};
+}
+
+function initializeAcChips() {
+  const container = document.getElementById('ac-mood-chips');
+  container.innerHTML = '';
+  window.MOODS.forEach(m => {
+    const btn = document.createElement('button');
+    btn.className = 'ac-chip';
+    btn.textContent = m.label;
+    btn.title = m.description;
+    btn.onclick = () => {
+      activeMood = m.id;
+      updateMoodUI();
+    };
+    container.appendChild(btn);
+  });
+}
+
+function updateMoodUI() {
+  const chips = document.querySelectorAll('.ac-chip');
+  if (window.MOODS) {
+    chips.forEach((c, idx) => {
+      c.classList.toggle('active', activeMood === window.MOODS[idx].id);
+    });
+  }
+  
+  const preview = document.getElementById('ac-palette-preview');
+  preview.innerHTML = '';
+  const colors = MOOD_PREVIEW_COLORS[activeMood] || MOOD_PREVIEW_COLORS.auto;
+  colors.forEach(c => {
+    const bar = document.createElement('div');
+    bar.className = 'ac-preview-bar';
+    bar.style.background = c;
+    preview.appendChild(bar);
+  });
+}
+
+function applyAutoColour() {
+  if (!nodes.length) return showToast('Map is empty', 'warn');
+  if (typeof window.autoColour !== 'function') return showToast('Auto-colour engine loading', 'warn');
+  
+  pushUndo();
+  try {
+    const { nodes: newNodes, edges: newEdges } = window.autoColour(nodes, edges, {
+      layout: selectedLayout,
+      theme: currentThemeId,
+      mode: preserveManuallyStyled ? 'smart' : 'recolor-all',
+      mood: activeMood
+    });
+    
+    // Count how many node styles were changed
+    const changed = newNodes.filter((n, i) => {
+      const oldStyle = JSON.stringify(nodes[i]?.style ?? {});
+      const newStyle = JSON.stringify(n.style ?? {});
+      return oldStyle !== newStyle;
+    }).length;
+    
+    nodes = newNodes;
+    edges = newEdges;
+    
+    dirtyAll = true;
+    scheduleRender();
+    showToast(`✦ Coloured ${changed} node${changed !== 1 ? 's' : ''}`, 'success');
+  } catch (err) {
+    console.error('[AutoColour] Error:', err);
+    showToast('Failed to apply colors', 'warn');
+  }
+}
 
 // ═══════════════════════════════════════════════════════════════════
 //  LAYOUT ENGINE
 // ═══════════════════════════════════════════════════════════════════
+function smartAutoLayout() {
+    if (!nodes.length) return;
+    pushUndo();
+
+    // 1. Force a render to guarantee DOM elements exist for measurement
+    nodes.forEach(n => {
+        const existing = document.getElementById('node-' + n.id);
+        if (!existing) {
+            nodesLayer.appendChild(buildNodeEl(n));
+        }
+    });
+
+    // 2. Measure actual DOM sizes
+    nodes.forEach(n => {
+        const el = document.getElementById('node-' + n.id);
+        n._w = el ? el.offsetWidth : 200;
+        n._h = el ? el.offsetHeight : 60;
+    });
+
+    // 3. Auto-coloring palettes (Aesthetic gradients)
+    const PALETTES = [
+        ['#ff9a9e', '#fecfef'], // Pink
+        ['#a1c4fd', '#c2e9fb'], // Blue
+        ['#84fab0', '#8fd3f4'], // Mint
+        ['#fccb90', '#d57eeb'], // Orange/Purple
+        ['#e0c3fc', '#8ec5fc'], // Lavender
+        ['#ffecd2', '#fcb69f'], // Peach
+        ['#cfd9df', '#e2ebf0'], // Silver
+        ['#a8edea', '#fed6e3']  // Teal/Rose
+    ];
+
+    const roots = nodes.filter(n => !n.parentId);
+    let currentY = 0; 
+
+    roots.forEach((root, rootIdx) => {
+        const mainBranches = getChildren(root.id);
+        mainBranches.forEach((branch, i) => {
+            const palette = PALETTES[i % PALETTES.length];
+            function colorize(id, depth) {
+                const cn = getNode(id);
+                if (cn) {
+                    if (!cn.style) cn.style = {};
+                    cn.style.gradient = `linear-gradient(135deg, ${palette[0]} 0%, ${palette[1]} 100%)`;
+                    cn.style.color = null; 
+                }
+                getChildren(id).forEach(c => colorize(c.id, depth + 1));
+            }
+            colorize(branch.id, 1);
+        });
+        
+        if (!root.style) root.style = {};
+        root.style.gradient = `linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)`;
+
+        const H_GAP = 120;
+        const V_GAP = 40;
+        const heights = {};
+        const widths = {};
+
+        function measure(id) {
+            const n = getNode(id);
+            const ch = getChildren(id);
+            if (!ch.length) {
+                heights[id] = n._h;
+                widths[id] = n._w;
+                return heights[id];
+            }
+            let h = 0;
+            let maxChildW = 0;
+            ch.forEach((c, i) => { 
+                h += measure(c.id); 
+                if (i < ch.length - 1) h += V_GAP; 
+                maxChildW = Math.max(maxChildW, widths[c.id]);
+            });
+            heights[id] = Math.max(n._h, h);
+            widths[id] = n._w + H_GAP + maxChildW;
+            return heights[id];
+        }
+
+        measure(root.id);
+
+        function assign(id, xl, cy) {
+            const n = getNode(id);
+            if (n) {
+                n.x = xl;
+                n.y = cy - n._h / 2;
+            }
+            const ch = getChildren(id);
+            let sy = cy - heights[id] / 2;
+            ch.forEach(c => {
+                const childCy = sy + heights[c.id] / 2;
+                assign(c.id, xl + n._w + H_GAP, childCy);
+                sy += heights[c.id] + V_GAP;
+            });
+        }
+
+        assign(root.id, 100, currentY + heights[root.id] / 2 + 100);
+        currentY += heights[root.id] + 100;
+    });
+
+    dirtyAll = true; 
+    scheduleRender();
+    setTimeout(fitToScreen, 100);
+}
+
 const LAYOUT_CYCLE = ['radial', 'tree-horizontal', 'tree-binary', 'fishbone', 'tree-vertical', 'list-vertical', 'sequence', 'quadrant'];
 let layoutCycleIdx = 0;
 
@@ -2429,6 +2808,7 @@ function layoutQuadrant(rootId, baseX, baseY) {
       sc.y = c.y + (pos.sigY * 70) + (j * 70 * pos.sigY);
     });
   });
+  // Add smart layout to cycle if not present, though it's separate.
 }
 
 function layoutFishbone(rootId, baseX, baseY) {
@@ -2567,6 +2947,12 @@ window.addEventListener('mousemove', e => {
     return;
   }
   if (isDraggingNode && selectedIds.size) {
+    if (!dragMoved) {
+        const dx = e.clientX - window.nodeDragStart.x;
+        const dy = e.clientY - window.nodeDragStart.y;
+        if (Math.sqrt(dx*dx + dy*dy) < 5) return; // ignore tiny jitters
+    }
+    dragMoved = true;
     const cv = clientToCanvas(e.clientX, e.clientY);
     selectedIds.forEach(id => {
       const n = getNode(id); if(!n) return;
@@ -2577,20 +2963,18 @@ window.addEventListener('mousemove', e => {
     });
     // Live edge redraw via RAF
     requestAnimationFrame(renderEdges);
-    if (selectedIds.size === 1) {
-      const n = getNode([...selectedIds][0]);
-      if (n) {
-        const el = document.getElementById('node-' + n.id);
-        if (el) showStyleBar(n.id);
-      }
-    }
   }
 });
 
 window.addEventListener('mouseup', e => {
   if (isDraggingNode && selectedIds.size) {
-    pushUndo();
-    dirtyAll = true; scheduleRender();
+    if (!dragMoved && selectedIds.size === 1) {
+      // It was just a click without dragging
+      showStyleBar([...selectedIds][0]);
+    } else {
+      pushUndo();
+      dirtyAll = true; scheduleRender();
+    }
   }
   if (isDraggingEdgeHandle) {
     isDraggingEdgeHandle = false;
@@ -2692,6 +3076,7 @@ window.addEventListener('keydown', e => {
   if (key === 'Escape') {
     selectedIds = new Set(); updateSelectionUI(); hideStyleBar();
     closeSearch(); closeCmdPalette(); closePopover();
+    closeAutoColourPanel();
     document.querySelectorAll('.modal-overlay').forEach(m=>m.classList.remove('visible'));
     if (focusModeActive) toggleFocusMode();
     return;
@@ -2722,18 +3107,38 @@ window.addEventListener('click', () => ctxMenu.style.display='none');
 function showNodeCtx(nodeId, x, y) {
   if (!selectedIds.has(nodeId)) { selectedIds = new Set([nodeId]); updateSelectionUI(); }
   const n = getNode(nodeId);
-  showCtx([
+  
+  const menu = [
     { icon:'✏️', label:'Edit text', kb:'F2', action:()=>startEdit(nodeId) },
     { icon:'➕', label:'Add child', kb:'Tab', action:()=>{ const p=getNode(nodeId); const id=addNode('New Idea',nodeId,p.x+220,p.y); setTimeout(()=>startEdit(id),60); } },
     { icon:'⬌', label:'Add sibling', kb:'Enter', action:()=>addSibling(false) },
     { icon:'📋', label:'Duplicate subtree', kb:'Ctrl+D', action:()=>duplicateSubtree(nodeId) },
     '-',
+  ];
+
+  // If this node has a parent, add options to style its incoming connector!
+  if (n && n.parentId) {
+    const edge = edges.find(e => e.to === nodeId);
+    if (edge) {
+      menu.push(
+        { icon:'∿', label:'Connector: Curved (Bezier)', action:()=>{ pushUndo(); if(!edge.style)edge.style={}; edge.style.type='bezier'; dirtyAll=true; scheduleRender(); } },
+        { icon:'⌐', label:'Connector: Sharp (Right-Angle)', action:()=>{ pushUndo(); if(!edge.style)edge.style={}; edge.style.type='sharp'; dirtyAll=true; scheduleRender(); } },
+        { icon:'—', label:'Connector: Straight', action:()=>{ pushUndo(); if(!edge.style)edge.style={}; edge.style.type='straight'; dirtyAll=true; scheduleRender(); } },
+        { icon:'⊏', label:'Connector: Elbow', action:()=>{ pushUndo(); if(!edge.style)edge.style={}; edge.style.type='elbow'; dirtyAll=true; scheduleRender(); } },
+        '-'
+      );
+    }
+  }
+
+  menu.push(
     { icon:'✦', label:'Rewrite with AI', action:()=>aiRewriteNode(nodeId) },
     { icon:'📎', label:'Add note', action:()=>openNotePanel(nodeId) },
     { icon:'🔗', label:'Add/edit link', kb:'Ctrl+K', action:()=>{ document.getElementById('link-input').value=n?.style?.link||''; togglePopover('pop-link','sb-link'); } },
     '-',
     { icon:'🗑️', label:'Delete', kb:'Del', danger:true, action:()=>deleteNodes([nodeId]) },
-  ], x, y);
+  );
+
+  showCtx(menu, x, y);
 }
 
 function showEdgeCtx(edge, x, y) {
@@ -3144,6 +3549,21 @@ async function doSave() {
   localStorage.removeItem('mindforge_autosave');
 }
 
+const btnExport = document.getElementById('btn-export');
+if (btnExport) {
+  btnExport.onclick = () => {
+    const ex = document.getElementById('export-panel');
+    if (ex) ex.style.display = ex.style.display === 'flex' ? 'none' : 'flex';
+  };
+}
+document.getElementById('btn-auto-layout').onclick = () => {
+  smartAutoLayout();
+};
+document.getElementById('btn-theme').onclick = () => {
+  buildThemeModal();
+  openModal('theme-modal');
+};
+
 document.getElementById('btn-open').onclick = () => document.getElementById('file-input').click();
 document.getElementById('file-input').onchange = e => {
   const f = e.target.files[0]; if(!f) return;
@@ -3218,16 +3638,27 @@ async function loadModels() {
     try { const ms=await window.electron.invoke('list-available-models'); if(Array.isArray(ms)) all.push(...ms.filter(m=>m.id&&m.providerName)); } catch(e){}
   }
   try {
-    const pRes = await fetch("https://api.puter.com/puterai/chat/models/details");
-    const pData = await pRes.json();
-    const pList = Array.isArray(pData) ? pData : (pData.models || pData.data || []);
-    const pModels = pList.map(m => ({
-      id: m.model_id || m.id,
-      provider: 'puter',
-      providerName: 'Puter AI',
-      displayName: m.name || m.model_id || m.id
-    }));
-    all.push(...pModels);
+    if (typeof puter !== 'undefined') {
+      const pList = await puter.ai.listModels();
+      const pModels = pList.map(m => ({
+        id: m.id || m.model_id,
+        provider: 'puter',
+        providerName: 'Puter AI (' + (m.provider||'Unknown') + ')',
+        displayName: m.name || m.id
+      }));
+      all.push(...pModels);
+    } else {
+      const pRes = await fetch("https://api.puter.com/puterai/chat/models/details");
+      const pData = await pRes.json();
+      const pList = Array.isArray(pData) ? pData : (pData.models || pData.data || []);
+      const pModels = pList.map(m => ({
+        id: m.model_id || m.id,
+        provider: 'puter',
+        providerName: 'Puter AI',
+        displayName: m.name || m.model_id || m.id
+      }));
+      all.push(...pModels);
+    }
   } catch(e) { console.warn('Puter models fetch failed:', e); }
   availableModels = all;
   if (!all.length) { sel.innerHTML='<option value="">No providers configured</option>'; return; }
@@ -3244,7 +3675,11 @@ async function loadModels() {
 setTimeout(loadModels, 600);
 document.getElementById('ai-model-select').onchange = e => activeModelId = e.target.value;
 
-async function callAI(userMsg) {
+async function callAI(options) {
+  if (typeof options === 'string') options = { user: options };
+  const { system = SYSTEM_PROMPT_GEN, user, maxTokens = null } = options;
+  const userMsg = user;
+
   if (!activeModelId) throw new Error('No model selected');
   const model = availableModels.find(m=>m.id===activeModelId);
   if (!model) throw new Error('Model not found');
@@ -3252,15 +3687,18 @@ async function callAI(userMsg) {
   let raw = '';
   if (model.provider === 'gemini') {
     const key = await window.electron.invoke('get-gemini-api-key').catch(()=>null);
+    const bodyObj = { system_instruction:{parts:[{text:system}]}, contents:[{role:'user',parts:[{text:userMsg}]}] };
+    if (maxTokens) bodyObj.generationConfig = { maxOutputTokens: maxTokens };
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${key}`,{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({ system_instruction:{parts:[{text:SYSTEM_PROMPT_GEN}]}, contents:[{role:'user',parts:[{text:userMsg}]}] })
+      body:JSON.stringify(bodyObj)
     });
     const d=await res.json();
+    if (d.error) throw new Error(d.error.message || 'Gemini API Error');
     raw=d.candidates?.[0]?.content?.parts?.[0]?.text||'[]';
   } else if (model.provider === 'puter') {
     const status = await window.electron.invoke('puter:get-status').catch(()=>({}));
-    if (!status.signedIn) throw new Error('Not signed into Puter. Please sign in via the main app Settings.');
+    if (!status.isSignedIn) throw new Error('Not signed into Puter. Please sign in via the main app Settings.');
     return new Promise((resolve, reject) => {
         let content = '';
         const onToken = (e, t) => content += t;
@@ -3274,23 +3712,87 @@ async function callAI(userMsg) {
         window.require('electron').ipcRenderer.on('puter:token', onToken);
         window.require('electron').ipcRenderer.on('puter:done', onDone);
         window.require('electron').ipcRenderer.on('puter:error', onError);
-        window.electron.invoke('puter:chat', { 
-            model: model.id, 
-            messages: [{role:'system',content:SYSTEM_PROMPT_GEN}, {role:'user',content:userMsg}] 
-        }).catch(err => { cleanup(); reject(err); });
+        const chatOpts = { model: model.id, messages: [{role:'system',content:system}, {role:'user',content:userMsg}] };
+        if (maxTokens) chatOpts.max_tokens = maxTokens;
+        window.electron.invoke('puter:chat', chatOpts).catch(err => { cleanup(); reject(err); });
     });
   } else {
-    const provs=await window.electron.invoke('get-all-providers');
-    const pCfg=provs.find(p=>p.id===model.provider);
-    const k=await window.electron.invoke('get-raw-ai-provider-key',model.provider);
-    const res=await fetch(`${pCfg.baseURL}/chat/completions`,{
-      method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${k}`},
-      body:JSON.stringify({ model:model.id, messages:[{role:'system',content:SYSTEM_PROMPT_GEN},{role:'user',content:userMsg}] })
+    const provs = await window.electron.invoke('get-all-providers');
+    const pCfg = provs.find(p=>p.id===model.provider);
+    const FALLBACK_URLS = {
+      'groq': 'https://api.groq.com/openai/v1',
+      'mistral': 'https://api.mistral.ai/v1',
+      'openrouter': 'https://openrouter.ai/api/v1',
+      'openai': 'https://api.openai.com/v1',
+      'anthropic': 'https://api.anthropic.com'
+    };
+    const baseURL = pCfg?.baseURL || FALLBACK_URLS[model.provider];
+    const k = await window.electron.invoke('get-raw-ai-provider-key',model.provider);
+    const bodyObj = { model:model.id, messages:[{role:'system',content:system},{role:'user',content:userMsg}] };
+    if (model.provider === 'groq' || model.provider === 'mistral' || model.provider === 'openai') {
+        bodyObj.response_format = { type: 'json_object' };
+    }
+    if (maxTokens) bodyObj.max_tokens = maxTokens;
+    const res = await window.electron.invoke('proxy-ai-fetch', {
+      url: `${baseURL}/chat/completions`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${k.key || k}` },
+      body: JSON.stringify(bodyObj)
     });
-    const d=await res.json();
-    raw=d.choices?.[0]?.message?.content||'[]';
+    
+    if (!res.ok) {
+        throw new Error(res.error || res.data?.error?.message || res.data?.message || `API Error ${res.status}`);
+    }
+    raw = res.data?.choices?.[0]?.message?.content || '[]';
   }
   return raw;
+}
+
+function extractJSON(rawText) {
+  let cleaned = rawText.replace(/```json|```/g, "").trim();
+  const startIdx = cleaned.indexOf("{") !== -1 && (cleaned.indexOf("[") === -1 || cleaned.indexOf("{") < cleaned.indexOf("[")) 
+    ? cleaned.indexOf("{") 
+    : cleaned.indexOf("[");
+  if (startIdx === -1) throw new Error("No JSON found in response");
+  cleaned = cleaned.substring(startIdx);
+  
+  try { return JSON.parse(cleaned); } catch(e) {}
+  
+  const endIdx = cleaned.lastIndexOf("}") > cleaned.lastIndexOf("]") ? cleaned.lastIndexOf("}") : cleaned.lastIndexOf("]");
+  if (endIdx !== -1) {
+    try { return JSON.parse(cleaned.substring(0, endIdx + 1)); } catch(e) {}
+  }
+
+  let temp = cleaned;
+  for (let attempt = 0; attempt < 50; attempt++) {
+      let lIdx = Math.max(temp.lastIndexOf('}'), temp.lastIndexOf(']'));
+      if (lIdx === -1) break;
+      temp = temp.substring(0, lIdx + 1);
+
+      let stack = [];
+      let inString = false;
+      let escape = false;
+      for (let i = 0; i < temp.length; i++) {
+          let c = temp[i];
+          if (inString) {
+              if (escape) escape = false;
+              else if (c === '\\') escape = true;
+              else if (c === '"') inString = false;
+          } else {
+              if (c === '"') inString = true;
+              else if (c === '{') stack.push('}');
+              else if (c === '[') stack.push(']');
+              else if (c === '}' || c === ']') stack.pop();
+          }
+      }
+
+      let repair = temp;
+      while (stack.length > 0) repair += stack.pop();
+
+      try { return JSON.parse(repair); } catch(e) {}
+      temp = temp.substring(0, temp.length - 1);
+  }
+  throw new Error("Truncated output hit token limit and could not be auto-repaired.");
 }
 
 function validateAndRepairMapJSON(jsonArr, constraints) {
@@ -3458,50 +3960,204 @@ Nodes can optionally include a "style" object:
       doLayout(selectedLayout);
       showToast(`Generated! ${nodes.length} nodes`,'success');
     } else {
-      // Chunked generation for complete/exhaustive
-      showSpinner('Generating...', 'Drafting skeleton...');
-      const skelRaw = await callAI(`${basePrompt}\nGenerate ONLY the root node and level-1 branch names for: "${topic}".\nThese are the main categories. No children yet.\nReturn JSON: { "root": { "text": "...", "style": {}, "children": [{ "text": "Branch 1", "style": {}, "children": [] }] } }`);
-      const skel = JSON.parse(skelRaw.replace(/```json/g,'').replace(/```/g,'').trim());
-      hideSpinner();
-
-      let flatNodes = flattenNestedMap(skel);
-      nodes = flatNodes.map((n,i)=>({ id:n.id, text:n.text, parentId:n.parentId, x:0, y:0, style:n.style, _animDelay:i*40 }));
-      edges = [];
-      nodes.forEach(n=>{ if(n.parentId&&nodes.find(p=>p.id===n.parentId)) edges.push({id:uid(),from:n.parentId,to:n.id,style:{},label:''}); });
-      selectedLayout = selectedLayoutType;
-      doLayout(selectedLayout);
-
-      const rootId = nodes.find(n => !n.parentId)?.id;
-      const level1Nodes = nodes.filter(n => n.parentId === rootId);
-      const contextList = level1Nodes.map(n => n.text).join(", ");
-
-      for (const branch of level1Nodes) {
-        showToast(`Generating branch: ${branch.text}…`, 'info');
-        try {
-          const branchRaw = await callAI(`${basePrompt}\nYou are expanding the branch "${branch.text}" in a mind map about "${topic}".\nFull map context: ${contextList}\nGenerate the complete subtree for "${branch.text}" — go as deep as the content demands. For exam topics, include facts, examples, quotes, analysis.\nReturn JSON: { "children": [ { "text": "...", "style": {}, "children": [...] } ] }`);
-          const branchParsed = JSON.parse(branchRaw.replace(/```json/g,'').replace(/```/g,'').trim());
-          
-          const flatSub = [];
-          function traverse(cNode, pId) {
-            const id = uid();
-            flatSub.push({ id, text: cNode.text || 'Node', parentId: pId, style: cNode.style||{} });
-            if (Array.isArray(cNode.children)) cNode.children.forEach(child => traverse(child, id));
-          }
-          if (Array.isArray(branchParsed.children)) branchParsed.children.forEach(c => traverse(c, branch.id));
-
-          flatSub.forEach((n,i) => {
-            nodes.push({ id:n.id, text:n.text, parentId:n.parentId, x:branch.x, y:branch.y, style:n.style, _animDelay:i*20 });
-            edges.push({ id:uid(), from:n.parentId, to:n.id, style:{}, label:'' });
-          });
-          doLayout(selectedLayout);
-        } catch(e) { console.warn('Failed on branch', branch.text, e); }
-      }
-      showToast(`Exhaustive Generation Complete!`, 'success');
+      await generateExhaustiveMap(topic, coverageMode, basePrompt, selectedLayoutType);
     }
+  } catch(err) {
+    console.error(err);
+    showToast(`Generation failed: ${err.message}`, 'error');
+  } finally {
+    hideSpinner();
+    hideGenerationProgress();
+    smartAutoLayout(); // <--- TRIGER SMART AUTO LAYOUT AFTER GENERATION
+    renderAll();
+  }
+}
+
+let currentProgressState = [];
+function showGenerationProgress(topic, branches) {
+  document.getElementById('pp-topic').textContent = topic;
+  currentProgressState = branches;
+  renderProgressPanel();
+  document.getElementById('ai-progress-overlay').classList.add('visible');
+}
+function hideGenerationProgress() {
+  document.getElementById('ai-progress-overlay').classList.remove('visible');
+}
+function updateProgressState(branches) {
+  currentProgressState = branches;
+  renderProgressPanel();
+}
+function updateBranchProgress(branchId, status) {
+  const b = currentProgressState.find(x => x.id === branchId);
+  if (b) { b.status = status; renderProgressPanel(); }
+}
+function renderProgressPanel() {
+  const list = document.getElementById('pp-list');
+  list.innerHTML = '';
+  let doneCount = 0;
+  currentProgressState.forEach(b => {
+    const item = document.createElement('div');
+    item.className = 'pp-item ' + b.status;
+    let icon = '○';
+    if (b.status === 'generating') icon = '⟳';
+    if (b.status === 'done') { icon = '✓'; doneCount++; }
+    if (b.status === 'error') icon = '✗';
+    item.innerHTML = `<span class="pp-icon">${icon}</span><span class="pp-label" title="${b.label}">${b.label}</span>`;
+    list.appendChild(item);
+  });
+  const total = currentProgressState.length;
+  document.getElementById('pp-count').textContent = `${doneCount} of ${total}`;
+  const pct = total === 0 ? 0 : (doneCount / total) * 100;
+  document.getElementById('pp-fill').style.width = pct + '%';
+}
+
+async function generateExhaustiveMap(topic, coverageMode, basePrompt, selectedLayoutType) {
+  const maxTokens = coverageMode === 'exhaustive' ? 6000 : 4000;
+  showGenerationProgress(topic, []);
+
+  try {
+    const skelRaw = await callAI({
+      system: basePrompt,
+      user: `Generate ONLY the root node and level-1 branch names for: "${topic}".\nThese are the main categories. No children yet.\nReturn JSON: { "root": { "text": "...", "style": {}, "children": [{ "text": "Branch 1", "style": {}, "children": [] }] } }\nGenerate as many level-1 branches as the topic genuinely needs.`,
+      maxTokens
+    });
+    
+    const skel = extractJSON(skelRaw);
+    let flatNodes = flattenNestedMap(skel);
+    nodes = flatNodes.map((n,i)=>({ id:n.id, text:n.text, parentId:n.parentId, x:0, y:0, style:n.style, _animDelay:i*40 }));
+    edges = [];
+    nodes.forEach(n=>{ if(n.parentId&&nodes.find(p=>p.id===n.parentId)) edges.push({id:uid(),from:n.parentId,to:n.id,style:{},label:''}); });
+    selectedLayout = selectedLayoutType;
+    doLayout(selectedLayout);
+
+    const rootId = nodes.find(n => !n.parentId)?.id;
+    const branches = nodes.filter(n => n.parentId === rootId);
+    
+    updateProgressState(branches.map(b => ({ id: b.id, label: b.text, status: "pending" })));
+
+    for (let i = 0; i < branches.length; i++) {
+      const branch = branches[i];
+      updateBranchProgress(branch.id, "generating");
+
+      try {
+        const contextList = branches.filter((_, j) => j !== i).map(b => b.text).join(", ");
+        const expansionRaw = await callAI({
+          system: basePrompt,
+          user: `You are expanding the branch "${branch.text}" in a mind map about "${topic}".\nOther branches in this map (do NOT duplicate their content): \n${contextList}\n\nGo as deep as the content demands for THIS branch specifically.\nFor an exam topic every leaf must contain a real fact, quote, example or analysis point — not a vague label.\nReturn ONLY the children array for this branch as JSON:\n{ "children": [ { "text": "...", "style": {}, "children": [...] } ] }`,
+          maxTokens
+        });
+
+        const expansion = extractJSON(expansionRaw);
+        if (!expansion.children || expansion.children.length === 0) {
+          throw new Error(`Empty expansion for branch: ${branch.text}`);
+        }
+
+        const flatSub = [];
+        function traverse(cNode, pId) {
+          const id = uid();
+          flatSub.push({ id, text: cNode.text || 'Node', parentId: pId, style: cNode.style||{} });
+          if (Array.isArray(cNode.children)) cNode.children.forEach(child => traverse(child, id));
+        }
+        expansion.children.forEach(c => traverse(c, branch.id));
+
+        flatSub.forEach((n, idx) => {
+          nodes.push({ id:n.id, text:n.text, parentId:n.parentId, x:branch.x, y:branch.y, style:n.style, _animDelay:idx*20 });
+          edges.push({ id:uid(), from:n.parentId, to:n.id, style:{}, label:'' });
+        });
+        
+        doLayout(selectedLayout);
+        updateBranchProgress(branch.id, "done");
+
+      } catch (err) {
+        console.warn('Failed on branch', branch.text, err);
+        updateBranchProgress(branch.id, "error");
+        branch._failedExpansion = true;
+        renderAll();
+        showToast(`⚠ Failed to expand "${branch.text}" — ${err.message}`, 'warn');
+      }
+      await new Promise(r => setTimeout(r, 300));
+    }
+
+    validateCompleteness(nodes, coverageMode);
+    showToast(`✓ Mind map complete — ${nodes.length} nodes generated`, 'success');
   } catch(err) {
     showToast('Generation failed: '+err.message,'warn');
   } finally {
+    setTimeout(hideGenerationProgress, 5000);
+  }
+}
+
+async function retryBranchExpansion(branchId) {
+  const branch = nodes.find(n => n.id === branchId);
+  if (!branch) return;
+  const topic = document.getElementById('ai-topic').value.trim();
+  let coverageMode = document.getElementById('ai-coverage-select')?.value || 'standard';
+  let styleMode = document.getElementById('ai-style-select')?.value || 'brainstorm';
+  const EXAM_KEYWORDS = ["exam", "isc", "cbse", "icse", "revision", "study", "notes", "test", "board", "syllabus", "chapter", "class"];
+  if (EXAM_KEYWORDS.some(k => topic.toLowerCase().includes(k))) { coverageMode = 'complete'; styleMode = 'exam'; }
+  const coverageRule = COVERAGE_MODES[coverageMode].instruction;
+  const styleRule = STYLE_PROMPTS[styleMode] || STYLE_PROMPTS['brainstorm'];
+  const basePrompt = `You are an expert tutor preparing a mind map. Return ONLY valid JSON.\n${coverageRule}\n${styleRule}\nNodes can optionally include a "style" object:\n{ "shape": "rounded|pill|diamond|hexagon|circle|rectangle", "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
+  const maxTokens = coverageMode === 'exhaustive' ? 6000 : 4000;
+
+  const rootId = branch.parentId;
+  const branches = nodes.filter(n => n.parentId === rootId);
+  const contextList = branches.filter(b => b.id !== branchId).map(b => b.text).join(", ");
+  
+  showSpinner('Retrying...', `Expanding ${branch.text}`);
+  try {
+    const expansionRaw = await callAI({
+      system: basePrompt,
+      user: `You are expanding the branch "${branch.text}" in a mind map about "${topic}".\nOther branches in this map (do NOT duplicate their content): \n${contextList}\n\nGo as deep as the content demands for THIS branch specifically.\nFor an exam topic every leaf must contain a real fact, quote, example or analysis point — not a vague label.\nReturn ONLY the children array for this branch as JSON:\n{ "children": [ { "text": "...", "style": {}, "children": [...] } ] }`,
+      maxTokens
+    });
+    const expansion = extractJSON(expansionRaw);
+    if (!expansion.children || expansion.children.length === 0) throw new Error(`Empty expansion`);
+    const flatSub = [];
+    function traverse(cNode, pId) {
+      const id = uid();
+      flatSub.push({ id, text: cNode.text || 'Node', parentId: pId, style: cNode.style||{} });
+      if (Array.isArray(cNode.children)) cNode.children.forEach(child => traverse(child, id));
+    }
+    expansion.children.forEach(c => traverse(c, branch.id));
+    flatSub.forEach((n, idx) => {
+      nodes.push({ id:n.id, text:n.text, parentId:n.parentId, x:branch.x, y:branch.y, style:n.style, _animDelay:idx*20 });
+      edges.push({ id:uid(), from:n.parentId, to:n.id, style:{}, label:'' });
+    });
+    branch._failedExpansion = false;
+    doLayout(selectedLayout);
+    showToast(`✓ Branch expanded`, 'success');
+  } catch(e) {
+    showToast(`Failed to expand again: ${e.message}`, 'warn');
+  } finally {
     hideSpinner();
+  }
+}
+
+function validateCompleteness(mapNodes, coverageMode) {
+  if (!mapNodes.length) return;
+  const leafNodes = mapNodes.filter(n => !mapNodes.some(c => c.parentId === n.id));
+  const avgLeafLength = leafNodes.reduce((sum, n) => sum + (n.text.split(" ").length), 0) / (leafNodes.length || 1);
+
+  function getDepth(id, currentDepth) {
+    const children = mapNodes.filter(n => n.parentId === id);
+    if (!children.length) return currentDepth;
+    return Math.max(...children.map(c => getDepth(c.id, currentDepth + 1)));
+  }
+  const rootNode = mapNodes.find(n => !n.parentId);
+  const maxDepth = rootNode ? getDepth(rootNode.id, 0) : 0;
+
+  const issues = [];
+  if (maxDepth < 2) issues.push("Map is too shallow — branches were not expanded");
+  if (leafNodes.length < 10 && coverageMode === 'complete') issues.push("Too few leaf nodes for Complete coverage");
+  if (avgLeafLength < 3) issues.push("Leaf nodes are too vague — content is not specific enough");
+
+  if (issues.length > 0) {
+    const banner = document.createElement('div');
+    banner.style.cssText = 'position:fixed; top:60px; left:50%; transform:translateX(-50%); background:#fef3c7; color:#92400e; padding:12px 24px; border-radius:8px; z-index:10000; display:flex; gap:16px; align-items:center; box-shadow:0 4px 12px rgba(0,0,0,0.2); font-weight:500; font-size:13px;';
+    banner.innerHTML = `<div>⚠ Map may be incomplete: ${issues[0]}</div><div style="display:flex;gap:8px;"><button style="padding:4px 10px; background:#d97706; color:#fff; border:none; border-radius:4px; cursor:pointer;" id="warn-ignore">Ignore</button></div>`;
+    document.body.appendChild(banner);
+    banner.querySelector('#warn-ignore').onclick = () => banner.remove();
   }
 }
 
@@ -3747,6 +4403,7 @@ document.getElementById('btn-undo').onclick = undo;
 document.getElementById('btn-redo').onclick = redo;
 document.getElementById('btn-fit').onclick = fitToScreen;
 document.getElementById('btn-layout').onclick = () => doLayout(selectedLayout);
+document.getElementById('btn-auto-layout').onclick = () => smartAutoLayout();
 document.getElementById('btn-search').onclick = toggleSearch;
 document.getElementById('btn-snap').onclick = () => {
   gridSnap=!gridSnap;
@@ -3757,12 +4414,32 @@ document.getElementById('btn-meta').onclick = openMeta;
 document.getElementById('btn-theme').onclick = () => { buildThemeModal(); openModal('theme-modal'); };
 document.getElementById('btn-presentation').onclick = togglePresentation;
 document.getElementById('btn-shortcuts').onclick = () => openModal('shortcuts-modal');
-document.getElementById('btn-ai-panel').onclick = () => document.getElementById('ai-panel').classList.add('open');
+document.getElementById('btn-ai-panel').onclick = () => {
+  closeAutoColourPanel();
+  document.getElementById('ai-panel').classList.add('open');
+};
 document.getElementById('btn-close-ai').onclick = () => document.getElementById('ai-panel').classList.remove('open');
 document.getElementById('btn-generate').onclick = doGenerate;
 document.getElementById('btn-critique').onclick = aiCritique;
 document.getElementById('btn-summarize').onclick = aiSummarize;
 document.getElementById('btn-missing').onclick = aiWhatsMissing;
+
+document.getElementById('btn-autocolour').onclick = () => {
+  const panel = document.getElementById('autocolour-panel');
+  if (panel.classList.contains('open')) {
+    closeAutoColourPanel();
+  } else {
+    openAutoColourPanel();
+  }
+};
+document.getElementById('btn-close-autocolour').onclick = closeAutoColourPanel;
+
+document.getElementById('ac-toggle-preserve').onclick = () => {
+  preserveManuallyStyled = !preserveManuallyStyled;
+  document.getElementById('ac-toggle-preserve').classList.toggle('active', preserveManuallyStyled);
+};
+
+document.getElementById('btn-ac-apply').onclick = applyAutoColour;
 
 document.getElementById('btn-search').onclick = toggleSearch;
 document.getElementById('btn-snap').onclick = () => {
@@ -3823,7 +4500,11 @@ function updateNsPanel() {
   document.getElementById('ns-width').value = st.width || '';
 }
 
-function openNodeStudio() { document.getElementById('node-studio').classList.add('open'); updateNsPanel(); }
+function openNodeStudio() {
+  closeAutoColourPanel();
+  document.getElementById('node-studio').classList.add('open');
+  updateNsPanel();
+}
 function closeNodeStudio() { document.getElementById('node-studio').classList.remove('open'); }
 document.getElementById('btn-close-ns').onclick = closeNodeStudio;
 

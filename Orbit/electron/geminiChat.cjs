@@ -1873,6 +1873,17 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
 
     // ── Universal AI provider management (MISSING HANDLERS — these were never registered) ──
 
+    /** Proxy fetch for mindmap webviews to bypass CORS */
+    ipcMain.handle('proxy-ai-fetch', async (_, { url, method, headers, body }) => {
+        try {
+            const res = await fetch(url, { method, headers, body });
+            const data = await res.json();
+            return { ok: res.ok, status: res.status, data };
+        } catch (e) {
+            return { ok: false, error: e.message };
+        }
+    });
+
     /** Get the static provider list for Settings UI */
     ipcMain.handle('get-all-providers', () => {
         return PROVIDER_ORDER.map(id => {
@@ -1880,6 +1891,8 @@ function tryExtractLazyTitle(fullResponse, entry, sessionId, tokenCount, sendFn)
             return {
                 id: p.id,
                 name: p.name,
+                baseURL: p.baseURL,
+                format: p.format,
                 keyPlaceholder: p.keyPlaceholder,
                 keyHint: p.keyHint,
                 keyHintUrl: p.keyHintUrl,
