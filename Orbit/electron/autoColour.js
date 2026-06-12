@@ -593,7 +593,7 @@ function applyRootStyle(node, theme, computed) {
     ...rootStyle,
     gradient: null,
     textColor: '#ffffff',
-    fontSize: (node.style?.fontSize) || 15,
+    fontSize: (node.style?.fontSize) || 18,
     bold: true,
   };
 }

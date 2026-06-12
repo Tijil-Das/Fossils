@@ -158,8 +158,30 @@ html,body{width:100%;height:100%;overflow:hidden;font-family:'Inter',sans-serif;
 .node-card.shape-hexagon{clip-path:polygon(25% 0%,75% 0%,100% 50%,75% 100%,25% 100%,0% 50%);border-radius:0;border:none}
 .node-card.shape-circle{border-radius:50%;min-width:120px;width:120px;height:120px;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px}
 .node-card.selected{border-color:var(--accent)!important;box-shadow:0 0 0 3px var(--selected-glow)}
-.node-card.root-node{background:var(--accent);border-color:transparent;border-radius:10px}
-.node-card.root-node .node-text{color:#fff;font-weight:600;font-size:14px}
+.node-card.root-node{
+  min-width:200px !important;
+  max-width:320px !important;
+  padding:14px 20px !important;
+  background:var(--accent);
+  border-color:transparent;
+  border-radius:12px;
+}
+.node-card.root-node.shape-circle{
+  min-width:160px !important;
+  width:160px !important;
+  height:160px !important;
+}
+.node-card.root-node.shape-diamond{
+  width:180px !important;
+  height:180px !important;
+  min-width:180px !important;
+  max-width:180px !important;
+}
+.node-card.root-node .node-text{
+  color:#fff;
+  font-weight:700 !important;
+  font-size:18px !important;
+}
 .node-card.ghost-node{border:2px dashed var(--accent2);background:transparent;opacity:.7}
 .node-inner{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0}
 .node-emoji{font-size:18px;line-height:1;flex-shrink:0}
@@ -3265,7 +3287,8 @@ function promptBranchConnector(nodeId, x, y) {
 }
 
 function showNodeCtx(nodeId, x, y) {
-  if (!selectedIds.has(nodeId)) { selectedIds = new Set([nodeId]); updateSelectionUI(); }
+  if (!selectedIds.has(nodeId)) { selectedIds = new Set([nodeId]); updateSelectionUI(true); }
+  closeNodeStudio();
   const n = getNode(nodeId);
   
   const menu = [
