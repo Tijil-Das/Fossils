@@ -869,12 +869,16 @@ body:not(.presentation) .pres-spotlight{display:none}
   <button class="tb-btn" id="btn-fit" data-tip="Fit to screen (Ctrl+Shift+F)">
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span class="tb-btn-txt">Fit</span>
   </button>
-  <button class="tb-btn" id="btn-layout" data-tip="Cycle layout (Ctrl+L)">
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/></svg><span class="tb-btn-txt">Layout</span>
-  </button>
-  <button class="tb-btn" id="btn-auto-layout" data-tip="Smart Auto Layout" style="color: #6c63ff; border-color: #6c63ff;">
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg><span class="tb-btn-txt">Smart Auto</span>
-  </button>
+  <select class="tb-btn" id="btn-layout-select" style="appearance:none; padding-right:24px; border:none; outline:none; font-weight:600;" data-tip="Global Layout Strategy">
+    <option value="radial">⚲ Radial</option>
+    <option value="tree-horizontal">├ Horizontal Tree</option>
+    <option value="tree-vertical">┬ Vertical Tree</option>
+    <option value="tree-binary">⑂ Binary Tree</option>
+    <option value="fishbone">🐟 Fishbone</option>
+    <option value="quadrant">⊞ Quadrant</option>
+    <option value="list-vertical">☰ Vertical List</option>
+    <option value="sequence">⮞ Sequence</option>
+  </select>
   <button class="tb-btn" id="btn-autocolour" data-tip="Auto Colour Panel" style="color: #a855f7; border-color: #a855f7;">
     ✦🎨 <span class="tb-btn-txt">Auto Colour</span>
   </button>
@@ -1107,6 +1111,7 @@ body:not(.presentation) .pres-spotlight{display:none}
   </div>
   <div class="panel-tabs">
     <button class="panel-tab active" data-tab="generate">Generate</button>
+    <button class="panel-tab" data-tab="edit">Edit</button>
     <button class="panel-tab" data-tab="tools">Tools</button>
     <button class="panel-tab" data-tab="chat">Chat</button>
     <button class="panel-tab" data-tab="history">History</button>
@@ -1141,17 +1146,14 @@ body:not(.presentation) .pres-spotlight{display:none}
         </select>
       </div>
     </div>
-    <div>
-      <div class="field-label">Layout</div>
-      <select class="ai-select" id="ai-layout-select">
-        <option value="radial" selected>Radial</option>
-        <option value="tree-horizontal">Horizontal Tree</option>
-        <option value="tree-vertical">Vertical Tree</option>
-        <option value="fishbone">Fishbone</option>
-        <option value="quadrant">Quadrant</option>
-      </select>
-    </div>
     <button class="gen-btn" id="btn-generate">✦ Generate Mind Map</button>
+  </div>
+  <div id="tab-edit" class="panel-body" style="display:none">
+    <div>
+      <div class="field-label">AI Edit Prompt</div>
+      <textarea class="ai-textarea" id="ai-edit-prompt" rows="4" placeholder='e.g. "Add 3 branches to AI about history" or "Change all node styles to a blue theme"'></textarea>
+    </div>
+    <button class="gen-btn" id="btn-edit-map" style="background:#2563eb;color:#fff;border-color:#3b82f6;">✦ Edit Mind Map</button>
   </div>
   <div id="tab-tools" class="panel-body" style="display:none">
     <button class="ai-btn-sm" id="btn-critique" style="padding:10px;text-align:left">✦ Critique This Map</button>
@@ -1198,7 +1200,7 @@ body:not(.presentation) .pres-spotlight{display:none}
     <div style="height:1px; background:var(--toolbar-border); margin:4px 0;"></div>
     <div style="display:flex; align-items:center; justify-content:space-between;">
       <span style="font-size:12px; color:var(--text-dim);">Preserve manually styled nodes</span>
-      <button id="ac-toggle-preserve" class="ac-toggle active" aria-label="Preserve custom styles">
+      <button id="ac-toggle-preserve" class="ac-toggle" aria-label="Preserve custom styles">
         <div class="ac-toggle-knob"></div>
       </button>
     </div>
@@ -1304,6 +1306,33 @@ body:not(.presentation) .pres-spotlight{display:none}
       <div class="shortcut-row"><span class="kb">Esc</span>Deselect / close</div>
       <div class="shortcut-row"><span class="kb">Space+Drag</span>Pan canvas</div>
       <div class="shortcut-row"><span class="kb">Scroll</span>Zoom (cursor anchor)</div>
+    </div>
+  </div>
+</div>
+
+<!-- FALLBACK MODAL -->
+<div class="modal-overlay" id="fallback-modal">
+  <div class="modal" style="max-width:400px">
+    <h2>⚠️ Tokens Exhausted <button class="modal-close" onclick="closeModal('fallback-modal')">×</button></h2>
+    <p style="font-size:13px; color:var(--text-dim); margin-bottom:12px;">Your current model ran out of tokens. Select a fallback model to continue exactly where you left off.</p>
+    <div class="meta-field">
+      <div class="meta-label">Fallback Model</div>
+      <select class="ai-select" id="fallback-model-select"></select>
+    </div>
+    <button class="gen-btn" id="btn-fallback-continue" style="margin-top:12px; background:#eab308; color:#000; border:none; font-weight:bold;">Continue Generation</button>
+  </div>
+</div>
+
+<!-- CUSTOM PROMPT MODAL -->
+<div class="modal-overlay" id="custom-prompt-modal">
+  <div class="modal" style="max-width:400px">
+    <h2><span id="custom-prompt-title">Prompt</span><button class="modal-close" onclick="closeModal('custom-prompt-modal')">×</button></h2>
+    <div class="meta-field" style="margin-top:12px;">
+      <input type="text" id="custom-prompt-input" class="meta-input">
+    </div>
+    <div style="display:flex; gap:8px; margin-top:14px;">
+      <button class="gen-btn" id="btn-custom-prompt-cancel" style="flex:1; background:var(--card); border:1px solid var(--card-border); color:var(--text-dim);">Cancel</button>
+      <button class="gen-btn" id="btn-custom-prompt-ok" style="flex:1;">OK</button>
     </div>
   </div>
 </div>
@@ -1579,7 +1608,7 @@ let copiedStyle = null;
 let focusModeActive = false;
 
 let activeMood = 'auto';
-let preserveManuallyStyled = true;
+let preserveManuallyStyled = false;
 let acChipsInitialized = false;
 const MOOD_PREVIEW_COLORS = {
   auto:      ['#6c63ff','#f43f5e','#10b981','#3b82f6','#f59e0b','#ec4899'],
@@ -1630,12 +1659,71 @@ function hideSpinner() { document.getElementById('spinner').classList.remove('vi
 function closePopover() {
   document.querySelectorAll('.popover').forEach(p => p.classList.remove('visible'));
 }
+let customPromptActiveResolver = null;
+
 function closeModal(id) {
   document.getElementById(id).classList.remove('visible');
+  if (id === 'custom-prompt-modal' && customPromptActiveResolver) {
+    customPromptActiveResolver(null);
+    customPromptActiveResolver = null;
+  }
 }
 function openModal(id) {
   closePopover();
   document.getElementById(id).classList.add('visible');
+}
+
+function showCustomPrompt(message, defaultValue = '') {
+  return new Promise((resolve) => {
+    customPromptActiveResolver = resolve;
+    const modal = document.getElementById('custom-prompt-modal');
+    const title = document.getElementById('custom-prompt-title');
+    const input = document.getElementById('custom-prompt-input');
+    const btnOk = document.getElementById('btn-custom-prompt-ok');
+    const btnCancel = document.getElementById('btn-custom-prompt-cancel');
+
+    title.textContent = message;
+    input.value = defaultValue;
+
+    openModal('custom-prompt-modal');
+    
+    setTimeout(() => {
+      input.focus();
+      input.select();
+    }, 50);
+
+    const cleanup = () => {
+      btnOk.onclick = null;
+      btnCancel.onclick = null;
+      input.onkeydown = null;
+      customPromptActiveResolver = null;
+    };
+
+    const handleOk = () => {
+      cleanup();
+      closeModal('custom-prompt-modal');
+      resolve(input.value);
+    };
+
+    const handleCancel = () => {
+      cleanup();
+      closeModal('custom-prompt-modal');
+      resolve(null);
+    };
+
+    btnOk.onclick = handleOk;
+    btnCancel.onclick = handleCancel;
+
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleOk();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        handleCancel();
+      }
+    };
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1939,9 +2027,9 @@ function renderFreeElements() {
       d.style.fontSize = '16px';
       d.style.fontWeight = 'bold';
       d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center';
-      d.ondblclick = (e) => {
+      d.ondblclick = async (e) => {
         e.stopPropagation();
-        const nw = prompt('Enter text:', fe.text);
+        const nw = await showCustomPrompt('Enter text:', fe.text);
         if(nw!==null){ fe.text = nw; dirtyAll = true; scheduleRender(); }
       };
     } else if (fe.type === 'rect') {
@@ -3108,7 +3196,13 @@ window.addEventListener('keydown', e => {
     selectedIds = new Set(); updateSelectionUI(); hideStyleBar();
     closeSearch(); closeCmdPalette(); closePopover();
     closeAutoColourPanel();
-    document.querySelectorAll('.modal-overlay').forEach(m=>m.classList.remove('visible'));
+    document.querySelectorAll('.modal-overlay').forEach(m => {
+      if (m.id === 'custom-prompt-modal') {
+        closeModal('custom-prompt-modal');
+      } else {
+        m.classList.remove('visible');
+      }
+    });
     if (focusModeActive) toggleFocusMode();
     return;
   }
@@ -3237,9 +3331,9 @@ function showCanvasCtx(x, y) {
   ], x, y);
 }
 
-function promptEdgeLabel(edge) {
+async function promptEdgeLabel(edge) {
   const cur = edge.label || '';
-  const val = prompt('Edge label (leave empty to remove):', cur);
+  const val = await showCustomPrompt('Edge label (leave empty to remove):', cur);
   if (val === null) return;
   pushUndo(); edge.label = val.trim();
   dirtyAll = true; scheduleRender();
@@ -3628,9 +3722,7 @@ if (btnExport) {
     if (ex) ex.style.display = ex.style.display === 'flex' ? 'none' : 'flex';
   };
 }
-document.getElementById('btn-auto-layout').onclick = () => {
-  smartAutoLayout();
-};
+// Layout handled by btn-layout-select onchange
 document.getElementById('btn-theme').onclick = () => {
   buildThemeModal();
   openModal('theme-modal');
@@ -3686,10 +3778,10 @@ function restoreAutosave() {
 }
 
 // Version snapshots — Ctrl+Shift+S
-window.addEventListener('keydown', e => {
+window.addEventListener('keydown', async e => {
   if (e.ctrlKey && e.shiftKey && e.key==='S') {
     e.preventDefault();
-    const name = prompt('Snapshot name:');
+    const name = await showCustomPrompt('Snapshot name:');
     if (!name) return;
     const snaps = JSON.parse(localStorage.getItem('mindforge_snapshots')||'[]');
     snaps.unshift({ name, ts:Date.now(), nodes:JSON.parse(JSON.stringify(nodes)), edges:JSON.parse(JSON.stringify(edges)) });
@@ -3747,6 +3839,29 @@ async function loadModels() {
 setTimeout(loadModels, 600);
 document.getElementById('ai-model-select').onchange = e => activeModelId = e.target.value;
 
+let fallbackResolve = null;
+function showModelFallbackDialog() {
+  return new Promise(resolve => {
+    fallbackResolve = resolve;
+    const sel = document.getElementById('fallback-model-select');
+    sel.innerHTML = document.getElementById('ai-model-select').innerHTML;
+    sel.value = activeModelId;
+    document.getElementById('fallback-modal').classList.add('visible');
+  });
+}
+
+document.getElementById('btn-fallback-continue').onclick = () => {
+  const newModel = document.getElementById('fallback-model-select').value;
+  if (!newModel) return showToast('Select a model', 'warn');
+  activeModelId = newModel;
+  document.getElementById('ai-model-select').value = newModel;
+  document.getElementById('fallback-modal').classList.remove('visible');
+  if (fallbackResolve) {
+    fallbackResolve(newModel);
+    fallbackResolve = null;
+  }
+};
+
 async function callAI(options) {
   if (typeof options === 'string') options = { user: options };
   const { system = SYSTEM_PROMPT_GEN, user, maxTokens = null } = options;
@@ -3757,65 +3872,76 @@ async function callAI(options) {
   if (!model) throw new Error('Model not found');
 
   let raw = '';
-  if (model.provider === 'gemini') {
-    const key = await window.electron.invoke('get-gemini-api-key').catch(()=>null);
-    const bodyObj = { system_instruction:{parts:[{text:system}]}, contents:[{role:'user',parts:[{text:userMsg}]}] };
-    if (maxTokens) bodyObj.generationConfig = { maxOutputTokens: maxTokens };
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${key}`,{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(bodyObj)
-    });
-    const d=await res.json();
-    if (d.error) throw new Error(d.error.message || 'Gemini API Error');
-    raw=d.candidates?.[0]?.content?.parts?.[0]?.text||'[]';
-  } else if (model.provider === 'puter') {
-    const status = await window.electron.invoke('puter:get-status').catch(()=>({}));
-    if (!status.isSignedIn) throw new Error('Not signed into Puter. Please sign in via the main app Settings.');
-    return new Promise((resolve, reject) => {
-        let content = '';
-        const onToken = (e, t) => content += t;
-        const onDone = () => { cleanup(); resolve(content); };
-        const onError = (e, msg) => { cleanup(); reject(new Error(msg)); };
-        const cleanup = () => {
-            window.require('electron').ipcRenderer.removeListener('puter:token', onToken);
-            window.require('electron').ipcRenderer.removeListener('puter:done', onDone);
-            window.require('electron').ipcRenderer.removeListener('puter:error', onError);
-        };
-        window.require('electron').ipcRenderer.on('puter:token', onToken);
-        window.require('electron').ipcRenderer.on('puter:done', onDone);
-        window.require('electron').ipcRenderer.on('puter:error', onError);
-        const chatOpts = { model: model.id, messages: [{role:'system',content:system}, {role:'user',content:userMsg}] };
-        if (maxTokens) chatOpts.max_tokens = maxTokens;
-        window.electron.invoke('puter:chat', chatOpts).catch(err => { cleanup(); reject(err); });
-    });
-  } else {
-    const provs = await window.electron.invoke('get-all-providers');
-    const pCfg = provs.find(p=>p.id===model.provider);
-    const FALLBACK_URLS = {
-      'groq': 'https://api.groq.com/openai/v1',
-      'mistral': 'https://api.mistral.ai/v1',
-      'openrouter': 'https://openrouter.ai/api/v1',
-      'openai': 'https://api.openai.com/v1',
-      'anthropic': 'https://api.anthropic.com'
-    };
-    const baseURL = pCfg?.baseURL || FALLBACK_URLS[model.provider];
-    const k = await window.electron.invoke('get-raw-ai-provider-key',model.provider);
-    const bodyObj = { model:model.id, messages:[{role:'system',content:system},{role:'user',content:userMsg}] };
-    if (model.provider === 'groq' || model.provider === 'mistral' || model.provider === 'openai') {
-        bodyObj.response_format = { type: 'json_object' };
+  try {
+    if (model.provider === 'gemini') {
+      const key = await window.electron.invoke('get-gemini-api-key').catch(()=>null);
+      const bodyObj = { system_instruction:{parts:[{text:system}]}, contents:[{role:'user',parts:[{text:userMsg}]}] };
+      if (maxTokens) bodyObj.generationConfig = { maxOutputTokens: maxTokens };
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${key}`,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(bodyObj)
+      });
+      const d=await res.json();
+      if (d.error) throw new Error(d.error.message || 'Gemini API Error');
+      raw=d.candidates?.[0]?.content?.parts?.[0]?.text||'[]';
+    } else if (model.provider === 'puter') {
+      const status = await window.electron.invoke('puter:get-status').catch(()=>({}));
+      if (!status.isSignedIn) throw new Error('Not signed into Puter. Please sign in via the main app Settings.');
+      raw = await new Promise((resolve, reject) => {
+          let content = '';
+          const onToken = (e, t) => content += t;
+          const onDone = () => { cleanup(); resolve(content); };
+          const onError = (e, msg) => { cleanup(); reject(new Error(msg)); };
+          const cleanup = () => {
+              window.require('electron').ipcRenderer.removeListener('puter:token', onToken);
+              window.require('electron').ipcRenderer.removeListener('puter:done', onDone);
+              window.require('electron').ipcRenderer.removeListener('puter:error', onError);
+          };
+          window.require('electron').ipcRenderer.on('puter:token', onToken);
+          window.require('electron').ipcRenderer.on('puter:done', onDone);
+          window.require('electron').ipcRenderer.on('puter:error', onError);
+          const chatOpts = { model: model.id, messages: [{role:'system',content:system}, {role:'user',content:userMsg}] };
+          if (maxTokens) chatOpts.max_tokens = maxTokens;
+          window.electron.invoke('puter:chat', chatOpts).catch(err => { cleanup(); reject(err); });
+      });
+    } else {
+      const provs = await window.electron.invoke('get-all-providers');
+      const pCfg = provs.find(p=>p.id===model.provider);
+      const FALLBACK_URLS = {
+        'groq': 'https://api.groq.com/openai/v1',
+        'mistral': 'https://api.mistral.ai/v1',
+        'openrouter': 'https://openrouter.ai/api/v1',
+        'openai': 'https://api.openai.com/v1',
+        'anthropic': 'https://api.anthropic.com'
+      };
+      const baseURL = pCfg?.baseURL || FALLBACK_URLS[model.provider];
+      const k = await window.electron.invoke('get-raw-ai-provider-key',model.provider);
+      const bodyObj = { model:model.id, messages:[{role:'system',content:system},{role:'user',content:userMsg}] };
+      if (model.provider === 'groq' || model.provider === 'mistral' || model.provider === 'openai') {
+          bodyObj.response_format = { type: 'json_object' };
+      }
+      if (maxTokens) bodyObj.max_tokens = maxTokens;
+      const res = await window.electron.invoke('proxy-ai-fetch', {
+        url: `${baseURL}/chat/completions`,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${k.key || k}` },
+        body: JSON.stringify(bodyObj)
+      });
+      
+      if (!res.ok) {
+          throw new Error(res.error || res.data?.error?.message || res.data?.message || `API Error ${res.status}`);
+      }
+      raw = res.data?.choices?.[0]?.message?.content || '[]';
     }
-    if (maxTokens) bodyObj.max_tokens = maxTokens;
-    const res = await window.electron.invoke('proxy-ai-fetch', {
-      url: `${baseURL}/chat/completions`,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${k.key || k}` },
-      body: JSON.stringify(bodyObj)
-    });
-    
-    if (!res.ok) {
-        throw new Error(res.error || res.data?.error?.message || res.data?.message || `API Error ${res.status}`);
+  } catch (err) {
+    const msg = (err.message || '').toLowerCase();
+    if (msg.includes('quota') || msg.includes('exhausted') || msg.includes('429') || msg.includes('rate limit')) {
+      console.warn('Token exhaustion detected. Pausing for fallback...', err);
+      showToast('Tokens exhausted. Paused generation.', 'error');
+      await showModelFallbackDialog();
+      return callAI(options); // Retry exactly as before
     }
-    raw = res.data?.choices?.[0]?.message?.content || '[]';
+    throw err;
   }
   return raw;
 }
@@ -3986,6 +4112,65 @@ function flattenNestedMap(rootObj) {
   if (rootObj.root) traverse(rootObj.root, null);
   else if (rootObj.text) traverse(rootObj, null);
   return result;
+}
+
+function buildNestedMap() {
+  const rootNode = nodes.find(n => !n.parentId);
+  if (!rootNode) return {};
+  
+  function buildTree(nId) {
+    const node = nodes.find(n => n.id === nId);
+    if (!node) return null;
+    const children = nodes.filter(n => n.parentId === nId).map(c => buildTree(c.id)).filter(Boolean);
+    const result = { text: node.text, style: node.style || {} };
+    if (children.length > 0) result.children = children;
+    return result;
+  }
+  
+  return { root: buildTree(rootNode.id) };
+}
+
+async function doEditMap() {
+  const prompt = document.getElementById('ai-edit-prompt').value.trim();
+  if (!prompt || !activeModelId) return showToast('Enter edit prompt and select model', 'warn');
+  if (nodes.length === 0) return showToast('Mind map is empty', 'warn');
+
+  document.getElementById('ai-panel').classList.remove('open');
+  showSpinner('Editing...', 'Applying your changes');
+
+  const currentMapJson = JSON.stringify(buildNestedMap(), null, 2);
+  const basePrompt = `You are an expert mind map editor. I will give you the current mind map in JSON format and an instruction.
+Your task is to modify the JSON according to the instruction and return the NEW complete mind map in the EXACT SAME JSON format.
+Return ONLY valid JSON without any markdown formatting or extra text.
+Format: { "root": { "text": "...", "style": {}, "children": [ ... ] } }
+
+Current Map:
+${currentMapJson}
+
+User Instruction: ${prompt}`;
+
+  try {
+    const raw = await callAI({ system: basePrompt, user: "Apply the edit instruction and return the new JSON." });
+    let clean = raw.replace(/```json/g,'').replace(/```/g,'').trim();
+    let startIdx = clean.indexOf("{");
+    if (startIdx !== -1) clean = clean.substring(startIdx);
+    const parsed = JSON.parse(clean);
+    
+    let flatNodes = flattenNestedMap(parsed);
+    nodes = flatNodes.map((n,i)=>({ id:n.id, text:n.text, parentId:n.parentId, x:0, y:0, style:n.style, _animDelay:i*40 }));
+    edges = [];
+    nodes.forEach(n=>{ if(n.parentId&&nodes.find(p=>p.id===n.parentId)) edges.push({id:uid(),from:n.parentId,to:n.id,style:{},label:''}); });
+    
+    doLayout(selectedLayout);
+    showToast(`Edit applied! ${nodes.length} nodes`, 'success');
+  } catch(err) {
+    console.error(err);
+    showToast(`Edit failed: ${err.message}`, 'error');
+  } finally {
+    hideSpinner();
+    smartAutoLayout();
+    renderAll();
+  }
 }
 
 async function doGenerate() {
@@ -4474,8 +4659,11 @@ document.getElementById('btn-delete').onclick = () => { if(selectedIds.size) del
 document.getElementById('btn-undo').onclick = undo;
 document.getElementById('btn-redo').onclick = redo;
 document.getElementById('btn-fit').onclick = fitToScreen;
-document.getElementById('btn-layout').onclick = () => doLayout(selectedLayout);
-document.getElementById('btn-auto-layout').onclick = () => smartAutoLayout();
+document.getElementById('btn-layout-select').onchange = (e) => {
+  selectedLayout = e.target.value;
+  doLayout(selectedLayout);
+  showToast('Layout: ' + selectedLayout, 'info');
+};
 document.getElementById('btn-search').onclick = toggleSearch;
 document.getElementById('btn-snap').onclick = () => {
   gridSnap=!gridSnap;
@@ -4492,6 +4680,7 @@ document.getElementById('btn-ai-panel').onclick = () => {
 };
 document.getElementById('btn-close-ai').onclick = () => document.getElementById('ai-panel').classList.remove('open');
 document.getElementById('btn-generate').onclick = doGenerate;
+document.getElementById('btn-edit-map').onclick = doEditMap;
 document.getElementById('btn-critique').onclick = aiCritique;
 document.getElementById('btn-summarize').onclick = aiSummarize;
 document.getElementById('btn-missing').onclick = aiWhatsMissing;
@@ -4528,7 +4717,15 @@ document.getElementById('btn-edge-style').onchange = (e) => {
 
 // Close overlays on outside click
 document.querySelectorAll('.modal-overlay').forEach(mo => {
-  mo.onclick = e => { if(e.target===mo) mo.classList.remove('visible'); };
+  mo.onclick = e => {
+    if(e.target===mo) {
+      if (mo.id === 'custom-prompt-modal') {
+        closeModal('custom-prompt-modal');
+      } else {
+        mo.classList.remove('visible');
+      }
+    }
+  };
 });
 window.addEventListener('click', e => {
   if (!e.target.closest('.popover') && !e.target.closest('.sb-btn')) closePopover();

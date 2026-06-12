@@ -118,64 +118,34 @@ function contrastRatio(a, b) {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
+function ensureContrastForWhiteText(hex) {
+  let color = hex;
+  for (let i = 0; i < 10; i++) {
+    if (contrastRatio(color, '#ffffff') >= 3.2) {
+      break;
+    }
+    color = adjustL(color, -0.05);
+  }
+  return color;
+}
+
 // ─── 2. PALETTE LIBRARIES ────────────────────────────────────────────────────
 // Every colour here is pre-screened: saturation ≥ 55%, not muddy, not neon-flat.
 // Arranged as [primary, secondary] gradient pairs.
 
-const PALETTE_VIVID = [
-  ['#6c63ff', '#a78bfa'],  // Electric violet → soft purple
-  ['#f43f5e', '#fb923c'],  // Rose → amber
-  ['#10b981', '#34d399'],  // Emerald → mint
-  ['#3b82f6', '#60a5fa'],  // Royal blue → sky
-  ['#f59e0b', '#fcd34d'],  // Amber → gold
-  ['#ec4899', '#f9a8d4'],  // Hot pink → blush
-  ['#06b6d4', '#67e8f9'],  // Cyan → ice
-  ['#8b5cf6', '#c4b5fd'],  // Deep violet → lavender
-  ['#ef4444', '#fca5a5'],  // Red → salmon
-  ['#14b8a6', '#5eead4'],  // Teal → seafoam
-  ['#f97316', '#fdba74'],  // Orange → peach
-  ['#22c55e', '#86efac'],  // Green → lime
-];
-
-const PALETTE_CALM = [
-  ['#5b7fa6', '#93c5e0'],  // Steel blue → powder
-  ['#7c9e87', '#b2d4bc'],  // Sage → mint
-  ['#a07c9e', '#cba8cb'],  // Dusty mauve → lilac
-  ['#9e7c5b', '#d4b49a'],  // Warm brown → sand
-  ['#5b7a9e', '#90aec8'],  // Slate → cloud
-  ['#7d9e7c', '#b4d4b2'],  // Moss → fern
-  ['#9e8a5b', '#d4c49a'],  // Khaki → cream
-  ['#7c8e9e', '#adc4d4'],  // Denim → sky
-];
-
-const PALETTE_FOCUS = [
-  ['#2563eb', '#60a5fa'],  // Deep blue → bright blue
-  ['#7c3aed', '#a78bfa'],  // Deep violet → soft violet
-  ['#0891b2', '#22d3ee'],  // Deep cyan → bright cyan
-  ['#047857', '#34d399'],  // Forest → mint
-  ['#1d4ed8', '#818cf8'],  // Navy → periwinkle
-  ['#6d28d9', '#c4b5fd'],  // Grape → lavender
-];
-
-const PALETTE_CREATIVE = [
-  ['#ff6b6b', '#ffd93d'],  // Coral → yellow
-  ['#6bcb77', '#4d96ff'],  // Lime → azure
-  ['#ff6bcd', '#6b9fff'],  // Magenta → periwinkle
-  ['#ffd93d', '#6bcb77'],  // Gold → lime
-  ['#ff9f43', '#ee5a24'],  // Orange → deep orange
-  ['#a29bfe', '#fd79a8'],  // Pastel violet → pastel pink
-  ['#00cec9', '#fdcb6e'],  // Teal → warm yellow
-  ['#e17055', '#74b9ff'],  // Terra → cornflower
-];
+const PALETTE_VIVID = ['#6c63ff', '#f43f5e', '#10b981', '#3b82f6', '#f59e0b', '#ec4899'];
+const PALETTE_CALM = ['#5b7fa6', '#7c9e87', '#a07c9e', '#9e7c5b', '#5b7a9e', '#7d9e7c'];
+const PALETTE_FOCUS = ['#2563eb', '#7c3aed', '#0891b2', '#047857', '#1d4ed8', '#6d28d9'];
+const PALETTE_CREATIVE = ['#ff6b6b', '#6bcb77', '#ff6bcd', '#ffd93d', '#ff9f43', '#a29bfe'];
 
 // ─── 3. THEME PROFILES ───────────────────────────────────────────────────────
 // Root node special treatments per global theme
 const THEME_ROOT_STYLE = {
-  dark:   { gradient: makeGradient('#6c63ff', '#a78bfa', 135), glow: true,  border: '#8b7cf7', borderWidth: 2 },
-  light:  { gradient: makeGradient('#3b82f6', '#60a5fa', 135), glow: false, border: '#2563eb', borderWidth: 2 },
-  forest: { gradient: makeGradient('#10b981', '#047857', 135), glow: true,  border: '#059669', borderWidth: 2 },
-  ocean:  { gradient: makeGradient('#0891b2', '#06b6d4', 135), glow: true,  border: '#0ea5e9', borderWidth: 2 },
-  paper:  { gradient: makeGradient('#f59e0b', '#f97316', 135), glow: false, border: '#d97706', borderWidth: 2 },
+  dark:   { color: '#6c63ff', glow: true,  border: '#8b7cf7', borderWidth: 2 },
+  light:  { color: '#3b82f6', glow: false, border: '#2563eb', borderWidth: 2 },
+  forest: { color: '#10b981', glow: true,  border: '#059669', borderWidth: 2 },
+  ocean:  { color: '#0891b2', glow: true,  border: '#0ea5e9', borderWidth: 2 },
+  paper:  { color: '#f59e0b', glow: false, border: '#d97706', borderWidth: 2 },
 };
 
 // Per-theme: lightness adjustment for deeper depth levels, and text colour
@@ -297,40 +267,11 @@ function getBranchColor(nodeId, byId) {
   return null;
 }
 
-function buildSiblingIndexMap(nodes, childrenMap) {
-  const siblingMap = {};
-  nodes.forEach(n => {
-     if (!n.parentId) {
-         const roots = nodes.filter(x => !x.parentId);
-         siblingMap[n.id] = roots.findIndex(r => r.id === n.id);
-     }
-  });
-  Object.values(childrenMap).forEach(children => {
-    children.forEach((childId, i) => {
-      siblingMap[childId] = i;
-    });
-  });
-  return siblingMap;
-}
-
 /**
  * STRATEGY: subtree-hue-wheel
- * Each level-1 branch (subtree) gets its own hue from the palette.
- * Within a subtree, depth darkens/lightens. Siblings share the same colour.
  */
 function strategySubtreeHueWheel(nodes, depthMap, childrenMap, palette, themeConfig, angle) {
-  const roots = getRoots(nodes);
   const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
-  const siblingIndexMap = buildSiblingIndexMap(nodes, childrenMap);
-
-  // Assign palette index to each level-1 child group
-  const paletteAssignments = {}; // nodeId → paletteIndex
-  roots.forEach(root => {
-    const level1 = (childrenMap[root.id] || []);
-    level1.forEach((childId, i) => {
-      paletteAssignments[childId] = i % palette.length;
-    });
-  });
 
   return nodes.map(node => {
     const depth = depthMap[node.id] ?? 0;
@@ -345,42 +286,25 @@ function strategySubtreeHueWheel(nodes, depthMap, childrenMap, palette, themeCon
     }
 
     const branchOverride = getBranchColor(node.id, byId);
-    let baseHex1, baseHex2;
+    let baseHex;
 
     if (branchOverride) {
-      baseHex1 = branchOverride;
-      baseHex2 = rotateHue(branchOverride, 20); // slight gradient for custom branch colour
+      baseHex = branchOverride;
     } else {
-      const subtreeRootId = getSubtreeRoot(node.id, depthMap, nodes);
-      const paletteIdx = paletteAssignments[subtreeRootId] ?? 0;
-      const pal = palette[paletteIdx];
-      baseHex1 = pal[0];
-      baseHex2 = pal[1];
+      const paletteIdx = (depth - 1) % palette.length;
+      baseHex = palette[paletteIdx];
     }
 
-    // Darken progressively with depth
-    const darken = (depth - 1) * themeConfig.darkenPerLevel;
-    
-    // Sibling & child hue shifting for hierarchy distinction
-    const siblingIdx = siblingIndexMap[node.id] || 0;
-    // Shift hues by 15deg per sibling to make them distinct, alternating.
-    // We add depth * 8deg to make children distinctly different hues from parent.
-    const hueShift = (depth > 1) ? ((siblingIdx * 15) + (depth * 8)) * (siblingIdx % 2 === 0 ? 1 : -1) : 0;
-    
-    let c1 = adjustL(baseHex1, -darken);
-    let c2 = adjustL(baseHex2, -darken);
-
-    if (hueShift !== 0 && !branchOverride) { // Do not shift custom branch overrides too heavily
-      c1 = rotateHue(c1, hueShift);
-      c2 = rotateHue(c2, hueShift);
-    }
+    const darken = branchOverride ? ((depth - 1) * themeConfig.darkenPerLevel) : 0;
+    let c = adjustL(baseHex, -darken);
+    c = ensureContrastForWhiteText(c);
 
     return {
       ...node,
       _computedStyle: {
-        type: 'gradient',
-        gradient: makeGradient(c1, c2, angle),
-        border: adjustL(c1, -0.1),
+        type: 'plain',
+        color: c,
+        border: adjustL(c, -0.1),
         borderWidth: Math.max(1, 2 - Math.floor(depth / 2)),
         textColor: '#ffffff',
         glow: depth === 1,
@@ -391,8 +315,6 @@ function strategySubtreeHueWheel(nodes, depthMap, childrenMap, palette, themeCon
 
 /**
  * STRATEGY: depth-lightness
- * Single hue per root branch; depth drives lightness.
- * Horizontally flowing trees (tree-horizontal / tree-vertical / list).
  */
 function strategyDepthLightness(nodes, depthMap, childrenMap, palette, themeConfig, angle) {
   const roots = getRoots(nodes);
@@ -409,19 +331,18 @@ function strategyDepthLightness(nodes, depthMap, childrenMap, palette, themeConf
 
     const subtreeRootId = getSubtreeRoot(node.id, depthMap, nodes);
     const paletteIdx = paletteAssignments[subtreeRootId] ?? 0;
-    const [base1, base2] = palette[paletteIdx];
+    const base = palette[paletteIdx];
 
-    // Lighter as depth increases (fade inward)
     const lightenStep = (depth - 1) * 0.08;
-    const c1 = adjustL(base1, lightenStep * 0.5);
-    const c2 = adjustL(base2, lightenStep);
+    let c = adjustL(base, lightenStep * 0.5);
+    c = ensureContrastForWhiteText(c);
 
     return {
       ...node,
       _computedStyle: {
-        type: 'gradient',
-        gradient: makeGradient(c1, c2, angle),
-        border: adjustL(base1, -0.05),
+        type: 'plain',
+        color: c,
+        border: adjustL(base, -0.05),
         borderWidth: depth === 1 ? 2 : 1,
         textColor: '#ffffff',
         glow: false,
@@ -432,21 +353,16 @@ function strategyDepthLightness(nodes, depthMap, childrenMap, palette, themeConf
 
 /**
  * STRATEGY: binary-split
- * Left subtree gets palette[0..N/2], right gets palette[N/2..N].
- * Works beautifully with exactly 2 children per node.
  */
 function strategyBinarySplit(nodes, depthMap, childrenMap, palette, themeConfig, angle) {
   const roots = getRoots(nodes);
   const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
-  const half = Math.ceil(palette.length / 2);
 
-  // Determine positional side: left vs right of root
   function getSide(nodeId) {
     const node = byId[nodeId];
     if (!node || !node.parentId) return 'left';
     const parent = byId[node.parentId];
     if (!parent || !parent.parentId) {
-      // Level 1: use X position relative to parent
       return node.x < parent.x ? 'left' : 'right';
     }
     return getSide(node.parentId);
@@ -463,21 +379,20 @@ function strategyBinarySplit(nodes, depthMap, childrenMap, palette, themeConfig,
     const depth = depthMap[node.id] ?? 0;
     if (depth === 0) return { ...node, _computedStyle: { type: 'root' } };
 
-    const side = getSide(node.id);
     const subtreeRootId = getSubtreeRoot(node.id, depthMap, nodes);
     const paletteIdx = paletteAssignments[subtreeRootId] ?? 0;
-    const [base1, base2] = palette[paletteIdx];
+    const base = palette[paletteIdx];
 
     const darken = (depth - 1) * themeConfig.darkenPerLevel;
-    const c1 = adjustL(base1, -darken);
-    const c2 = adjustL(base2, -darken * 0.6);
+    let c = adjustL(base, -darken);
+    c = ensureContrastForWhiteText(c);
 
     return {
       ...node,
       _computedStyle: {
-        type: 'gradient',
-        gradient: makeGradient(c1, c2, angle),
-        border: adjustL(c1, -0.12),
+        type: 'plain',
+        color: c,
+        border: adjustL(c, -0.12),
         borderWidth: depth === 1 ? 2 : 1,
         textColor: '#ffffff',
         glow: depth === 1,
@@ -488,19 +403,19 @@ function strategyBinarySplit(nodes, depthMap, childrenMap, palette, themeConfig,
 
 /**
  * STRATEGY: fishbone-alternate
- * Spine nodes get one strong hue. Ribs alternate between two complementary hues.
- * Sub-ribs fade outward. Classic Ishikawa visual logic.
  */
 function strategyFishboneAlternate(nodes, depthMap, childrenMap, palette, themeConfig, angle) {
   const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
   const roots = getRoots(nodes);
-
-  // Spine = level-1 children of root (the big cause categories)
-  const spineColor1 = palette[0][0];
-  const spineColor2 = palette[0][1];
-
-  // Alternate rib colours between two hue branches
-  const ribPalettes = [palette[1], palette[2], palette[3], palette[4], palette[5], palette[6]];
+  const spineColor = palette[0];
+  const ribPalettes = [
+    palette[1] || palette[0],
+    palette[2] || palette[0],
+    palette[3] || palette[0],
+    palette[4] || palette[0],
+    palette[5] || palette[0]
+  ];
+  
   const paletteAssignments = {};
   roots.forEach(root => {
     (childrenMap[root.id] || []).forEach((childId, i) => {
@@ -515,13 +430,13 @@ function strategyFishboneAlternate(nodes, depthMap, childrenMap, palette, themeC
     const subtreeRootId = getSubtreeRoot(node.id, depthMap, nodes);
 
     if (depth === 1) {
-      // Spine/rib root: strong spine colour
+      let c = ensureContrastForWhiteText(spineColor);
       return {
         ...node,
         _computedStyle: {
-          type: 'gradient',
-          gradient: makeGradient(spineColor1, spineColor2, 90),
-          border: adjustL(spineColor1, -0.1),
+          type: 'plain',
+          color: c,
+          border: adjustL(c, -0.1),
           borderWidth: 2,
           textColor: '#ffffff',
           glow: true,
@@ -530,17 +445,17 @@ function strategyFishboneAlternate(nodes, depthMap, childrenMap, palette, themeC
     }
 
     const paletteIdx = paletteAssignments[subtreeRootId] ?? 0;
-    const [base1, base2] = ribPalettes[paletteIdx];
+    const base = ribPalettes[paletteIdx];
     const lighten = (depth - 2) * 0.07;
-    const c1 = adjustL(base1, lighten);
-    const c2 = adjustL(base2, lighten * 0.5);
+    let c = adjustL(base, lighten);
+    c = ensureContrastForWhiteText(c);
 
     return {
       ...node,
       _computedStyle: {
-        type: 'gradient',
-        gradient: makeGradient(c1, c2, angle),
-        border: adjustL(base1, -0.05),
+        type: 'plain',
+        color: c,
+        border: adjustL(base, -0.05),
         borderWidth: 1,
         textColor: '#ffffff',
         glow: false,
@@ -551,15 +466,11 @@ function strategyFishboneAlternate(nodes, depthMap, childrenMap, palette, themeC
 
 /**
  * STRATEGY: quadrant-fixed
- * The 4 quadrants get 4 visually distinct, harmonious hues (tetrad / double-split-complementary).
- * Sub-nodes within a quadrant darken by depth.
  */
 function strategyQuadrantFixed(nodes, depthMap, childrenMap, palette, themeConfig, angle) {
-  // Tetrad: 4 hues evenly spaced on colour wheel from a vivid base
-  const baseHex = palette[0][0];
+  const baseHex = palette[0];
   const [baseH] = rgbToHsl(hexToRgb(baseHex));
 
-  // 4 quadrant hues at 90° intervals
   const quadrantBases = [0, 90, 180, 270].map(offset => {
     const h = (baseH + offset) % 360;
     const [,s, l] = rgbToHsl(hexToRgb(baseHex));
@@ -570,7 +481,7 @@ function strategyQuadrantFixed(nodes, depthMap, childrenMap, palette, themeConfi
   const paletteAssignments = {};
   roots.forEach(root => {
     (childrenMap[root.id] || []).forEach((childId, i) => {
-      paletteAssignments[childId] = i % 4; // max 4 quadrants
+      paletteAssignments[childId] = i % 4;
     });
   });
 
@@ -581,17 +492,16 @@ function strategyQuadrantFixed(nodes, depthMap, childrenMap, palette, themeConfi
     const subtreeRootId = getSubtreeRoot(node.id, depthMap, nodes);
     const quadrant = paletteAssignments[subtreeRootId] ?? 0;
     const base = quadrantBases[quadrant];
-    const secondary = rotateHue(base, 30);
 
     const darken = (depth - 1) * themeConfig.darkenPerLevel;
-    const c1 = adjustL(base, -darken);
-    const c2 = adjustL(secondary, -darken * 0.5);
+    let c = adjustL(base, -darken);
+    c = ensureContrastForWhiteText(c);
 
     return {
       ...node,
       _computedStyle: {
-        type: 'gradient',
-        gradient: makeGradient(c1, c2, angle),
+        type: 'plain',
+        color: c,
         border: adjustL(base, -0.1),
         borderWidth: depth === 1 ? 2 : 1,
         textColor: '#ffffff',
@@ -603,8 +513,6 @@ function strategyQuadrantFixed(nodes, depthMap, childrenMap, palette, themeConfi
 
 /**
  * STRATEGY: sequence-timeline
- * Nodes are coloured as a gradient that flows across time (left→right position-based hue shift).
- * Sub-branches at each timeline node get a vertical desaturated variant.
  */
 function strategySequenceTimeline(nodes, depthMap, childrenMap, palette, themeConfig, angle) {
   const level1 = nodes.filter(n => (depthMap[n.id] ?? 0) === 1);
@@ -613,8 +521,8 @@ function strategySequenceTimeline(nodes, depthMap, childrenMap, palette, themeCo
   const range = maxX - minX || 1;
 
   // Timeline hue gradient: cool blue (left) → warm amber (right)
-  const startHex = palette[3][0]; // amber-ish
-  const endHex   = palette[1][0]; // blue-ish
+  const startHex = palette[3] || palette[0];
+  const endHex   = palette[1] || palette[0];
 
   // Precompute timeline node colours by X position
   const timelineColors = {};
@@ -633,14 +541,14 @@ function strategySequenceTimeline(nodes, depthMap, childrenMap, palette, themeCo
     const subtreeRootId = getSubtreeRoot(node.id, depthMap, nodes);
 
     if (depth === 1) {
-      const base = timelineColors[node.id] || palette[0][0];
-      const c2 = adjustL(base, 0.12);
+      const base = timelineColors[node.id] || palette[0];
+      let c = ensureContrastForWhiteText(base);
       return {
         ...node,
         _computedStyle: {
-          type: 'gradient',
-          gradient: makeGradient(base, c2, 90),
-          border: adjustL(base, -0.1),
+          type: 'plain',
+          color: c,
+          border: adjustL(c, -0.1),
           borderWidth: 2,
           textColor: '#ffffff',
           glow: true,
@@ -649,18 +557,18 @@ function strategySequenceTimeline(nodes, depthMap, childrenMap, palette, themeCo
     }
 
     // Sub-branches: desaturated version of timeline parent
-    const base = timelineColors[subtreeRootId] || palette[0][0];
+    const base = timelineColors[subtreeRootId] || palette[0];
     const desaturated = adjustS(base, -0.3);
     const darken = (depth - 2) * themeConfig.darkenPerLevel;
-    const c1 = adjustL(desaturated, -darken);
-    const c2 = adjustL(rotateHue(desaturated, 20), -darken * 0.5);
+    let c = adjustL(desaturated, -darken);
+    c = ensureContrastForWhiteText(c);
 
     return {
       ...node,
       _computedStyle: {
-        type: 'gradient',
-        gradient: makeGradient(c1, c2, angle),
-        border: adjustL(c1, -0.08),
+        type: 'plain',
+        color: c,
+        border: adjustL(c, -0.08),
         borderWidth: 1,
         textColor: '#ffffff',
         glow: false,
@@ -675,11 +583,15 @@ function applyRootStyle(node, theme, computed) {
   if (computed && computed.border) {
     // If the root has a branch override colour, apply it here
     rootStyle.border = computed.border;
-    rootStyle.gradient = makeGradient(computed.border, rotateHue(computed.border, 30), 135);
+    rootStyle.color = ensureContrastForWhiteText(computed.border);
+  } else {
+    rootStyle.color = ensureContrastForWhiteText(rootStyle.color);
   }
+  delete rootStyle.gradient;
   return {
     ...node.style,
     ...rootStyle,
+    gradient: null,
     textColor: '#ffffff',
     fontSize: (node.style?.fontSize) || 15,
     bold: true,
@@ -707,6 +619,8 @@ function recolourEdges(edges, nodes, computedStyleMap, theme) {
       edgeColor = baseHex + edgeAlpha;
     } else if (computed.border) {
       edgeColor = computed.border + edgeAlpha;
+    } else if (computed.color) {
+      edgeColor = computed.color + edgeAlpha;
     } else {
       edgeColor = '#ffffff55';
     }
@@ -782,14 +696,13 @@ function autoColour(nodes, edges = [], options = {}) {
       return { ...cleanNode, style: applyRootStyle(cleanNode, theme, computed) };
     }
 
-    if (computed.type === 'gradient') {
+    if (computed.type === 'plain' || computed.type === 'gradient') {
       return {
         ...cleanNode,
         style: {
           ...(cleanNode.style || {}),
-          // Clear flat colour so gradient takes over
-          color: undefined,
-          gradient: computed.gradient,
+          color: computed.color,
+          gradient: null,
           border: computed.border,
           borderWidth: computed.borderWidth ?? 1,
           borderStyle: computed.borderStyle ?? 'solid',
