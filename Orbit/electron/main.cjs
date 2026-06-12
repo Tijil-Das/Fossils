@@ -3738,6 +3738,50 @@ ipcMain.handle('agent-execute-note-command', async (event, { code }) => {
 
 // Game window handler
 let gameWindow = null;
+let mindmapWindow = null;
+
+function createMindmapWindow() {
+    if (mindmapWindow && !mindmapWindow.isDestroyed()) {
+        if (mindmapWindow.isMinimized()) mindmapWindow.restore();
+        mindmapWindow.focus();
+        return;
+    }
+
+    const { screen } = require('electron');
+    const primaryDisplay = screen.getPrimaryDisplay();
+    const { width: screenWidth, height: screenHeight } = primaryDisplay.workAreaSize;
+
+    mindmapWindow = new BrowserWindow({
+        width: Math.floor(screenWidth * 0.9),
+        height: Math.floor(screenHeight * 0.9),
+        webPreferences: {
+            nodeIntegration: true,
+            contextIsolation: false,
+            webSecurity: false
+        },
+        autoHideMenuBar: true,
+        backgroundColor: '#0f1117',
+        show: false,
+        titleBarStyle: 'hidden',
+        titleBarOverlay: {
+            color: '#13151f',
+            symbolColor: '#a1a1aa',
+            height: 48
+        },
+        title: 'MindForge — Mind Map Creator',
+        icon: path.join(__dirname, '../public/Orbit_Logo.ico')
+    });
+
+    mindmapWindow.loadFile(path.join(__dirname, 'mindmap.html'));
+
+    mindmapWindow.once('ready-to-show', () => {
+        mindmapWindow.show();
+    });
+
+    mindmapWindow.on('closed', () => {
+        mindmapWindow = null;
+    });
+}
 
 function createGameWindow() {
     // Check if game window already exists
@@ -3819,6 +3863,11 @@ ipcMain.handle('open-game-window', () => {
     return true;
 });
 
+ipcMain.handle('open-mindmap', () => {
+    createMindmapWindow();
+    return true;
+});
+
 ipcMain.on('close-game-window', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     win?.close();
@@ -3854,6 +3903,12 @@ async function closeAuxiliaryWindows() {
     if (gameWindow && !gameWindow.isDestroyed()) {
         gameWindow.close();
         gameWindow = null;
+    }
+
+    // Close MindMap Window
+    if (mindmapWindow && !mindmapWindow.isDestroyed()) {
+        mindmapWindow.close();
+        mindmapWindow = null;
     }
 
     // Close Focus Window

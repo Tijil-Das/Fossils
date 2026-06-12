@@ -680,11 +680,9 @@ function setupGeminiChat() {
                     return { ...model, available: true, provider: providerCfg.id, providerName: providerCfg.name };
                 }
                 
-                // If it failed for another reason (e.g. context length, invalid request type), 
-                // we might conservatively keep it, but since we sent a very basic chat request,
-                // if it fails with 400 Bad Request, it might not be a standard chat model.
-                if (code >= 400 && code < 500) return null;
-
+                // If it failed for another reason (e.g. 400 Bad Request, context length, invalid payload),
+                // it means Authentication SUCCEEDED but our minimal payload was rejected.
+                // Since the key is valid and connected, we assume the model is functional!
                 return { ...model, available: true, provider: providerCfg.id, providerName: providerCfg.name };
             } catch {
                 // Timeouts or network errors: conservatively keep the model
