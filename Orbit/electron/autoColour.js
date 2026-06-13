@@ -640,83 +640,139 @@ function recolourEdges(edges, nodes, computedStyleMap, theme) {
  * @param {Array}  nodes   - Full node array from the mind map JSON
  * @param {Array}  edges   - Full edge array from the mind map JSON
  * @param {Object} options
- *   @param {string} options.layout  - Layout pattern key (e.g. 'radial')
- *   @param {string} options.theme   - Global theme ('dark'|'light'|'forest'|'ocean'|'paper')
  *   @param {string} options.mode    - 'smart' (preserve user styles) | 'recolor-all'
- *   @param {string} options.mood    - 'auto'|'energetic'|'calm'|'focus'|'creative'
  * @returns {{ nodes: Array, edges: Array }}
  */
 function autoColour(nodes, edges = [], options = {}) {
-  const {
-    layout  = 'radial',
-    theme   = 'dark',
-    mode    = 'smart',
-    mood    = 'auto',
-  } = options;
-
+  const { mode = 'smart' } = options;
   if (!nodes || nodes.length === 0) return { nodes, edges };
 
+  const COLORS = ['#FF6B6B', '#6BCB77', '#FF6BCD', '#FFD93D', '#FF9F43', '#A29BFE'];
+
   // 1. Build structural maps
-  const depthMap     = buildDepthMap(nodes);
-  const childrenMap  = buildChildrenMap(nodes);
+  const depthMap = buildDepthMap(nodes);
+  const childrenMap = buildChildrenMap(nodes);
+  const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
 
-  // 2. Resolve palette and config
-  const palette     = getPaletteForMood(mood, nodes);
-  const themeConfig = THEME_DEPTH_CONFIG[theme] || THEME_DEPTH_CONFIG.dark;
+  // 2. Find root node
+  const root = nodes.find(n => !n.parentId);
+  if (!root) return { nodes, edges };
 
-  // 3. Resolve strategy
-  const layoutKey  = Object.keys(LAYOUT_STRATEGY).find(k => layout.toLowerCase().includes(k.toLowerCase()))
-                     || 'radial';
-  const { strategy, angle } = LAYOUT_STRATEGY[layoutKey];
+  // 3. Select a random color for the root node
+  const rootColorIdx = Math.floor(Math.random() * COLORS.length);
+  const rootColor = COLORS[rootColorIdx];
+  const remainingColors = COLORS.filter((_, idx) => idx !== rootColorIdx);
 
-  // 4. Run the chosen colouration strategy
-  let withComputed;
-  switch (strategy) {
-    case 'depth-lightness':    withComputed = strategyDepthLightness   (nodes, depthMap, childrenMap, palette, themeConfig, angle); break;
-    case 'binary-split':       withComputed = strategyBinarySplit      (nodes, depthMap, childrenMap, palette, themeConfig, angle); break;
-    case 'fishbone-alternate': withComputed = strategyFishboneAlternate(nodes, depthMap, childrenMap, palette, themeConfig, angle); break;
-    case 'quadrant-fixed':     withComputed = strategyQuadrantFixed    (nodes, depthMap, childrenMap, palette, themeConfig, angle); break;
-    case 'sequence-timeline':  withComputed = strategySequenceTimeline (nodes, depthMap, childrenMap, palette, themeConfig, angle); break;
-    default:                   withComputed = strategySubtreeHueWheel  (nodes, depthMap, childrenMap, palette, themeConfig, angle); break;
+  // 4. Find Level-1 nodes (children of root)
+  const level1 = nodes.filter(n => n.parentId === root.id);
+  const n1 = level1.length;
+
+  // Find max depth of each Level-1 cluster (max relative depth, where Level-1 node is depth 1)
+  function getClusterMaxDepth(level1Node) {
+    let maxD = 1;
+    function traverse(nodeId, d) {
+      if (d > maxD) maxD = d;
+      const kids = childrenMap[nodeId] || [];
+      kids.forEach(kidId => {
+        traverse(kidId, d + 1);
+      });
+    }
+    traverse(level1Node.id, 1);
+    return maxD;
   }
 
-  // 5. Build a computedStyle lookup for edge colouring
-  const computedStyleMap = {};
-  withComputed.forEach(n => { computedStyleMap[n.id] = n._computedStyle; });
+  // 5. Generate colorings for each Level-1 cluster
+  const lastColors = [];
+  const clusterColorings = [];
 
-  // 6. Merge computed styles back onto nodes, respecting user overrides in 'smart' mode
-  const finalNodes = withComputed.map(node => {
-    const computed = node._computedStyle;
-    const { _computedStyle, ...cleanNode } = node;
+  for (let k = 0; k < n1; k++) {
+    const child = level1[k];
+    const maxD = getClusterMaxDepth(child);
 
-    // Skip user-styled nodes in smart mode
-    if (mode === 'smart' && isUserStyled(node)) return cleanNode;
+    // Adjacent cluster constraints
+    const forbidden = [];
+    if (k > 0) forbidden.push(lastColors[k - 1]);
+    if (k === n1 - 1 && n1 > 1) forbidden.push(lastColors[0]);
 
-    if (computed.type === 'root') {
-      return { ...cleanNode, style: applyRootStyle(cleanNode, theme, computed) };
+    let sequence = null;
+    for (let attempt = 0; attempt < 200; attempt++) {
+      // Pick a random permutation of remainingColors
+      let shuffled = [...remainingColors].sort(() => Math.random() - 0.5);
+      let candidate = shuffled.slice(0, Math.min(maxD, remainingColors.length));
+      let lastColor = candidate[candidate.length - 1];
+      if (!forbidden.includes(lastColor)) {
+        sequence = candidate;
+        break;
+      }
+    }
+    if (!sequence) {
+      // Fallback
+      sequence = remainingColors.slice(0, Math.min(maxD, remainingColors.length));
+    }
+    clusterColorings.push(sequence);
+    lastColors.push(sequence[sequence.length - 1]);
+  }
+
+  // Helper to find Level-1 ancestor index for any node
+  function getClusterIndex(node) {
+    let curr = node;
+    while (curr && curr.parentId && curr.parentId !== root.id) {
+      curr = byId[curr.parentId];
+    }
+    if (!curr || !curr.parentId) return -1;
+    return level1.findIndex(l1 => l1.id === curr.id);
+  }
+
+  // 6. Apply styles to nodes
+  const finalNodes = nodes.map(node => {
+    // If smart mode and user has already manually styled this node, keep it
+    if (mode === 'smart' && isUserStyled(node)) {
+      return node;
     }
 
-    if (computed.type === 'plain' || computed.type === 'gradient') {
-      return {
-        ...cleanNode,
-        style: {
-          ...(cleanNode.style || {}),
-          color: computed.color,
-          gradient: null,
-          border: computed.border,
-          borderWidth: computed.borderWidth ?? 1,
-          borderStyle: computed.borderStyle ?? 'solid',
-          textColor: computed.textColor ?? '#ffffff',
-          glow: computed.glow ?? false,
-        }
-      };
+    const depth = depthMap[node.id] ?? 0;
+    let bg;
+
+    if (depth === 0) {
+      bg = rootColor;
+    } else {
+      const k = getClusterIndex(node);
+      if (k !== -1 && clusterColorings[k] && clusterColorings[k].length > 0) {
+        const seq = clusterColorings[k];
+        bg = seq[(depth - 1) % seq.length];
+      } else {
+        bg = COLORS[0]; // fallback
+      }
     }
 
-    return cleanNode;
+    // Determine high contrast text color (either white or dark slate)
+    const textColor = contrastRatio(bg, '#ffffff') >= contrastRatio(bg, '#1a1e2e') ? '#ffffff' : '#1a1e2e';
+
+    return {
+      ...node,
+      style: {
+        ...(node.style || {}),
+        color: bg,
+        gradient: null,
+        border: adjustL(bg, -0.12),
+        textColor: textColor,
+        borderWidth: depth === 0 ? 2 : (depth === 1 ? 2 : 1),
+        borderStyle: 'solid',
+        glow: depth === 1,
+      }
+    };
   });
 
-  // 7. Recolour edges to match node hues
-  const finalEdges = recolourEdges(edges, nodes, computedStyleMap, theme);
+  // 7. Recolour edges to match node colors
+  const finalEdges = edges.map(edge => {
+    const sourceNode = finalNodes.find(n => n.id === edge.from);
+    const bg = sourceNode?.style?.color || '#ffffff';
+    const edgeColor = bg + '99'; // with transparency
+    return {
+      ...edge,
+      style: { ...(edge.style || {}), color: edgeColor }
+    };
+  });
 
   return { nodes: finalNodes, edges: finalEdges };
 }

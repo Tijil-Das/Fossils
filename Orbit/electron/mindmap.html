@@ -6,6 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MindForge Pro — Mind Map Creator</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
   <script src="https://js.puter.com/v2/"></script>
   <style>
     /* ════════════════════════════════════════════════════════════
@@ -376,7 +379,25 @@
     .node-card.shape-hexagon {
       clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
       border-radius: 0;
-      border: none
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 12px 28px !important;
+    }
+
+    .node-card.shape-hexagon .node-inner {
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      width: 100%;
+    }
+
+    .node-card.root-node.shape-hexagon {
+      padding: 16px 40px !important;
+      min-width: 220px !important;
+      max-width: 360px !important;
     }
 
     .node-card.shape-circle {
@@ -1476,12 +1497,12 @@
       width: 320px !important;
       background: rgba(13, 15, 23, 0.95) !important;
       backdrop-filter: blur(8px);
-      border: 2px solid red !important;
+      border: 1px solid var(--card-border) !important;
       border-radius: 8px;
       color: white !important;
       font-size: 13px;
       z-index: 999999 !important;
-      box-shadow: 0 8px 32px rgba(255, 0, 0, 0.5) !important;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4) !important;
       display: none;
       flex-direction: column;
     }
@@ -2517,7 +2538,7 @@
       <option value="list-vertical">☰ Vertical List</option>
       <option value="sequence">⮞ Sequence</option>
     </select>
-    <button class="tb-btn" id="btn-autocolour" data-tip="Auto Colour Panel"
+    <button class="tb-btn" id="btn-autocolour" data-tip="Auto Colour Map"
       style="color: #a855f7; border-color: #a855f7;">
       ✦🎨 <span class="tb-btn-txt">Auto Colour</span>
     </button>
@@ -2808,28 +2829,7 @@
         <textarea class="ai-textarea" id="ai-topic" rows="3"
           placeholder='e.g. "Machine Learning fundamentals"'></textarea>
       </div>
-      <div style="display:flex; gap:10px; margin-bottom:12px;">
-        <div style="flex:1">
-          <div class="field-label">Coverage</div>
-          <select class="ai-select" id="ai-coverage-select">
-            <option value="micro">Micro 🔬</option>
-            <option value="brief">Brief 📝</option>
-            <option value="quick">Quick ⚡</option>
-            <option value="standard" selected>Standard 📋</option>
-            <option value="complete">Complete 🧠</option>
-          </select>
-        </div>
-        <div style="flex:1">
-          <div class="field-label">Style</div>
-          <select class="ai-select" id="ai-style-select">
-            <option value="brainstorm" selected>Brainstorm</option>
-            <option value="educator">Educator</option>
-            <option value="analytical">Analytical</option>
-            <option value="creative">Creative</option>
-            <option value="exam">🎓 Exam / Board Notes</option>
-          </select>
-        </div>
-      </div>
+
       <button class="gen-btn" id="btn-generate">✦ Generate Mind Map</button>
     </div>
     <div id="tab-edit" class="panel-body" style="display:none">
@@ -2905,6 +2905,7 @@
         <div class="pp-fill" id="pp-fill"></div>
       </div>
       <span class="pp-count" id="pp-count">0 of 0</span>
+      <button id="btn-stop-ai" style="display: none; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #f87171; border-radius: 4px; padding: 4px 8px; font-size: 11px; font-weight: 500; cursor: pointer; transition: all 0.2s; margin-left: 10px;" onmouseover="this.style.background='rgba(239, 68, 68, 0.3)'; this.style.borderColor='#ef4444'; this.style.color='white';" onmouseout="this.style.background='rgba(239, 68, 68, 0.15)'; this.style.borderColor='rgba(239, 68, 68, 0.4)'; this.style.color='#f87171';">Stop</button>
     </div>
   </div>
 
@@ -3547,7 +3548,8 @@
         el.id = 'node-' + n.id;
       }
 
-      const newClass = 'node-card' + ' shape-' + (st.shape || 'rounded') + (isRoot ? ' root-node' : '') + (isSelected ? ' selected' : '') + (isGhost ? ' ghost-node' : '');
+      const shape = resolveNodeShape(n);
+      const newClass = 'node-card' + ' shape-' + shape + (isRoot ? ' root-node' : '') + (isSelected ? ' selected' : '') + (isGhost ? ' ghost-node' : '');
       if (el.className !== newClass && !el.className.includes('editing')) {
         el.className = newClass;
       }
@@ -3577,7 +3579,14 @@
         if (editNodeId !== n.id) {
           let txtNode = el.querySelector('.node-text');
           if (txtNode) {
-            if (txtNode.textContent !== n.text) txtNode.textContent = n.text;
+            txtNode.innerHTML = formatNodeText(n.text);
+            if (window.renderMathInElement) {
+              try {
+                window.renderMathInElement(txtNode, katexOptions);
+              } catch (e) {
+                console.warn("KaTeX rendering error: ", e);
+              }
+            }
             txtNode.style.fontSize = st.fontSize ? st.fontSize + 'px' : '';
             txtNode.style.fontWeight = st.bold ? '700' : '';
             txtNode.style.fontStyle = st.italic ? 'italic' : '';
@@ -3604,7 +3613,7 @@
       }
 
       // Icon
-      if (st.icon !== undefined) {
+      if (st.icon !== undefined && ICONS[st.icon]) {
         const iconEl = document.createElement('div');
         iconEl.className = 'node-icon';
         iconEl.innerHTML = ICONS[st.icon];
@@ -3623,11 +3632,43 @@
 
       const txt = document.createElement('div');
       txt.className = 'node-text';
-      txt.textContent = n.text;
-      if (st.fontSize) txt.style.fontSize = st.fontSize + 'px';
-      if (st.bold) txt.style.fontWeight = '700';
+      txt.innerHTML = formatNodeText(n.text);
+      if (window.renderMathInElement) {
+        try {
+          window.renderMathInElement(txt, katexOptions);
+        } catch (e) {
+          console.warn("KaTeX rendering error: ", e);
+        }
+      }
+      
+      const depth = getNodeDepth(n);
+      if (st.fontSize) {
+        txt.style.fontSize = st.fontSize + 'px';
+      } else {
+        if (depth === 1) txt.style.fontSize = '15px';
+        else if (depth === 2) txt.style.fontSize = '13px';
+        else if (depth >= 3) txt.style.fontSize = '11.5px';
+      }
+
+      if (st.bold) {
+        txt.style.fontWeight = '700';
+      } else if (st.bold === undefined) {
+        if (depth === 1) txt.style.fontWeight = '600';
+        else if (depth === 2) txt.style.fontWeight = '500';
+        else if (depth >= 3) txt.style.fontWeight = '400';
+      }
+
       if (st.italic) txt.style.fontStyle = 'italic';
       if (st.color || st.gradient) txt.style.color = '#fff';
+
+      if (!st.borderWidth) {
+        if (depth === 1) el.style.borderWidth = '2px';
+        else if (depth === 2) el.style.borderWidth = '1.5px';
+        else if (depth >= 3) el.style.borderWidth = '1px';
+      }
+      if (depth >= 3) {
+        txt.style.opacity = '0.85';
+      }
 
       txt.addEventListener('mousedown', e => {
         e.stopPropagation();
@@ -4114,6 +4155,7 @@
       if (!txt) return;
 
       editNodeId = id;
+      txt.textContent = n.text;
       txt.contentEditable = "true";
       txt.classList.add('editing');
       txt.focus();
@@ -4148,7 +4190,14 @@
             n.text = val;
             markDirty(id);
           } else {
-            txt.textContent = n.text; // restore original text if empty
+            txt.innerHTML = formatNodeText(n.text);
+            if (window.renderMathInElement) {
+              try {
+                window.renderMathInElement(txt, katexOptions);
+              } catch (e) {
+                console.warn(e);
+              }
+            }
           }
         }
       }
@@ -4166,7 +4215,14 @@
         if (txt) {
           txt.contentEditable = "false";
           txt.classList.remove('editing');
-          txt.textContent = n.text; // restore original text
+          txt.innerHTML = formatNodeText(n.text);
+          if (window.renderMathInElement) {
+            try {
+              window.renderMathInElement(txt, katexOptions);
+            } catch (e) {
+              console.warn(e);
+            }
+          }
         }
       }
     }
@@ -4394,10 +4450,7 @@
       pushUndo();
       try {
         const { nodes: newNodes, edges: newEdges } = window.autoColour(nodes, edges, {
-          layout: selectedLayout,
-          theme: currentThemeId,
-          mode: preserveManuallyStyled ? 'smart' : 'recolor-all',
-          mood: activeMood
+          mode: 'recolor-all'
         });
 
         // Count how many node styles were changed
@@ -4415,9 +4468,8 @@
         showToast(`✦ Coloured ${changed} node${changed !== 1 ? 's' : ''}`, 'success');
       } catch (err) {
             if (err.name === 'AbortError') {
-              updateBranchProgress(branch.id, "stopped");
               showToast('Generation stopped by user', 'info');
-              break;
+              return;
             }
         console.error('[AutoColour] Error:', err);
         showToast('Failed to apply colors', 'warn');
@@ -4553,17 +4605,43 @@
     
     function enforceCap(maxNodes) {
       if (nodes.length <= maxNodes) return;
-      
-      const leaves = nodes.filter(n => !nodes.some(c => c.parentId === n.id))
-        .sort((a, b) => ((a.text || '').length - (b.text || '').length));
-      
-      const toRemove = nodes.length - maxNodes;
-      const removedIds = leaves.slice(0, toRemove).map(n => n.id);
-      
-      nodes = nodes.filter(n => !removedIds.includes(n.id));
-      edges = edges.filter(e => !removedIds.includes(e.from) && !removedIds.includes(e.to));
-      
-      showToast(`Map trimmed to ${maxNodes} nodes for readability. Use "Expand" on any branch to go deeper.`, 'warning');
+      const excess = nodes.length - maxNodes;
+
+      // Calculate depth for every node
+      const depthOf = {};
+      function calcDepth(id, d) {
+        depthOf[id] = d;
+        nodes.filter(n => n.parentId === id).forEach(child => calcDepth(child.id, d + 1));
+      }
+      nodes.filter(n => !n.parentId).forEach(r => calcDepth(r.id, 0));
+
+      // Only trim nodes at depth >= 3 (leave root, level-1, level-2 fully intact)
+      const deepLeaves = nodes
+        .filter(n => {
+          const isLeaf = !nodes.some(c => c.parentId === n.id);
+          const isDeep = (depthOf[n.id] || 0) >= 3;
+          return isLeaf && isDeep;
+        });
+
+      // Sort: remove from the most-populated branches first (by sibling count desc),
+      // then by shortest text (least specific content) as tie-break.
+      const siblingCount = {};
+      deepLeaves.forEach(n => {
+        const cnt = nodes.filter(c => c.parentId === n.parentId).length;
+        siblingCount[n.id] = cnt;
+      });
+      deepLeaves.sort((a, b) => {
+        const sibDiff = (siblingCount[b.id] || 0) - (siblingCount[a.id] || 0);
+        if (sibDiff !== 0) return sibDiff;
+        return (a.text || '').length - (b.text || '').length;
+      });
+
+      const removedIds = new Set(deepLeaves.slice(0, excess).map(n => n.id));
+
+      nodes = nodes.filter(n => !removedIds.has(n.id));
+      edges = edges.filter(e => !removedIds.has(e.from) && !removedIds.has(e.to));
+
+      showToast(`✦ Refined to ${maxNodes} nodes — structure preserved, deepest over-populated branches trimmed.`, 'info');
     }
 
     function selectBestLayout(userPreference) {
@@ -4571,14 +4649,13 @@
       const rootNode = nodes.find(r => !r.parentId);
       const level1Count = rootNode ? nodes.filter(n => n.parentId === rootNode.id).length : 0;
 
-      if (nodeCount > 80) {
-        if (userPreference === "radial") {
-          showToast("⚠ Map too large for Radial — switched to Tree layout for readability", "warning");
-        }
-        return "tree-horizontal";
+      // The new radial layout handles large maps properly (dynamic cluster radii),
+      // so only force tree when the user explicitly chose tree OR we have >10 level-1 branches
+      if (userPreference === 'tree-horizontal' || userPreference === 'tree-vertical') {
+        return userPreference;
       }
 
-      if (level1Count > 7) {
+      if (level1Count > 10) {
         return "tree-horizontal";
       }
 
@@ -5445,9 +5522,8 @@
           showToast('Loaded!', 'success');
         } catch (err) {
             if (err.name === 'AbortError') {
-              updateBranchProgress(branch.id, "stopped");
               showToast('Generation stopped by user', 'info');
-              break;
+              return;
             } showToast('Could not parse file', 'warn'); }
       };
       reader.readAsText(f);
@@ -5654,9 +5730,7 @@
         }
       } catch (err) {
             if (err.name === 'AbortError') {
-              updateBranchProgress(branch.id, "stopped");
-              showToast('Generation stopped by user', 'info');
-              break;
+              throw err;
             }
         const msg = (err.message || '').toLowerCase();
         if (msg.includes('quota') || msg.includes('exhausted') || msg.includes('429') || msg.includes('rate limit') || msg.includes('exceeded') || msg.includes('unexpected token') || msg.includes('fetch failed')) {
@@ -5818,61 +5892,57 @@
       }
     }
 
-    const COVERAGE_MODES = {
-      micro: { instruction: "Create a very tiny, minimalist mind map." },
-      brief: { instruction: "Create a brief and concise mind map." },
-      quick: { instruction: "Create a quick overview mind map." },
-      standard: { instruction: "Create a standard, well-structured mind map." },
-      complete: { instruction: "Create a complete and detailed mind map." },
-      exhaustive: { instruction: "Create an exhaustive and extremely detailed mind map." }
-    };
-    
-    const COVERAGE_CAPS = {
-      micro: { maxNodes: 35 },
-      brief: { maxNodes: 40 },
-      quick: { maxNodes: 60 },
-      standard: { maxNodes: 75 },
-      complete: { maxNodes: 90 },
-      exhaustive: { maxNodes: 90 },
+    // Fixed target: always 70-80 nodes for a rich, well-balanced mind map
+    const MAP_MAX_NODES = 75;
+    const MAP_INSTRUCTION = "Create a comprehensive, well-structured mind map with rich content.";
+
+    const katexOptions = {
+      delimiters: [
+        { left: '$$', right: '$$', display: true },
+        { left: '$', right: '$', display: false },
+        { left: '\\(', right: '\\)', display: false },
+        { left: '\\[', right: '\\]', display: true }
+      ],
+      throwOnError: false
     };
 
-    const STYLE_PROMPTS = {
-      brainstorm: "Brainstorm style → colorful, varied shapes, high energy.",
-      educator: "Educator style → clear structure, blue/green palettes, emphasis on hierarchy.",
-      analytical: "Analytical style → cool blues/teals, consistent geometry, arrows emphasized.",
-      creative: "Creative style → warm purples/golds, banner shapes for acts, character circles.",
-      exam: `You are an ISC/ICSE/CBSE board exam expert and a top-scoring student who has memorized every detail of the syllabus. You are creating a mind map that replaces a student's entire set of revision notes.
+    function formatNodeText(text) {
+      if (!text) return '';
+      let html = text;
+      // Bold: **bold**
+      html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      // Italic: *italic*
+      html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+      // Inline code: `code`
+      html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+      // Line breaks
+      html = html.replace(/\n/g, '<br>');
+      return html;
+    }
 
-CONTENT RULES — ZERO TOLERANCE FOR VIOLATION:
-- Every leaf node must contain ONE of: a direct quote, an examiner keyword, a specific scene reference, a character action with act+scene, a literary device with named example, a marks-worthy analytical point, or a fact an examiner would reward
-- BANNED node types — never generate these: vague summaries ("ambition is bad"), category labels with no content ("themes"), generic observations ("Macbeth changes"), obvious statements ("Lady Macbeth is ambitious")
-- Character nodes must follow this exact structure per character:
-  - Full name + role (one node)
-  - 3-5 key actions with act/scene reference e.g. "Murders Duncan — Act 2 Sc 2"
-  - 2-3 direct quotes with attribution e.g. "Is this a dagger which I see before me — Act 2"
-  - Key traits as examiner would phrase them e.g. "Tragic hero — noble but fatally flawed"
-  - Relationship to other characters e.g. "Foil to Macbeth — represents loyalty"
-- Theme nodes must follow this exact structure per theme:
-  - Theme name + one-line examiner definition
-  - 3 specific scenes where it appears with act/scene
-  - How Shakespeare presents it (technique + effect)
-  - A model answer phrase an examiner would give full marks for
-- Literary device nodes must include: device name, exact quote demonstrating it, act/scene, effect on reader
-- Plot nodes must be: chronological, cause→effect phrased e.g. "Witches prophesy → Macbeth tempted → Duncan murdered → Macbeth crowned"
-- Exam tips must be REAL tips: "Examiners expect you to distinguish between Macbeth's ambition (external trigger) and Lady Macbeth's (cold calculation)", "Always quote Act + Scene not just act"
-- Key quotes branch must have 8-12 quotes minimum, each with: the quote (truncated max 10 words), speaker, act/scene, what to use it to prove
-- Context branch must include: Jacobean society norms, King James I and witchcraft, Divine Right of Kings, historical Macbeth vs Shakespeare's version, why Shakespeare changed history
+    function getNodeDepth(n) {
+      let depth = 0;
+      let curr = n;
+      let visited = new Set();
+      while (curr && curr.parentId && depth < 100) {
+        if (visited.has(curr.id)) break;
+        visited.add(curr.id);
+        const parent = nodes.find(p => p.id === curr.parentId);
+        if (!parent) break;
+        depth++;
+        curr = parent;
+      }
+      return depth;
+    }
 
-STYLING RULES FOR EXAM MAPS:
-- Root node: large, bold, high-contrast gradient bg, glow: true
-- Level-1 branch labels: each gets a distinct bg color from this palette — use one per branch consistently: #1e3a5f (blue), #2d1b4e (purple), #1a3a2a (green), #3a1a1a (red/dark), #2a2a1a (gold/dark), #1a2a3a (teal)
-- Key quotes nodes: italic: true, borderStyle: "dashed", bg slightly lighter than parent
-- Exam tips nodes: badge: "important", border: "#f59e0b", bg: "#1c1a0f"
-- Character nodes: use circle or pill shape to distinguish from content nodes
-- "Warning" or "Common mistake" nodes: badge: "warning", border: "#ef4444"
-- "Key fact" nodes: fontWeight: "bold", glow: true
-- Leaf nodes with quotes: italic: true, fontSize: 11, opacity: 0.9`
-    };
+    function resolveNodeShape(n) {
+      if (n.style && n.style.shape) return n.style.shape;
+      const depth = getNodeDepth(n);
+      if (depth === 0) return 'hexagon';
+      if (depth === 1) return 'rounded';
+      if (depth === 2) return 'pill';
+      return 'rectangle';
+    }
 
     function flattenNestedMap(rootObj) {
       const result = [];
@@ -5939,9 +6009,8 @@ User Instruction: ${prompt}`;
         showToast(`Edit applied! ${nodes.length} nodes`, 'success');
       } catch (err) {
             if (err.name === 'AbortError') {
-              updateBranchProgress(branch.id, "stopped");
               showToast('Generation stopped by user', 'info');
-              break;
+              return;
             }
         console.error(err);
         showToast(`Edit failed: ${err.message}`, 'error');
@@ -5957,26 +6026,12 @@ User Instruction: ${prompt}`;
       const topic = document.getElementById('ai-topic').value.trim();
       if (!topic || !activeModelId) return showToast('Enter topic and select model', 'warn');
 
-      let coverageMode = document.getElementById('ai-coverage-select')?.value || 'standard';
-      let styleMode = document.getElementById('ai-style-select')?.value || 'brainstorm';
       const selectedLayoutType = document.getElementById('ai-layout-select')?.value || 'radial';
-
-      const EXAM_KEYWORDS = ["exam", "isc", "cbse", "icse", "revision", "study", "notes", "test", "board", "syllabus", "chapter", "class"];
-      if (EXAM_KEYWORDS.some(k => topic.toLowerCase().includes(k))) {
-        coverageMode = 'complete';
-        styleMode = 'exam';
-        const cSel = document.getElementById('ai-coverage-select');
-        const sSel = document.getElementById('ai-style-select');
-        if (cSel) cSel.value = 'complete';
-        if (sSel) sSel.value = 'exam';
-        showToast('📚 Exam topic detected — switched to Complete coverage', 'info');
-      }
 
       document.getElementById('ai-panel').classList.remove('open');
 
-      const maxNodes = COVERAGE_CAPS[coverageMode]?.maxNodes || 90;
-      const coverageRule = COVERAGE_MODES[coverageMode].instruction + `\nHARD LIMIT: Generate a MAXIMUM of ${maxNodes} nodes total across the entire map. You MUST NOT exceed this limit under any circumstances. Plan the actual content thoroughly to fit the best information within this exact cap. Each block has no character limit, so use detailed text inside nodes rather than creating too many nodes. Quality over quantity - fewer excellent, detailed nodes are better than a sprawling map of vague ones.`;
-      const styleRule = STYLE_PROMPTS[styleMode] || STYLE_PROMPTS['brainstorm'];
+      const maxNodes = MAP_MAX_NODES;
+      const coverageRule = MAP_INSTRUCTION + `\n\nCRITICAL SYSTEM DIRECTIVE — NODE BUDGET:\nYou are strictly capped at ${maxNodes} nodes total across the ENTIRE map. A "node" = every single JSON object. Plan carefully. DO NOT EXCEED ${maxNodes} NODES TOTAL.\nHARD LIMIT: The 'text' field of each node MUST NOT exceed 162 characters. Provide complete, detailed, and highly descriptive explanations for each block rather than overly brief summaries, and include illustrative examples if they would enhance the clarity or quality of that node's content, while strictly staying under the 162-character limit.`;
 
       const layoutContext = {
         canvasWidth: cWrap.offsetWidth,
@@ -5991,45 +6046,25 @@ User Instruction: ${prompt}`;
 
       const basePrompt = `You are an expert tutor and aesthetic layout designer preparing a mind map. Return ONLY valid JSON.
 ${coverageRule}
-${styleRule}
+
+CRITICAL INSTRUCTION: Solely stick to what the user has instructed in their own prompt. Prefer generating content oriented towards studies in general, but do NOT mention or format for specific boards or curriculums (no ISC, CBSE, ICSE, etc.) don't prefer any board on your own unless the user says to. Additionally, if the user's prompt suggests or feels like an exam-oriented study mode, make sure to also provide effective exam advice, tips, or suggestions in the relevant nodes.
+
+CRITICAL FORMATTING INSTRUCTION: If generating any mathematical formulas, expressions, equations, variables, or formatted science text, you MUST wrap them in LaTeX delimiters: use \`$$\` (double dollar signs) for block/display equations (e.g., \`$$\\tan(2x) = \\frac{2\\tan(x)}{1 - \\tan^2(x)}$$\`) and \`$\` (single dollar sign) for inline expressions. Never write raw, unformatted formulas like "tan(2x) = (2tan(x))/(1 - tan^2(x))".
 
 CRITICAL LAYOUT INSTRUCTION: DO NOT INCLUDE ANY X OR Y COORDINATES IN YOUR OUTPUT. Return ONLY the structural content and style. The app will handle the layout.
 
 Nodes can optionally include a "style" object:
-{ "shape": "rounded|pill|diamond|hexagon|circle|rectangle", "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
+{ "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
 
       try {
-        if (['micro', 'brief', 'quick', 'standard'].includes(coverageMode)) {
-          aiAbortController = new AbortController();
-          document.getElementById('btn-stop-ai').style.display = 'block';
-          showGenerationProgress(topic, [{ id: 'core', label: 'Generating core concepts', status: 'generating' }]);
-          document.getElementById('ai-progress-overlay').style.display = 'flex'; // FORCE
-
-          const raw = await callAI({ user: `${basePrompt}\nGenerate a mind map for "${topic}". Format: { "root": { "text": "...", "style": {}, "children": [ { "text": "...", "style": {}, "children": [...] } ] } }`, signal: aiAbortController.signal });
-          updateBranchProgress('core', 'done');
-
-          const clean = raw.replace(/```json/g, '').replace(/```/g, '').trim();
-          const parsed = JSON.parse(clean);
-          applyAIPositions(parsed, layoutContext.rootX, layoutContext.rootY);
-
-          let flatNodes = flattenNestedMap(parsed);
-          nodes = flatNodes.map((n, i) => ({ id: n.id, text: n.text, parentId: n.parentId, x: n.absX || n.x || 0, y: n.absY || n.y || 0, style: n.style, _animDelay: i * 40 }));
-          edges = [];
-          nodes.forEach(n => { if (n.parentId && nodes.find(p => p.id === n.parentId)) edges.push({ id: uid(), from: n.parentId, to: n.id, style: {}, label: '' }); });
-          selectedLayout = selectedLayoutType;
-
-          layoutMap();
-
-          await validateAndEnrichCompleteness(topic, basePrompt);
-          showToast(`Generated! ${nodes.length} nodes`, 'success');
-        } else {
-          await generateExhaustiveMap(topic, coverageMode, basePrompt, selectedLayoutType);
-        }
+        // ALL modes use multi-step generation (skeleton + per-branch expansion).
+        // This gives the AI a small, countable budget per call (≤12 nodes per branch)
+        // instead of asking it to count to 75+ in one shot — which LLMs cannot do reliably.
+        await generateExhaustiveMap(topic, basePrompt, selectedLayoutType);
       } catch (err) {
             if (err.name === 'AbortError') {
-              updateBranchProgress(branch.id, "stopped");
               showToast('Generation stopped by user', 'info');
-              break;
+              return;
             }
         console.error(err);
         document.getElementById('ai-progress-overlay').style.display = 'flex'; // FORCE
@@ -6091,8 +6126,9 @@ Nodes can optionally include a "style" object:
       document.getElementById('pp-fill').style.width = pct + '%';
     }
 
-    async function generateExhaustiveMap(topic, coverageMode, basePrompt, selectedLayoutType) {
-      const maxTokens = coverageMode === 'exhaustive' ? 6000 : 4000;
+    async function generateExhaustiveMap(topic, basePrompt, selectedLayoutType) {
+      const maxNodes = MAP_MAX_NODES;
+      const maxTokens = 6000;
       aiAbortController = new AbortController();
       document.getElementById('btn-stop-ai').style.display = 'block';
       showGenerationProgress(topic, []);
@@ -6100,7 +6136,7 @@ Nodes can optionally include a "style" object:
       try {
         const skelRaw = await callAI({
           system: basePrompt,
-          user: `Generate ONLY the root node and level-1 branch names for: "${topic}".\nThese are the main categories. No children yet.\nReturn JSON: { "root": { "text": "...", "style": {}, "children": [{ "text": "Branch 1", "style": {}, "children": [] }] } }\nGenerate as many level-1 branches as the topic genuinely needs.`,
+          user: `Generate ONLY the root node and level-1 branch names for: "${topic}".\nThese are the main categories. No children yet.\nIMPORTANT: You will expand each branch separately later. Generate ONLY 5–8 branches maximum — choose the most essential top-level categories.\nReturn JSON: { "root": { "text": "...", "style": {}, "children": [{ "text": "Branch 1", "style": {}, "children": [] }] } }`,
           maxTokens,
               signal: aiAbortController.signal
             });
@@ -6117,17 +6153,41 @@ Nodes can optionally include a "style" object:
         const rootId = nodes.find(n => !n.parentId)?.id;
         const branches = nodes.filter(n => n.parentId === rootId);
 
+        // Compute how many nodes each branch is allowed to use
+        const perBranchBudget = Math.max(5, Math.floor((maxNodes - 1 - branches.length) / Math.max(1, branches.length)));
         updateProgressState(branches.map(b => ({ id: b.id, label: b.text, status: "pending" })));
+
+        // Running context: accumulate what has already been written so each new branch
+        // builds on and doesn't duplicate what came before — ensures map unity
+        const completedBranchContext = [];
 
         for (let i = 0; i < branches.length; i++) {
           const branch = branches[i];
+
+          // ── HARD STOP: if we've already hit the node cap, skip remaining branches ──
+          const remaining = maxNodes - nodes.length;
+          if (remaining <= 2) {
+            updateBranchProgress(branch.id, "done");
+            showToast(`✦ Node cap (${maxNodes}) reached — ${branches.length - i} branch(es) skipped to stay within limit.`, 'info');
+            // Mark remaining branches as done (skipped)
+            for (let j = i; j < branches.length; j++) updateBranchProgress(branches[j].id, "done");
+            break;
+          }
+
+          const dynamicBudget = Math.min(perBranchBudget, remaining - 1);
           updateBranchProgress(branch.id, "generating");
 
+          // Build running context string of what prior branches have already covered
+          const priorBranchNames = branches.filter((_, j) => j !== i).map(b => b.text).join(", ");
+          const priorContentContext = completedBranchContext.length > 0
+            ? `\n\nCONTENT ALREADY WRITTEN IN THIS MAP (maintain unity — do not duplicate any of these ideas):\n` +
+              completedBranchContext.map(ctx => `• ${ctx.name}: ${ctx.keyPoints}`).join("\n")
+            : "";
+
           try {
-            const contextList = branches.filter((_, j) => j !== i).map(b => b.text).join(", ");
             const expansionRaw = await callAI({
               system: basePrompt,
-              user: `You are expanding the branch "${branch.text}" in a mind map about "${topic}".\nOther branches in this map (do NOT duplicate their content): \n${contextList}\n\nGo as deep as the content demands for THIS branch specifically.\nFor an exam topic every leaf must contain a real fact, quote, example or analysis point — not a vague label.\nReturn ONLY the children array for this branch as JSON:\n{ "children": [ { "text": "...", "style": {}, "children": [...] } ] }`,
+              user: `You are expanding the branch "${branch.text}" in a mind map about "${topic}".\nOther branches (names only, do NOT duplicate): ${priorBranchNames}${priorContentContext}\n\nNODE BUDGET FOR THIS BRANCH: You have EXACTLY ${dynamicBudget} nodes available for this branch total (children + grandchildren + all descendants combined). Do not generate more than ${dynamicBudget} nodes under this branch.\nHARD LIMIT: The 'text' field of each node MUST NOT exceed 162 characters. Provide complete, detailed, and highly descriptive explanations for each block rather than overly brief summaries, and include illustrative examples if they would enhance the clarity or quality of that node's content, while strictly staying under the 162-character limit.\nReturn ONLY the children array for this branch as JSON:\n{ "children": [ { "text": "...", "style": {}, "children": [...] } ] }`,
               maxTokens,
               signal: aiAbortController.signal
             });
@@ -6151,6 +6211,11 @@ Nodes can optionally include a "style" object:
               edges.push({ id: uid(), from: n.parentId, to: n.id, style: {}, label: '' });
             });
 
+            // Capture this branch's key content for subsequent branches to reference
+            const branchNodeTexts = flatSub.filter(n => n.parentId === branch.id)
+              .map(n => n.text).slice(0, 6).join("; ");
+            completedBranchContext.push({ name: branch.text, keyPoints: branchNodeTexts });
+
             setTimeout(fitToScreen, 50);
             updateBranchProgress(branch.id, "done");
             layoutMap(); // Progressive rendering live update
@@ -6171,14 +6236,14 @@ Nodes can optionally include a "style" object:
         }
 
         layoutMap();
+        setTimeout(() => fitToScreen(), 500); // zoom to fit the new radial layout
         await validateAndEnrichCompleteness(topic, basePrompt);
-        validateCompleteness(nodes, coverageMode);
+        validateCompleteness(nodes);
         showToast(`✓ Mind map complete — ${nodes.length} nodes generated`, 'success');
       } catch (err) {
             if (err.name === 'AbortError') {
-              updateBranchProgress(branch.id, "stopped");
               showToast('Generation stopped by user', 'info');
-              break;
+              return;
             }
         showToast('Generation failed: ' + err.message, 'warn');
         throw err;
@@ -6189,25 +6254,21 @@ Nodes can optionally include a "style" object:
       const branch = nodes.find(n => n.id === branchId);
       if (!branch) return;
       const topic = document.getElementById('ai-topic').value.trim();
-      let coverageMode = document.getElementById('ai-coverage-select')?.value || 'standard';
-      let styleMode = document.getElementById('ai-style-select')?.value || 'brainstorm';
-      const EXAM_KEYWORDS = ["exam", "isc", "cbse", "icse", "revision", "study", "notes", "test", "board", "syllabus", "chapter", "class"];
-      if (EXAM_KEYWORDS.some(k => topic.toLowerCase().includes(k))) { coverageMode = 'standard'; styleMode = 'exam'; }
-      const maxNodes = COVERAGE_CAPS[coverageMode]?.maxNodes || 90;
-      const coverageRule = COVERAGE_MODES[coverageMode].instruction + `\nHARD LIMIT: Generate a MAXIMUM of ${maxNodes} nodes total across the entire map. You MUST NOT exceed this limit under any circumstances. Plan the actual content thoroughly to fit the best information within this exact cap. Each block has no character limit, so use detailed text inside nodes rather than creating too many nodes. Quality over quantity - fewer excellent, detailed nodes are better than a sprawling map of vague ones.`;
-      const styleRule = STYLE_PROMPTS[styleMode] || STYLE_PROMPTS['brainstorm'];
-      const basePrompt = `You are an expert tutor and aesthetic layout designer preparing a mind map. Return ONLY valid JSON.\n${coverageRule}\n${styleRule}\nCRITICAL LAYOUT INSTRUCTION: DO NOT INCLUDE ANY X OR Y COORDINATES IN YOUR OUTPUT. Return ONLY the structural content and style. The app will handle the layout.\nNodes can optionally include a "style" object:\n{ "shape": "rounded|pill|diamond|hexagon|circle|rectangle", "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
-      const maxTokens = coverageMode === 'exhaustive' ? 6000 : 4000;
+      const maxNodes = MAP_MAX_NODES;
+      const coverageRule = MAP_INSTRUCTION + `\n\nCRITICAL SYSTEM DIRECTIVE — NODE BUDGET:\nYou are strictly capped at ${maxNodes} nodes total across the ENTIRE map. A "node" = every single JSON object. Plan carefully. DO NOT EXCEED ${maxNodes} NODES TOTAL.\nHARD LIMIT: The 'text' field of each node MUST NOT exceed 162 characters. Provide complete, detailed, and highly descriptive explanations for each block rather than overly brief summaries, and include illustrative examples if they would enhance the clarity or quality of that node's content, while strictly staying under the 162-character limit.`;
+      const basePrompt = `You are an expert tutor and aesthetic layout designer preparing a mind map. Return ONLY valid JSON.\n${coverageRule}\n\nCRITICAL INSTRUCTION: Solely stick to what the user has instructed in their own prompt. Prefer generating content oriented towards studies in general, but do NOT mention or format for specific boards or curriculums (no ISC, CBSE, ICSE, etc.) don't prefer any board on your own unless the user says to. Additionally, if the user's prompt suggests or feels like an exam-oriented study mode, make sure to also provide effective exam advice, tips, or suggestions in the relevant nodes.\n\nCRITICAL FORMATTING INSTRUCTION: If generating any mathematical formulas, expressions, equations, variables, or formatted science text, you MUST wrap them in LaTeX delimiters: use \`$$\` (double dollar signs) for block/display equations (e.g., \`$$\\tan(2x) = \\frac{2\\tan(x)}{1 - \\tan^2(x)}$$\`) and \`$\` (single dollar sign) for inline expressions. Never write raw, unformatted formulas like "tan(2x) = (2tan(x))/(1 - tan^2(x))".\n\nCRITICAL LAYOUT INSTRUCTION: DO NOT INCLUDE ANY X OR Y COORDINATES IN YOUR OUTPUT. Return ONLY the structural content and style. The app will handle the layout.\nNodes can optionally include a "style" object:\n{ "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
+      const maxTokens = 6000;
 
       const rootId = branch.parentId;
       const branches = nodes.filter(n => n.parentId === rootId);
       const contextList = branches.filter(b => b.id !== branchId).map(b => b.text).join(", ");
+      const perBranchBudget = Math.max(5, Math.floor((maxNodes - 1 - branches.length) / Math.max(1, branches.length)));
 
       showGenerationProgress('Retrying', [{ id: 'op', label: `Expanding ${branch.text}`, status: 'generating' }]);
       try {
         const expansionRaw = await callAI({
           system: basePrompt,
-          user: `You are expanding the branch "${branch.text}" in a mind map about "${topic}".\nOther branches in this map (do NOT duplicate their content): \n${contextList}\n\nGo as deep as the content demands for THIS branch specifically.\nFor an exam topic every leaf must contain a real fact, quote, example or analysis point — not a vague label.\nReturn ONLY the children array for this branch as JSON:\n{ "children": [ { "text": "...", "style": {}, "children": [...] } ] }`,
+          user: `You are expanding the branch "${branch.text}" in a mind map about "${topic}".\nOther branches in this map (do NOT duplicate their content): \n${contextList}\n\nNODE BUDGET FOR THIS BRANCH: You have EXACTLY ${perBranchBudget} nodes available for this branch (counting ALL depths — children, grandchildren, great-grandchildren combined). Plan your content to fit within this exact budget.\nHARD LIMIT: The 'text' field of each node MUST NOT exceed 162 characters. Provide complete, detailed, and highly descriptive explanations for each block rather than overly brief summaries, and include illustrative examples if they would enhance the clarity or quality of that node's content, while strictly staying under the 162-character limit.\nReturn ONLY the children array for this branch as JSON:\n{ "children": [ { "text": "...", "style": {}, "children": [...] } ] }`,
           maxTokens,
               signal: aiAbortController.signal
             });
@@ -6235,7 +6296,7 @@ Nodes can optionally include a "style" object:
       }
     }
 
-    function validateCompleteness(mapNodes, coverageMode) {
+    function validateCompleteness(mapNodes) {
       if (!mapNodes.length) return;
       const leafNodes = mapNodes.filter(n => !mapNodes.some(c => c.parentId === n.id));
       const avgLeafLength = leafNodes.reduce((sum, n) => sum + (n.text.split(" ").length), 0) / (leafNodes.length || 1);
@@ -6250,7 +6311,7 @@ Nodes can optionally include a "style" object:
 
       const issues = [];
       if (maxDepth < 2) issues.push("Map is too shallow — branches were not expanded");
-      if (leafNodes.length < 10 && coverageMode === 'complete') issues.push("Too few leaf nodes for Complete coverage");
+      if (leafNodes.length < 8) issues.push("Too few leaf nodes — content may be too shallow");
       if (avgLeafLength < 3) issues.push("Leaf nodes are too vague — content is not specific enough");
 
       if (issues.length > 0) {
@@ -6322,9 +6383,8 @@ Return JSON array of new child nodes to add to '${n.text}'. If the new nodes hav
         }
       } catch (err) {
             if (err.name === 'AbortError') {
-              updateBranchProgress(branch.id, "stopped");
               showToast('Generation stopped by user', 'info');
-              break;
+              return;
             } showToast('AI error: ' + err.message, 'warn'); }
       finally { hideSpinner(); hideGenerationProgress();
         document.getElementById('btn-stop-ai').style.display = 'none'; }
@@ -6341,9 +6401,8 @@ Return JSON array of new child nodes to add to '${n.text}'. If the new nodes hav
         showToast('Critique ready!', 'success');
       } catch (err) {
             if (err.name === 'AbortError') {
-              updateBranchProgress(branch.id, "stopped");
               showToast('Generation stopped by user', 'info');
-              break;
+              return;
             } showToast('AI error: ' + err.message, 'warn'); }
       finally { hideSpinner(); hideGenerationProgress();
         document.getElementById('btn-stop-ai').style.display = 'none'; }
@@ -6360,9 +6419,8 @@ Return JSON array of new child nodes to add to '${n.text}'. If the new nodes hav
         showToast('Summary ready!', 'success');
       } catch (err) {
             if (err.name === 'AbortError') {
-              updateBranchProgress(branch.id, "stopped");
               showToast('Generation stopped by user', 'info');
-              break;
+              return;
             } showToast('AI error: ' + err.message, 'warn'); }
       finally { hideSpinner(); hideGenerationProgress();
         document.getElementById('btn-stop-ai').style.display = 'none'; }
@@ -6380,9 +6438,8 @@ Return JSON array of new child nodes to add to '${n.text}'. If the new nodes hav
         showToast('Found ' + suggestions.length + ' suggestions!', 'success');
       } catch (err) {
             if (err.name === 'AbortError') {
-              updateBranchProgress(branch.id, "stopped");
               showToast('Generation stopped by user', 'info');
-              break;
+              return;
             } showToast('AI error: ' + err.message, 'warn'); }
       finally { hideSpinner(); hideGenerationProgress();
         document.getElementById('btn-stop-ai').style.display = 'none'; }
@@ -6437,9 +6494,8 @@ Return ONLY the new text for the main node itself, do not return JSON, just the 
         showToast('Node rewritten!', 'success');
       } catch (err) {
             if (err.name === 'AbortError') {
-              updateBranchProgress(branch.id, "stopped");
               showToast('Generation stopped by user', 'info');
-              break;
+              return;
             } showToast('AI error: ' + err.message, 'warn'); }
       finally {
         updateBranchProgress('op', 'done');
@@ -6517,9 +6573,8 @@ Return ONLY the new text for the main node itself, do not return JSON, just the 
         appendChatMsg(raw, 'ai');
       } catch (err) {
             if (err.name === 'AbortError') {
-              updateBranchProgress(branch.id, "stopped");
               showToast('Generation stopped by user', 'info');
-              break;
+              return;
             } appendChatMsg('Error: ' + err.message, 'ai'); }
       finally { hideSpinner(); hideGenerationProgress();
         document.getElementById('btn-stop-ai').style.display = 'none'; }
@@ -6623,8 +6678,6 @@ Return ONLY the new text for the main node itself, do not return JSON, just the 
       window.electron.on('start-mindmap-generation', (data) => {
         const { prompt } = data;
         document.getElementById('ai-topic').value = prompt;
-        const cSel = document.getElementById('ai-coverage-select');
-        if (cSel) cSel.value = 'standard';
         document.getElementById('ai-panel').classList.add('open');
         setTimeout(doGenerate, 300);
       });
@@ -6635,12 +6688,7 @@ Return ONLY the new text for the main node itself, do not return JSON, just the 
     document.getElementById('btn-missing').onclick = aiWhatsMissing;
 
     document.getElementById('btn-autocolour').onclick = () => {
-      const panel = document.getElementById('autocolour-panel');
-      if (panel.classList.contains('open')) {
-        closeAutoColourPanel();
-      } else {
-        openAutoColourPanel();
-      }
+      applyAutoColour();
     };
     document.getElementById('btn-close-autocolour').onclick = closeAutoColourPanel;
 
@@ -6704,7 +6752,8 @@ Return ONLY the new text for the main node itself, do not return JSON, just the 
       const st = n.style || {};
 
       // Update UI to match st
-      document.querySelectorAll('#ns-shape .ns-btn').forEach(b => b.classList.toggle('active', b.dataset.shape === (st.shape || 'rounded')));
+      const resolvedShape = resolveNodeShape(n);
+      document.querySelectorAll('#ns-shape .ns-btn').forEach(b => b.classList.toggle('active', b.dataset.shape === resolvedShape));
       document.getElementById('ns-bg-custom').value = st.bg || st.gradient || st.color || '';
       document.getElementById('ns-border-color').value = st.border || '#000000';
       document.getElementById('ns-border-width').value = st.borderWidth || '';
@@ -6802,9 +6851,7 @@ Return ONLY the new text for the main node itself, do not return JSON, just the 
     setTimeout(fitToScreen, 200);
 
     const BANNED_LEAF_PATTERNS = [
-      /^[A-Z][a-z]+ (is|are|was|were) [a-z]+$/,  // "Macbeth is ambitious"
-      /^(Key |Main |Important )?(themes?|motifs?|ideas?|aspects?|elements?)$/i,
-      /^.{1,12}$/,  // any node under 12 characters is almost certainly useless
+      /^.{1,3}$/,  // excessively short nodes (1-3 chars)
     ];
 
     function hasBannedContent(nodeText) {
@@ -6831,7 +6878,7 @@ Return ONLY the new text for the main node itself, do not return JSON, just the 
         try {
           const raw = await callAI({
             system: systemPrompt,
-            user: `The following child nodes of "\${parent.text}" in a mind map about "\${topic}" are too vague and useless for exam revision:\n\${pChildren.map(c => "- " + c.text).join("\n")}\n\nReplace them with specific, examinable content — quotes, act/scene references, examiner keywords, analytical points.\nReturn ONLY the replacement children array as JSON: { "children": [...] }`,
+            user: `The following child nodes of "\${parent.text}" in a mind map about "\${topic}" need improvement or are poorly formatted:\n\${pChildren.map(c => "- " + c.text).join("\n")}\n\nReplace them with better, specific content based on the original topic.\nHARD LIMIT: The 'text' field of each node MUST NOT exceed 162 characters. Provide complete, detailed, and highly descriptive explanations for each block rather than overly brief summaries, and include illustrative examples if they would enhance the clarity or quality of that node's content, while strictly staying under the 162-character limit.\nReturn ONLY the replacement children array as JSON: { "children": [...] }`,
             maxTokens: 2000
           });
           const replacement = extractJSON(raw);
