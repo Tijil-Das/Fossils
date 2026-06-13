@@ -243,6 +243,13 @@ const Dashboard = memo(({ onNavigate }) => {
                         <div className="text-2xl mb-2">📚</div>
                         <div className="text-sm font-medium">Track Syllabus</div>
                     </button>
+                    <button
+                        onClick={() => onNavigate && onNavigate('flashcards')}
+                        className="p-4 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-left transition-colors"
+                    >
+                        <div className="text-2xl mb-2">🎴</div>
+                        <div className="text-sm font-medium">Flash Card Maker</div>
+                    </button>
                 </div>
                 
                 {/* YouTube App Exception Player Input */}

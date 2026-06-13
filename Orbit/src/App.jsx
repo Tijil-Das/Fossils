@@ -72,6 +72,7 @@ const MiniPlayer = lazy(() => import('./components/MiniPlayer'));
 const Notebooks = lazy(() => import('./components/Notebooks'));
 const NoteEditor = lazy(() => import('./components/NoteEditor'));
 const NoteEditor_Basic = lazy(() => import('./components/NoteEditor_Basic'));
+const FlashcardStudio = lazy(() => import('./features/flashcard-maker/FlashcardStudio'));
 const EagleGame = lazy(() => import('./components/EagleGame'));
 const GameSection = lazy(() => import('./components/GameSection'));
 const TicTacToe = lazy(() => import('./components/TicTacToe'));
@@ -1057,6 +1058,7 @@ function MainAppContent() {
             {currentView === 'resource-library' && <ResourceLibrary />}
             {currentView === 'sharing' && <Sharing />}
             {currentView === 'notebook' && <Notebooks />}
+            {currentView === 'flashcards' && <FlashcardStudio />}
             {/* Unwind Section Split into Game and Music */}
             {currentView === 'game' && <GameSection onNavigate={setCurrentView} />}
             {currentView === 'tictactoe' && <TicTacToe />}
