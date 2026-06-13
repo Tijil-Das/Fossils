@@ -133,10 +133,10 @@ function ensureContrastForWhiteText(hex) {
 // Every colour here is pre-screened: saturation ≥ 55%, not muddy, not neon-flat.
 // Arranged as [primary, secondary] gradient pairs.
 
-const PALETTE_VIVID = ['#6c63ff', '#f43f5e', '#10b981', '#3b82f6', '#f59e0b', '#ec4899'];
-const PALETTE_CALM = ['#5b7fa6', '#7c9e87', '#a07c9e', '#9e7c5b', '#5b7a9e', '#7d9e7c'];
-const PALETTE_FOCUS = ['#2563eb', '#7c3aed', '#0891b2', '#047857', '#1d4ed8', '#6d28d9'];
-const PALETTE_CREATIVE = ['#ff6b6b', '#6bcb77', '#ff6bcd', '#ffd93d', '#ff9f43', '#a29bfe'];
+const PALETTE_VIVID = ['#e53935', '#8e24aa', '#1e88e5', '#43a047', '#ffb300', '#ec407a'];
+const PALETTE_CALM = ['#e53935', '#8e24aa', '#1e88e5', '#43a047', '#ffb300', '#ec407a'];
+const PALETTE_FOCUS = ['#e53935', '#8e24aa', '#1e88e5', '#43a047', '#ffb300', '#ec407a'];
+const PALETTE_CREATIVE = ['#e53935', '#8e24aa', '#1e88e5', '#43a047', '#ffb300', '#ec407a'];
 
 // ─── 3. THEME PROFILES ───────────────────────────────────────────────────────
 // Root node special treatments per global theme
@@ -647,7 +647,7 @@ function autoColour(nodes, edges = [], options = {}) {
   const { mode = 'smart' } = options;
   if (!nodes || nodes.length === 0) return { nodes, edges };
 
-  const COLORS = ['#FF6B6B', '#6BCB77', '#FF6BCD', '#FFD93D', '#FF9F43', '#A29BFE'];
+  const COLORS = ['#e53935', '#8e24aa', '#1e88e5', '#43a047', '#ffb300', '#ec407a'];
 
   // 1. Build structural maps
   const depthMap = buildDepthMap(nodes);
@@ -658,10 +658,9 @@ function autoColour(nodes, edges = [], options = {}) {
   const root = nodes.find(n => !n.parentId);
   if (!root) return { nodes, edges };
 
-  // 3. Select a random color for the root node
-  const rootColorIdx = Math.floor(Math.random() * COLORS.length);
-  const rootColor = COLORS[rootColorIdx];
-  const remainingColors = COLORS.filter((_, idx) => idx !== rootColorIdx);
+  // 3. Root node color is always red from the palette
+  const rootColor = '#e53935';
+  const remainingColors = COLORS.filter(c => c !== rootColor);
 
   // 4. Find Level-1 nodes (children of root)
   const level1 = nodes.filter(n => n.parentId === root.id);

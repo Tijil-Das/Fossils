@@ -6,11 +6,45 @@ function flattenTree(node) {
   return list;
 }
 
+function getCircleDiameter(text, is3x) {
+  const charWidth = 7.2 * (is3x ? 3 : 1);
+  const lineHeight = 19 * (is3x ? 3 : 1);
+  const baseWidth = 140 * (is3x ? 3 : 1);
+  
+  const charsPerLine = Math.floor(baseWidth / charWidth);
+  let numLines = Math.max(1, Math.ceil(text.length / charsPerLine));
+  const newlines = (text.match(/\n/g) || []).length;
+  numLines += newlines;
+  
+  let textHeight = numLines * lineHeight + (20 * (is3x ? 3 : 1));
+  
+  if (text.includes('$$')) {
+    const blockCount = (text.match(/\$\$/g) || []).length / 2;
+    textHeight += blockCount * 65 * (is3x ? 3 : 1);
+  } else if (text.includes('$')) {
+    textHeight += 25 * (is3x ? 3 : 1);
+  }
+  
+  const d = Math.sqrt(baseWidth * baseWidth + textHeight * textHeight) + (45 * (is3x ? 3 : 1));
+  return Math.ceil(d);
+}
+
 function getNodeDimensions(node) {
   const isRoot = !node.parentId;
-  const w = isRoot ? 240 : 210;
-  
+  const is3xRoot = isRoot && node.style?.is3xRoot;
+  const shape = node.style?.shape || (isRoot ? 'circle' : 'rounded');
   const text = node.text || '';
+
+  if (shape === 'circle') {
+    const d = getCircleDiameter(text, is3xRoot);
+    return { w: d, h: d };
+  }
+
+  let w = 210;
+  if (text.includes('$$')) {
+    w = 340; // Expand width to hold equations horizontally
+  }
+  
   const contentWidth = w - 28;
   const charWidth = 7.2;
   const charsPerLine = Math.floor(contentWidth / charWidth);
@@ -23,14 +57,14 @@ function getNodeDimensions(node) {
   
   if (text.includes('$$')) {
     const blockCount = (text.match(/\$\$/g) || []).length / 2;
-    height += blockCount * 50;
+    height += blockCount * 65;
   } else if (text.includes('$')) {
-    height += 20;
+    height += 25;
   }
   
   return {
     w: w,
-    h: Math.max(isRoot ? 85 : 70, height + 15)
+    h: Math.max(70, height + 25)
   };
 }
 
@@ -236,18 +270,17 @@ function layoutTree(rootNode, canvas) {
     });
   }
 
-  const spread1 = n1 === 1 ? 0 : MAX_SPREAD[1];
-  const baseDir = Math.PI / 2; // Pointing downwards
-  const aStart1 = baseDir - spread1 / 2;
+  const horizontalSpacing = 280; // Horizontal spacing between Level 1 subtrees
+  const startX = cx - ((n1 - 1) * horizontalSpacing) / 2;
+
   level1.forEach((child, i) => {
-    const angle  = n1 === 1 ? baseDir : aStart1 + spread1 * i / (n1 - 1);
-    const factor = (n1 > 1 && i % 2 === 1) ? 1.0 : 0.55;
+    const factor = (n1 > 1 && i % 2 === 1) ? 1.0 : 0.65;
     const clusterSize = getSubtreeSize(child);
-    const sizeScale = 1.0 + Math.max(0, clusterSize - 1) * 0.04;
-    const currentR1 = R1 * factor * sizeScale;
-    child.absX   = cx + currentR1 * Math.cos(angle);
-    child.absY   = cy + currentR1 * Math.sin(angle);
-    fan(child, angle, 2);
+    const sizeScale = 1.0 + Math.max(0, clusterSize - 1) * 0.03;
+    
+    child.absX   = startX + i * horizontalSpacing;
+    child.absY   = cy + R1 * factor * sizeScale;
+    fan(child, Math.PI / 2, 2);
   });
 
   const allNodes = flattenTree(rootNode);

@@ -432,6 +432,16 @@
       height: 160px !important;
     }
 
+    .node-card.root-node.root-3x {
+      padding: 30px !important;
+    }
+
+    .node-card.root-node.root-3x .node-text {
+      font-size: 54px !important;
+      font-weight: 700 !important;
+      line-height: 1.3 !important;
+    }
+
     .node-card.root-node.shape-diamond {
       width: 180px !important;
       height: 180px !important;
@@ -1344,23 +1354,13 @@
    ZOOM INDICATOR & MINIMAP
 ═══════════════════════════════════════════════════════════ */
     #zoom-indicator {
-      position: fixed;
-      bottom: 14px;
-      left: 14px;
-      background: var(--card);
-      padding: 3px 9px;
-      font-size: 12px;
-      border-radius: 12px;
-      border: 1px solid var(--card-border);
-      color: var(--text-dim);
-      z-index: 300;
-      font-family: monospace;
+      display: none !important;
     }
 
     #quality-badge {
       position: fixed;
       bottom: 14px;
-      left: 70px;
+      left: 14px;
       padding: 3px 9px;
       font-size: 12px;
       border-radius: 12px;
@@ -2517,7 +2517,7 @@
     </button>
     <div class="tb-sep"></div>
     <!-- View -->
-    <button class="tb-btn" id="btn-fit" data-tip="Fit to screen (Ctrl+Shift+F)">
+    <button class="tb-btn" id="btn-fit" data-tip="Fit to screen (Ctrl+Shift+F)" style="display:none !important;">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
         stroke-linecap="round" stroke-linejoin="round">
         <polyline points="15 3 21 3 21 9" />
@@ -2543,7 +2543,7 @@
         <line x1="21" y1="21" x2="16.65" y2="16.65" />
       </svg><span class="tb-btn-txt">Find</span>
     </button>
-    <button class="tb-btn" id="btn-snap" data-tip="Toggle grid snap">⊞ <span class="tb-btn-txt">Snap</span></button>
+    <button class="tb-btn" id="btn-snap" data-tip="Toggle grid snap" style="display:none !important;">⊞ <span class="tb-btn-txt">Snap</span></button>
     <div class="tb-sep"></div>
     <select class="tb-btn" id="btn-edge-style"
       style="appearance:none; padding-right:24px; border:none; outline:none; font-weight:600;"
@@ -2553,9 +2553,9 @@
       <option value="straight">— Straight</option>
     </select>
     <div class="tb-right">
-      <button class="tb-btn" id="btn-meta" data-tip="Map info (Ctrl+I)">ℹ️</button>
+      <button class="tb-btn" id="btn-meta" data-tip="Map info (Ctrl+I)" style="display:none !important;">ℹ️</button>
       <button class="tb-btn" id="btn-theme" data-tip="Change theme">🎨</button>
-      <button class="tb-btn" id="btn-presentation" data-tip="Presentation mode (Ctrl+Shift+P)">📽️</button>
+      <button class="tb-btn" id="btn-presentation" data-tip="Presentation mode (Ctrl+Shift+P)" style="display:none !important;">📽️</button>
       <button class="tb-btn" id="btn-shortcuts" data-tip="Keyboard shortcuts (?)">?</button>
     </div>
   </div>
@@ -2641,7 +2641,7 @@
 
 
   <!-- FAB -->
-  <div id="fab-wrap" style="position:fixed; bottom:20px; left:20px; z-index:900;">
+  <div id="fab-wrap" style="display:none !important; position:fixed; bottom:20px; left:20px; z-index:900;">
     <div id="fab-options" style="display:none; flex-direction:column; gap:8px; position:absolute; bottom:60px; left:0;">
       <button class="ns-btn" onclick="addFreeElement('text')"
         style="width:80px;box-shadow:0 4px 12px rgba(0,0,0,0.3)">📝 Text</button>
@@ -3316,11 +3316,11 @@
     let preserveManuallyStyled = false;
     let acChipsInitialized = false;
     const MOOD_PREVIEW_COLORS = {
-      auto: ['#6c63ff', '#f43f5e', '#10b981', '#3b82f6', '#f59e0b', '#ec4899'],
-      energetic: ['#6c63ff', '#f43f5e', '#10b981', '#3b82f6', '#f59e0b', '#ec4899'],
-      calm: ['#5b7fa6', '#7c9e87', '#a07c9e', '#9e7c5b', '#5b7a9e', '#7d9e7c'],
-      focus: ['#2563eb', '#7c3aed', '#0891b2', '#047857', '#1d4ed8', '#6d28d9'],
-      creative: ['#ff6b6b', '#6bcb77', '#ff6bcd', '#ffd93d', '#ff9f43', '#a29bfe'],
+      auto: ['#e53935', '#8e24aa', '#1e88e5', '#43a047', '#ffb300', '#ec407a'],
+      energetic: ['#e53935', '#8e24aa', '#1e88e5', '#43a047', '#ffb300', '#ec407a'],
+      calm: ['#e53935', '#8e24aa', '#1e88e5', '#43a047', '#ffb300', '#ec407a'],
+      focus: ['#e53935', '#8e24aa', '#1e88e5', '#43a047', '#ffb300', '#ec407a'],
+      creative: ['#e53935', '#8e24aa', '#1e88e5', '#43a047', '#ffb300', '#ec407a'],
     };
 
     let searchMatches = [], searchIndex = 0;
@@ -3542,14 +3542,21 @@
         el.id = 'node-' + n.id;
       }
 
+      const is3xRoot = isRoot && n.style && n.style.is3xRoot;
       const shape = resolveNodeShape(n);
-      const newClass = 'node-card' + ' shape-' + shape + (isRoot ? ' root-node' : '') + (isSelected ? ' selected' : '') + (isGhost ? ' ghost-node' : '');
+      const newClass = 'node-card' + ' shape-' + shape + (isRoot ? ' root-node' : '') + (is3xRoot ? ' root-3x' : '') + (isSelected ? ' selected' : '') + (isGhost ? ' ghost-node' : '');
       if (el.className !== newClass && !el.className.includes('editing')) {
         el.className = newClass;
       }
 
       el.style.left = n.x + 'px';
       el.style.top = n.y + 'px';
+
+      const dim = getNodeDimensions(n);
+      el.style.setProperty('width', dim.w + 'px', 'important');
+      el.style.setProperty('height', dim.h + 'px', 'important');
+      el.style.setProperty('min-width', dim.w + 'px', 'important');
+      el.style.setProperty('max-width', dim.w + 'px', 'important');
 
       // Background
       if (st.gradient) {
@@ -4659,7 +4666,7 @@
     function buildLayoutTree(rootId) {
       const node = getNode(rootId);
       if (!node) return null;
-      const lNode = { id: node.id, absX: node.x, absY: node.y, text: node.text || '', parentId: node.parentId };
+      const lNode = { id: node.id, absX: node.x, absY: node.y, text: node.text || '', parentId: node.parentId, style: node.style || {} };
       lNode.children = getChildren(rootId).map(c => buildLayoutTree(c.id)).filter(Boolean);
       return lNode;
     }
@@ -5933,10 +5940,36 @@
     function resolveNodeShape(n) {
       if (n.style && n.style.shape) return n.style.shape;
       const depth = getNodeDepth(n);
-      if (depth === 0) return 'hexagon';
+      if (depth === 0) return 'circle';
       if (depth === 1) return 'rounded';
       if (depth === 2) return 'pill';
       return 'rectangle';
+    }
+
+    function applyGeneratedShapesAndSizes() {
+      const root = nodes.find(n => !n.parentId);
+      if (!root) return;
+
+      // 1. Root node: shape circle, scale 3x, color red
+      if (!root.style) root.style = {};
+      root.style.shape = 'circle';
+      root.style.is3xRoot = true;
+      root.style.fontSize = 54;
+      root.style.fontWeight = 'bold';
+      root.style.color = '#e53935';
+      root.style.textColor = '#ffffff';
+
+      // 2. Other nodes: circle if > 2 children, else rounded rectangle
+      nodes.forEach(n => {
+        if (n.id === root.id) return;
+        const kids = getChildren(n.id);
+        if (!n.style) n.style = {};
+        if (kids.length > 2) {
+          n.style.shape = 'circle';
+        } else {
+          n.style.shape = 'rounded';
+        }
+      });
     }
 
     function flattenNestedMap(rootObj) {
@@ -6044,7 +6077,9 @@ ${coverageRule}
 
 CRITICAL INSTRUCTION: Solely stick to what the user has instructed in their own prompt. Prefer generating content oriented towards studies in general, but do NOT mention or format for specific boards or curriculums (no ISC, CBSE, ICSE, etc.) don't prefer any board on your own unless the user says to. Additionally, if the user's prompt suggests or feels like an exam-oriented study mode, make sure to also provide effective exam advice, tips, or suggestions in the relevant nodes.
 
-CRITICAL FORMATTING INSTRUCTION: If generating any mathematical formulas, expressions, equations, variables, or formatted science text, you MUST wrap them in LaTeX delimiters: use \`$$\` (double dollar signs) for block/display equations (e.g., \`$$\\tan(2x) = \\frac{2\\tan(x)}{1 - \\tan^2(x)}$$\`) and \`$\` (single dollar sign) for inline expressions. Never write raw, unformatted formulas like "tan(2x) = (2tan(x))/(1 - tan^2(x))".
+CRITICAL FORMATTING INSTRUCTION: If generating any mathematical formulas, expressions, equations, variables, or formatted science text, you MUST wrap them in LaTeX delimiters: use \`$$\` (double dollar signs) ONLY for standalone block/display equations (e.g., \`$$\\\\tan(2x) = \\\\frac{2\\\\tan(x)}{1 - \\\\tan^2(x)}$$\`) and \`$\` (single dollar sign) for inline expressions that are part of sentences or inside parentheses (e.g. \`Angles include acute ( $0^\\\\circ < \\\\theta < 90^\\\\circ$ ) \`). Never write raw, unformatted formulas.
+
+CRITICAL JSON ESCAPING: Since you must output strictly valid JSON, you MUST double-escape all LaTeX backslashes! For example, you must output \\\\frac instead of \\frac, and \\\\pm instead of \\pm, so that it survives JSON parsing.
 
 CRITICAL LAYOUT INSTRUCTION: DO NOT INCLUDE ANY X OR Y COORDINATES IN YOUR OUTPUT. Return ONLY the structural content and style. The app will handle the layout.
 
@@ -6230,6 +6265,7 @@ Nodes can optionally include a "style" object:
           await new Promise(r => setTimeout(r, 300));
         }
 
+        applyGeneratedShapesAndSizes();
         layoutMap();
         setTimeout(() => fitToScreen(), 500); // zoom to fit the new radial layout
         await validateAndEnrichCompleteness(topic, basePrompt);
@@ -6251,7 +6287,7 @@ Nodes can optionally include a "style" object:
       const topic = document.getElementById('ai-topic').value.trim();
       const maxNodes = MAP_MAX_NODES;
       const coverageRule = MAP_INSTRUCTION + `\n\nCRITICAL SYSTEM DIRECTIVE — NODE BUDGET:\nYou are strictly capped at ${maxNodes} nodes total across the ENTIRE map. A "node" = every single JSON object. Plan carefully. DO NOT EXCEED ${maxNodes} NODES TOTAL.\nHARD LIMIT: The 'text' field of each node MUST NOT exceed 162 characters. Provide complete, detailed, and highly descriptive explanations for each block rather than overly brief summaries, and include illustrative examples if they would enhance the clarity or quality of that node's content, while strictly staying under the 162-character limit.`;
-      const basePrompt = `You are an expert tutor and aesthetic layout designer preparing a mind map. Return ONLY valid JSON.\n${coverageRule}\n\nCRITICAL INSTRUCTION: Solely stick to what the user has instructed in their own prompt. Prefer generating content oriented towards studies in general, but do NOT mention or format for specific boards or curriculums (no ISC, CBSE, ICSE, etc.) don't prefer any board on your own unless the user says to. Additionally, if the user's prompt suggests or feels like an exam-oriented study mode, make sure to also provide effective exam advice, tips, or suggestions in the relevant nodes.\n\nCRITICAL FORMATTING INSTRUCTION: If generating any mathematical formulas, expressions, equations, variables, or formatted science text, you MUST wrap them in LaTeX delimiters: use \`$$\` (double dollar signs) for block/display equations (e.g., \`$$\\tan(2x) = \\frac{2\\tan(x)}{1 - \\tan^2(x)}$$\`) and \`$\` (single dollar sign) for inline expressions. Never write raw, unformatted formulas like "tan(2x) = (2tan(x))/(1 - tan^2(x))".\n\nCRITICAL LAYOUT INSTRUCTION: DO NOT INCLUDE ANY X OR Y COORDINATES IN YOUR OUTPUT. Return ONLY the structural content and style. The app will handle the layout.\nNodes can optionally include a "style" object:\n{ "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
+      const basePrompt = `You are an expert tutor and aesthetic layout designer preparing a mind map. Return ONLY valid JSON.\n${coverageRule}\n\nCRITICAL INSTRUCTION: Solely stick to what the user has instructed in their own prompt. Prefer generating content oriented towards studies in general, but do NOT mention or format for specific boards or curriculums (no ISC, CBSE, ICSE, etc.) don't prefer any board on your own unless the user says to. Additionally, if the user's prompt suggests or feels like an exam-oriented study mode, make sure to also provide effective exam advice, tips, or suggestions in the relevant nodes.\n\nCRITICAL FORMATTING INSTRUCTION: If generating any mathematical formulas, expressions, equations, variables, or formatted science text, you MUST wrap them in LaTeX delimiters: use \`$$\` (double dollar signs) ONLY for standalone block/display equations (e.g., \`$$\\\\tan(2x) = \\\\frac{2\\\\tan(x)}{1 - \\\\tan^2(x)}$$\`) and \`$\` (single dollar sign) for inline expressions that are part of sentences or inside parentheses (e.g. \`Angles include acute ( $0^\\\\circ < \\\\theta < 90^\\\\circ$ ) \`). Never write raw, unformatted formulas.\n\nCRITICAL JSON ESCAPING: Since you must output strictly valid JSON, you MUST double-escape all LaTeX backslashes! For example, you must output \\\\frac instead of \\frac, and \\\\pm instead of \\pm, so that it survives JSON parsing.\n\nCRITICAL LAYOUT INSTRUCTION: DO NOT INCLUDE ANY X OR Y COORDINATES IN YOUR OUTPUT. Return ONLY the structural content and style. The app will handle the layout.\nNodes can optionally include a "style" object:\n{ "bg": "#hex", "border": "#hex", "borderWidth": 2, "borderStyle": "dashed", "textColor": "#hex", "fontSize": 13, "fontWeight": "bold", "italic": false, "icon": "⚔️", "badge": "important|warning|done", "glow": true, "opacity": 1.0 }`;
       const maxTokens = 6000;
 
       const rootId = branch.parentId;
