@@ -182,7 +182,7 @@
       font-family: inherit;
       font-size: 12px;
       font-weight: 600;
-      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      background: var(--accent);
       color: #fff;
       transition: all .2s;
       -webkit-app-region: no-drag;
@@ -315,8 +315,8 @@
     }
 
     .node-card.shape-pill {
-      border-radius: 9999px;
-      padding: 10px 24px;
+      border-radius: 9999px !important;
+      padding: 10px 24px !important;
     }
 
     .node-card.shape-diamond {
@@ -377,12 +377,12 @@
     }
 
     .node-card.shape-hexagon {
-      clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
-      border-radius: 0;
-      border: none;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      clip-path: polygon(15% 0%, 85% 0%, 100% 50%, 85% 100%, 15% 100%, 0% 50%) !important;
+      border-radius: 0 !important;
+      border: none !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
       text-align: center;
       padding: 12px 28px !important;
     }
@@ -430,6 +430,7 @@
       min-width: 160px !important;
       width: 160px !important;
       height: 160px !important;
+      border-radius: 50% !important;
     }
 
     .node-card.root-node.root-3x {
@@ -1052,7 +1053,7 @@
       font-family: inherit;
       font-size: 13px;
       font-weight: 600;
-      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      background: var(--accent);
       color: #fff;
       transition: transform .2s, opacity .2s;
     }
@@ -1389,23 +1390,7 @@
     }
 
     .node-enrich-btn {
-      position: absolute;
-      top: -8px;
-      right: -8px;
-      width: 18px;
-      height: 18px;
-      background: var(--accent);
-      color: #fff;
-      border-radius: 50%;
-      font-size: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      opacity: 0;
-      transition: opacity 0.2s, transform 0.2s;
-      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
-      z-index: 10;
+      display: none !important;
     }
 
     .node-card:hover .node-enrich-btn {
@@ -2234,6 +2219,15 @@
       border-color: var(--accent);
     }
 
+    #ns-shape .ns-btn {
+      width: 32px;
+      height: 32px;
+      padding: 0;
+    }
+    #ns-shape .ns-btn svg {
+      pointer-events: none;
+    }
+
     .ns-color {
       width: 24px;
       height: 24px;
@@ -2439,35 +2433,32 @@
 
   <!-- TOOLBAR -->
   <div id="toolbar">
-    <div class="tb-logo">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-        stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="3" />
-        <line x1="12" y1="3" x2="12" y2="9" />
-        <line x1="12" y1="15" x2="12" y2="21" />
-        <line x1="3" y1="12" x2="9" y2="12" />
-        <line x1="15" y1="12" x2="21" y2="12" />
-      </svg>
-      <span>MindForge</span>
-    </div>
-    <div class="tb-sep"></div>
+
     <button class="ai-btn" id="btn-ai-panel">✦ AI</button>
     <div class="tb-sep"></div>
+    <select class="tb-btn" id="btn-file-menu"
+      style="appearance:none; padding-right:24px; border:none; outline:none; font-weight:600;"
+      data-tip="File Operations">
+      <option value="" disabled selected>📁 File</option>
+      <option value="new">New (Ctrl+N)</option>
+      <option value="save">Save (Ctrl+S)</option>
+      <option value="open">Open (Ctrl+O)</option>
+    </select>
     <!-- File -->
-    <button class="tb-btn" id="btn-new" data-tip="New map">
+    <button class="tb-btn" id="btn-new" data-tip="New map" style="display:none !important;">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
         stroke-linecap="round" stroke-linejoin="round">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
         <polyline points="14 2 14 8 20 8" />
       </svg><span class="tb-btn-txt">New</span>
     </button>
-    <button class="tb-btn" id="btn-open" data-tip="Open .html">
+    <button class="tb-btn" id="btn-open" data-tip="Open .html" style="display:none !important;">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
         stroke-linecap="round" stroke-linejoin="round">
         <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
       </svg><span class="tb-btn-txt">Open</span>
     </button>
-    <button class="tb-btn" id="btn-save" data-tip="Save .html (Ctrl+S)">
+    <button class="tb-btn" id="btn-save" data-tip="Save .html (Ctrl+S)" style="display:none !important;">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
         stroke-linecap="round" stroke-linejoin="round">
         <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
@@ -2475,18 +2466,11 @@
         <polyline points="7 3 7 8 15 8" />
       </svg><span class="tb-btn-txt">Save</span>
     </button>
-    <button class="tb-btn" id="btn-templates" data-tip="Templates gallery">📋 <span
+    <button class="tb-btn" id="btn-templates" data-tip="Templates gallery" style="display:none !important;">📋 <span
         class="tb-btn-txt">Templates</span></button>
     <div class="tb-sep"></div>
     <!-- Nodes -->
-    <button class="tb-btn" id="btn-add-root" data-tip="Add root node">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-        stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="10" />
-        <line x1="12" y1="8" x2="12" y2="16" />
-        <line x1="8" y1="12" x2="16" y2="12" />
-      </svg><span class="tb-btn-txt">Root</span>
-    </button>
+
     <button class="tb-btn" id="btn-add-child" data-tip="Add child (Tab)">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
         stroke-linecap="round" stroke-linejoin="round">
@@ -2526,16 +2510,12 @@
         <line x1="3" y1="21" x2="10" y2="14" />
       </svg><span class="tb-btn-txt">Fit</span>
     </button>
-    <select class="tb-btn" id="btn-layout-select"
-      style="appearance:none; padding-right:24px; border:none; outline:none; font-weight:600;"
-      data-tip="Global Layout Strategy">
-      <option value="radial">⚲ Radial</option>
-      <option value="tree">├ Tree</option>
-    </select>
-    <button class="tb-btn" id="btn-autocolour" data-tip="Auto Colour Map"
-      style="color: #a855f7; border-color: #a855f7;">
-      ✦🎨 <span class="tb-btn-txt">Auto Colour</span>
-    </button>
+
+    <div id="autocolour-toggle-wrap" style="-webkit-app-region: no-drag; display: flex; align-items: center; gap: 4px; background: var(--card-dark); border: 1px solid var(--card-border); border-radius: 6px; padding: 2px 4px; margin: 0 4px;">
+      <span style="font-size: 11px; font-weight: 600; padding: 0 6px; color: var(--text-dim); white-space: nowrap;">Auto-colourize</span>
+      <button class="tb-btn" id="btn-ac-toggle-on" style="padding: 3px 8px; font-size: 10px; border: none; border-radius: 4px; cursor: pointer; transition: all 0.15s; background: transparent; color: var(--text-dim);">ON</button>
+      <button class="tb-btn" id="btn-ac-toggle-off" style="padding: 3px 8px; font-size: 10px; border: none; border-radius: 4px; cursor: pointer; transition: all 0.15s; background: var(--accent); color: #fff; font-weight: bold;">OFF</button>
+    </div>
     <button class="tb-btn" id="btn-search" data-tip="Search nodes (Ctrl+F)">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
         stroke-linecap="round" stroke-linejoin="round">
@@ -2563,17 +2543,31 @@
 
   <!-- NODE STUDIO -->
   <div id="node-studio">
-    <div class="ns-header">✏ Node Studio <button id="btn-close-ns">&times;</button></div>
+    <div class="ns-header">Node Properties <button id="btn-close-ns">&times;</button></div>
     <div class="ns-scroll">
       <div class="ns-section">
         <label>Shape</label>
         <div class="ns-grid" id="ns-shape">
-          <button class="ns-btn" data-shape="rounded">▭</button>
-          <button class="ns-btn" data-shape="pill">⬭</button>
-          <button class="ns-btn" data-shape="diamond">◇</button>
-          <button class="ns-btn" data-shape="hexagon">⬡</button>
-          <button class="ns-btn" data-shape="circle">○</button>
-          <button class="ns-btn" data-shape="rectangle">/▭/</button>
+          <button class="ns-btn" data-shape="rounded" data-tip="Rounded Rectangle">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="5" width="20" height="14" rx="4" ry="4" />
+            </svg>
+          </button>
+          <button class="ns-btn" data-shape="pill" data-tip="Pill Shaped">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="1" y="7" width="22" height="10" rx="5" ry="5" />
+            </svg>
+          </button>
+          <button class="ns-btn" data-shape="circle" data-tip="Circle">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="8" />
+            </svg>
+          </button>
+          <button class="ns-btn" data-shape="hexagon" data-tip="Regular Hexagon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+              <polygon points="3,12 7,6 17,6 21,12 17,18 7,18" />
+            </svg>
+          </button>
         </div>
       </div>
       <div class="ns-section">
@@ -3286,10 +3280,10 @@
     let selectedIds = new Set();
     let vp = { x: 0, y: 0, scale: 1 };
     let undoStack = [], redoStack = [];
-    const MAX_UNDO = 50;
+    const MAX_UNDO = 60;
 
     let isDraggingCanvas = false, isDraggingNode = false;
-    let isDraggingEdgeHandle = false, draggingEdgeId = null;
+    let isDraggingEdgeHandle = false, draggingEdgeId = null, isDraggingEdgeHandleMoved = false;
     let spaceDown = false;
     let dragStart = {}, dragOffsets = {};
     let editNodeId = null;
@@ -3305,6 +3299,7 @@
 
     let gridSnap = false;
     let currentThemeId = 'dark';
+    window.isAutoColourActive = false;
     let aiHistory = [];
     let presentationMode = false;
     let presNodeOrder = [], presIndex = 0;
@@ -3438,7 +3433,14 @@
     // ═══════════════════════════════════════════════════════════════════
     //  UNDO / REDO
     // ═══════════════════════════════════════════════════════════════════
-    function snapshot() { return JSON.parse(JSON.stringify({ nodes, edges, freeElements: freeElements || [] })); }
+    function snapshot() {
+      return JSON.parse(JSON.stringify({
+        nodes,
+        edges,
+        freeElements: freeElements || [],
+        floatingElements: floatingElements || []
+      }));
+    }
     function pushUndo() {
       undoStack.push(snapshot());
       if (undoStack.length > MAX_UNDO) undoStack.shift();
@@ -3447,13 +3449,23 @@
     function undo() {
       if (!undoStack.length) return showToast('Nothing to undo', 'warn');
       redoStack.push(snapshot());
-      const s = undoStack.pop(); nodes = s.nodes; edges = s.edges;
+      if (redoStack.length > MAX_UNDO) redoStack.shift();
+      const s = undoStack.pop();
+      nodes = s.nodes;
+      edges = s.edges;
+      freeElements = s.freeElements || [];
+      floatingElements = s.floatingElements || [];
       selectedIds = new Set(); dirtyAll = true; scheduleRender();
     }
     function redo() {
       if (!redoStack.length) return showToast('Nothing to redo', 'warn');
       undoStack.push(snapshot());
-      const s = redoStack.pop(); nodes = s.nodes; edges = s.edges;
+      if (undoStack.length > MAX_UNDO) undoStack.shift();
+      const s = redoStack.pop();
+      nodes = s.nodes;
+      edges = s.edges;
+      freeElements = s.freeElements || [];
+      floatingElements = s.floatingElements || [];
       selectedIds = new Set(); dirtyAll = true; scheduleRender();
     }
 
@@ -3698,6 +3710,12 @@
         }
       });
 
+      txt.addEventListener('paste', e => {
+        e.preventDefault();
+        const text = (e.clipboardData || window.clipboardData).getData('text/plain');
+        document.execCommand('insertText', false, text);
+      });
+
       txt.addEventListener('blur', () => {
         commitEdit();
       });
@@ -3739,12 +3757,7 @@
         el.appendChild(retryBtn);
       }
 
-      const enrich = document.createElement('div');
-      enrich.className = 'node-enrich-btn';
-      enrich.textContent = '✦';
-      enrich.title = 'AI Enrich: Go deeper';
-      enrich.onclick = e => { e.stopPropagation(); aiEnrichNode(n.id); };
-      el.appendChild(enrich);
+
 
       return el;
     }
@@ -3763,7 +3776,14 @@
       }
     };
 
+    function showFreeElementCtx(fe, x, y) {
+      showCtx([
+        { icon: '🗑️', label: 'Delete', danger: true, action: () => { pushUndo(); freeElements = freeElements.filter(el => el.id !== fe.id); dirtyAll = true; scheduleRender(); } }
+      ], x, y);
+    }
+
     function addFreeElement(type) {
+      pushUndo();
       document.getElementById('btn-fab').click(); // close
       const id = 'free-' + uid();
       const cx = -vp.x / vp.scale + window.innerWidth / 2 / vp.scale;
@@ -3798,8 +3818,14 @@
           d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center';
           d.ondblclick = async (e) => {
             e.stopPropagation();
-            const nw = await showCustomPrompt('Enter text:', fe.text);
-            if (nw !== null) { fe.text = nw; dirtyAll = true; scheduleRender(); }
+            const oldText = fe.text;
+            const nw = await showCustomPrompt('Enter text:', oldText);
+            if (nw !== null && nw !== oldText) {
+              pushUndo();
+              fe.text = nw;
+              dirtyAll = true;
+              scheduleRender();
+            }
           };
         } else if (fe.type === 'rect') {
           d.style.border = '2px solid var(--text-dim)';
@@ -3813,21 +3839,36 @@
           d.style.background = 'var(--text-dim)';
         }
 
+        d.oncontextmenu = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          showFreeElementCtx(fe, e.clientX, e.clientY);
+        };
+
         // Drag logic for free elements
         d.onmousedown = (e) => {
           e.stopPropagation();
           let startX = e.clientX, startY = e.clientY;
           let initX = fe.x, initY = fe.y;
+          let dragMoved = false;
+          pushUndo();
           function onMove(ev) {
             fe.x = initX + (ev.clientX - startX) / vp.scale;
             fe.y = initY + (ev.clientY - startY) / vp.scale;
             d.style.left = fe.x + 'px';
             d.style.top = fe.y + 'px';
+            if (Math.abs(ev.clientX - startX) > 2 || Math.abs(ev.clientY - startY) > 2) {
+              dragMoved = true;
+            }
           }
           function onUp() {
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
-            dirtyAll = true; scheduleRender();
+            if (!dragMoved) {
+              undoStack.pop();
+            } else {
+              dirtyAll = true; scheduleRender();
+            }
           }
           window.addEventListener('mousemove', onMove);
           window.addEventListener('mouseup', onUp);
@@ -3839,6 +3880,7 @@
 
     function renderNodes() {
       renderFreeElements();
+      renderFloatingElements();
 
       // Create a map of active node IDs
       const nodeMap = new Set(nodes.map(n => n.id));
@@ -4014,6 +4056,7 @@
             ev.stopPropagation();
             ev.preventDefault();
             isDraggingEdgeHandle = true;
+            isDraggingEdgeHandleMoved = false;
             draggingEdgeId = e.id;
             pushUndo();
           });
@@ -4045,25 +4088,62 @@
       return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
     }
 
+    function getNodeDepth(parentId) {
+      if (!parentId) return 0;
+      let depth = 1;
+      let curr = getNode(parentId);
+      while (curr && curr.parentId) {
+        depth++;
+        curr = getNode(curr.parentId);
+      }
+      return depth;
+    }
+
+    function autoDecideShape(depth) {
+      if (depth === 0) return 'circle';
+      if (depth === 1) return 'hexagon';
+      if (depth === 2) return 'pill';
+      return 'rounded';
+    }
+
     function addNode(text, parentId, x, y, style) {
       pushUndo();
       const id = uid();
       const pos = { x: snapVal(x || 0), y: snapVal(y || 0) };
 
       let finalStyle = style || {};
-      if (!style && parentId) {
-        const parentNode = getNode(parentId);
-        if (parentNode && parentNode.style) {
-          finalStyle = JSON.parse(JSON.stringify(parentNode.style));
-          if (finalStyle.bg) finalStyle.bg = shiftLightness(finalStyle.bg, 0.15);
-          if (finalStyle.color) finalStyle.color = shiftLightness(finalStyle.color, 0.15);
-          if (finalStyle.border) finalStyle.border = shiftLightness(finalStyle.border, 0.15);
+      if (!style) {
+        const depth = getNodeDepth(parentId);
+        finalStyle.shape = autoDecideShape(depth);
+        if (parentId) {
+          const parentNode = getNode(parentId);
+          if (parentNode && parentNode.style) {
+            finalStyle.color = parentNode.style.color ? shiftLightness(parentNode.style.color, 0.15) : null;
+            finalStyle.bg = parentNode.style.bg ? shiftLightness(parentNode.style.bg, 0.15) : null;
+            finalStyle.border = parentNode.style.border ? shiftLightness(parentNode.style.border, 0.15) : null;
+            finalStyle.textColor = parentNode.style.textColor || '#ffffff';
+          }
+        } else {
+          finalStyle.shape = 'circle';
+          finalStyle.color = '#e53935';
+          finalStyle.textColor = '#ffffff';
         }
       }
 
-      nodes.push({ id, text: text || 'New Idea', x: pos.x, y: pos.y, parentId: parentId || null, style: finalStyle });
+      nodes.push({ id, text: text || 'Node', x: pos.x, y: pos.y, parentId: parentId || null, style: finalStyle });
       if (parentId) edges.push({ id: uid(), from: parentId, to: id, style: {}, label: '' });
       selectedIds = new Set([id]);
+
+      if (window.autoColour && window.isAutoColourActive) {
+        try {
+          const res = window.autoColour(nodes, edges, window.currentAutoColourSettings || { mode: 'smart', mood: 'auto', theme: 'dark', layout: selectedLayout });
+          nodes = res.nodes;
+          edges = res.edges;
+        } catch (err) {
+          console.error('[AutoColour] Error:', err);
+        }
+      }
+
       dirtyAll = true; scheduleRender(); layoutMap();
       return id;
     }
@@ -4104,7 +4184,7 @@
       const selId = [...selectedIds][0];
       const n = getNode(selId);
       if (!n) return;
-      const id = addNode('New Idea', n.parentId, n.x, n.y + (above ? -80 : 80));
+      const id = addNode('Node', n.parentId, n.x, n.y + (above ? -80 : 80));
       setTimeout(() => startEdit(id), 60);
     }
 
@@ -4122,6 +4202,7 @@
         // Already selected, we still hide it while preparing to drag
         hideStyleBar();
       }
+      pushUndo();
       isDraggingNode = true;
       dragMoved = false;
       window.nodeDragStart = { x: e.clientX, y: e.clientY };
@@ -4833,8 +4914,11 @@
               const cv = clientToCanvas(e.clientX, e.clientY);
               let offset = (cv.x - fx) / dx;
               offset = Math.max(0.05, Math.min(0.95, offset));
-              eObj.breakOffset = offset;
-              requestAnimationFrame(renderEdges);
+              if (eObj.breakOffset !== offset) {
+                eObj.breakOffset = offset;
+                isDraggingEdgeHandleMoved = true;
+                requestAnimationFrame(renderEdges);
+              }
             }
           }
         }
@@ -4862,15 +4946,19 @@
 
     window.addEventListener('mouseup', e => {
       if (isDraggingNode && selectedIds.size) {
-        if (!dragMoved && selectedIds.size === 1) {
-          // It was just a click without dragging
-          showStyleBar([...selectedIds][0]);
+        if (!dragMoved) {
+          undoStack.pop();
+          if (selectedIds.size === 1) {
+            showStyleBar([...selectedIds][0]);
+          }
         } else {
-          pushUndo();
           dirtyAll = true; scheduleRender();
         }
       }
       if (isDraggingEdgeHandle) {
+        if (!isDraggingEdgeHandleMoved) {
+          undoStack.pop();
+        }
         isDraggingEdgeHandle = false;
         draggingEdgeId = null;
         dirtyAll = true;
@@ -4933,7 +5021,7 @@
       if (ctrl && key === 'a') { e.preventDefault(); selectedIds = new Set(nodes.map(n => n.id)); updateSelectionUI(); return; }
       if (ctrl && key === 'f') { e.preventDefault(); toggleSearch(); return; }
       if (ctrl && key === 'p') { e.preventDefault(); openCmdPalette(); return; }
-      if (ctrl && key === 'l') { e.preventDefault(); layoutCycleIdx = (layoutCycleIdx + 1) % LAYOUT_CYCLE.length; selectedLayout = LAYOUT_CYCLE[layoutCycleIdx]; layoutMap(selectedLayout); showToast('Layout: ' + selectedLayout, 'info'); return; }
+      if (ctrl && key === 'l') { e.preventDefault(); pushUndo(); layoutCycleIdx = (layoutCycleIdx + 1) % LAYOUT_CYCLE.length; selectedLayout = LAYOUT_CYCLE[layoutCycleIdx]; layoutMap(selectedLayout); showToast('Layout: ' + selectedLayout, 'info'); return; }
       if (ctrl && key === 'i') { e.preventDefault(); openMeta(); return; }
       if (ctrl && key === 'k') { e.preventDefault(); if (selectedIds.size) { document.getElementById('link-input').value = getNode([...selectedIds][0])?.style?.link || ''; togglePopover('pop-link', 'sb-link'); } return; }
       if (ctrl && key === 'd') { e.preventDefault(); if (selectedIds.size) duplicateSubtree([...selectedIds][0]); return; }
@@ -4953,18 +5041,33 @@
 
       if (key === 'Tab') {
         e.preventDefault();
+        let pid;
         if (selectedIds.size) {
-          const pid = [...selectedIds][0];
+          pid = [...selectedIds][0];
+        } else if (nodes.length === 1) {
+          pid = nodes[0].id;
+        }
+        if (pid) {
           const p = getNode(pid); if (!p) return;
-          const id = addNode('New Idea', pid, p.x + 220, p.y);
+          const id = addNode('Node', pid, p.x + 220, p.y);
           setTimeout(() => startEdit(id), 60);
         }
         return;
       }
       if (key === 'Enter' && !shift) { e.preventDefault(); addSibling(false); return; }
       if (key === 'Enter' && shift) { e.preventDefault(); addSibling(true); return; }
-      if ((key === 'Delete' || key === 'Backspace') && selectedIds.size) {
-        e.preventDefault(); deleteNodes([...selectedIds]); return;
+      if (key === 'Delete' || key === 'Backspace') {
+        let idsToDelete = [];
+        if (selectedIds.size) {
+          idsToDelete = [...selectedIds];
+        } else if (nodes.length === 1) {
+          idsToDelete = [nodes[0].id];
+        }
+        if (idsToDelete.length) {
+          e.preventDefault();
+          deleteNodes(idsToDelete);
+          return;
+        }
       }
       if (key === 'F2' && selectedIds.size) { e.preventDefault(); startEdit([...selectedIds][0]); return; }
       if (key === 'Escape') {
@@ -5046,7 +5149,7 @@
 
       const menu = [
         { icon: '✏️', label: 'Edit text', kb: 'F2', action: () => startEdit(nodeId) },
-        { icon: '➕', label: 'Add child', kb: 'Tab', action: () => { const p = getNode(nodeId); const id = addNode('New Idea', nodeId, p.x + 220, p.y); setTimeout(() => startEdit(id), 60); } },
+        { icon: '➕', label: 'Add child', kb: 'Tab', action: () => { const p = getNode(nodeId); const id = addNode('Node', nodeId, p.x + 220, p.y); setTimeout(() => startEdit(id), 60); } },
         { icon: '⬌', label: 'Add sibling', kb: 'Enter', action: () => addSibling(false) },
         { icon: '📋', label: 'Duplicate subtree', kb: 'Ctrl+D', action: () => duplicateSubtree(nodeId) },
         '-',
@@ -5097,7 +5200,7 @@
     function showCanvasCtx(x, y) {
       const cv = clientToCanvas(x, y);
       showCtx([
-        { icon: '➕', label: 'Add root node here', action: () => { const id = addNode('New Idea', null, cv.x, cv.y); setTimeout(() => startEdit(id), 60); } },
+        { icon: '➕', label: 'Add root node here', action: () => { const id = addNode('Node', null, cv.x, cv.y); setTimeout(() => startEdit(id), 60); } },
         { icon: '📝', label: 'Add floating text', action: () => addFloatingText(cv.x, cv.y) },
         { icon: '🟡', label: 'Add sticky note', action: () => addSticky(cv.x, cv.y) },
         '-',
@@ -5121,24 +5224,75 @@
     let floatingElements = [];
     const floatsLayer = document.getElementById('floats-layer');
 
+    function renderFloatingElements() {
+      if (!floatsLayer) return;
+      floatsLayer.innerHTML = '';
+      (floatingElements || []).forEach(fe => {
+        const div = document.createElement('div');
+        div.id = fe.id;
+        div.className = fe.type === 'text' ? 'float-text' : 'float-sticky';
+        div.contentEditable = true;
+        div.style.left = fe.x + 'px';
+        div.style.top = fe.y + 'px';
+        div.textContent = fe.text;
+
+        let oldVal = fe.text;
+        div.onfocus = () => {
+          oldVal = fe.text;
+        };
+        div.onblur = () => {
+          const newVal = div.textContent;
+          if (newVal !== oldVal) {
+            fe.text = oldVal;
+            pushUndo();
+            fe.text = newVal;
+          }
+        };
+
+        div.oncontextmenu = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          showFloatingElementCtx(fe, e.clientX, e.clientY);
+        };
+
+        makeFloatingDraggable(div, fe);
+        floatsLayer.appendChild(div);
+      });
+    }
+
+    function showFloatingElementCtx(fe, x, y) {
+      showCtx([
+        { icon: '🗑️', label: 'Delete', danger: true, action: () => { pushUndo(); floatingElements = floatingElements.filter(el => el.id !== fe.id); renderFloatingElements(); } }
+      ], x, y);
+    }
+
     function addFloatingText(x, y) {
-      const div = document.createElement('div');
-      div.className = 'float-text'; div.contentEditable = true;
-      div.style.left = x + 'px'; div.style.top = y + 'px';
-      div.textContent = 'Label';
-      makeDraggable(div);
-      floatsLayer.appendChild(div);
-      div.focus(); selectAll(div);
+      pushUndo();
+      const id = 'float-' + uid();
+      const fe = { id, type: 'text', x, y, text: 'Label' };
+      floatingElements.push(fe);
+      renderFloatingElements();
+      setTimeout(() => {
+        const div = document.getElementById(id);
+        if (div) {
+          div.focus();
+          selectAll(div);
+        }
+      }, 50);
     }
 
     function addSticky(x, y) {
-      const div = document.createElement('div');
-      div.className = 'float-sticky'; div.contentEditable = true;
-      div.style.left = x + 'px'; div.style.top = y + 'px';
-      div.textContent = 'Note...';
-      makeDraggable(div);
-      floatsLayer.appendChild(div);
-      div.focus();
+      pushUndo();
+      const id = 'float-' + uid();
+      const fe = { id, type: 'sticky', x, y, text: 'Note...' };
+      floatingElements.push(fe);
+      renderFloatingElements();
+      setTimeout(() => {
+        const div = document.getElementById(id);
+        if (div) {
+          div.focus();
+        }
+      }, 50);
     }
 
     function selectAll(el) {
@@ -5146,15 +5300,40 @@
       const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
     }
 
-    function makeDraggable(el) {
+    function makeFloatingDraggable(el, fe) {
       let dx = 0, dy = 0, mx = 0, my = 0;
+      let dragMoved = false;
       el.addEventListener('mousedown', e => {
         if (e.target.contentEditable === 'true' && e.detail > 1) return;
         mx = e.clientX; my = e.clientY;
-        dx = parseFloat(el.style.left || 0); dy = parseFloat(el.style.top || 0);
-        const mm = ev => { el.style.left = (dx + ev.clientX - mx) + 'px'; el.style.top = (dy + ev.clientY - my) + 'px'; };
-        const mu = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
-        window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
+        dx = fe.x; dy = fe.y;
+
+        pushUndo();
+        dragMoved = false;
+
+        const mm = ev => {
+          const deltaX = (ev.clientX - mx) / vp.scale;
+          const deltaY = (ev.clientY - my) / vp.scale;
+          fe.x = dx + deltaX;
+          fe.y = dy + deltaY;
+          el.style.left = fe.x + 'px';
+          el.style.top = fe.y + 'px';
+          if (Math.abs(ev.clientX - mx) > 2 || Math.abs(ev.clientY - my) > 2) {
+            dragMoved = true;
+          }
+        };
+        const mu = () => {
+          window.removeEventListener('mousemove', mm);
+          window.removeEventListener('mouseup', mu);
+          if (!dragMoved) {
+            undoStack.pop();
+          } else {
+            dirtyAll = true;
+            scheduleRender();
+          }
+        };
+        window.addEventListener('mousemove', mm);
+        window.addEventListener('mouseup', mu);
         e.stopPropagation();
       });
     }
@@ -5475,6 +5654,8 @@
       const fullHtml = document.documentElement.outerHTML
         .replace(/let nodes\s*=\s*\[.*?\];/s, `let nodes=${JSON.stringify(nodes)};`)
         .replace(/let edges\s*=\s*\[.*?\];/s, `let edges=${JSON.stringify(edges)};`)
+        .replace(/let freeElements\s*=\s*\[.*?\];/s, `let freeElements=${JSON.stringify(freeElements)};`)
+        .replace(/let floatingElements\s*=\s*\[.*?\];/s, `let floatingElements=${JSON.stringify(floatingElements)};`)
         .replace(/let mapMeta\s*=\s*\{.*?\};/s, `let mapMeta=${JSON.stringify(mapMeta)};`)
         .replace(/let currentThemeId\s*=\s*'.*?';/, `let currentThemeId='${currentThemeId}';`);
 
@@ -5513,13 +5694,19 @@
         const src = ev.target.result;
         const nMatch = src.match(/let nodes=(\[[\s\S]*?\]);/);
         const eMatch = src.match(/let edges=(\[[\s\S]*?\]);/);
+        const feMatch = src.match(/let freeElements=(\[[\s\S]*?\]);/);
+        const flMatch = src.match(/let floatingElements=(\[[\s\S]*?\]);/);
         const mMatch = src.match(/let mapMeta=(\{[\s\S]*?\});/);
         const tMatch = src.match(/let currentThemeId='(.*?)';/);
         try {
           if (nMatch) nodes = JSON.parse(nMatch[1]);
           if (eMatch) edges = JSON.parse(eMatch[1]);
+          freeElements = feMatch ? JSON.parse(feMatch[1]) : [];
+          floatingElements = flMatch ? JSON.parse(flMatch[1]) : [];
           if (mMatch) mapMeta = JSON.parse(mMatch[1]);
           if (tMatch) applyTheme(tMatch[1]);
+          undoStack = [];
+          redoStack = [];
           dirtyAll = true; scheduleRender(); setTimeout(fitToScreen, 60);
           showToast('Loaded!', 'success');
         } catch (err) {
@@ -5538,7 +5725,7 @@
       clearInterval(autosaveTimer);
       autosaveTimer = setInterval(() => {
         if (!nodes.length) return;
-        const data = { nodes, edges, meta: mapMeta, theme: currentThemeId, ts: Date.now() };
+        const data = { nodes, edges, freeElements, floatingElements, meta: mapMeta, theme: currentThemeId, ts: Date.now() };
         localStorage.setItem('mindforge_autosave', JSON.stringify(data));
       }, 30000);
     }
@@ -5550,6 +5737,7 @@
         if (!data) return;
         nodes = data.nodes || []; edges = data.edges || [];
         freeElements = data.freeElements || [];
+        floatingElements = data.floatingElements || [];
         mapMeta = data.meta || mapMeta;
         if (data.theme) applyTheme(data.theme);
         dirtyAll = true; scheduleRender(); setTimeout(fitToScreen, 60);
@@ -5565,7 +5753,14 @@
         const name = await showCustomPrompt('Snapshot name:');
         if (!name) return;
         const snaps = JSON.parse(localStorage.getItem('mindforge_snapshots') || '[]');
-        snaps.unshift({ name, ts: Date.now(), nodes: JSON.parse(JSON.stringify(nodes)), edges: JSON.parse(JSON.stringify(edges)) });
+        snaps.unshift({
+          name,
+          ts: Date.now(),
+          nodes: JSON.parse(JSON.stringify(nodes)),
+          edges: JSON.parse(JSON.stringify(edges)),
+          freeElements: JSON.parse(JSON.stringify(freeElements || [])),
+          floatingElements: JSON.parse(JSON.stringify(floatingElements || []))
+        });
         if (snaps.length > 20) snaps.pop();
         localStorage.setItem('mindforge_snapshots', JSON.stringify(snaps));
         showToast('Snapshot saved: ' + name, 'success');
@@ -6029,6 +6224,7 @@ User Instruction: ${prompt}`;
         const parsed = JSON.parse(clean);
 
         let flatNodes = flattenNestedMap(parsed);
+        pushUndo();
         nodes = flatNodes.map((n, i) => ({ id: n.id, text: n.text, parentId: n.parentId, x: n.x, y: n.y, style: n.style, _animDelay: i * 40 }));
         edges = [];
         nodes.forEach(n => { if (n.parentId && nodes.find(p => p.id === n.parentId)) edges.push({ id: uid(), from: n.parentId, to: n.id, style: {}, label: '' }); });
@@ -6175,6 +6371,7 @@ Nodes can optionally include a "style" object:
         const layoutContext = { rootX: cWrap.offsetWidth / 2, rootY: cWrap.offsetHeight / 2 };
         applyAIPositions(skel, layoutContext.rootX, layoutContext.rootY);
         let flatNodes = flattenNestedMap(skel);
+        pushUndo();
         nodes = flatNodes.map((n, i) => ({ id: n.id, text: n.text, parentId: n.parentId, x: n.absX || 0, y: n.absY || 0, style: n.style, _animDelay: i * 40 }));
         edges = [];
         nodes.forEach(n => { if (n.parentId && nodes.find(p => p.id === n.parentId)) edges.push({ id: uid(), from: n.parentId, to: n.id, style: {}, label: '' }); });
@@ -6661,32 +6858,82 @@ Return ONLY the new text for the main node itself, do not return JSON, just the 
     // ═══════════════════════════════════════════════════════════════════
     document.getElementById('btn-new').onclick = () => {
       if (nodes.length && !confirm('Start a new map?')) return;
-      pushUndo(); nodes = []; edges = []; selectedIds = new Set();
+      pushUndo();
+      nodes = [{ 
+        id: 'root', 
+        text: 'Core Idea', 
+        x: -100, 
+        y: 0, 
+        parentId: null, 
+        style: {
+          shape: 'circle',
+          color: '#e53935',
+          textColor: '#ffffff'
+        } 
+      }];
+      edges = [];
+      selectedIds = new Set(['root']);
       mapMeta = { title: '', description: '', author: '', tags: '', created: new Date().toISOString() };
       dirtyAll = true; scheduleRender();
+      setTimeout(fitToScreen, 200);
     };
     document.getElementById('btn-save').onclick = doSave;
     document.getElementById('btn-templates').onclick = openTemplatesModal;
-    document.getElementById('btn-add-root').onclick = () => {
-      const cv = clientToCanvas(cWrap.clientWidth / 2, cWrap.clientHeight / 2);
-      const id = addNode('Core Idea', null, cv.x, cv.y);
-      setTimeout(() => startEdit(id), 60);
+
+    document.getElementById('btn-file-menu').onchange = (e) => {
+      const val = e.target.value;
+      if (val === 'new') {
+        document.getElementById('btn-new').click();
+      } else if (val === 'save') {
+        document.getElementById('btn-save').click();
+      } else if (val === 'open') {
+        document.getElementById('btn-open').click();
+      }
+      e.target.value = "";
     };
+    const btnAddRoot = document.getElementById('btn-add-root');
+    if (btnAddRoot) {
+      btnAddRoot.onclick = () => {
+        const cv = clientToCanvas(cWrap.clientWidth / 2, cWrap.clientHeight / 2);
+        const id = addNode('Core Idea', null, cv.x, cv.y);
+        setTimeout(() => startEdit(id), 60);
+      };
+    }
     document.getElementById('btn-add-child').onclick = () => {
-      if (!selectedIds.size) return showToast('Select a node first', 'warn');
-      const pid = [...selectedIds][0]; const p = getNode(pid);
+      let pid;
+      if (selectedIds.size) {
+        pid = [...selectedIds][0];
+      } else if (nodes.length === 1) {
+        pid = nodes[0].id;
+      } else {
+        return showToast('Select a node first', 'warn');
+      }
+      const p = getNode(pid); if (!p) return;
       const id = addNode('Child', pid, p.x + 220, p.y);
       setTimeout(() => startEdit(id), 60);
     };
-    document.getElementById('btn-delete').onclick = () => { if (selectedIds.size) deleteNodes([...selectedIds]); };
+    document.getElementById('btn-delete').onclick = () => {
+      let idsToDelete = [];
+      if (selectedIds.size) {
+        idsToDelete = [...selectedIds];
+      } else if (nodes.length === 1) {
+        idsToDelete = [nodes[0].id];
+      }
+      if (idsToDelete.length) {
+        deleteNodes(idsToDelete);
+      }
+    };
     document.getElementById('btn-undo').onclick = undo;
     document.getElementById('btn-redo').onclick = redo;
     document.getElementById('btn-fit').onclick = fitToScreen;
-    document.getElementById('btn-layout-select').onchange = (e) => {
-      selectedLayout = e.target.value;
-      layoutMap(selectedLayout);
-      showToast('Layout: ' + selectedLayout, 'info');
-    };
+    const btnLayoutSelect = document.getElementById('btn-layout-select');
+    if (btnLayoutSelect) {
+      btnLayoutSelect.onchange = (e) => {
+        selectedLayout = e.target.value;
+        layoutMap(selectedLayout);
+        showToast('Layout: ' + selectedLayout, 'info');
+      };
+    }
     document.getElementById('btn-search').onclick = toggleSearch;
     document.getElementById('btn-snap').onclick = () => {
       gridSnap = !gridSnap;
@@ -6718,9 +6965,47 @@ Return ONLY the new text for the main node itself, do not return JSON, just the 
     document.getElementById('btn-summarize').onclick = aiSummarize;
     document.getElementById('btn-missing').onclick = aiWhatsMissing;
 
-    document.getElementById('btn-autocolour').onclick = () => {
-      applyAutoColour();
-    };
+    const btnAcOn = document.getElementById('btn-ac-toggle-on');
+    const btnAcOff = document.getElementById('btn-ac-toggle-off');
+
+    function updateAcToggleUI() {
+      if (window.isAutoColourActive) {
+        btnAcOn.style.setProperty('background', 'var(--accent)', 'important');
+        btnAcOn.style.setProperty('color', '#fff', 'important');
+        btnAcOn.style.setProperty('font-weight', 'bold', 'important');
+
+        btnAcOff.style.setProperty('background', 'transparent', 'important');
+        btnAcOff.style.setProperty('color', 'var(--text-dim)', 'important');
+        btnAcOff.style.setProperty('font-weight', 'normal', 'important');
+      } else {
+        btnAcOff.style.setProperty('background', 'var(--accent)', 'important');
+        btnAcOff.style.setProperty('color', '#fff', 'important');
+        btnAcOff.style.setProperty('font-weight', 'bold', 'important');
+
+        btnAcOn.style.setProperty('background', 'transparent', 'important');
+        btnAcOn.style.setProperty('color', 'var(--text-dim)', 'important');
+        btnAcOn.style.setProperty('font-weight', 'normal', 'important');
+      }
+    }
+
+    if (btnAcOn && btnAcOff) {
+      btnAcOn.onclick = () => {
+        if (window.isAutoColourActive) return;
+        pushUndo();
+        window.isAutoColourActive = true;
+        updateAcToggleUI();
+        applyAutoColour();
+      };
+
+      btnAcOff.onclick = () => {
+        if (!window.isAutoColourActive) return;
+        pushUndo();
+        window.isAutoColourActive = false;
+        updateAcToggleUI();
+        showToast('Auto-colourize disabled', 'info');
+      };
+      updateAcToggleUI();
+    }
     document.getElementById('btn-close-autocolour').onclick = closeAutoColourPanel;
 
     document.getElementById('ac-toggle-preserve').onclick = () => {
@@ -6874,7 +7159,18 @@ Return ONLY the new text for the main node itself, do not return JSON, just the 
 
     // If no nodes, add default
     if (!nodes.length) {
-      nodes = [{ id: 'root', text: 'Core Idea', x: -100, y: 0, parentId: null, style: {} }];
+      nodes = [{ 
+        id: 'root', 
+        text: 'Core Idea', 
+        x: -100, 
+        y: 0, 
+        parentId: null, 
+        style: {
+          shape: 'circle',
+          color: '#e53935',
+          textColor: '#ffffff'
+        } 
+      }];
       edges = [];
     }
     dirtyAll = true;

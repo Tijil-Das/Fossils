@@ -35,9 +35,67 @@ function getNodeDimensions(node) {
   const shape = node.style?.shape || (isRoot ? 'circle' : 'rounded');
   const text = node.text || '';
 
+  // If text is exactly 'Node', use the least possible size to cover it
+  if (text === 'Node') {
+    if (shape === 'circle') {
+      return { w: 70, h: 70 };
+    }
+    if (shape === 'pill') {
+      return { w: 80, h: 36 };
+    }
+    if (shape === 'hexagon') {
+      return { w: 90, h: 50 };
+    }
+    if (shape === 'diamond') {
+      return { w: 80, h: 80 };
+    }
+    // rounded, rectangle, etc.
+    return { w: 80, h: 36 };
+  }
+
   if (shape === 'circle') {
     const d = getCircleDiameter(text, is3xRoot);
     return { w: d, h: d };
+  }
+
+  if (shape === 'pill') {
+    let w = 210;
+    if (text.includes('$$')) {
+      w = 340;
+    }
+    const contentWidth = w - 48; // pill has larger padding (24px each side)
+    const charWidth = 7.2;
+    const charsPerLine = Math.max(10, Math.floor(contentWidth / charWidth));
+    let numLines = Math.max(1, Math.ceil(text.length / charsPerLine));
+    const newlines = (text.match(/\n/g) || []).length;
+    numLines += newlines;
+    
+    let height = numLines * 19 + 20;
+    if (text.includes('$$')) {
+      const blockCount = (text.match(/\$\$/g) || []).length / 2;
+      height += blockCount * 65;
+    } else if (text.includes('$')) {
+      height += 25;
+    }
+    
+    let finalH = Math.max(50, height + 25);
+    // Ensure width is at least 1.6 times the height to maintain horizontal pill aspect ratio
+    if (w < finalH * 1.6) {
+      w = Math.ceil(finalH * 1.6);
+      const newContentWidth = w - 48;
+      const newCharsPerLine = Math.max(10, Math.floor(newContentWidth / charWidth));
+      let newNumLines = Math.max(1, Math.ceil(text.length / newCharsPerLine));
+      newNumLines += newlines;
+      let newHeight = newNumLines * 19 + 20;
+      if (text.includes('$$')) {
+        const blockCount = (text.match(/\$\$/g) || []).length / 2;
+        newHeight += blockCount * 65;
+      } else if (text.includes('$')) {
+        newHeight += 25;
+      }
+      finalH = Math.max(50, newHeight + 25);
+    }
+    return { w: w, h: finalH };
   }
 
   let w = 210;
