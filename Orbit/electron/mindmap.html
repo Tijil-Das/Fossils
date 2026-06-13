@@ -2530,13 +2530,7 @@
       style="appearance:none; padding-right:24px; border:none; outline:none; font-weight:600;"
       data-tip="Global Layout Strategy">
       <option value="radial">⚲ Radial</option>
-      <option value="tree-horizontal">├ Horizontal Tree</option>
-      <option value="tree-vertical">┬ Vertical Tree</option>
-      <option value="tree-binary">⑂ Binary Tree</option>
-      <option value="fishbone">🐟 Fishbone</option>
-      <option value="quadrant">⊞ Quadrant</option>
-      <option value="list-vertical">☰ Vertical List</option>
-      <option value="sequence">⮞ Sequence</option>
+      <option value="tree">├ Tree</option>
     </select>
     <button class="tb-btn" id="btn-autocolour" data-tip="Auto Colour Map"
       style="color: #a855f7; border-color: #a855f7;">
@@ -4583,7 +4577,7 @@
       setTimeout(fitToScreen, 100);
     }
 
-    const LAYOUT_CYCLE = ['radial', 'tree-horizontal', 'tree-binary', 'fishbone', 'tree-vertical', 'list-vertical', 'sequence', 'quadrant'];
+    const LAYOUT_CYCLE = ['radial', 'tree'];
     let layoutCycleIdx = 0;
 
     function measureNodes(rootNode) {
@@ -4665,7 +4659,7 @@
     function buildLayoutTree(rootId) {
       const node = getNode(rootId);
       if (!node) return null;
-      const lNode = { id: node.id, absX: node.x, absY: node.y };
+      const lNode = { id: node.id, absX: node.x, absY: node.y, text: node.text || '', parentId: node.parentId };
       lNode.children = getChildren(rootId).map(c => buildLayoutTree(c.id)).filter(Boolean);
       return lNode;
     }
@@ -4680,11 +4674,12 @@
 
       const methodMap = {
         'radial': 'radial',
+        'tree': 'tree',
         'tree-horizontal': 'tree',
         'tree-vertical': 'tree',
         'tree-binary': 'tree',
-        'fishbone': 'fishbone',
-        'quadrant': 'quadrant',
+        'fishbone': 'tree',
+        'quadrant': 'tree',
         'list-vertical': 'tree',
         'sequence': 'tree'
       };
