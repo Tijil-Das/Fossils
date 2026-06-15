@@ -1,13 +1,12 @@
 import { useState, useEffect, useRef, memo, useMemo, useCallback } from 'react';
-import { Plus, Book, Trash2, Clock, Pencil, Check, X, Pin, FileEdit, Download, Settings, FolderPlus, Folder, ChevronRight, Home } from 'lucide-react';
-import { getLibrary, addBook, removeBook, updateBook, getAnnotationsFresh, flushSave, invalidateCache, getCurrentAccount, getFolders, createFolder, renameFolder, updateFolder, deleteFolder, moveBooksToFolder, getLibrarySettings, setLibrarySettings, togglePinBook, removeBooksBulk } from '../utils/store';
+import { Plus, Book, Trash2, Pencil, Check, X, Pin, FileEdit, Download, Settings, FolderPlus, Folder, ChevronRight, Home, Network, FileQuestion, File, Layers, Video } from 'lucide-react';
+import { getLibrary, addBook, removeBook, updateBook, getAnnotationsFresh, flushSave, invalidateCache, getCurrentAccount, getFolders, createFolder, renameFolder, updateFolder, deleteFolder, moveBooksToFolder, getLibrarySettings, togglePinBook, removeBooksBulk } from '../utils/store';
 import SelectionOverlay from './SelectionOverlay';
 
 const Library = memo(({ onOpenBook }) => {
     const [books, setBooks] = useState([]);
     const [folders, setFoldersState] = useState([]);
     const [settings, setSettingsState] = useState({ sortBy: 'dateAdded', showRecents: true });
-    const [showSettingsMenu, setShowSettingsMenu] = useState(false);
     const [activeFolder, setActiveFolder] = useState(null); // null = root
     const [isCreatingFolder, setIsCreatingFolder] = useState(false);
     const [newFolderName, setNewFolderName] = useState('New Folder');
@@ -15,11 +14,14 @@ const Library = memo(({ onOpenBook }) => {
     const [dragSelectedItems, setDragSelectedItems] = useState(new Set());
     const [contextMenu, setContextMenu] = useState(null);
     const [dragOverFolder, setDragOverFolder] = useState(null);
+    const [showPlusMenu, setShowPlusMenu] = useState(false);
+    const [customTypePrompt, setCustomTypePrompt] = useState({ isOpen: false, value: '' });
+    const [ytPrompt, setYtPrompt] = useState({ isOpen: false, url: '', name: '' });
 
     const containerRef = useRef(null);
-    const settingsRef = useRef(null);
     const newFolderInputRef = useRef(null);
     const contextMenuRef = useRef(null);
+    const plusMenuRef = useRef(null);
 
     useEffect(() => {
         setBooks(getLibrary());
@@ -30,12 +32,12 @@ const Library = memo(({ onOpenBook }) => {
     // Close settings menu and context menu when clicking outside
     useEffect(() => {
         const handleClickOutside = (e) => {
-            if (settingsRef.current && !settingsRef.current.contains(e.target)) {
-                setShowSettingsMenu(false);
-            }
             if (contextMenuRef.current && !contextMenuRef.current.contains(e.target)) {
                 setContextMenu(null);
                 setSelectedItems(new Set());
+            }
+            if (plusMenuRef.current && !plusMenuRef.current.contains(e.target)) {
+                setShowPlusMenu(false);
             }
         };
         document.addEventListener('mousedown', handleClickOutside);
@@ -69,6 +71,17 @@ const Library = memo(({ onOpenBook }) => {
         return folders.filter(f => (f.parentFolderId || null) === activeFolder);
     }, [folders, activeFolder]);
 
+    // Get unique custom file types from books database (which are not PDF, HTML templates, or YouTube)
+    const customFileTypesInDb = useMemo(() => {
+        const types = new Set();
+        books.forEach(b => {
+            if (b.fileType && !['Mind-map', 'Test paper', 'Flash cards', 'youtube'].includes(b.fileType)) {
+                types.add(b.fileType);
+            }
+        });
+        return Array.from(types).sort();
+    }, [books]);
+
     // Sort books based on settings
     const sortedBooks = useMemo(() => {
         const sorted = [...currentFolderBooks];
@@ -83,31 +96,20 @@ const Library = memo(({ onOpenBook }) => {
         return sorted;
     }, [currentFolderBooks, settings.sortBy]);
 
-    // Recent books (only when in root folder)
-    const recentBooks = useMemo(() => {
-        if (!settings.showRecents || activeFolder !== null) return [];
-        return books
-            .filter(b => b.lastReadDate)
-            .sort((a, b) => new Date(b.lastReadDate) - new Date(a.lastReadDate))
-            .slice(0, 5);
-    }, [books, settings.showRecents, activeFolder]);
 
-    const handleFileSelect = async (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
 
-        if (file.type !== 'application/pdf') {
-            alert('Please select a PDF file');
-            return;
-        }
 
+    const handleImportFile = async (extension, description, fileTypeLabel) => {
         try {
             const { ipcRenderer } = window.require('electron');
             const fs = window.require('fs');
             const pathModule = window.require('path');
-            const { Buffer } = window.require('buffer');
-            const { PDFDocument } = await import('pdf-lib');
 
+            // 1. Open the file picker
+            const sourcePath = await window.electron.invoke('library:pick-file', [extension], description);
+            if (!sourcePath) return;
+
+            // 2. Prepare destination path
             const userDataPath = await ipcRenderer.invoke('get-user-data-path');
             const currentAccount = getCurrentAccount();
             const libraryDir = pathModule.join(userDataPath, 'Data', currentAccount, 'library');
@@ -116,42 +118,66 @@ const Library = memo(({ onOpenBook }) => {
                 fs.mkdirSync(libraryDir, { recursive: true });
             }
 
+            const fileName = pathModule.basename(sourcePath);
             const timestamp = Date.now();
-            const safeFileName = file.name.replace(/[^a-z0-9.]/gi, '_');
+            const safeFileName = fileName.replace(/[^a-z0-9.]/gi, '_');
             const destFileName = `${timestamp}_${safeFileName}`;
             const destPath = pathModule.join(libraryDir, destFileName);
 
-            const arrayBuffer = await file.arrayBuffer();
-            const buffer = Buffer.from(arrayBuffer);
-            fs.writeFileSync(destPath, buffer);
+            // 3. Copy file
+            fs.copyFileSync(sourcePath, destPath);
 
-            // Calculate page count immediately
-            let pageCount = 0;
-            try {
-                const pdfDoc = await PDFDocument.load(arrayBuffer);
-                pageCount = pdfDoc.getPageCount();
-            } catch (e) {
-                console.error("Error reading PDF page count:", e);
-            }
-
+            // 4. Register in library database
             const newBook = {
-                title: file.name.replace('.pdf', ''),
+                title: fileName.substring(0, fileName.lastIndexOf('.')),
                 path: destPath,
                 category: 'Uncategorized',
                 lastReadPage: 1,
-                totalPages: pageCount,
+                totalPages: 0,
                 isPinned: false,
-                folderId: activeFolder, // Add to current folder
+                folderId: activeFolder,
+                fileType: fileTypeLabel
             };
 
             addBook(newBook);
             setBooks(getLibrary());
         } catch (error) {
-            console.error('Error adding PDF:', error);
-            alert(`Failed to add PDF: ${error.message}`);
+            console.error('Error importing file:', error);
+            alert(`Failed to import file: ${error.message}`);
+        }
+    };
+
+    const handleCustomTypeSubmit = () => {
+        const ext = customTypePrompt.value.trim().replace(/^\./, '').toLowerCase();
+        if (!ext) return;
+        setCustomTypePrompt({ isOpen: false, value: '' });
+        handleImportFile(ext, `${ext.toUpperCase()} Files`, ext);
+    };
+
+
+
+    const handleYtSubmit = () => {
+        const url = ytPrompt.url.trim();
+        const name = ytPrompt.name.trim();
+        if (!url || !name) {
+            alert('Please fill in both fields.');
+            return;
         }
 
-        e.target.value = null;
+        const newBook = {
+            title: name,
+            path: url,
+            category: 'Uncategorized',
+            lastReadPage: 1,
+            totalPages: 0,
+            isPinned: false,
+            folderId: activeFolder,
+            fileType: 'youtube'
+        };
+
+        addBook(newBook);
+        setBooks(getLibrary());
+        setYtPrompt({ isOpen: false, url: '', name: '' });
     };
 
     const handleDelete = async (e, id) => {
@@ -178,18 +204,7 @@ const Library = memo(({ onOpenBook }) => {
         setBooks(prev => prev.map(b => b.id === id ? { ...b, totalPages } : b));
     };
 
-    // Settings handlers
-    const handleSortChange = (sortBy) => {
-        const newSettings = { ...settings, sortBy };
-        setSettingsState(newSettings);
-        setLibrarySettings(newSettings);
-    };
 
-    const handleToggleShowRecents = () => {
-        const newSettings = { ...settings, showRecents: !settings.showRecents };
-        setSettingsState(newSettings);
-        setLibrarySettings(newSettings);
-    };
 
     // Folder handlers
     const handleCreateFolder = () => {
@@ -572,78 +587,82 @@ const Library = memo(({ onOpenBook }) => {
                 enabled={true}
             />
 
-            <div className="mb-8 flex justify-between items-end">
-                <div>
-                    <h1 className="text-3xl font-bold mb-2 flex items-center gap-3">
-                        <Book className="text-primary" />
-                        PDF Library
-                    </h1>
-                    <p className="text-secondary">Your digital bookshelf</p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                    {/* Create Folder Button */}
+            {/* Add Item Dropdown Menu */}
+            {activeFolder !== null && (
+                <div className="absolute top-8 right-8 z-30" ref={plusMenuRef}>
                     <button
-                        onClick={() => setIsCreatingFolder(true)}
-                        className="p-2 bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg transition-colors"
-                        title="Create Folder"
+                        onClick={() => setShowPlusMenu(prev => !prev)}
+                        className="px-4 py-2 bg-primary hover:bg-primary/95 text-white rounded-lg text-sm font-semibold transition-all shadow-lg shadow-primary/25 flex items-center gap-2"
+                        title="Add Item"
                     >
-                        <FolderPlus size={20} />
+                        <Plus size={16} />
+                        Add Item
                     </button>
-
-                    {/* Settings Button */}
-                    <div ref={settingsRef} className="relative">
-                        <button
-                            onClick={() => setShowSettingsMenu(!showSettingsMenu)}
-                            className="p-2 bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg transition-colors"
-                            title="Settings"
-                        >
-                            <Settings size={20} />
-                        </button>
-
-                        {showSettingsMenu && (
-                            <div className="absolute right-0 mt-2 w-56 bg-zinc-900 border border-zinc-700 rounded-lg shadow-xl z-50 overflow-hidden">
-                                <div className="p-2 border-b border-zinc-700">
-                                    <div className="text-xs text-secondary uppercase tracking-wider px-2 py-1">Sort By</div>
-                                    <button
-                                        onClick={() => handleSortChange('dateAdded')}
-                                        className={`w-full text-left px-3 py-2 rounded-md text-sm ${settings.sortBy === 'dateAdded' ? 'bg-primary text-white' : 'hover:bg-zinc-800'}`}
-                                    >
-                                        Recently Added
-                                    </button>
-                                    <button
-                                        onClick={() => handleSortChange('alphabetical')}
-                                        className={`w-full text-left px-3 py-2 rounded-md text-sm ${settings.sortBy === 'alphabetical' ? 'bg-primary text-white' : 'hover:bg-zinc-800'}`}
-                                    >
-                                        Alphabetical
-                                    </button>
-                                </div>
-                                <div className="p-2">
-                                    <button
-                                        onClick={handleToggleShowRecents}
-                                        className="w-full text-left px-3 py-2 rounded-md text-sm hover:bg-zinc-800 flex items-center justify-between"
-                                    >
-                                        <span>Show Recently Opened</span>
-                                        <div className={`w-4 h-4 rounded border ${settings.showRecents ? 'bg-primary border-primary' : 'border-zinc-600'} flex items-center justify-center`}>
-                                            {settings.showRecents && <Check size={12} />}
-                                        </div>
-                                    </button>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-
-                    <label className="cursor-pointer px-4 py-2 bg-primary hover:bg-blue-600 text-white rounded-lg transition-colors flex items-center gap-2 font-medium">
-                        <Plus size={20} />
-                        Add Asset
-                        <input
-                            type="file"
-                            accept=".pdf"
-                            className="hidden"
-                            onChange={handleFileSelect}
-                        />
-                    </label>
+                    {showPlusMenu && (
+                        <div className="absolute right-0 mt-2 w-48 bg-zinc-900 border border-zinc-850 rounded-xl shadow-2xl z-40 overflow-hidden py-1">
+                            <button
+                                onClick={() => { setShowPlusMenu(false); setIsCreatingFolder(true); }}
+                                className="w-full text-left px-4 py-2.5 hover:bg-zinc-800 text-sm text-zinc-200 flex items-center gap-2.5 transition-colors"
+                            >
+                                <FolderPlus size={16} className="text-blue-400" />
+                                Folder
+                            </button>
+                            <button
+                                onClick={() => { setShowPlusMenu(false); handleImportFile('html', 'HTML Files', 'Mind-map'); }}
+                                className="w-full text-left px-4 py-2.5 hover:bg-zinc-800 text-sm text-zinc-200 flex items-center gap-2.5 transition-colors"
+                            >
+                                <Network size={16} className="text-emerald-400" />
+                                Mind-map
+                            </button>
+                            <button
+                                onClick={() => { setShowPlusMenu(false); handleImportFile('html', 'HTML Files', 'Test paper'); }}
+                                className="w-full text-left px-4 py-2.5 hover:bg-zinc-800 text-sm text-zinc-200 flex items-center gap-2.5 transition-colors"
+                            >
+                                <FileQuestion size={16} className="text-amber-400" />
+                                Test paper
+                            </button>
+                            <button
+                                onClick={() => { setShowPlusMenu(false); handleImportFile('html', 'HTML Files', 'Flash cards'); }}
+                                className="w-full text-left px-4 py-2.5 hover:bg-zinc-800 text-sm text-zinc-200 flex items-center gap-2.5 transition-colors"
+                            >
+                                <Layers size={16} className="text-purple-400" />
+                                Flash cards
+                            </button>
+                            <button
+                                onClick={() => { setShowPlusMenu(false); setYtPrompt({ isOpen: true, url: '', name: '' }); }}
+                                className="w-full text-left px-4 py-2.5 hover:bg-zinc-800 text-sm text-zinc-200 flex items-center gap-2.5 transition-colors"
+                            >
+                                <Video size={16} className="text-red-500" />
+                                YouTube link
+                            </button>
+                            {customFileTypesInDb.map((ext) => (
+                                <button
+                                    key={ext}
+                                    onClick={() => { setShowPlusMenu(false); handleImportFile(ext, `${ext.toUpperCase()} Files`, ext); }}
+                                    className="w-full text-left px-4 py-2.5 hover:bg-zinc-800 text-sm text-zinc-200 flex items-center gap-2.5 transition-colors border-t border-zinc-800/30"
+                                >
+                                    <File size={16} className="text-blue-400" />
+                                    {ext.toUpperCase()}
+                                </button>
+                            ))}
+                            <button
+                                onClick={() => { setShowPlusMenu(false); setCustomTypePrompt({ isOpen: true, value: '' }); }}
+                                className="w-full text-left px-4 py-2.5 hover:bg-zinc-800 text-sm text-zinc-200 flex items-center gap-2.5 transition-colors border-t border-zinc-800/50"
+                            >
+                                <FileEdit size={16} className="text-cyan-400" />
+                                Custom
+                            </button>
+                        </div>
+                    )}
                 </div>
+            )}
+
+            <div className="mb-8">
+                <h1 className="text-3xl font-bold mb-2 flex items-center gap-3">
+                    <Book className="text-primary" />
+                    PDF Library
+                </h1>
+                <p className="text-secondary">Your digital bookshelf</p>
             </div>
 
             {/* Breadcrumb Navigation */}
@@ -688,39 +707,20 @@ const Library = memo(({ onOpenBook }) => {
                 </div>
             )}
 
-            {/* Recently Opened Section */}
-            {recentBooks.length > 0 && (
-                <div className="mb-12">
-                    <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
-                        <Clock size={20} className="text-primary" />
-                        Recently Opened
-                    </h2>
-                    <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-6 gap-6">
-                        {recentBooks.map((book) => (
-                            <BookCard
-                                key={`recent-${book.id}`}
-                                book={book}
-                                onOpen={handleOpenBook}
-                                onDelete={handleDelete}
-                                onRename={handleRename}
-                                onTogglePin={handleTogglePin}
-                                onUpdateTotalPages={handleUpdateTotalPages}
-                                onExport={handleExport}
-                                onDragStart={handleDragStart}
-                                isSelected={allSelectedItems.has(book.id)}
-                            />
-                        ))}
-                    </div>
-                </div>
-            )}
 
             {/* Folders Section */}
-            {currentFolders.length > 0 && (
-                <div className="mb-8">
-                    <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
-                        <Folder size={20} className="text-primary" />
-                        Folders
-                    </h2>
+            <div className="mb-8">
+                <h2 className="text-xl font-semibold mb-4 flex items-center gap-3">
+                    Folders
+                    <button
+                        onClick={() => setIsCreatingFolder(true)}
+                        className="p-1 bg-zinc-800/50 hover:bg-zinc-700 text-zinc-300 hover:text-white rounded-md transition-colors flex items-center justify-center border border-zinc-700/30"
+                        title="Create Folder"
+                    >
+                        <Plus size={16} />
+                    </button>
+                </h2>
+                {currentFolders.length > 0 && (
                     <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-6 gap-8">
                         {currentFolders.map((folder) => (
                             <FolderCard
@@ -737,38 +737,42 @@ const Library = memo(({ onOpenBook }) => {
                             />
                         ))}
                     </div>
-                </div>
-            )}
-
-            {/* Main Library */}
-            <div className="mb-4 text-xl font-semibold">
-                {activeFolder ? 'Books' : 'All Books'}
-            </div>
-
-            <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-6 gap-6">
-                {sortedBooks.map((book) => (
-                    <BookCard
-                        key={book.id}
-                        book={book}
-                        onOpen={handleOpenBook}
-                        onDelete={handleDelete}
-                        onRename={handleRename}
-                        onTogglePin={handleTogglePin}
-                        onUpdateTotalPages={handleUpdateTotalPages}
-                        onExport={handleExport}
-                        onDragStart={handleDragStart}
-                        isSelected={allSelectedItems.has(book.id)}
-                    />
-                ))}
-
-                {sortedBooks.length === 0 && (
-                    <div className="col-span-full py-20 text-center text-secondary border-2 border-dashed border-zinc-800 rounded-xl">
-                        <div className="text-4xl mb-4">📚</div>
-                        <p className="text-lg mb-2">{activeFolder ? 'This folder is empty' : 'Your library is empty'}</p>
-                        <p className="text-sm">Add a PDF to start reading</p>
-                    </div>
                 )}
             </div>
+
+            {/* Main Library */}
+            {activeFolder !== null && (
+                <>
+                    <div className="mb-4 text-xl font-semibold">
+                        Books
+                    </div>
+
+                    <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-6 gap-6">
+                        {sortedBooks.map((book) => (
+                            <BookCard
+                                key={book.id}
+                                book={book}
+                                onOpen={handleOpenBook}
+                                onDelete={handleDelete}
+                                onRename={handleRename}
+                                onTogglePin={handleTogglePin}
+                                onUpdateTotalPages={handleUpdateTotalPages}
+                                onExport={handleExport}
+                                onDragStart={handleDragStart}
+                                isSelected={allSelectedItems.has(book.id)}
+                            />
+                        ))}
+
+                        {sortedBooks.length === 0 && (
+                            <div className="col-span-full py-20 text-center text-secondary border-2 border-dashed border-zinc-800 rounded-xl">
+                                <div className="text-4xl mb-4">📚</div>
+                                <p className="text-lg mb-2">This folder is empty</p>
+                                <p className="text-sm">Add a PDF to start reading</p>
+                            </div>
+                        )}
+                    </div>
+                </>
+            )}
 
             {/* Context Menu for Bulk Actions */}
             {contextMenu && selectedItems.size > 0 && (
@@ -833,6 +837,101 @@ const Library = memo(({ onOpenBook }) => {
                     </div>
                 </div>
             )}
+
+            {/* Custom File Type Input Dialog */}
+            {customTypePrompt.isOpen && (
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 animate-fade-in">
+                    <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-6 w-80 max-w-full shadow-2xl flex flex-col gap-4">
+                        <div>
+                            <h3 className="text-lg font-bold text-white mb-1">Define File Type</h3>
+                            <p className="text-xs text-zinc-400">Enter the file extension to filter by (e.g. txt, pdf, docx)</p>
+                        </div>
+                        <input
+                            type="text"
+                            value={customTypePrompt.value}
+                            onChange={(e) => setCustomTypePrompt(prev => ({ ...prev, value: e.target.value }))}
+                            placeholder="e.g. txt"
+                            className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-sm text-zinc-200 focus:outline-none focus:border-primary placeholder-zinc-600 transition-colors"
+                            autoFocus
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleCustomTypeSubmit();
+                                if (e.key === 'Escape') setCustomTypePrompt({ isOpen: false, value: '' });
+                            }}
+                        />
+                        <div className="flex gap-2 justify-end">
+                            <button
+                                onClick={() => setCustomTypePrompt({ isOpen: false, value: '' })}
+                                className="px-3 py-1.5 bg-zinc-805 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 rounded-lg text-xs font-medium transition-colors"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                onClick={handleCustomTypeSubmit}
+                                className="px-4 py-1.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs font-medium transition-colors"
+                            >
+                                Next
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* YouTube Link Input Dialog */}
+            {ytPrompt.isOpen && (
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 animate-fade-in">
+                    <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-6 w-96 max-w-full shadow-2xl flex flex-col gap-4">
+                        <div>
+                            <h3 className="text-lg font-bold text-white mb-1">Add YouTube Link</h3>
+                            <p className="text-xs text-zinc-400">Paste the URL and give this video a name in your library</p>
+                        </div>
+                        <div className="flex flex-col gap-3">
+                            <div>
+                                <label className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider block mb-1">Video Name</label>
+                                <input
+                                    type="text"
+                                    value={ytPrompt.name}
+                                    onChange={(e) => setYtPrompt(prev => ({ ...prev, name: e.target.value }))}
+                                    placeholder="e.g. React Tutorial"
+                                    className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-sm text-zinc-200 focus:outline-none focus:border-primary placeholder-zinc-650 transition-colors"
+                                    autoFocus
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') handleYtSubmit();
+                                        if (e.key === 'Escape') setYtPrompt({ isOpen: false, url: '', name: '' });
+                                    }}
+                                />
+                            </div>
+                            <div>
+                                <label className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider block mb-1">YouTube URL</label>
+                                <input
+                                    type="text"
+                                    value={ytPrompt.url}
+                                    onChange={(e) => setYtPrompt(prev => ({ ...prev, url: e.target.value }))}
+                                    placeholder="https://www.youtube.com/watch?v=..."
+                                    className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-sm text-zinc-200 focus:outline-none focus:border-primary placeholder-zinc-650 transition-colors"
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') handleYtSubmit();
+                                        if (e.key === 'Escape') setYtPrompt({ isOpen: false, url: '', name: '' });
+                                    }}
+                                />
+                            </div>
+                        </div>
+                        <div className="flex gap-2 justify-end mt-2">
+                            <button
+                                onClick={() => setYtPrompt({ isOpen: false, url: '', name: '' })}
+                                className="px-3 py-1.5 bg-zinc-850 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 rounded-lg text-xs font-medium transition-colors"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                onClick={handleYtSubmit}
+                                className="px-4 py-1.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs font-medium transition-colors"
+                            >
+                                Add Video
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 });
@@ -886,7 +985,7 @@ const darkenColor = (hex, percent) => {
 };
 
 // Custom Modern Minimal Folder Icon
-const FolderIcon = ({ isDragOver, colorName }) => {
+const FolderIcon = ({ colorName }) => {
     const colorObj = FOLDER_PALETTE.find(c => c.name === colorName) || FOLDER_PALETTE[0];
     const baseColor = colorObj.base;
     const highlightColor = colorObj.highlight;
@@ -929,33 +1028,49 @@ const FolderIcon = ({ isDragOver, colorName }) => {
                     <stop offset="100%" stopColor={baseColor} stopOpacity="0.5" />
                 </linearGradient>
 
-                {/* Gentle drop shadow for the back flap to stand out from the canvas */}
-                <filter id="softBackShadow" x="-15%" y="-15%" width="130%" height="130%" filterUnits="userSpaceOnUse">
-                    <feDropShadow dx="0" dy="3" stdDeviation="3.5" floodColor="#000000" floodOpacity="0.35" />
+                {/* Blur filter for back flap shadow */}
+                <filter id="backShadowBlur" x="-20%" y="-20%" width="140%" height="140%">
+                    <feGaussianBlur stdDeviation="3.2" />
                 </filter>
 
-                {/* Soft shadow cast by the front flap onto the back flap */}
-                <filter id="frontFlapShadow" x="-10%" y="-5%" width="120%" height="115%" filterUnits="userSpaceOnUse">
-                    <feDropShadow dx="0" dy="2.5" stdDeviation="2" floodColor="#000000" floodOpacity="0.25" />
+                {/* Blur filter for front flap shadow */}
+                <filter id="frontShadowBlur" x="-10%" y="-10%" width="120%" height="120%">
+                    <feGaussianBlur stdDeviation="1.8" />
                 </filter>
             </defs>
 
-            {/* Back Flap + Small Tab */}
+            {/* Back Flap Shadow Layer (Offset down by 2px, blurred, no stroke) */}
+            <path
+                d="M 8,67 V 10 A 3.5,3.5 0 0 1 11.5,6.5 H 28 A 3.5,3.5 0 0 1 31.5,10 L 35,14 H 88.5 A 3.5,3.5 0 0 1 92,17.5 V 67 A 3.5,3.5 0 0 1 88.5,70.5 H 11.5 A 3.5,3.5 0 0 1 8,67 Z"
+                fill="#000000"
+                opacity="0.32"
+                filter="url(#backShadowBlur)"
+                transform="translate(0, 2)"
+            />
+
+            {/* Sharp Back Flap + Small Tab */}
             <path
                 d="M 8,67 V 10 A 3.5,3.5 0 0 1 11.5,6.5 H 28 A 3.5,3.5 0 0 1 31.5,10 L 35,14 H 88.5 A 3.5,3.5 0 0 1 92,17.5 V 67 A 3.5,3.5 0 0 1 88.5,70.5 H 11.5 A 3.5,3.5 0 0 1 8,67 Z"
                 fill={`url(#${backGradId})`}
                 stroke={`url(#${backBorderId})`}
                 strokeWidth="1"
-                filter="url(#softBackShadow)"
             />
 
-            {/* Front Flap */}
+            {/* Front Flap Shadow Layer (Offset down by 1.5px, blurred, no stroke) */}
+            <path
+                d="M 8,67 V 17.5 A 3.5,3.5 0 0 1 11.5,14 H 88.5 A 3.5,3.5 0 0 1 92,17.5 V 67 A 3.5,3.5 0 0 1 88.5,70.5 H 11.5 A 3.5,3.5 0 0 1 8,67 Z"
+                fill="#000000"
+                opacity="0.25"
+                filter="url(#frontShadowBlur)"
+                transform="translate(0, 1.5)"
+            />
+
+            {/* Sharp Front Flap */}
             <path
                 d="M 8,67 V 17.5 A 3.5,3.5 0 0 1 11.5,14 H 88.5 A 3.5,3.5 0 0 1 92,17.5 V 67 A 3.5,3.5 0 0 1 88.5,70.5 H 11.5 A 3.5,3.5 0 0 1 8,67 Z"
                 fill={`url(#${frontGradId})`}
                 stroke={`url(#${frontBorderId})`}
                 strokeWidth="1"
-                filter="url(#frontFlapShadow)"
             />
 
             {/* Subtle line highlight on the front flap's top edge */}
@@ -985,14 +1100,14 @@ const FolderCard = memo(({ folder, onClick, onDelete, onRename, onUpdateColor, i
         }
     }, [isEditing]);
 
-    const handleSaveName = () => {
+    const handleSaveName = useCallback(() => {
         if (editedName.trim()) {
             onRename(folder.id, editedName.trim());
         } else {
             setEditedName(folder.name);
         }
         setIsEditing(false);
-    };
+    }, [editedName, folder.id, folder.name, onRename]);
 
     // Save and close on click outside the card ref
     useEffect(() => {
@@ -1004,7 +1119,7 @@ const FolderCard = memo(({ folder, onClick, onDelete, onRename, onUpdateColor, i
         };
         document.addEventListener('mousedown', handleOutsideClick);
         return () => document.removeEventListener('mousedown', handleOutsideClick);
-    }, [isEditing, editedName]);
+    }, [isEditing, editedName, handleSaveName]);
 
     return (
         <div
@@ -1096,11 +1211,20 @@ const FolderCard = memo(({ folder, onClick, onDelete, onRename, onUpdateColor, i
 
 FolderCard.displayName = 'FolderCard';
 
+const getYoutubeId = (url) => {
+    const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=|shorts\/)([^#&?]*).*/;
+    const match = url.match(regExp);
+    return (match && match[2].length === 11) ? match[2] : null;
+};
+
 // Simple Book Card - no PDF preview to avoid crashes
 const BookCard = memo(({ book, onOpen, onDelete, onRename, onTogglePin, onExport, onDragStart, isSelected }) => {
     const [isEditing, setIsEditing] = useState(false);
     const [editedTitle, setEditedTitle] = useState(book.title);
     const inputRef = useRef(null);
+
+    const ytId = book.fileType === 'youtube' ? getYoutubeId(book.path) : null;
+    const ytThumbnailUrl = ytId ? `https://img.youtube.com/vi/${ytId}/mqdefault.jpg` : null;
 
     useEffect(() => {
         if (isEditing && inputRef.current) {
@@ -1129,17 +1253,51 @@ const BookCard = memo(({ book, onOpen, onDelete, onRename, onTogglePin, onExport
             {/* Book Cover */}
             <div className="aspect-[6/5] bg-gradient-to-br from-zinc-800 to-zinc-900 flex flex-col items-center justify-center relative overflow-hidden">
                 {/* Large Document Icon */}
-                <svg
-                    viewBox="0 0 24 24"
-                    className="w-28 h-28 text-[#D1D1E0] group-hover:scale-105 transition-transform"
-                    fill="currentColor"
-                >
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z" />
-                    <path d="M14 2v6h6" fill="none" stroke="currentColor" strokeWidth="1" />
-                    <line x1="8" y1="13" x2="16" y2="13" stroke="rgba(0,0,0,0.3)" strokeWidth="1" />
-                    <line x1="8" y1="16" x2="16" y2="16" stroke="rgba(0,0,0,0.3)" strokeWidth="1" />
-                    <line x1="8" y1="19" x2="12" y2="19" stroke="rgba(0,0,0,0.3)" strokeWidth="1" />
-                </svg>
+                {book.fileType === 'youtube' ? (
+                    ytThumbnailUrl ? (
+                        <div className="relative w-full h-full">
+                            <img
+                                src={ytThumbnailUrl}
+                                alt={book.title}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                            <div className="absolute inset-0 bg-black/20 flex items-center justify-center pointer-events-none">
+                                <div className="w-10 h-10 bg-red-600 rounded-full flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                                    <svg viewBox="0 0 24 24" className="w-5 h-5 text-white fill-current translate-x-0.5">
+                                        <path d="M8 5v14l11-7z" />
+                                    </svg>
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <Video className="w-16 h-16 text-red-500 group-hover:scale-105 transition-transform" />
+                    )
+                ) : book.fileType === 'Mind-map' ? (
+                    <Network className="w-16 h-16 text-emerald-400 group-hover:scale-105 transition-transform" />
+                ) : book.fileType === 'Test paper' ? (
+                    <FileQuestion className="w-16 h-16 text-amber-400 group-hover:scale-105 transition-transform" />
+                ) : book.fileType === 'Flash cards' ? (
+                    <Layers className="w-16 h-16 text-purple-400 group-hover:scale-105 transition-transform" />
+                ) : book.fileType ? (
+                    <div className="flex flex-col items-center gap-1 group-hover:scale-105 transition-transform">
+                        <File className="w-16 h-16 text-blue-400" />
+                        <span className="text-[10px] font-bold text-blue-300 bg-blue-950/80 px-2 py-0.5 rounded border border-blue-800/40 uppercase">
+                            {book.fileType}
+                        </span>
+                    </div>
+                ) : (
+                    <svg
+                        viewBox="0 0 24 24"
+                        className="w-28 h-28 text-[#D1D1E0] group-hover:scale-105 transition-transform"
+                        fill="currentColor"
+                    >
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z" />
+                        <path d="M14 2v6h6" fill="none" stroke="currentColor" strokeWidth="1" />
+                        <line x1="8" y1="13" x2="16" y2="13" stroke="rgba(0,0,0,0.3)" strokeWidth="1" />
+                        <line x1="8" y1="16" x2="16" y2="16" stroke="rgba(0,0,0,0.3)" strokeWidth="1" />
+                        <line x1="8" y1="19" x2="12" y2="19" stroke="rgba(0,0,0,0.3)" strokeWidth="1" />
+                    </svg>
+                )}
 
                 {/* Overlay buttons */}
                 <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -1170,13 +1328,15 @@ const BookCard = memo(({ book, onOpen, onDelete, onRename, onTogglePin, onExport
                     >
                         <Trash2 size={14} />
                     </button>
-                    <button
-                        onClick={(e) => onExport(e, book)}
-                        className="p-2 bg-black/50 hover:bg-green-500 text-white rounded-full backdrop-blur-sm"
-                        title="Export PDF with Annotations"
-                    >
-                        <Download size={14} />
-                    </button>
+                    {!book.fileType && (
+                        <button
+                            onClick={(e) => onExport(e, book)}
+                            className="p-2 bg-black/50 hover:bg-green-500 text-white rounded-full backdrop-blur-sm"
+                            title="Export PDF with Annotations"
+                        >
+                            <Download size={14} />
+                        </button>
+                    )}
                 </div>
 
                 {/* Pin indicator */}
@@ -1227,7 +1387,7 @@ const BookCard = memo(({ book, onOpen, onDelete, onRename, onTogglePin, onExport
                     </h3>
                 )}
                 <div className="text-xs text-secondary text-center mt-1">
-                    {book.totalPages ? `${book.totalPages} pages` : 'PDF'}
+                    {book.fileType ? book.fileType.toUpperCase() : (book.totalPages ? `${book.totalPages} pages` : 'PDF')}
                 </div>
             </div>
         </div>

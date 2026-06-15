@@ -1911,6 +1911,8 @@ function createPDFWindow(bookData) {
         return bookData.id; // Return the book ID as window identifier
     }
 
+    const isHtml = bookData.path.endsWith('.html') || bookData.path.endsWith('.htm');
+
     const pdfWindow = new BrowserWindow({
         width: 1000,
         height: 800,
@@ -1923,20 +1925,24 @@ function createPDFWindow(bookData) {
             webSecurity: false
         },
         icon: path.join(__dirname, '../public/Orbit_Logo.ico'),
-        frame: false, // Frameless - no OS decorations
+        frame: !isHtml, // Frameless only for PDF files, standard window for HTML files
         backgroundColor: '#18181b',
         show: false,
         parent: null, // Independent window
     });
 
-    // Load the same app but with a PDF route parameter
-    const bookParam = encodeURIComponent(JSON.stringify(bookData));
-    if (isDev) {
-        pdfWindow.loadURL(`http://localhost:5174?pdfBook=${bookParam}`);
+    if (isHtml) {
+        pdfWindow.loadFile(bookData.path);
     } else {
-        pdfWindow.loadFile(path.join(__dirname, '../dist/index.html'), {
-            query: { pdfBook: bookParam }
-        });
+        // Load the same app but with a PDF route parameter
+        const bookParam = encodeURIComponent(JSON.stringify(bookData));
+        if (isDev) {
+            pdfWindow.loadURL(`http://localhost:5174?pdfBook=${bookParam}`);
+        } else {
+            pdfWindow.loadFile(path.join(__dirname, '../dist/index.html'), {
+                query: { pdfBook: bookParam }
+            });
+        }
     }
 
     pdfWindow.once('ready-to-show', () => {
@@ -3663,6 +3669,18 @@ ipcMain.on('sync-note-open-mode', (event, mode) => {
 
 // PDF window handlers
 ipcMain.handle('open-pdf-window', (event, bookData) => {
+    if (bookData.fileType === 'youtube') {
+        createYTWindow(bookData.path);
+        return null;
+    }
+    const isHtml = bookData.path.endsWith('.html') || bookData.path.endsWith('.htm');
+    const isPdf = bookData.path.endsWith('.pdf');
+    if (!isHtml && !isPdf) {
+        // It's a custom file type. Open it using the system default app!
+        const { shell } = require('electron');
+        shell.openPath(bookData.path);
+        return null;
+    }
     return createPDFWindow(bookData);
 });
 
@@ -3995,6 +4013,18 @@ ipcMain.handle('request-pdf-windows-flush', async () => {
 ipcMain.handle('select-folder', async () => {
     const result = await dialog.showOpenDialog({
         properties: ['openDirectory']
+    });
+    return result.canceled ? null : result.filePaths[0];
+});
+
+// File selection dialog for library import with strict filter
+ipcMain.handle('library:pick-file', async (event, extensions, description) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showOpenDialog(win, {
+        properties: ['openFile'],
+        filters: [
+            { name: description || 'Supported Files', extensions: extensions }
+        ]
     });
     return result.canceled ? null : result.filePaths[0];
 });

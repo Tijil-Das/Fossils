@@ -465,8 +465,6 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                         block={block}
                                         scale={scale}
                                         timelineStart={startTime}
-                                        timelineEnd={endTime}
-                                        trackWidth={timelineWidth}
                                         onUpdate={(updates) => updateBlock(block.id, updates)}
                                         onContextMenu={handleBlockContextMenu}
                                         onInteract={() => setLastInteractedBlockId(block.id)}

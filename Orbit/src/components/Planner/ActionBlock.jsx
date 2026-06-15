@@ -23,7 +23,7 @@ const COLOR_THEMES = {
     }
 };
 
-const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onUpdate, onContextMenu, onInteract }) => {
+const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onInteract }) => {
     const blockRef = useRef(null);
     // Internal state for dragging
     const [isDragging, setIsDragging] = useState(false);
@@ -270,7 +270,7 @@ const ActionBlock = ({ block, scale, timelineStart, timelineEnd, trackWidth, onU
             {/* Content */}
             <div 
                 ref={textWrapperRef}
-                className="absolute top-0 bottom-0 px-6 py-2 overflow-hidden pointer-events-none flex flex-col justify-center items-center text-center select-none box-border w-full"
+                className="absolute top-0 bottom-0 px-6 py-1.5 overflow-hidden pointer-events-none flex flex-col justify-between items-center text-center select-none box-border w-full"
                 style={{ display: widthPx < 50 ? 'none' : 'flex' }}
             >
                 <div className="text-white font-semibold text-sm whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1">
