@@ -122,6 +122,8 @@ const Settings = ({
     const [aiMode, setAiMode] = useState('api'); // 'api' | 'local'
     const [showPhoneConnect, setShowPhoneConnect] = useState(false);
     const [phoneQrSvg, setPhoneQrSvg] = useState('');
+    const [showPdfTaskModal, setShowPdfTaskModal] = useState(false);
+    const [pdfListInput, setPdfListInput] = useState('');
     const { status: ollamaStatus, capability, installedModels, refresh: refreshOllama } = useOllamaSetup();
     
     // Puter BYOC Auth State
@@ -2310,125 +2312,13 @@ const Settings = ({
                                             </button>
 
                                             <button
-                                                onClick={async () => {
-                                                    try {
-                                                        // 1. Start signaling server, get LAN IP + sessionId
-                                                        const info = await window.electron.invoke('camera:start-server');
-                                                        if (!info.success) throw new Error(info.error || 'Failed to start camera server');
-
-                                                        // 2. Create RTCPeerConnection + DataChannel in the renderer
-                                                        const pc = new RTCPeerConnection({
-                                                            iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
-                                                        });
-
-                                                        // DataChannel for receiving photo from phone
-                                                        const dataCh = pc.createDataChannel('photo');
-                                                        // Force arraybuffer so we never get a Blob that needs async conversion
-                                                        dataCh.binaryType = 'arraybuffer';
-                                                        let photoChunks = [];
-                                                        let expectedSize = 0;
-                                                        const account = getCurrentAccount();
-
-                                                        dataCh.onopen = () => console.log('[OrbitCamera] DataChannel opened on desktop side');
-                                                        dataCh.onerror = (e) => console.error('[OrbitCamera] DataChannel error:', e);
-
-                                                        dataCh.onmessage = async (e) => {
-                                                            try {
-                                                                if (typeof e.data === 'string') {
-                                                                    const m = e.data.match(/^size:(\d+)$/);
-                                                                    if (m) {
-                                                                        expectedSize = parseInt(m[1]);
-                                                                        photoChunks = [];
-                                                                        console.log('[OrbitCamera] Expecting photo of', expectedSize, 'bytes');
-                                                                    }
-                                                                } else {
-                                                                    // e.data is always ArrayBuffer because we set binaryType = 'arraybuffer'
-                                                                    photoChunks.push(e.data);
-                                                                    const received = photoChunks.reduce((s, c) => s + c.byteLength, 0);
-                                                                    console.log('[OrbitCamera] Received chunk, total so far:', received, '/', expectedSize);
-                                                                    if (expectedSize > 0 && received >= expectedSize) {
-                                                                        console.log('[OrbitCamera] All chunks received. Sending ACK to phone.');
-                                                                        dataCh.send('ok');
-                                                                        
-                                                                        // Assemble JPEG and save via IPC
-                                                                        const combined = new Uint8Array(received);
-                                                                        let off = 0;
-                                                                        for (const chunk of photoChunks) { combined.set(new Uint8Array(chunk), off); off += chunk.byteLength; }
-                                                                        const blob = new Blob([combined], { type: 'image/jpeg' });
-                                                                        const reader = new FileReader();
-                                                                        reader.onload = async (ev) => {
-                                                                            try {
-                                                                                const saveRes = await window.electron.invoke('camera:save-photo', { accountName: account, dataUrl: ev.target.result });
-                                                                                console.log('[OrbitCamera] Save result:', saveRes);
-                                                                                if (!saveRes.success) {
-                                                                                    alert('Photo save failed: ' + saveRes.error);
-                                                                                }
-                                                                            } catch (saveErr) {
-                                                                                console.error('[OrbitCamera] save-photo IPC error:', saveErr);
-                                                                                alert('Photo save error: ' + saveErr.message);
-                                                                            }
-                                                                        };
-                                                                        reader.readAsDataURL(blob);
-                                                                        photoChunks = []; expectedSize = 0;
-                                                                    }
-                                                                }
-                                                            } catch (msgErr) {
-                                                                console.error('[OrbitCamera] onmessage error:', msgErr);
-                                                            }
-                                                        };
-
-                                                        // 3. Generate offer (wait for ICE gathering to complete)
-                                                        const iceGatheringDone = new Promise(res => {
-                                                            pc.onicecandidate = e => { if (!e.candidate) res(); };
-                                                        });
-                                                        const offer = await pc.createOffer();
-                                                        await pc.setLocalDescription(offer);
-
-                                                        // Timeout ICE gathering after 5 seconds
-                                                        await Promise.race([iceGatheringDone, new Promise(r => setTimeout(r, 5000))]);
-
-                                                        // 4. Store offer in main process (signaling server will serve it)
-                                                        await window.electron.invoke('camera:store-offer', { offerSdp: pc.localDescription.sdp });
-
-                                                        // 5. Listen for answer from phone (main process emits this when phone POSTs)
-                                                        const removeAnswerListener = window.electron.on('camera:answer-received', async (answerData) => {
-                                                            removeAnswerListener();
-                                                            try {
-                                                                await pc.setRemoteDescription({ type: 'answer', sdp: answerData.sdp });
-                                                                if (Array.isArray(answerData.candidates)) {
-                                                                    for (const c of answerData.candidates) {
-                                                                        try { await pc.addIceCandidate(c); } catch (_) {}
-                                                                    }
-                                                                }
-                                                            } catch (e) { console.error('[Camera] setRemoteDescription failed:', e); }
-                                                        });
-
-                                                        // 6. Send push notification to phone with the camera page URL
-                                                        const cameraUrl = `https://orbit-software-site.pages.dev/camera.html?session=${info.sessionId}&callback=http://${info.localIp}:3728`;
-                                                        const notifRes = await window.electron.invoke('send-to-phone', {
-                                                            accountName: getCurrentAccount(),
-                                                            title: 'Orbit Camera',
-                                                            body: 'Tap to send a photo to your PC',
-                                                            url: cameraUrl,
-                                                        });
-
-                                                        if (notifRes.success) {
-                                                            if (window.showStatus) window.showStatus('📷 Camera notification sent! Waiting for photo...');
-                                                            else alert('📷 Camera notification sent! Waiting for photo...');
-                                                        } else {
-                                                            const errMsg = 'Notification Error: ' + (notifRes.error || 'Unknown');
-                                                            if (window.showStatus) window.showStatus(errMsg); else alert(errMsg);
-                                                        }
-
-                                                    } catch (err) {
-                                                        console.error(err);
-                                                        const errMsg = '❌ Camera Error: ' + err.message;
-                                                        if (window.showStatus) window.showStatus(errMsg); else alert(errMsg);
-                                                    }
+                                                onClick={() => {
+                                                    setPdfListInput('');
+                                                    setShowPdfTaskModal(true);
                                                 }}
                                                 className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg transition-colors text-sm font-medium whitespace-nowrap"
                                             >
-                                                📷 Send Camera
+                                                📷 Scan PDFs
                                             </button>
                                             
                                             <div className="flex-1 min-w-[300px] flex gap-2 items-center bg-zinc-900/50 p-1.5 rounded-lg border border-zinc-800">
@@ -4232,6 +4122,169 @@ const AbandonedDataScanner = ({ showStatus }) => {
                             ))}
                         </div>
                     )}
+                </div>
+            )}
+
+            {/* PDF Task Modal */}
+            {showPdfTaskModal && (
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+                    <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 w-full max-w-md shadow-2xl relative">
+                        <div className="flex justify-between items-center mb-4">
+                            <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                                <ListOrdered size={20} className="text-purple-400" />
+                                Batch PDF Scanning
+                            </h2>
+                            <button onClick={() => setShowPdfTaskModal(false)} className="text-zinc-500 hover:text-zinc-300 p-1">
+                                <X size={20} />
+                            </button>
+                        </div>
+                        <p className="text-sm text-zinc-400 mb-4">
+                            Enter the names of the PDFs you want to scan, separated by commas or newlines.
+                        </p>
+                        <textarea
+                            autoFocus
+                            value={pdfListInput}
+                            onChange={(e) => setPdfListInput(e.target.value)}
+                            placeholder="e.g. Math Notes, Science Homework, History Essay"
+                            className="w-full h-32 px-4 py-3 bg-black border border-zinc-700 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 text-sm resize-none mb-6 placeholder-zinc-600"
+                        />
+                        <div className="flex justify-end gap-3">
+                            <button
+                                onClick={() => setShowPdfTaskModal(false)}
+                                className="px-5 py-2.5 rounded-xl text-sm font-medium text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                onClick={async () => {
+                                    const pdfs = pdfListInput.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+                                    if (pdfs.length === 0) {
+                                        alert("Please enter at least one PDF name.");
+                                        return;
+                                    }
+                                    setShowPdfTaskModal(false);
+                                    try {
+                                        // 1. Start signaling server, get LAN IP + sessionId
+                                        const info = await window.electron.invoke('camera:start-server');
+                                        if (!info.success) throw new Error(info.error || 'Failed to start camera server');
+
+                                        // 2. Create RTCPeerConnection + DataChannel in the renderer
+                                        const pc = new RTCPeerConnection({
+                                            iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+                                        });
+
+                                        const dataCh = pc.createDataChannel('photo');
+                                        dataCh.binaryType = 'arraybuffer';
+                                        let photoChunks = [];
+                                        let expectedSize = 0;
+                                        let currentFilename = '';
+                                        const account = getCurrentAccount();
+
+                                        dataCh.onopen = () => console.log('[OrbitCamera] DataChannel opened on desktop side');
+                                        dataCh.onerror = (e) => console.error('[OrbitCamera] DataChannel error:', e);
+
+                                        dataCh.onmessage = async (e) => {
+                                            try {
+                                                if (typeof e.data === 'string') {
+                                                    if (e.data === 'done') {
+                                                        console.log('[OrbitCamera] All PDFs received.');
+                                                        if (window.showStatus) window.showStatus('✅ All PDFs received successfully!');
+                                                        return;
+                                                    }
+                                                    const m = e.data.match(/^file:(.+):(\d+)$/);
+                                                    if (m) {
+                                                        currentFilename = m[1];
+                                                        expectedSize = parseInt(m[2]);
+                                                        photoChunks = [];
+                                                        console.log(`[OrbitCamera] Expecting file ${currentFilename} of`, expectedSize, 'bytes');
+                                                    }
+                                                } else {
+                                                    photoChunks.push(e.data);
+                                                    const received = photoChunks.reduce((s, c) => s + c.byteLength, 0);
+                                                    if (expectedSize > 0 && received >= expectedSize) {
+                                                        console.log('[OrbitCamera] File chunks received. Sending ACK to phone.');
+                                                        dataCh.send('ok');
+                                                        
+                                                        const combined = new Uint8Array(received);
+                                                        let off = 0;
+                                                        for (const chunk of photoChunks) { combined.set(new Uint8Array(chunk), off); off += chunk.byteLength; }
+                                                        const blob = new Blob([combined], { type: 'application/pdf' });
+                                                        const reader = new FileReader();
+                                                        reader.onload = async (ev) => {
+                                                            try {
+                                                                const saveRes = await window.electron.invoke('camera:save-photo', { accountName: account, dataUrl: ev.target.result, filename: currentFilename });
+                                                                console.log('[OrbitCamera] Save result:', saveRes);
+                                                                if (!saveRes.success) {
+                                                                    alert('PDF save failed: ' + saveRes.error);
+                                                                } else {
+                                                                    if (window.showStatus) window.showStatus(`Received PDF: ${currentFilename}`);
+                                                                }
+                                                            } catch (saveErr) {
+                                                                console.error('[OrbitCamera] save-photo IPC error:', saveErr);
+                                                            }
+                                                        };
+                                                        reader.readAsDataURL(blob);
+                                                        photoChunks = []; expectedSize = 0; currentFilename = '';
+                                                    }
+                                                }
+                                            } catch (msgErr) {
+                                                console.error('[OrbitCamera] onmessage error:', msgErr);
+                                            }
+                                        };
+
+                                        // 3. Generate offer
+                                        const iceGatheringDone = new Promise(res => {
+                                            pc.onicecandidate = e => { if (!e.candidate) res(); };
+                                        });
+                                        const offer = await pc.createOffer();
+                                        await pc.setLocalDescription(offer);
+
+                                        await Promise.race([iceGatheringDone, new Promise(r => setTimeout(r, 5000))]);
+
+                                        await window.electron.invoke('camera:store-offer', { offerSdp: pc.localDescription.sdp });
+
+                                        const removeAnswerListener = window.electron.on('camera:answer-received', async (answerData) => {
+                                            removeAnswerListener();
+                                            try {
+                                                await pc.setRemoteDescription({ type: 'answer', sdp: answerData.sdp });
+                                                if (Array.isArray(answerData.candidates)) {
+                                                    for (const c of answerData.candidates) {
+                                                        try { await pc.addIceCandidate(c); } catch (_) {}
+                                                    }
+                                                }
+                                            } catch (e) { console.error('[Camera] setRemoteDescription failed:', e); }
+                                        });
+
+                                        const pdfsParam = encodeURIComponent(JSON.stringify(pdfs));
+                                        const cameraUrl = `https://orbit-software-site.pages.dev/camera.html?session=${info.sessionId}&callback=http://${info.localIp}:3728&pdfs=${pdfsParam}`;
+                                        const notifRes = await window.electron.invoke('send-to-phone', {
+                                            accountName: getCurrentAccount(),
+                                            title: 'Orbit Camera',
+                                            body: `Tap to scan ${pdfs.length} PDF${pdfs.length > 1 ? 's' : ''}`,
+                                            url: cameraUrl,
+                                        });
+
+                                        if (notifRes.success) {
+                                            if (window.showStatus) window.showStatus('📷 Camera notification sent! Waiting for PDFs...');
+                                            else alert('📷 Camera notification sent! Waiting for PDFs...');
+                                        } else {
+                                            const errMsg = 'Notification Error: ' + (notifRes.error || 'Unknown');
+                                            if (window.showStatus) window.showStatus(errMsg); else alert(errMsg);
+                                        }
+
+                                    } catch (err) {
+                                        console.error(err);
+                                        const errMsg = '❌ Camera Error: ' + err.message;
+                                        if (window.showStatus) window.showStatus(errMsg); else alert(errMsg);
+                                    }
+                                }}
+                                className="px-5 py-2.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl font-medium shadow-lg shadow-purple-500/20 transition-all flex items-center gap-2"
+                            >
+                                <Send size={16} />
+                                Send to Phone
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
         </div>

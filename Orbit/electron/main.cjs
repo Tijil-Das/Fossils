@@ -446,22 +446,29 @@ ipcMain.handle('camera:store-offer', async (event, { offerSdp }) => {
     return { success: true };
 });
 
-ipcMain.handle('camera:save-photo', async (event, { accountName, dataUrl }) => {
+ipcMain.handle('camera:save-photo', async (event, { accountName, dataUrl, filename }) => {
     try {
-        const base64 = dataUrl.replace(/^data:image\/\w+;base64,/, '');
+        const base64 = dataUrl.replace(/^data:[a-zA-Z0-9\/+-]+;base64,/, '');
         const buffer = Buffer.from(base64, 'base64');
         const fs = require('fs');
         const path = require('path');
         const userDataPath = app.getPath('userData');
         const photoDir = path.join(userDataPath, 'Photos', accountName);
         if (!fs.existsSync(photoDir)) fs.mkdirSync(photoDir, { recursive: true });
-        const filename = `photo-${Date.now()}.jpg`;
-        const filePath = path.join(photoDir, filename);
+        
+        let finalFilename = filename;
+        if (!finalFilename) {
+            finalFilename = `photo-${Date.now()}.jpg`;
+        } else if (!finalFilename.toLowerCase().endsWith('.pdf')) {
+            finalFilename += '.pdf'; // Ensure it has a pdf extension if provided
+        }
+
+        const filePath = path.join(photoDir, finalFilename);
         fs.writeFileSync(filePath, buffer);
         if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('photo-received', { filePath, filename });
+            mainWindow.webContents.send('photo-received', { filePath, filename: finalFilename });
         }
-        return { success: true, filePath, filename };
+        return { success: true, filePath, filename: finalFilename };
     } catch (e) {
         return { success: false, error: e.message };
     }
