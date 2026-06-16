@@ -79,6 +79,7 @@ const TicTacToe = lazy(() => import('./components/TicTacToe'));
 const ChessGame = lazy(() => import('./components/ChessGame'));
 const LudoGame = lazy(() => import('./components/LudoGame'));
 const YTPlayer = lazy(() => import('./components/YTPlayer'));
+const DocumentEditor = lazy(() => import('./components/DocumentEditor/DocumentEditor').then(m => ({ default: m.DocumentEditor })));
 import GeminiChat from './components/GeminiChat';
 import CallOverlay from './components/CallOverlay';
 import callManager from './call/callManager';
@@ -1067,6 +1068,7 @@ function MainAppContent() {
             {currentView === 'music' && <MusicLibrary />}
             {currentView === 'study' && <FocusTimer />}
             {currentView === 'analytics' && <Analytics />}
+            {currentView === 'doc-editor' && <DocumentEditor />}
             {currentView === 'settings' && (
               <Settings 
                 authSession={authSession} 

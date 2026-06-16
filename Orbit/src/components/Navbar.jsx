@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { LayoutDashboard, FileText, TrendingUp, Settings, NotebookPen, Music, Gamepad2, Bot, GitBranch } from 'lucide-react';
+import { LayoutDashboard, FileText, TrendingUp, Settings, NotebookPen, Music, Gamepad2, Bot, GitBranch, FileEdit } from 'lucide-react';
 import StudyIcon from './StudyIcon';
 import LibraryIcon from './LibraryIcon';
 import PlannerIcon from './PlannerIcon';
@@ -8,6 +8,7 @@ const navItems = [
     { id: 'syllabus', label: 'Syllabus', icon: FileText },
     { id: 'planner', label: 'Planner', icon: PlannerIcon },
     { id: 'library', label: 'Library', icon: LibraryIcon },
+    { id: 'doc-editor', label: 'Document Editor', icon: FileEdit },
     { id: 'notebook', label: 'Notebook', icon: NotebookPen },
     { id: 'mindmap', label: 'MindForge', icon: GitBranch, isExternal: true },
     { id: 'game', label: 'Game', icon: Gamepad2 },
