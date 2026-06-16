@@ -363,3 +363,20 @@ export const P2P_TTT_PING = 5006;
 
 /** Heartbeat pong. Payload: { code, gameId, seq: number } */
 export const P2P_TTT_PONG = 5007;
+
+// ── Classwork Negotiation Meeting Codes ────────────────────────────────────────
+
+/** Sent when a user invites the group to a classwork negotiation meeting. Payload: { code, groupId, weekId } */
+export const P2P_MEETING_INVITE = 6000;
+
+/** Sent when a user joins the meeting. Payload: { code, groupId, weekId } */
+export const P2P_MEETING_JOIN = 6001;
+
+/** Broadcast an event sourcing action to peers. Payload: { code, groupId, weekId, event: { eventId, type, payload, fromPeer, vectorClock } } */
+export const P2P_MEETING_EVENT = 6002;
+
+/** Request a full state sync from a peer. Payload: { code, groupId, weekId } */
+export const P2P_MEETING_SYNC_REQ = 6003;
+
+/** Respond to a state sync request. Payload: { code, groupId, weekId, state: {...} } */
+export const P2P_MEETING_SYNC_RES = 6004;

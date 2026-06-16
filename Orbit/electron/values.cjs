@@ -570,6 +570,14 @@ const P2P_BREAK_START = 1300;
 const P2P_BREAK_END = 1301;
 const P2P_DAY_RESET = 1302;
 
+// ── Classwork Negotiation Meeting Codes ────────────────────────────────────────
+
+const P2P_MEETING_INVITE = 6000;
+const P2P_MEETING_JOIN = 6001;
+const P2P_MEETING_EVENT = 6002;
+const P2P_MEETING_SYNC_REQ = 6003;
+const P2P_MEETING_SYNC_RES = 6004;
+
 // ── Exports ───────────────────────────────────────────────────────────────────
 
 
@@ -675,5 +683,12 @@ module.exports = {
     P2P_BREAK_START,
     P2P_BREAK_END,
     P2P_DAY_RESET,
+
+    // Classwork Negotiation Meeting
+    P2P_MEETING_INVITE,
+    P2P_MEETING_JOIN,
+    P2P_MEETING_EVENT,
+    P2P_MEETING_SYNC_REQ,
+    P2P_MEETING_SYNC_RES,
 };
 

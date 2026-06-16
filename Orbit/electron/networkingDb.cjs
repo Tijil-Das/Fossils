@@ -111,6 +111,16 @@ function _initSchema() {
             key TEXT PRIMARY KEY,
             ts INTEGER NOT NULL DEFAULT 1451606400000
         );
+
+        CREATE TABLE IF NOT EXISTS classwork_responsibilities (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id TEXT NOT NULL,
+            week_id TEXT NOT NULL,
+            day TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            assigned_to TEXT NOT NULL,
+            finalized_at TEXT NOT NULL
+        );
     `);
 
     // Migrations for existing DBs
@@ -343,6 +353,27 @@ function getGroupResources(groupId) {
     }));
 }
 
+function saveClassworkResponsibilities(groupId, weekId, day, subject, assignedTo, finalizedAt) {
+    const d = getDb();
+    d.prepare(
+        'INSERT INTO classwork_responsibilities (group_id, week_id, day, subject, assigned_to, finalized_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(groupId, weekId, day, subject, assignedTo, finalizedAt);
+}
+
+function getClassworkResponsibilities(groupId, weekId) {
+    const d = getDb();
+    const rows = d.prepare('SELECT * FROM classwork_responsibilities WHERE group_id = ? AND week_id = ?').all(groupId, weekId);
+    return rows.map(r => ({
+        id: r.id,
+        groupId: r.group_id,
+        weekId: r.week_id,
+        day: r.day,
+        subject: r.subject,
+        assignedTo: r.assigned_to,
+        finalizedAt: r.finalized_at
+    }));
+}
+
 function closeDb() {
     if (_db) {
         try {
@@ -429,4 +460,8 @@ module.exports = {
     // Sync timestamps
     getSyncTimestamp,
     setSyncTimestamp,
+    
+    // Classwork Responsibilities
+    saveClassworkResponsibilities,
+    getClassworkResponsibilities,
 };
