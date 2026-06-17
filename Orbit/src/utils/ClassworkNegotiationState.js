@@ -59,7 +59,7 @@ export class ClassworkNegotiationState {
   // Apply an event to local state
   applyEvent(event, isLocal = false) {
     if (this.processedEventIds.has(event.eventId)) {
-      return; // Idempotency check
+      return false; // Idempotency check: already processed
     }
 
     // Vector clock check for remote events
@@ -72,7 +72,7 @@ export class ClassworkNegotiationState {
         if (this.requestSyncFromPeer) {
           this.requestSyncFromPeer(event.fromPeer);
         }
-        return; // Don't apply yet, wait for sync
+        return false; // Don't apply yet, wait for sync
       }
 
       // Update our vector clock
@@ -157,6 +157,8 @@ export class ClassworkNegotiationState {
     if (this.onStateChange) {
       this.onStateChange({ ...this.state });
     }
+    
+    return true; // Successfully applied new event
   }
 
   // Load a full state snapshot (e.g., from sync)

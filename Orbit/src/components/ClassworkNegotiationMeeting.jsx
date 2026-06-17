@@ -22,8 +22,10 @@ export default function ClassworkNegotiationMeeting({ groupId, adminId, myUserId
       // Generate week identifier
       const wallTime = await getWallClockTime(); // { hours, minutes, timezone }
       
-      const now = DateTime.now();
-      // Use fallback year/week if wall clock fails, otherwise use it for consistency.
+      let now = DateTime.now();
+      if (wallTime && wallTime.timezone) {
+        now = now.setZone(wallTime.timezone);
+      }
       const weekId = `${now.year}-W${now.weekNumber}`;
 
       if (!isMounted) return;
@@ -48,7 +50,11 @@ export default function ClassworkNegotiationMeeting({ groupId, adminId, myUserId
       // Join P2P Topic
       conn = joinMeetingTopic(groupId, weekId, myUserId, (data, from) => {
         if (data.type === 'EVENT') {
-          stateManager.applyEvent(data.event, false);
+          const isNew = stateManager.applyEvent(data.event, false);
+          if (isNew && data.event.fromPeer !== myUserId) {
+            // Rebroadcast to mesh (Gossip loop prevention: don't rebroadcast our own events or duplicates)
+            conn.send(data);
+          }
         } else if (data.type === 'SYNC_REQ' && data.peerId === myUserId) {
           conn.send({
             type: 'SYNC_RES',
