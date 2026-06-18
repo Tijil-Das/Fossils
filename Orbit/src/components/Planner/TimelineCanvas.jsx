@@ -21,6 +21,35 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     const [lastInteractedBlockId, setLastInteractedBlockId] = useState(null); // ID of recently clicked/dragged/edited block
     const [warningMessage, setWarningMessage] = useState(null);
 
+    // Total duration in minutes
+    const totalMinutes = Math.floor((endTime - startTime) / 60000);
+    const timelineWidth = totalMinutes * scale;
+
+    const [hoverInfo, setHoverInfo] = useState(null); // { x: number, timeStr: string }
+
+    const handleTimelineMouseMove = useCallback((e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const trackX = e.clientX - rect.left;
+        
+        if (trackX < 0 || trackX > timelineWidth) {
+            setHoverInfo(null);
+            return;
+        }
+        
+        const minutes = trackX / scale;
+        const time = new Date(startTime.getTime() + minutes * 60000);
+        const timeStr = time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        
+        setHoverInfo({
+            x: trackX + 32, // position relative to the parent content container (which has px-8 / 32px padding)
+            timeStr
+        });
+    }, [scale, startTime, timelineWidth]);
+
+    const handleTimelineMouseLeave = useCallback(() => {
+        setHoverInfo(null);
+    }, []);
+
     // Automatically clear warning message after 4 seconds
     useEffect(() => {
         if (!warningMessage) return;
@@ -37,10 +66,6 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         window.addEventListener('click', handleDismiss);
         return () => window.removeEventListener('click', handleDismiss);
     }, []);
-    
-    // Total duration in minutes
-    const totalMinutes = Math.floor((endTime - startTime) / 60000);
-    const timelineWidth = totalMinutes * scale;
 
     // Handle Zoom (Ctrl + Scroll) and Horizontal Scroll (Normal Scroll)
     const handleWheel = useCallback((e) => {
@@ -486,8 +511,32 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                 ))}
                             </div>
 
+                            {/* Hover Indicator Line & Tooltip */}
+                            {hoverInfo && (
+                                <div 
+                                    className="absolute top-4 pointer-events-none z-30 flex flex-col items-center"
+                                    style={{ 
+                                        left: `${hoverInfo.x}px`, 
+                                        height: '196px', // spans from top of track (16px) to top of ruler axis (212px)
+                                        transform: 'translateX(-50%)' 
+                                    }}
+                                >
+                                    {/* Vertical Line */}
+                                    <div className="w-px h-full bg-white/60" />
+                                    
+                                    {/* Tooltip Badge at the bottom (sitting above the ruler) */}
+                                    <div className="bg-zinc-950 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg shadow-xl border border-white/20 -mt-1 select-none whitespace-nowrap z-40">
+                                        {hoverInfo.timeStr}
+                                    </div>
+                                </div>
+                            )}
+
                             {/* Time Ruler Axis (below the track) */}
-                            <div className="relative h-8 mt-4 border-t border-zinc-800/60 w-full select-none pointer-events-none">
+                            <div 
+                                className="relative h-8 mt-4 border-t border-zinc-700/80 w-full select-none pointer-events-auto"
+                                onMouseMove={handleTimelineMouseMove}
+                                onMouseLeave={handleTimelineMouseLeave}
+                            >
                                 {rulerMarks.map(date => {
                                     const minutesFromStart = (date.getTime() - startTime.getTime()) / 60000;
                                     const x = minutesFromStart * scale;
@@ -497,8 +546,9 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                             className="absolute top-0 flex flex-col items-center"
                                             style={{ left: `${x}px`, transform: 'translateX(-50%)' }}
                                         >
-                                            <div className="w-px h-2 bg-zinc-800" />
-                                            <div className="text-[10px] text-zinc-500 font-medium mt-1 select-none whitespace-nowrap">
+                                            {/* Tick mark extending equally top and bottom */}
+                                            <div className="w-px h-3 bg-zinc-500 -mt-[6px]" />
+                                            <div className="text-[10px] text-zinc-400 font-semibold mt-1.5 select-none whitespace-nowrap">
                                                 {formatRulerTime(date)}
                                             </div>
                                         </div>
@@ -523,48 +573,52 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                         }}
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <div className="flex flex-col gap-1.5">
-                            <span className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">Action Name</span>
-                            <input 
-                                type="text"
-                                defaultValue={block.title}
-                                className="w-full bg-zinc-900 border border-zinc-800/80 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all font-medium"
-                                onChange={(e) => {
-                                    updateBlock(block.id, { title: e.target.value });
-                                }}
-                            />
-                        </div>
+                        {contextMenu.subBlockId === null && (
+                            <>
+                                <div className="flex flex-col gap-1.5">
+                                    <span className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">Action Name</span>
+                                    <input 
+                                        type="text"
+                                        defaultValue={block.title}
+                                        className="w-full bg-zinc-900 border border-zinc-800/80 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all font-medium"
+                                        onChange={(e) => {
+                                            updateBlock(block.id, { title: e.target.value });
+                                        }}
+                                    />
+                                </div>
 
-                        <div className="grid grid-cols-2 gap-2.5">
-                            <div className="flex flex-col gap-1.5">
-                                <span className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">Start Time</span>
-                                <input 
-                                    type="time" 
-                                    defaultValue={dateToTimeString24(block.startTime)}
-                                    className="w-full bg-zinc-900 border border-zinc-800/80 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all [color-scheme:dark] font-medium"
-                                    onChange={(e) => {
-                                        const newStart = timeString24ToDate(e.target.value, block.startTime);
-                                        if (block.endTime > newStart) {
-                                            updateBlock(block.id, { startTime: newStart });
-                                        }
-                                    }}
-                                />
-                            </div>
-                            <div className="flex flex-col gap-1.5">
-                                <span className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">End Time</span>
-                                <input 
-                                    type="time" 
-                                    defaultValue={dateToTimeString24(block.endTime)}
-                                    className="w-full bg-zinc-900 border border-zinc-800/80 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all [color-scheme:dark] font-medium"
-                                    onChange={(e) => {
-                                        const newEnd = timeString24ToDate(e.target.value, block.endTime);
-                                        if (newEnd > block.startTime) {
-                                            updateBlock(block.id, { endTime: newEnd });
-                                        }
-                                    }}
-                                />
-                            </div>
-                        </div>
+                                <div className="grid grid-cols-2 gap-2.5">
+                                    <div className="flex flex-col gap-1.5">
+                                        <span className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">Start Time</span>
+                                        <input 
+                                            type="time" 
+                                            defaultValue={dateToTimeString24(block.startTime)}
+                                            className="w-full bg-zinc-900 border border-zinc-800/80 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all [color-scheme:dark] font-medium"
+                                            onChange={(e) => {
+                                                const newStart = timeString24ToDate(e.target.value, block.startTime);
+                                                if (block.endTime > newStart) {
+                                                    updateBlock(block.id, { startTime: newStart });
+                                                }
+                                            }}
+                                        />
+                                    </div>
+                                    <div className="flex flex-col gap-1.5">
+                                        <span className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">End Time</span>
+                                        <input 
+                                            type="time" 
+                                            defaultValue={dateToTimeString24(block.endTime)}
+                                            className="w-full bg-zinc-900 border border-zinc-800/80 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all [color-scheme:dark] font-medium"
+                                            onChange={(e) => {
+                                                const newEnd = timeString24ToDate(e.target.value, block.endTime);
+                                                if (newEnd > block.startTime) {
+                                                    updateBlock(block.id, { endTime: newEnd });
+                                                }
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+                            </>
+                        )}
 
                         {block.color === 'bg-red-600' && (() => {
                             const sBlocks = block.subBlocks || [
@@ -576,15 +630,18 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                             ];
                             const lastSub = sBlocks[sBlocks.length - 1];
                             const targetSub = sBlocks.find(s => s.id === contextMenu.subBlockId) || sBlocks.find(s => s.type === 'study') || sBlocks[sBlocks.length - 1];
+                            
+                            const isParentRightClick = contextMenu.subBlockId === null;
+                            const isLastBreak = lastSub && lastSub.type === 'break';
 
                             return (
                                 <>
-                                    <div className="h-px bg-zinc-800/60 my-0.5" />
+                                    {isParentRightClick && <div className="h-px bg-zinc-800/60 my-0.5" />}
                                     <div className="flex flex-col gap-2">
                                         <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider">Study Sub-Blocks</span>
                                         
-                                        {/* Action buttons (Add / Break) */}
-                                        {lastSub && lastSub.type === 'study' ? (
+                                        {/* 1. Take a Break */}
+                                        {!isParentRightClick && lastSub && lastSub.type === 'study' && (
                                             <button
                                                 onClick={() => {
                                                     const newSub = {
@@ -594,90 +651,89 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                                     updateBlock(block.id, { subBlocks: [...sBlocks, newSub] });
                                                     setContextMenu(null);
                                                 }}
-                                                className="w-full px-3 py-1.5 text-left bg-zinc-900 hover:bg-zinc-800 text-emerald-400 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 border border-zinc-800"
+                                                className="w-full px-3 py-1.5 text-left bg-zinc-900 hover:bg-zinc-800 text-emerald-400 rounded-xl text-xs font-semibold transition-all border border-zinc-800"
                                             >
-                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                                                ☕ Take a Break
-                                            </button>
-                                        ) : (
-                                            <button
-                                                onClick={() => {
-                                                    const newSub = {
-                                                        id: `sub-${Date.now()}`,
-                                                        type: 'study',
-                                                        subject: 'Permutations & Combinations (Class 11 Math)'
-                                                    };
-                                                    updateBlock(block.id, { subBlocks: [...sBlocks, newSub] });
-                                                    setContextMenu(null);
-                                                }}
-                                                className="w-full px-3 py-1.5 text-left bg-zinc-900 hover:bg-zinc-800 text-red-400 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 border border-zinc-800"
-                                            >
-                                                <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
-                                                ➕ Add Study Sub-block
+                                                Take a Break
                                             </button>
                                         )}
 
-                                        {/* Delete targeted sub-block */}
-                                        {sBlocks.length > 1 && targetSub && (
+                                        {/* 2. Edit Subject (Only for targeted Study sub-block) */}
+                                        {!isParentRightClick && targetSub && targetSub.type === 'study' && (
+                                            <button
+                                                onClick={() => {
+                                                    setActiveSubjectSelect({
+                                                        blockId: block.id,
+                                                        subBlockId: targetSub.id,
+                                                        mode: 'edit'
+                                                    });
+                                                    setContextMenu(null);
+                                                }}
+                                                className="w-full px-3 py-1.5 text-left bg-zinc-900 hover:bg-zinc-800 text-blue-400 rounded-xl text-xs font-semibold transition-all border border-zinc-800"
+                                            >
+                                                Edit Subject...
+                                            </button>
+                                        )}
+
+                                        {/* 3. Change Subject / Add Study Sub-block */}
+                                        {(isParentRightClick || !isLastBreak) && (
+                                            <button
+                                                onClick={() => {
+                                                    setActiveSubjectSelect({
+                                                        blockId: block.id,
+                                                        mode: 'add'
+                                                    });
+                                                    setContextMenu(null);
+                                                }}
+                                                className="w-full px-3 py-1.5 text-left bg-zinc-900 hover:bg-zinc-800 text-red-400 rounded-xl text-xs font-semibold transition-all border border-zinc-800"
+                                            >
+                                                {isParentRightClick && isLastBreak ? 'Add Study Sub-block...' : 'Change Subject (Add)...'}
+                                            </button>
+                                        )}
+
+                                        {/* 4. Delete Sub-block */}
+                                        {!isParentRightClick && sBlocks.length > 1 && targetSub && (
                                             <button
                                                 onClick={() => {
                                                     const updated = sBlocks.filter(s => s.id !== targetSub.id);
                                                     updateBlock(block.id, { subBlocks: updated });
                                                     setContextMenu(null);
                                                 }}
-                                                className="w-full px-3 py-1.5 text-left bg-zinc-900 hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 border border-zinc-800"
+                                                className="w-full px-3 py-1.5 text-left bg-zinc-900 hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-xl text-xs font-semibold transition-all border border-zinc-800"
                                             >
-                                                <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-                                                🗑️ Delete Sub-block ({targetSub.type === 'study' ? 'Study' : 'Break'})
-                                            </button>
-                                        )}
-
-                                        {/* Change subject trigger (only for Study sub-blocks) */}
-                                        {targetSub && targetSub.type === 'study' && (
-                                            <button
-                                                onClick={() => {
-                                                    setActiveSubjectSelect({
-                                                        blockId: block.id,
-                                                        subBlockId: targetSub.id,
-                                                    });
-                                                    setContextMenu(null);
-                                                }}
-                                                className="w-full px-3 py-1.5 text-left bg-zinc-900 hover:bg-zinc-800 text-blue-400 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 border border-zinc-800"
-                                            >
-                                                <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" />
-                                                📚 Change Subject...
+                                                Delete Sub-block ({targetSub.type === 'study' ? 'Study' : 'Break'})
                                             </button>
                                         )}
                                     </div>
+                                    {isParentRightClick && <div className="h-px bg-zinc-800/60 my-1" />}
                                 </>
                             );
                         })()}
                         
-                        <div className="h-px bg-zinc-800/60 my-1" />
-                        
-                        <div className="flex flex-col gap-1">
-                            <button 
-                                onClick={() => {
-                                    handleAddBlock(block.title, block.color, block.subBlocks);
-                                    setContextMenu(null);
-                                }}
-                                className="w-full px-3 py-2 text-left hover:bg-zinc-800/60 hover:text-white text-zinc-300 rounded-xl text-sm font-semibold transition-all flex items-center gap-2"
-                            >
-                                <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                                Duplicate Block
-                            </button>
-                            
-                            <button 
-                                onClick={() => {
-                                    handleDeleteBlock(block.id);
-                                    setContextMenu(null);
-                                }}
-                                className="w-full px-3 py-2 text-left hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-xl text-sm font-semibold transition-all flex items-center gap-2"
-                            >
-                                <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-                                Delete Block
-                            </button>
-                        </div>
+                        {contextMenu.subBlockId === null && (
+                            <div className="flex flex-col gap-1">
+                                <button 
+                                    onClick={() => {
+                                        handleAddBlock(block.title, block.color, block.subBlocks);
+                                        setContextMenu(null);
+                                    }}
+                                    className="w-full px-3 py-2 text-left hover:bg-zinc-800/60 hover:text-white text-zinc-300 rounded-xl text-sm font-semibold transition-all flex items-center gap-2"
+                                >
+                                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                                    Duplicate Block
+                                </button>
+                                
+                                <button 
+                                    onClick={() => {
+                                        handleDeleteBlock(block.id);
+                                        setContextMenu(null);
+                                    }}
+                                    className="w-full px-3 py-2 text-left hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-xl text-sm font-semibold transition-all flex items-center gap-2"
+                                >
+                                    <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                                    Delete Block
+                                </button>
+                            </div>
+                        )}
                     </div>
                 );
             })()}
@@ -687,8 +743,9 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                 const block = blocks.find(b => b.id === activeSubjectSelect.blockId);
                 if (!block) return null;
                 const sBlocks = block.subBlocks || [];
-                const targetSub = sBlocks.find(s => s.id === activeSubjectSelect.subBlockId);
-                if (!targetSub) return null;
+                const targetSub = activeSubjectSelect.mode === 'edit' 
+                    ? sBlocks.find(s => s.id === activeSubjectSelect.subBlockId)
+                    : null;
                 
                 const subjectsList = [];
                 if (syllabusData) {
@@ -734,9 +791,17 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                             {/* Header */}
                             <div className="p-6 border-b border-zinc-800/60 flex items-center justify-between">
                                 <div>
-                                    <h3 className="text-xl font-bold text-white tracking-tight">Change Subject</h3>
+                                    <h3 className="text-xl font-bold text-white tracking-tight">
+                                        {activeSubjectSelect.mode === 'edit' ? 'Edit Subject' : 'Add Study Sub-block'}
+                                    </h3>
                                     <p className="text-xs text-zinc-400 mt-1">
-                                        Select a syllabus topic to assign to the study block. Currently assigned: <span className="text-white font-semibold">{targetSub.subject ? targetSub.subject.split('(')[0].trim() : 'Permutations & Combinations'}</span>
+                                        {activeSubjectSelect.mode === 'edit' ? (
+                                            <>
+                                                Select a syllabus topic to replace. Currently assigned: <span className="text-white font-semibold">{targetSub?.subject ? targetSub.subject.split('(')[0].trim() : 'Permutations & Combinations'}</span>
+                                            </>
+                                        ) : (
+                                            "Select a syllabus topic to assign to the new study sub-block."
+                                        )}
                                     </p>
                                 </div>
                                 <button 
@@ -820,12 +885,21 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                                     <button
                                                         key={sub.id}
                                                         onClick={() => {
-                                                            const updated = sBlocks.map(s => 
-                                                                s.id === targetSub.id 
-                                                                    ? { ...s, subject: `${sub.name} (${sub.className} ${sub.subjName})` } 
-                                                                    : s
-                                                            );
-                                                            updateBlock(block.id, { subBlocks: updated });
+                                                            if (activeSubjectSelect.mode === 'edit') {
+                                                                const updated = sBlocks.map(s => 
+                                                                    s.id === targetSub.id 
+                                                                        ? { ...s, subject: `${sub.name} (${sub.className} ${sub.subjName})` } 
+                                                                        : s
+                                                                );
+                                                                updateBlock(block.id, { subBlocks: updated });
+                                                            } else {
+                                                                const newSub = {
+                                                                    id: `sub-${Date.now()}`,
+                                                                    type: 'study',
+                                                                    subject: `${sub.name} (${sub.className} ${sub.subjName})`
+                                                                };
+                                                                updateBlock(block.id, { subBlocks: [...sBlocks, newSub] });
+                                                            }
                                                             setActiveSubjectSelect(null);
                                                             setSubjectModalSearch('');
                                                         }}
@@ -875,12 +949,21 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                                     <button
                                                         key={sub.id}
                                                         onClick={() => {
-                                                            const updated = sBlocks.map(s => 
-                                                                s.id === targetSub.id 
-                                                                    ? { ...s, subject: `${sub.name} (${sub.className} ${sub.subjName})` } 
-                                                                    : s
-                                                            );
-                                                            updateBlock(block.id, { subBlocks: updated });
+                                                            if (activeSubjectSelect.mode === 'edit') {
+                                                                const updated = sBlocks.map(s => 
+                                                                    s.id === targetSub.id 
+                                                                        ? { ...s, subject: `${sub.name} (${sub.className} ${sub.subjName})` } 
+                                                                        : s
+                                                                );
+                                                                updateBlock(block.id, { subBlocks: updated });
+                                                            } else {
+                                                                const newSub = {
+                                                                    id: `sub-${Date.now()}`,
+                                                                    type: 'study',
+                                                                    subject: `${sub.name} (${sub.className} ${sub.subjName})`
+                                                                };
+                                                                updateBlock(block.id, { subBlocks: [...sBlocks, newSub] });
+                                                            }
                                                             setActiveSubjectSelect(null);
                                                             setSubjectModalSearch('');
                                                         }}
