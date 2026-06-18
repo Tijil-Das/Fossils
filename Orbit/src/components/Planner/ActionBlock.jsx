@@ -110,7 +110,7 @@ const ensureSubBlockTimes = (sBlocks, parentStart, parentEnd) => {
     });
 };
 
-const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onInteract }) => {
+const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onContextMenu, onInteract }) => {
     const blockRef = useRef(null);
 
     const theme = COLOR_THEMES[block.color] || COLOR_THEMES['bg-sky-600'];
@@ -139,6 +139,7 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
     const [originalEndTime, setOriginalEndTime] = useState(null);
     const [originalScrollLeft, setOriginalScrollLeft] = useState(0);
     const latestPointerXRef = useRef(0);
+    const latestPointerYRef = useRef(0);
 
     // Position calculations directly from props
     const minutesFromStart = (block.startTime - timelineStart) / 60000;
@@ -146,6 +147,19 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
     
     const leftPx = minutesFromStart * scale;
     const widthPx = durationMinutes * scale;
+
+    const blockStyle = useMemo(() => {
+        let top = '48px';
+        if (hasMusicTrack) {
+            top = block.track === 'music' ? '190px' : '48px';
+        }
+        return {
+            left: `${leftPx}px`,
+            width: `${Math.max(widthPx, 10)}px`,
+            top,
+            height: '120px'
+        };
+    }, [leftPx, widthPx, hasMusicTrack, block.track]);
 
     const paddingX = 4; // Horizontal padding inside the container
     const containerWidth = Math.max(widthPx - 30, 10); // left-[14px] and right-[14px] = 28px offset, plus 2px for parent's 1px left/right borders = 30px
@@ -161,6 +175,7 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
         setDragType(type);
         setDragStartMouseX(e.clientX);
         latestPointerXRef.current = e.clientX;
+        latestPointerYRef.current = e.clientY;
         setOriginalStartTime(block.startTime);
         setOriginalEndTime(block.endTime);
         
@@ -175,6 +190,28 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
         if (!isDragging) return;
 
         let animationFrameId;
+
+        const getTrackUpdate = (pointerY) => {
+            let trackUpdate = {};
+            if (block.color === 'bg-emerald-600' && dragType === 'body') {
+                const trackElement = blockRef.current?.parentElement;
+                if (trackElement) {
+                    const trackRect = trackElement.getBoundingClientRect();
+                    const relativeY = pointerY - trackRect.top;
+                    
+                    let targetTrack = block.track || 'primary';
+                    if (hasMusicTrack) {
+                        targetTrack = relativeY > 180 ? 'music' : 'primary';
+                    } else {
+                        targetTrack = relativeY > 140 ? 'music' : 'primary';
+                    }
+                    if (targetTrack !== block.track) {
+                        trackUpdate.track = targetTrack;
+                    }
+                }
+            }
+            return trackUpdate;
+        };
 
         // Auto-scroll loop
         const tick = () => {
@@ -226,7 +263,8 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
                         onUpdate({
                             startTime: newStart,
                             endTime: newEnd,
-                            dragType
+                            dragType,
+                            ...getTrackUpdate(latestPointerYRef.current)
                         });
                     }
                 }
@@ -238,6 +276,7 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
 
         const handlePointerMove = (e) => {
             latestPointerXRef.current = e.clientX;
+            latestPointerYRef.current = e.clientY;
             
             const container = blockRef.current?.closest('.overflow-x-auto');
             const currentScroll = container ? container.scrollLeft : originalScrollLeft;
@@ -267,7 +306,8 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
             onUpdate({
                 startTime: newStart,
                 endTime: newEnd,
-                dragType
+                dragType,
+                ...getTrackUpdate(e.clientY)
             });
         };
 
@@ -284,7 +324,7 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
             window.removeEventListener('pointermove', handlePointerMove);
             window.removeEventListener('pointerup', handlePointerUp);
         };
-    }, [isDragging, dragType, dragStartMouseX, scale, originalStartTime, originalEndTime, originalScrollLeft, onUpdate, minParentDuration]);
+    }, [isDragging, dragType, dragStartMouseX, scale, originalStartTime, originalEndTime, originalScrollLeft, onUpdate, minParentDuration, block.color, block.track, hasMusicTrack]);
 
     const formatTime = (date) => {
         return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -485,12 +525,7 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
                 className={`absolute rounded-xl shadow-lg border animate-block-zoom ${theme.bg} ${theme.border} ${
                     isDragging ? 'opacity-90 z-10 cursor-grabbing ring-2 ring-white/20' : 'opacity-100 hover:ring-1 hover:ring-white/10 cursor-grab hover:z-10'
                 } transition-opacity`}
-            style={{ 
-                left: `${leftPx}px`, 
-                width: `${Math.max(widthPx, 10)}px`,
-                top: '48px',
-                bottom: '12px'
-            }}
+            style={blockStyle}
             onPointerDown={(e) => handlePointerDown(e, 'body')}
             onContextMenu={(e) => {
                 e.preventDefault();

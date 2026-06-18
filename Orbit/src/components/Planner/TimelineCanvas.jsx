@@ -34,6 +34,9 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     const totalMinutes = Math.floor((endTime - startTime) / 60000);
     const timelineWidth = totalMinutes * scale;
 
+    const hasMusicTrack = blocks.some(b => b.track === 'music');
+    const trackHeight = hasMusicTrack ? 320 : 180;
+
     const [hoverInfo, setHoverInfo] = useState(null); // { x: number, timeStr: string }
 
     const handleTimelineMouseMove = useCallback((e) => {
@@ -148,27 +151,24 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         }
     }, [handleWheel]);
 
-    const handleAddBlock = (overrideTitle = 'New Action', overrideColor = 'bg-sky-600', overrideSubBlocks = null) => {
-        const title = typeof overrideTitle === 'string' ? overrideTitle : 'New Action';
-        const color = typeof overrideColor === 'string' ? overrideColor : 'bg-sky-600';
-        
-        const sorted = [...blocks].sort((a, b) => a.startTime - b.startTime);
-        const maxDuration = 90 * 60000; // 90 mins (1.5 hours)
-        const minDuration = 5 * 60000;  // 5 mins minimum threshold for squeezed block
+    const findFreeSpace = (targetTrack, preferredDuration, excludingBlockId = null) => {
+        const trackBlocks = blocks.filter(b => b.id !== excludingBlockId && (b.track || 'primary') === targetTrack);
+        const sorted = [...trackBlocks].sort((a, b) => a.startTime - b.startTime);
+        const minDuration = 5 * 60000;  // 5 mins minimum threshold
         
         let foundStartTime = null;
-        let foundDuration = maxDuration;
+        let foundDuration = preferredDuration;
 
         if (sorted.length === 0) {
             const totalAvail = endTime.getTime() - startTime.getTime();
             if (totalAvail >= minDuration) {
                 foundStartTime = new Date(startTime);
-                foundDuration = Math.min(maxDuration, totalAvail);
+                foundDuration = Math.min(preferredDuration, totalAvail);
             }
         } else {
             const targetBlock = lastInteractedBlockId ? sorted.find(b => b.id === lastInteractedBlockId) : null;
             
-            // --- SEARCH 1: Search for gaps of size >= maxDuration in priority order ---
+            // --- SEARCH 1: Search for gaps of size >= preferredDuration in priority order ---
             
             // 1. Right of target block
             if (targetBlock) {
@@ -176,18 +176,18 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                 const currentEnd = targetBlock.endTime;
                 const nextStart = (idx === sorted.length - 1) ? endTime : sorted[idx + 1].startTime;
                 const gap = nextStart.getTime() - currentEnd.getTime();
-                if (gap >= maxDuration) {
+                if (gap >= preferredDuration) {
                     foundStartTime = new Date(currentEnd);
-                    foundDuration = maxDuration;
+                    foundDuration = preferredDuration;
                 }
             }
 
             // 2. Before first block
             if (!foundStartTime) {
                 const gap = sorted[0].startTime.getTime() - startTime.getTime();
-                if (gap >= maxDuration) {
+                if (gap >= preferredDuration) {
                     foundStartTime = new Date(startTime);
-                    foundDuration = maxDuration;
+                    foundDuration = preferredDuration;
                 }
             }
 
@@ -198,9 +198,9 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                     const currentEnd = sorted[i].endTime;
                     const nextStart = (i === sorted.length - 1) ? endTime : sorted[i + 1].startTime;
                     const gap = nextStart.getTime() - currentEnd.getTime();
-                    if (gap >= maxDuration) {
+                    if (gap >= preferredDuration) {
                         foundStartTime = new Date(currentEnd);
-                        foundDuration = maxDuration;
+                        foundDuration = preferredDuration;
                         break;
                     }
                 }
@@ -246,13 +246,22 @@ const TimelineCanvas = ({ startTime, endTime }) => {
             }
         }
 
-        if (!foundStartTime) {
+        return foundStartTime ? { startTime: foundStartTime, duration: foundDuration } : null;
+    };
+
+    const handleAddBlock = (overrideTitle = 'New Action', overrideColor = 'bg-sky-600', overrideSubBlocks = null, overrideTrack = null) => {
+        const title = typeof overrideTitle === 'string' ? overrideTitle : 'New Action';
+        const color = typeof overrideColor === 'string' ? overrideColor : 'bg-sky-600';
+        const track = overrideTrack || (color === 'bg-emerald-600' ? 'music' : 'primary');
+        
+        const space = findFreeSpace(track, 90 * 60000);
+        if (!space) {
             setWarningMessage("Please make some free space for a new action block insertion");
             return;
         }
 
-        const newStartTime = foundStartTime;
-        const newEndTime = new Date(newStartTime.getTime() + foundDuration);
+        const newStartTime = space.startTime;
+        const newEndTime = new Date(newStartTime.getTime() + space.duration);
 
         // Auto-scroll to center the new block inside the viewport
         const minutesFromStart = (newStartTime.getTime() - startTime.getTime()) / 60000;
@@ -260,7 +269,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         
         if (containerRef.current) {
             const viewportWidth = containerRef.current.clientWidth;
-            const blockWidthPx = (foundDuration / 60000) * scale;
+            const blockWidthPx = (space.duration / 60000) * scale;
             const scrollLeftTarget = targetX + (blockWidthPx / 2) - viewportWidth / 2;
             
             containerRef.current.scrollTo({
@@ -277,6 +286,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                 startTime: newStartTime,
                 endTime: newEndTime,
                 color: color,
+                track: track,
                 subBlocks: overrideSubBlocks ? JSON.parse(JSON.stringify(overrideSubBlocks)) : (
                     color === 'bg-red-600' ? [
                         {
@@ -307,108 +317,121 @@ const TimelineCanvas = ({ startTime, endTime }) => {
             }
         }
 
-        if (effectiveDragType === 'left' && blockUpdates.startTime !== undefined) {
-            const idx = blocks.findIndex(b => b.id === id);
-            if (idx !== -1) {
+        const targetBlock = blocks.find(b => b.id === id);
+        if (!targetBlock) return;
+
+        const updatedTargetBlock = { ...targetBlock, ...blockUpdates };
+        const targetTrack = updatedTargetBlock.track || 'primary';
+
+        // Filter blocks belonging to the target track
+        const trackBlocks = blocks.map(b => b.id === id ? updatedTargetBlock : b)
+                                  .filter(b => (b.track || 'primary') === targetTrack);
+
+        // Sort chronologically within this track
+        trackBlocks.sort((a, b) => a.startTime - b.startTime);
+
+        const idx = trackBlocks.findIndex(b => b.id === id);
+        if (idx !== -1) {
+            // Apply drag limits for start/end boundaries based on adjacent blocks on the SAME track
+            if (effectiveDragType === 'left' && blockUpdates.startTime !== undefined) {
                 let minStart = new Date(startTime).getTime();
                 for (let i = 0; i < idx; i++) {
-                    minStart += getMinBlockDuration(blocks[i]);
+                    minStart += getMinBlockDuration(trackBlocks[i]);
                 }
                 const newStartMs = new Date(blockUpdates.startTime).getTime();
                 if (newStartMs < minStart) {
-                    blockUpdates.startTime = new Date(minStart);
+                    updatedTargetBlock.startTime = new Date(minStart);
                 }
-            }
-        } else if (effectiveDragType === 'right' && blockUpdates.endTime !== undefined) {
-            const idx = blocks.findIndex(b => b.id === id);
-            if (idx !== -1) {
+            } else if (effectiveDragType === 'right' && blockUpdates.endTime !== undefined) {
                 let maxEnd = new Date(endTime).getTime();
-                for (let i = idx + 1; i < blocks.length; i++) {
-                    maxEnd -= getMinBlockDuration(blocks[i]);
+                for (let i = idx + 1; i < trackBlocks.length; i++) {
+                    maxEnd -= getMinBlockDuration(trackBlocks[i]);
                 }
                 const newEndMs = new Date(blockUpdates.endTime).getTime();
                 if (newEndMs > maxEnd) {
-                    blockUpdates.endTime = new Date(maxEnd);
+                    updatedTargetBlock.endTime = new Date(maxEnd);
                 }
             }
-        }
 
-        let updatedBlocks = blocks.map(b => b.id === id ? { ...b, ...blockUpdates } : b);
-        setLastInteractedBlockId(id); // note recently interacted block!
-        
-        // Sort chronologically
-        updatedBlocks.sort((a, b) => a.startTime - b.startTime);
-        
-        const idx = updatedBlocks.findIndex(b => b.id === id);
-        if (idx === -1) return;
+            // Update trackBlocks with any capped values from the above check
+            trackBlocks[idx] = updatedTargetBlock;
 
-        // Ripple forward (to the right)
-        for (let i = idx + 1; i < updatedBlocks.length; i++) {
-            if (updatedBlocks[i].startTime < updatedBlocks[i - 1].endTime) {
-                const duration = updatedBlocks[i].endTime - updatedBlocks[i].startTime;
-                updatedBlocks[i].startTime = new Date(updatedBlocks[i - 1].endTime);
-                updatedBlocks[i].endTime = new Date(updatedBlocks[i].startTime.getTime() + duration);
+            // Ripple forward on the same track
+            for (let i = idx + 1; i < trackBlocks.length; i++) {
+                if (trackBlocks[i].startTime < trackBlocks[i - 1].endTime) {
+                    const duration = trackBlocks[i].endTime - trackBlocks[i].startTime;
+                    trackBlocks[i].startTime = new Date(trackBlocks[i - 1].endTime);
+                    trackBlocks[i].endTime = new Date(trackBlocks[i].startTime.getTime() + duration);
+                }
             }
-        }
 
-        // Ripple backward (to the left)
-        for (let i = idx - 1; i >= 0; i--) {
-            if (updatedBlocks[i].endTime > updatedBlocks[i + 1].startTime) {
-                const duration = updatedBlocks[i].endTime - updatedBlocks[i].startTime;
-                updatedBlocks[i].endTime = new Date(updatedBlocks[i + 1].startTime);
-                updatedBlocks[i].startTime = new Date(updatedBlocks[i].endTime.getTime() - duration);
+            // Ripple backward on the same track
+            for (let i = idx - 1; i >= 0; i--) {
+                if (trackBlocks[i].endTime > trackBlocks[i + 1].startTime) {
+                    const duration = trackBlocks[i].endTime - trackBlocks[i].startTime;
+                    trackBlocks[i].endTime = new Date(trackBlocks[i + 1].startTime);
+                    trackBlocks[i].startTime = new Date(trackBlocks[i].endTime.getTime() - duration);
+                }
             }
-        }
 
-        // Capping limits:
-        // Bound 1: If first block goes before timelineStart, cap and ripple forward
-        if (updatedBlocks.length > 0 && updatedBlocks[0].startTime < startTime) {
-            if (updatedBlocks[0].id === id && effectiveDragType === 'left') {
-                updatedBlocks[0].startTime = new Date(startTime);
-            } else {
-                const duration = updatedBlocks[0].endTime - updatedBlocks[0].startTime;
-                updatedBlocks[0].startTime = new Date(startTime);
-                updatedBlocks[0].endTime = new Date(updatedBlocks[0].startTime.getTime() + duration);
+            // Boundary capping:
+            // Bound 1: If first block goes before timelineStart, cap and ripple forward
+            if (trackBlocks.length > 0 && trackBlocks[0].startTime < startTime) {
+                if (trackBlocks[0].id === id && effectiveDragType === 'left') {
+                    trackBlocks[0].startTime = new Date(startTime);
+                } else {
+                    const duration = trackBlocks[0].endTime - trackBlocks[0].startTime;
+                    trackBlocks[0].startTime = new Date(startTime);
+                    trackBlocks[0].endTime = new Date(trackBlocks[0].startTime.getTime() + duration);
+                }
+                
+                for (let i = 1; i < trackBlocks.length; i++) {
+                    if (trackBlocks[i].startTime < trackBlocks[i - 1].endTime) {
+                        if (trackBlocks[i].id === id && effectiveDragType === 'left') {
+                            trackBlocks[i].startTime = new Date(trackBlocks[i - 1].endTime);
+                        } else {
+                            const dur = trackBlocks[i].endTime - trackBlocks[i].startTime;
+                            trackBlocks[i].startTime = new Date(trackBlocks[i - 1].endTime);
+                            trackBlocks[i].endTime = new Date(trackBlocks[i].startTime.getTime() + dur);
+                        }
+                    }
+                }
             }
-            
-            for (let i = 1; i < updatedBlocks.length; i++) {
-                if (updatedBlocks[i].startTime < updatedBlocks[i - 1].endTime) {
-                    if (updatedBlocks[i].id === id && effectiveDragType === 'left') {
-                        updatedBlocks[i].startTime = new Date(updatedBlocks[i - 1].endTime);
-                    } else {
-                        const dur = updatedBlocks[i].endTime - updatedBlocks[i].startTime;
-                        updatedBlocks[i].startTime = new Date(updatedBlocks[i - 1].endTime);
-                        updatedBlocks[i].endTime = new Date(updatedBlocks[i].startTime.getTime() + dur);
+
+            // Bound 2: If last block goes past timelineEnd, cap and ripple backward
+            if (trackBlocks.length > 0 && trackBlocks[trackBlocks.length - 1].endTime > endTime) {
+                const lastIdx = trackBlocks.length - 1;
+                if (trackBlocks[lastIdx].id === id && effectiveDragType === 'right') {
+                    trackBlocks[lastIdx].endTime = new Date(endTime);
+                } else {
+                    const duration = trackBlocks[lastIdx].endTime - trackBlocks[lastIdx].startTime;
+                    trackBlocks[lastIdx].endTime = new Date(endTime);
+                    trackBlocks[lastIdx].startTime = new Date(trackBlocks[lastIdx].endTime.getTime() - duration);
+                }
+                
+                for (let i = lastIdx - 1; i >= 0; i--) {
+                    if (trackBlocks[i].endTime > trackBlocks[i + 1].startTime) {
+                        if (trackBlocks[i].id === id && effectiveDragType === 'right') {
+                            trackBlocks[i].endTime = new Date(trackBlocks[i + 1].startTime);
+                        } else {
+                            const dur = trackBlocks[i].endTime - trackBlocks[i].startTime;
+                            trackBlocks[i].endTime = new Date(trackBlocks[i + 1].startTime);
+                            trackBlocks[i].startTime = new Date(trackBlocks[i].endTime.getTime() - dur);
+                        }
                     }
                 }
             }
         }
 
-        // Bound 2: If last block goes past timelineEnd, cap and ripple backward
-        if (updatedBlocks.length > 0 && updatedBlocks[updatedBlocks.length - 1].endTime > endTime) {
-            const lastIdx = updatedBlocks.length - 1;
-            if (updatedBlocks[lastIdx].id === id && effectiveDragType === 'right') {
-                updatedBlocks[lastIdx].endTime = new Date(endTime);
-            } else {
-                const duration = updatedBlocks[lastIdx].endTime - updatedBlocks[lastIdx].startTime;
-                updatedBlocks[lastIdx].endTime = new Date(endTime);
-                updatedBlocks[lastIdx].startTime = new Date(updatedBlocks[lastIdx].endTime.getTime() - duration);
-            }
-            
-            for (let i = lastIdx - 1; i >= 0; i--) {
-                if (updatedBlocks[i].endTime > updatedBlocks[i + 1].startTime) {
-                    if (updatedBlocks[i].id === id && effectiveDragType === 'right') {
-                        updatedBlocks[i].endTime = new Date(updatedBlocks[i + 1].startTime);
-                    } else {
-                        const dur = updatedBlocks[i].endTime - updatedBlocks[i].startTime;
-                        updatedBlocks[i].endTime = new Date(updatedBlocks[i + 1].startTime);
-                        updatedBlocks[i].startTime = new Date(updatedBlocks[i].endTime.getTime() - dur);
-                    }
-                }
-            }
-        }
+        // Merge trackBlocks back with the rest of the blocks (from other tracks)
+        const otherTrackBlocks = blocks.map(b => b.id === id ? updatedTargetBlock : b)
+                                       .filter(b => (b.track || 'primary') !== targetTrack);
 
-        setBlocks(updatedBlocks);
+        const newBlocks = [...trackBlocks, ...otherTrackBlocks];
+        newBlocks.sort((a, b) => a.startTime - b.startTime);
+
+        setBlocks(newBlocks);
+        setLastInteractedBlockId(id);
     };
 
     const handleBlockContextMenu = (e, blockId, subBlockId = null) => {
@@ -550,7 +573,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                             <div 
                                 className="relative rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl overflow-hidden"
                                 style={{ 
-                                    height: `${TRACK_HEIGHT}px`, 
+                                    height: `${trackHeight}px`, 
                                     width: '100%',
                                     backgroundImage: 'radial-gradient(circle, #ffffff25 1px, transparent 1px)',
                                     backgroundSize: '20px 20px',
@@ -564,6 +587,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                         block={block}
                                         scale={scale}
                                         timelineStart={startTime}
+                                        hasMusicTrack={hasMusicTrack}
                                         onUpdate={(updates) => updateBlock(block.id, updates)}
                                         onContextMenu={handleBlockContextMenu}
                                         onInteract={() => setLastInteractedBlockId(block.id)}
@@ -577,7 +601,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                     className="absolute top-4 pointer-events-none z-30 flex flex-col items-center"
                                     style={{ 
                                         left: `${hoverInfo.x}px`, 
-                                        height: '196px', // spans from top of track (16px) to top of ruler axis (212px)
+                                        height: `${trackHeight + 16}px`, // spans from top of track (16px) to top of ruler axis (212px)
                                         transform: 'translateX(-50%)' 
                                     }}
                                 >
@@ -768,9 +792,51 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                         
                         {contextMenu.subBlockId === null && (
                             <div className="flex flex-col gap-0.5">
+                                {block.color === 'bg-emerald-600' && (
+                                    <button 
+                                        onClick={() => {
+                                            const nextTrack = (block.track || 'primary') === 'music' ? 'primary' : 'music';
+                                            const preferredDuration = block.endTime.getTime() - block.startTime.getTime();
+                                            const space = findFreeSpace(nextTrack, preferredDuration, block.id);
+                                            if (!space) {
+                                                setWarningMessage(`Please make some free space on the ${nextTrack} track to move this block`);
+                                                setContextMenu(null);
+                                                return;
+                                            }
+
+                                            // Auto-scroll to center the moved block
+                                            const minutesFromStart = (space.startTime.getTime() - startTime.getTime()) / 60000;
+                                            const targetX = minutesFromStart * scale;
+                                            if (containerRef.current) {
+                                                const viewportWidth = containerRef.current.clientWidth;
+                                                const blockWidthPx = (space.duration / 60000) * scale;
+                                                const scrollLeftTarget = targetX + (blockWidthPx / 2) - viewportWidth / 2;
+                                                containerRef.current.scrollTo({
+                                                    left: Math.max(0, scrollLeftTarget),
+                                                    behavior: 'smooth'
+                                                });
+                                            }
+
+                                            setTimeout(() => {
+                                                updateBlock(block.id, {
+                                                    track: nextTrack,
+                                                    startTime: space.startTime,
+                                                    endTime: new Date(space.startTime.getTime() + space.duration)
+                                                });
+                                            }, 500);
+
+                                            setContextMenu(null);
+                                        }}
+                                        className="w-full px-2.5 py-1.5 text-center hover:bg-zinc-800/60 hover:text-white text-zinc-300 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2"
+                                    >
+                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                        {(block.track || 'primary') === 'music' ? 'Move to Primary Track' : 'Move to Music Track'}
+                                    </button>
+                                )}
+
                                 <button 
                                     onClick={() => {
-                                        handleAddBlock(block.title, block.color, block.subBlocks);
+                                        handleAddBlock(block.title, block.color, block.subBlocks, block.track);
                                         setContextMenu(null);
                                     }}
                                     className="w-full px-2.5 py-1.5 text-center hover:bg-zinc-800/60 hover:text-white text-zinc-300 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2"
