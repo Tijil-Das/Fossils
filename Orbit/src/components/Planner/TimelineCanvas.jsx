@@ -1,8 +1,8 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
 import ActionBlock from './ActionBlock';
 import MusicSelectionModal from './MusicSelectionModal';
 import MusicConfigModal from './MusicConfigModal';
-import { Plus, AlertCircle } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { syllabusData } from '../../data/syllabus';
 
 // Default scaling: 3 pixels per minute
@@ -33,7 +33,7 @@ const getMinBlockDuration = (b) => {
     return 5 * 60000;
 };
 
-const TimelineCanvas = ({ startTime, endTime }) => {
+const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, ref) => {
     const containerRef = useRef(null);
     const outerRef = useRef(null);
     const [scale, setScale] = useState(() => {
@@ -51,6 +51,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     const [subjectModalSearch, setSubjectModalSearch] = useState('');
     const [lastInteractedBlockId, setLastInteractedBlockId] = useState(null); // ID of recently clicked/dragged/edited block
     const [warningMessage, setWarningMessage] = useState(null);
+    const showWarning = (msg) => { setWarningMessage(msg); if (onWarning) onWarning(msg); };
     const [musicSelectionTarget, setMusicSelectionTarget] = useState(null); // blockId
     const [musicConfigTarget, setMusicConfigTarget] = useState(null); // { blockId, selection }
 
@@ -305,7 +306,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         const preferredDuration = color === 'bg-emerald-600' ? 50 * 60000 : 90 * 60000;
         const space = findFreeSpace(track, preferredDuration, null, virtualBlocks);
         if (!space) {
-            setWarningMessage("Please make some free space for a new action block insertion");
+            showWarning("Please make some free space for a new action block insertion");
             return;
         }
 
@@ -374,6 +375,8 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         }, 500);
     };
 
+    useImperativeHandle(ref, () => ({ handleAddBlock }));
+
     const updateBlock = (id, { dragType, ...blockUpdates }) => {
         let effectiveDragType = dragType;
         if (!effectiveDragType) {
@@ -407,7 +410,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
             
             if (!space || space.duration < preferredDuration) {
                 if (!warningMessage) {
-                    setWarningMessage("Please make some free space on the primary track to move this block");
+                    showWarning("Please make some free space on the primary track to move this block");
                 }
                 delete blockUpdates.track;
             }
@@ -628,64 +631,80 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                 }
             `}} />
 
+            {/* Warning Toast */}
             {warningMessage && (
                 <div className="absolute top-6 left-1/2 -translate-x-1/2 z-50 bg-red-950/90 backdrop-blur-md border border-red-500/30 text-red-200 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 animate-toast-in text-sm font-semibold tracking-wide select-none">
-                    <AlertCircle size={16} className="text-red-400 shrink-0 animate-bounce" />
+                    <span>⚠</span>
                     <span>{warningMessage}</span>
                 </div>
             )}
 
             {/* Header / Tools */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800/60 bg-zinc-950/80 backdrop-blur-md z-20">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800/60 bg-zinc-950/80 backdrop-blur-md z-20 shrink-0">
                 <div>
                     <h2 className="text-xl font-bold text-white tracking-tight">Today's Timeline</h2>
                     <p className="text-xs text-zinc-400 mt-0.5">Scroll to navigate • Ctrl + Scroll to zoom</p>
                 </div>
-                <div className="flex items-center gap-3">
-                    <span className="text-sm font-semibold text-zinc-300">Action Blocks</span>
-                    <div className="flex items-center gap-2 bg-zinc-900/50 p-1.5 rounded-xl border border-zinc-800">
-                        <button onClick={() => handleAddBlock('Study', 'bg-red-600')} className="px-3 py-1.5 bg-red-600/35 hover:bg-red-600/55 text-red-100 rounded-lg text-sm font-medium transition-all">Study</button>
-                        <button onClick={() => handleAddBlock('Music', 'bg-emerald-600')} className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 rounded-lg text-sm font-medium transition-all">Music</button>
-                        <button onClick={() => handleAddBlock('Game', 'bg-yellow-500')} className="px-3 py-1.5 bg-yellow-500/25 hover:bg-yellow-500/45 text-yellow-300 rounded-lg text-sm font-medium transition-all">Game</button>
-                        <button onClick={() => handleAddBlock('Custom', 'bg-sky-600')} className="px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 rounded-lg text-sm font-medium transition-all">Custom</button>
+                <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-3">
+                        <span className="text-sm font-semibold text-zinc-300">Action Blocks</span>
+                        <div className="flex items-center gap-2 bg-zinc-900/50 p-1.5 rounded-xl border border-zinc-800">
+                            <button onClick={() => handleAddBlock('Study', 'bg-red-600')} className="px-3 py-1.5 bg-red-600/35 hover:bg-red-600/55 text-red-100 rounded-lg text-sm font-medium transition-all">Study</button>
+                            <button onClick={() => handleAddBlock('Music', 'bg-emerald-600')} className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 rounded-lg text-sm font-medium transition-all">Music</button>
+                            <button onClick={() => handleAddBlock('Game', 'bg-yellow-500')} className="px-3 py-1.5 bg-yellow-500/25 hover:bg-yellow-500/45 text-yellow-300 rounded-lg text-sm font-medium transition-all">Game</button>
+                            <button onClick={() => handleAddBlock('Custom', 'bg-sky-600')} className="px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 rounded-lg text-sm font-medium transition-all">Custom</button>
+                        </div>
                     </div>
+                    {onClose && (
+                        <div className="h-8 w-px bg-zinc-800/60 mx-1"></div>
+                    )}
+                    {onClose && (
+                        <button 
+                            onClick={onClose}
+                            className="w-8 h-8 rounded-full bg-zinc-800/80 hover:bg-zinc-700 hover:text-white text-zinc-400 flex items-center justify-center transition-all shadow-sm border border-zinc-700/50"
+                        >
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                        </button>
+                    )}
                 </div>
             </div>
 
             {/* Main Viewport Container (Fits exactly on screen) */}
-            <div className="flex-1 flex flex-col justify-center items-center p-8 overflow-hidden bg-zinc-950">
+            <div className="flex-1 flex flex-col justify-center items-center px-8 py-6 overflow-hidden bg-zinc-950">
                 
-                {/* Fixed Canvas Card */}
-                <div className="w-fit max-w-7xl bg-zinc-900/20 border border-zinc-800/60 rounded-2xl p-8 flex flex-col shadow-2xl relative overflow-hidden backdrop-blur-sm mx-auto">
+                {/* Fixed Canvas Card — always full-width so left AND right boundaries are static */}
+                <div className="w-full bg-zinc-900/20 border border-zinc-800/60 rounded-2xl p-6 flex flex-col shadow-2xl relative overflow-hidden backdrop-blur-sm">
                     
                     {/* Free Time Label centered in visible area */}
-                    <div className="absolute top-[56px] left-1/2 -translate-x-1/2 pointer-events-none select-none z-20 bg-zinc-950 px-4 py-0.5">
+                    <div className="absolute top-[48px] left-1/2 -translate-x-1/2 pointer-events-none select-none z-20 bg-zinc-950 px-4 py-0.5">
                         <span className="text-sm font-semibold text-zinc-400/80">
                             Free Time
                         </span>
                     </div>
 
-                    {/* Scrollable Timeline Viewport */}
-                    <div 
-                        ref={containerRef}
-                        className="w-full overflow-x-auto overflow-y-hidden custom-scrollbar pb-2"
-                    >
-                        {/* Scrollable Track Content (Scales with zoom) */}
+                    {/* Static Track Border Wrapper — clips content on both sides */}
+                    <div className="w-full border border-zinc-800 bg-zinc-950 rounded-2xl shadow-2xl overflow-hidden">
+                        {/* Scrollable Timeline Viewport */}
                         <div 
-                            className="relative flex flex-col py-4 pr-8 pl-[24px]"
-                            style={{ width: `${timelineWidth + 56}px` }}
+                            ref={containerRef}
+                            className="w-full overflow-x-auto overflow-y-hidden custom-scrollbar pb-2"
                         >
-                            {/* The Track */}
+                            {/* Scrollable Track Content (Scales with zoom) */}
                             <div 
-                                className="relative rounded-t-2xl border border-b-0 border-zinc-800 bg-zinc-950 shadow-2xl overflow-hidden"
-                                style={{ 
-                                    height: `${trackHeight}px`, 
-                                    width: '100%',
-                                    backgroundImage: 'radial-gradient(circle, #ffffff25 1px, transparent 1px)',
-                                    backgroundSize: '20px 20px',
-                                    backgroundPosition: '0 0'
-                                }}
+                                className="relative flex flex-col py-4 pr-8 pl-[24px]"
+                                style={{ width: `${timelineWidth + 56}px` }}
                             >
+                                {/* The Track */}
+                                <div 
+                                    className="relative overflow-hidden w-full"
+                                    style={{ 
+                                        height: `${trackHeight}px`, 
+                                        width: '100%',
+                                        backgroundImage: 'radial-gradient(circle, #ffffff25 1px, transparent 1px)',
+                                        backgroundSize: '20px 20px',
+                                        backgroundPosition: '0 0'
+                                    }}
+                                >
 
                                 {blocks.map(block => (
                                     <ActionBlock
@@ -758,6 +777,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                 })}
                             </div>
                         </div>
+                    </div>
                     </div>
                 </div>
             </div>
@@ -1025,7 +1045,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                             const preferredDuration = block.endTime.getTime() - block.startTime.getTime();
                                             const space = findFreeSpace(nextTrack, preferredDuration, block.id);
                                             if (!space || space.duration < preferredDuration) {
-                                                setWarningMessage(`Please make some free space on the ${nextTrack} track to move this block`);
+                                                showWarning(`Please make some free space on the ${nextTrack} track to move this block`);
                                                 setContextMenu(null);
                                                 return;
                                             }
@@ -1400,6 +1420,6 @@ const TimelineCanvas = ({ startTime, endTime }) => {
             )}
         </div>
     );
-};
+});
 
 export default TimelineCanvas;
