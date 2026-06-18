@@ -9,6 +9,15 @@ const MIN_SCALE = 1;
 const MAX_SCALE = 50;
 const TRACK_HEIGHT = 180;
 
+const getMinBlockDuration = (b) => {
+    const isStudy = b.color === 'bg-red-600';
+    if (isStudy) {
+        const subBlocks = b.subBlocks || [];
+        return Math.max(1, subBlocks.length) * 5 * 60000;
+    }
+    return 5 * 60000;
+};
+
 const TimelineCanvas = ({ startTime, endTime }) => {
     const containerRef = useRef(null);
     const outerRef = useRef(null);
@@ -288,8 +297,43 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         }, 500);
     };
 
-    const updateBlock = (id, updates) => {
-        let updatedBlocks = blocks.map(b => b.id === id ? { ...b, ...updates } : b);
+    const updateBlock = (id, { dragType, ...blockUpdates }) => {
+        let effectiveDragType = dragType;
+        if (!effectiveDragType) {
+            if (blockUpdates.startTime !== undefined && blockUpdates.endTime === undefined) {
+                effectiveDragType = 'left';
+            } else if (blockUpdates.endTime !== undefined && blockUpdates.startTime === undefined) {
+                effectiveDragType = 'right';
+            }
+        }
+
+        if (effectiveDragType === 'left' && blockUpdates.startTime !== undefined) {
+            const idx = blocks.findIndex(b => b.id === id);
+            if (idx !== -1) {
+                let minStart = new Date(startTime).getTime();
+                for (let i = 0; i < idx; i++) {
+                    minStart += getMinBlockDuration(blocks[i]);
+                }
+                const newStartMs = new Date(blockUpdates.startTime).getTime();
+                if (newStartMs < minStart) {
+                    blockUpdates.startTime = new Date(minStart);
+                }
+            }
+        } else if (effectiveDragType === 'right' && blockUpdates.endTime !== undefined) {
+            const idx = blocks.findIndex(b => b.id === id);
+            if (idx !== -1) {
+                let maxEnd = new Date(endTime).getTime();
+                for (let i = idx + 1; i < blocks.length; i++) {
+                    maxEnd -= getMinBlockDuration(blocks[i]);
+                }
+                const newEndMs = new Date(blockUpdates.endTime).getTime();
+                if (newEndMs > maxEnd) {
+                    blockUpdates.endTime = new Date(maxEnd);
+                }
+            }
+        }
+
+        let updatedBlocks = blocks.map(b => b.id === id ? { ...b, ...blockUpdates } : b);
         setLastInteractedBlockId(id); // note recently interacted block!
         
         // Sort chronologically
@@ -319,15 +363,23 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         // Capping limits:
         // Bound 1: If first block goes before timelineStart, cap and ripple forward
         if (updatedBlocks.length > 0 && updatedBlocks[0].startTime < startTime) {
-            const duration = updatedBlocks[0].endTime - updatedBlocks[0].startTime;
-            updatedBlocks[0].startTime = new Date(startTime);
-            updatedBlocks[0].endTime = new Date(updatedBlocks[0].startTime.getTime() + duration);
+            if (updatedBlocks[0].id === id && effectiveDragType === 'left') {
+                updatedBlocks[0].startTime = new Date(startTime);
+            } else {
+                const duration = updatedBlocks[0].endTime - updatedBlocks[0].startTime;
+                updatedBlocks[0].startTime = new Date(startTime);
+                updatedBlocks[0].endTime = new Date(updatedBlocks[0].startTime.getTime() + duration);
+            }
             
             for (let i = 1; i < updatedBlocks.length; i++) {
                 if (updatedBlocks[i].startTime < updatedBlocks[i - 1].endTime) {
-                    const dur = updatedBlocks[i].endTime - updatedBlocks[i].startTime;
-                    updatedBlocks[i].startTime = new Date(updatedBlocks[i - 1].endTime);
-                    updatedBlocks[i].endTime = new Date(updatedBlocks[i].startTime.getTime() + dur);
+                    if (updatedBlocks[i].id === id && effectiveDragType === 'left') {
+                        updatedBlocks[i].startTime = new Date(updatedBlocks[i - 1].endTime);
+                    } else {
+                        const dur = updatedBlocks[i].endTime - updatedBlocks[i].startTime;
+                        updatedBlocks[i].startTime = new Date(updatedBlocks[i - 1].endTime);
+                        updatedBlocks[i].endTime = new Date(updatedBlocks[i].startTime.getTime() + dur);
+                    }
                 }
             }
         }
@@ -335,15 +387,23 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         // Bound 2: If last block goes past timelineEnd, cap and ripple backward
         if (updatedBlocks.length > 0 && updatedBlocks[updatedBlocks.length - 1].endTime > endTime) {
             const lastIdx = updatedBlocks.length - 1;
-            const duration = updatedBlocks[lastIdx].endTime - updatedBlocks[lastIdx].startTime;
-            updatedBlocks[lastIdx].endTime = new Date(endTime);
-            updatedBlocks[lastIdx].startTime = new Date(updatedBlocks[lastIdx].endTime.getTime() - duration);
+            if (updatedBlocks[lastIdx].id === id && effectiveDragType === 'right') {
+                updatedBlocks[lastIdx].endTime = new Date(endTime);
+            } else {
+                const duration = updatedBlocks[lastIdx].endTime - updatedBlocks[lastIdx].startTime;
+                updatedBlocks[lastIdx].endTime = new Date(endTime);
+                updatedBlocks[lastIdx].startTime = new Date(updatedBlocks[lastIdx].endTime.getTime() - duration);
+            }
             
             for (let i = lastIdx - 1; i >= 0; i--) {
                 if (updatedBlocks[i].endTime > updatedBlocks[i + 1].startTime) {
-                    const dur = updatedBlocks[i].endTime - updatedBlocks[i].startTime;
-                    updatedBlocks[i].endTime = new Date(updatedBlocks[i + 1].startTime);
-                    updatedBlocks[i].startTime = new Date(updatedBlocks[i].endTime.getTime() - dur);
+                    if (updatedBlocks[i].id === id && effectiveDragType === 'right') {
+                        updatedBlocks[i].endTime = new Date(updatedBlocks[i + 1].startTime);
+                    } else {
+                        const dur = updatedBlocks[i].endTime - updatedBlocks[i].startTime;
+                        updatedBlocks[i].endTime = new Date(updatedBlocks[i + 1].startTime);
+                        updatedBlocks[i].startTime = new Date(updatedBlocks[i].endTime.getTime() - dur);
+                    }
                 }
             }
         }
@@ -566,7 +626,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                 if (!block) return null;
                 return (
                     <div 
-                        className="absolute bg-zinc-950/95 border border-zinc-800/90 text-white rounded-2xl shadow-2xl p-3.5 w-max min-w-[220px] z-50 flex flex-col gap-3 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl max-h-[85vh] overflow-y-auto custom-scrollbar"
+                        className="absolute bg-zinc-950/95 border border-zinc-800/90 text-white rounded-2xl shadow-2xl p-3 w-max z-50 flex flex-col gap-2 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl max-h-[85vh] overflow-y-auto custom-scrollbar"
                         style={{ 
                             left: `${contextMenu.x}px`, 
                             top: `${contextMenu.y}px` 

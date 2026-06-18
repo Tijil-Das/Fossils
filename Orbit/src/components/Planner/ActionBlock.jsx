@@ -225,7 +225,8 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
                         
                         onUpdate({
                             startTime: newStart,
-                            endTime: newEnd
+                            endTime: newEnd,
+                            dragType
                         });
                     }
                 }
@@ -265,7 +266,8 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
 
             onUpdate({
                 startTime: newStart,
-                endTime: newEnd
+                endTime: newEnd,
+                dragType
             });
         };
 
