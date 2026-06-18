@@ -77,7 +77,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         const timeStr = time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         
         setHoverInfo({
-            x: trackX + 32, // position relative to the parent content container (which has px-8 / 32px padding)
+            x: trackX + 24, // position relative to the parent content container (which starts at 24px padding)
             timeStr
         });
     }, [scale, startTime, timelineWidth]);
@@ -589,11 +589,11 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     while (tempDate < endTime) {
         if (tempDate > startTime) {
             const diffMinutes = (tempDate.getTime() - startTime.getTime()) / 60000;
-            // Skip if too close to the start time (less than 12 minutes)
-            if (diffMinutes >= 12) {
-                // Skip if too close to the end of the day (less than 12 minutes)
+            // Skip if too close to the start time (less than 15 minutes)
+            if (diffMinutes >= 15) {
+                // Skip if too close to the end of the day (less than 15 minutes)
                 const diffEndMinutes = (endTime.getTime() - tempDate.getTime()) / 60000;
-                if (diffEndMinutes >= 12) {
+                if (diffEndMinutes >= 15) {
                     rulerMarks.push(new Date(tempDate));
                 }
             }
@@ -672,12 +672,12 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                     >
                         {/* Scrollable Track Content (Scales with zoom) */}
                         <div 
-                            className="relative flex flex-col py-4 px-8"
-                            style={{ width: `${timelineWidth + 64}px` }}
+                            className="relative flex flex-col py-4 pr-8 pl-[24px]"
+                            style={{ width: `${timelineWidth + 56}px` }}
                         >
                             {/* The Track */}
                             <div 
-                                className="relative rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl overflow-hidden"
+                                className="relative rounded-t-2xl border border-b-0 border-zinc-800 bg-zinc-950 shadow-2xl overflow-hidden"
                                 style={{ 
                                     height: `${trackHeight}px`, 
                                     width: '100%',
@@ -714,7 +714,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                     className="absolute top-4 pointer-events-none z-30 flex flex-col items-center"
                                     style={{ 
                                         left: `${hoverInfo.x}px`, 
-                                        height: `${trackHeight + 16}px`, // spans from top of track (16px) to top of ruler axis (212px)
+                                        height: `${trackHeight}px`, // spans from top of track (16px) to top of ruler axis
                                         transform: 'translateX(-50%)' 
                                     }}
                                 >
@@ -730,11 +730,11 @@ const TimelineCanvas = ({ startTime, endTime }) => {
 
                             {/* Time Ruler Axis (below the track) */}
                             <div 
-                                className="relative h-8 mt-4 border-t border-zinc-700/80 w-full select-none pointer-events-auto"
+                                className="relative h-8 mt-0 border-t border-zinc-700/80 w-full select-none pointer-events-auto"
                                 onMouseMove={handleTimelineMouseMove}
                                 onMouseLeave={handleTimelineMouseLeave}
                             >
-                                {rulerMarks.map(date => {
+                                {rulerMarks.map((date, idx) => {
                                     const minutesFromStart = (date.getTime() - startTime.getTime()) / 60000;
                                     const x = minutesFromStart * scale;
                                     return (
@@ -745,7 +745,12 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                         >
                                             {/* Tick mark extending equally top and bottom */}
                                             <div className="w-px h-3 bg-zinc-500 -mt-[6px]" />
-                                            <div className="text-[10px] text-zinc-400 font-semibold mt-1.5 select-none whitespace-nowrap">
+                                            <div 
+                                                className="text-[10px] text-zinc-400 font-semibold mt-1.5 select-none whitespace-nowrap"
+                                                style={{
+                                                    transform: idx === rulerMarks.length - 1 ? 'translateX(-50%)' : 'none'
+                                                }}
+                                            >
                                                 {formatRulerTime(date)}
                                             </div>
                                         </div>
