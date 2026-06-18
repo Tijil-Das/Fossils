@@ -23,6 +23,19 @@ const COLOR_THEMES = {
     }
 };
 
+const getDurationText = (start, end) => {
+    const startMs = typeof start.getTime === 'function' ? start.getTime() : new Date(start).getTime();
+    const endMs = typeof end.getTime === 'function' ? end.getTime() : new Date(end).getTime();
+    const diffMins = Math.round((endMs - startMs) / 60000);
+    
+    if (diffMins < 60) {
+        return `${diffMins}m`;
+    }
+    const hrs = Math.floor(diffMins / 60);
+    const mins = diffMins % 60;
+    return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+};
+
 const ensureSubBlockTimes = (sBlocks, parentStart, parentEnd) => {
     const parentStartMs = typeof parentStart.getTime === 'function' ? parentStart.getTime() : new Date(parentStart).getTime();
     const parentEndMs = typeof parentEnd.getTime === 'function' ? parentEnd.getTime() : new Date(parentEnd).getTime();
@@ -134,10 +147,10 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
     const leftPx = minutesFromStart * scale;
     const widthPx = durationMinutes * scale;
 
-    const paddingX = 4; // p-1 horizontal padding inside the container
-    const containerWidth = Math.max(widthPx - 16, 10);
+    const paddingX = 4; // Horizontal padding inside the container
+    const containerWidth = Math.max(widthPx - 30, 10); // left-[14px] and right-[14px] = 28px offset, plus 2px for parent's 1px left/right borders = 30px
     const parentDurationMinutes = (block.endTime - block.startTime) / 60000;
-    const usableWidth = Math.max(containerWidth - 2 * paddingX, 10);
+    const usableWidth = Math.max(containerWidth - 2 * paddingX - 2, 10); // account for 1px left/right borders of the dashed container and paddingX
     const containerScale = usableWidth / (parentDurationMinutes || 1);
 
 
@@ -514,13 +527,13 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
                                     {block.title}
                                 </div>
                                 <div className={`text-[10px] font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 ${theme.textMuted}`}>
-                                    {formatTime(block.startTime)} - {formatTime(block.endTime)}
+                                    {formatTime(block.startTime)} - {formatTime(block.endTime)} | {getDurationText(block.startTime, block.endTime)}
                                 </div>
                             </div>
 
                             {/* Fixed Sub-blocks Container (Blank Space) */}
                             <div 
-                                className="absolute bottom-[22px] left-2 right-2 top-[26px] bg-zinc-950/50 border border-dashed border-red-500/30 hover:border-red-500/45 rounded-xl p-1 pointer-events-auto transition-colors"
+                                className="absolute bottom-[22px] left-[14px] right-[14px] top-[26px] bg-zinc-950/50 border border-dashed border-red-500/30 hover:border-red-500/45 rounded-xl pointer-events-auto transition-colors"
                                 onPointerDown={(e) => e.stopPropagation()}
                                 onContextMenu={(e) => {
                                     e.preventDefault();
@@ -535,11 +548,11 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
                                     const durMin = Math.round((sub.endTime - sub.startTime) / 60000);
                                     
                                     subWidthPx = Math.max(subWidthPx, 12);
-                                    if (subLeftPx + subWidthPx > containerWidth - paddingX) {
-                                        subLeftPx = containerWidth - paddingX - subWidthPx;
+                                    if (subLeftPx + subWidthPx > containerWidth - paddingX - 2) {
+                                        subLeftPx = containerWidth - paddingX - 2 - subWidthPx;
                                         if (subLeftPx < paddingX) {
                                             subLeftPx = paddingX;
-                                            subWidthPx = Math.max(containerWidth - 2 * paddingX, 10);
+                                            subWidthPx = Math.max(containerWidth - 2 * paddingX - 2, 10);
                                         }
                                     }
                                     
@@ -611,7 +624,7 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
                             {block.title}
                         </div>
                         <div className={`text-[10px] font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 ${theme.textMuted}`}>
-                            {formatTime(block.startTime)} - {formatTime(block.endTime)}
+                            {formatTime(block.startTime)} - {formatTime(block.endTime)} | {getDurationText(block.startTime, block.endTime)}
                         </div>
                     </div>
                 );
