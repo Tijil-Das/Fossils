@@ -669,22 +669,19 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                 </div>
             </div>
 
-            {/* Main Viewport Container (Fits exactly on screen) */}
+            {/* Main Viewport Container */}
             <div className="flex-1 flex flex-col justify-center items-center px-8 py-6 overflow-hidden bg-zinc-950">
-                
-                {/* Fixed Canvas Card — always full-width so left AND right boundaries are static */}
-                <div className="w-full bg-zinc-900/20 border border-zinc-800/60 rounded-2xl p-6 flex flex-col shadow-2xl relative overflow-hidden backdrop-blur-sm">
-                    
-                    {/* Free Time Label centered in visible area */}
-                    <div className="absolute top-[48px] left-1/2 -translate-x-1/2 pointer-events-none select-none z-20 bg-zinc-950 px-4 py-0.5">
+
+                {/* Static Track Border Wrapper — direct child, both edges static */}
+                <div className="w-full border border-zinc-800/60 bg-black rounded-2xl shadow-2xl overflow-hidden relative">
+                    {/* Free Time Label — floats over the scrolling canvas */}
+                    <div className="absolute top-[20px] left-1/2 -translate-x-1/2 pointer-events-none select-none z-20 bg-black px-4 py-0.5">
                         <span className="text-sm font-semibold text-zinc-400/80">
                             Free Time
                         </span>
                     </div>
 
-                    {/* Static Track Border Wrapper — clips content on both sides */}
-                    <div className="w-full border border-zinc-800 bg-zinc-950 rounded-2xl shadow-2xl overflow-hidden">
-                        {/* Scrollable Timeline Viewport */}
+                    {/* Scrollable Timeline Viewport */}
                         <div 
                             ref={containerRef}
                             className="w-full overflow-x-auto overflow-y-hidden custom-scrollbar pb-2"
@@ -777,7 +774,6 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                                 })}
                             </div>
                         </div>
-                    </div>
                     </div>
                 </div>
             </div>
