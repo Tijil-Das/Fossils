@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import ActionBlock from './ActionBlock';
 import { Plus, AlertCircle } from 'lucide-react';
+import { syllabusData } from '../../data/syllabus';
 
 // Default scaling: 3 pixels per minute
 const DEFAULT_PIXELS_PER_MINUTE = 3;
@@ -13,7 +14,10 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     const outerRef = useRef(null);
     const [scale, setScale] = useState(DEFAULT_PIXELS_PER_MINUTE);
     const [blocks, setBlocks] = useState([]);
-    const [contextMenu, setContextMenu] = useState(null); // { x: number, y: number, blockId: string }
+    const [contextMenu, setContextMenu] = useState(null); // { x: number, y: number, blockId: string, subBlockId: string }
+    const [activeSubjectSelect, setActiveSubjectSelect] = useState(null); // { blockId: string, subBlockId: string }
+    const [selectedSubjectTab, setSelectedSubjectTab] = useState('all'); // 'all', 'physics', 'chemistry', 'math'
+    const [subjectModalSearch, setSubjectModalSearch] = useState('');
     const [lastInteractedBlockId, setLastInteractedBlockId] = useState(null); // ID of recently clicked/dragged/edited block
     const [warningMessage, setWarningMessage] = useState(null);
 
@@ -26,9 +30,10 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         return () => clearTimeout(timer);
     }, [warningMessage]);
 
-    // Dismiss context menu on click-away
     useEffect(() => {
-        const handleDismiss = () => setContextMenu(null);
+        const handleDismiss = () => {
+            setContextMenu(null);
+        };
         window.addEventListener('click', handleDismiss);
         return () => window.removeEventListener('click', handleDismiss);
     }, []);
@@ -109,7 +114,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         }
     }, [handleWheel]);
 
-    const handleAddBlock = (overrideTitle = 'New Action', overrideColor = 'bg-sky-600') => {
+    const handleAddBlock = (overrideTitle = 'New Action', overrideColor = 'bg-sky-600', overrideSubBlocks = null) => {
         const title = typeof overrideTitle === 'string' ? overrideTitle : 'New Action';
         const color = typeof overrideColor === 'string' ? overrideColor : 'bg-sky-600';
         
@@ -237,7 +242,16 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                 title: title,
                 startTime: newStartTime,
                 endTime: newEndTime,
-                color: color
+                color: color,
+                subBlocks: overrideSubBlocks ? JSON.parse(JSON.stringify(overrideSubBlocks)) : (
+                    color === 'bg-red-600' ? [
+                        {
+                            id: `sub-${Date.now()}-1`,
+                            type: 'study',
+                            subject: 'Permutations & Combinations (Class 11 Math)'
+                        }
+                    ] : undefined
+                )
             };
             setBlocks(prev => {
                 const newList = [...prev, newBlock];
@@ -312,7 +326,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         setBlocks(updatedBlocks);
     };
 
-    const handleBlockContextMenu = (e, blockId) => {
+    const handleBlockContextMenu = (e, blockId, subBlockId = null) => {
         const outer = outerRef.current;
         if (!outer) return;
         const rect = outer.getBoundingClientRect();
@@ -321,7 +335,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         
         // Clamp coordinates so context menu doesn't overflow container bounds
         const menuWidth = 256;  // w-64 is 256px
-        const menuHeight = 260; // Estimated height including custom duplicate options
+        const menuHeight = 450; // Estimated height including custom duplicate and sub-block options
         
         if (x + menuWidth > rect.width) {
             x = rect.width - menuWidth - 16;
@@ -333,7 +347,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         x = Math.max(16, x);
         y = Math.max(16, y);
         
-        setContextMenu({ x, y, blockId });
+        setContextMenu({ x, y, blockId, subBlockId });
         setLastInteractedBlockId(blockId); // note recently interacted block!
     };
 
@@ -502,7 +516,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                 if (!block) return null;
                 return (
                     <div 
-                        className="absolute bg-zinc-950/95 border border-zinc-800/90 text-white rounded-2xl shadow-2xl p-4 w-64 z-50 flex flex-col gap-3.5 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl"
+                        className="absolute bg-zinc-950/95 border border-zinc-800/90 text-white rounded-2xl shadow-2xl p-4 w-64 z-50 flex flex-col gap-3.5 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl max-h-[85vh] overflow-y-auto custom-scrollbar"
                         style={{ 
                             left: `${contextMenu.x}px`, 
                             top: `${contextMenu.y}px` 
@@ -551,13 +565,100 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                 />
                             </div>
                         </div>
+
+                        {block.color === 'bg-red-600' && (() => {
+                            const sBlocks = block.subBlocks || [
+                                {
+                                    id: `sub-default-${block.id}`,
+                                    type: 'study',
+                                    subject: 'Permutations & Combinations (Class 11 Math)'
+                                }
+                            ];
+                            const lastSub = sBlocks[sBlocks.length - 1];
+                            const targetSub = sBlocks.find(s => s.id === contextMenu.subBlockId) || sBlocks.find(s => s.type === 'study') || sBlocks[sBlocks.length - 1];
+
+                            return (
+                                <>
+                                    <div className="h-px bg-zinc-800/60 my-0.5" />
+                                    <div className="flex flex-col gap-2">
+                                        <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider">Study Sub-Blocks</span>
+                                        
+                                        {/* Action buttons (Add / Break) */}
+                                        {lastSub && lastSub.type === 'study' ? (
+                                            <button
+                                                onClick={() => {
+                                                    const newSub = {
+                                                        id: `sub-${Date.now()}`,
+                                                        type: 'break'
+                                                    };
+                                                    updateBlock(block.id, { subBlocks: [...sBlocks, newSub] });
+                                                    setContextMenu(null);
+                                                }}
+                                                className="w-full px-3 py-1.5 text-left bg-zinc-900 hover:bg-zinc-800 text-emerald-400 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 border border-zinc-800"
+                                            >
+                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                                                ☕ Take a Break
+                                            </button>
+                                        ) : (
+                                            <button
+                                                onClick={() => {
+                                                    const newSub = {
+                                                        id: `sub-${Date.now()}`,
+                                                        type: 'study',
+                                                        subject: 'Permutations & Combinations (Class 11 Math)'
+                                                    };
+                                                    updateBlock(block.id, { subBlocks: [...sBlocks, newSub] });
+                                                    setContextMenu(null);
+                                                }}
+                                                className="w-full px-3 py-1.5 text-left bg-zinc-900 hover:bg-zinc-800 text-red-400 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 border border-zinc-800"
+                                            >
+                                                <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
+                                                ➕ Add Study Sub-block
+                                            </button>
+                                        )}
+
+                                        {/* Delete targeted sub-block */}
+                                        {sBlocks.length > 1 && targetSub && (
+                                            <button
+                                                onClick={() => {
+                                                    const updated = sBlocks.filter(s => s.id !== targetSub.id);
+                                                    updateBlock(block.id, { subBlocks: updated });
+                                                    setContextMenu(null);
+                                                }}
+                                                className="w-full px-3 py-1.5 text-left bg-zinc-900 hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 border border-zinc-800"
+                                            >
+                                                <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                                                🗑️ Delete Sub-block ({targetSub.type === 'study' ? 'Study' : 'Break'})
+                                            </button>
+                                        )}
+
+                                        {/* Change subject trigger (only for Study sub-blocks) */}
+                                        {targetSub && targetSub.type === 'study' && (
+                                            <button
+                                                onClick={() => {
+                                                    setActiveSubjectSelect({
+                                                        blockId: block.id,
+                                                        subBlockId: targetSub.id,
+                                                    });
+                                                    setContextMenu(null);
+                                                }}
+                                                className="w-full px-3 py-1.5 text-left bg-zinc-900 hover:bg-zinc-800 text-blue-400 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 border border-zinc-800"
+                                            >
+                                                <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" />
+                                                📚 Change Subject...
+                                            </button>
+                                        )}
+                                    </div>
+                                </>
+                            );
+                        })()}
                         
                         <div className="h-px bg-zinc-800/60 my-1" />
                         
                         <div className="flex flex-col gap-1">
                             <button 
                                 onClick={() => {
-                                    handleAddBlock(block.title, block.color);
+                                    handleAddBlock(block.title, block.color, block.subBlocks);
                                     setContextMenu(null);
                                 }}
                                 className="w-full px-3 py-2 text-left hover:bg-zinc-800/60 hover:text-white text-zinc-300 rounded-xl text-sm font-semibold transition-all flex items-center gap-2"
@@ -576,6 +677,229 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                 <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
                                 Delete Block
                             </button>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* Subject Selector Modal */}
+            {activeSubjectSelect && (() => {
+                const block = blocks.find(b => b.id === activeSubjectSelect.blockId);
+                if (!block) return null;
+                const sBlocks = block.subBlocks || [];
+                const targetSub = sBlocks.find(s => s.id === activeSubjectSelect.subBlockId);
+                if (!targetSub) return null;
+                
+                const subjectsList = [];
+                if (syllabusData) {
+                    Object.entries(syllabusData).forEach(([subjKey, classes]) => {
+                        Object.entries(classes).forEach(([classKey, chapters]) => {
+                            const isClass11 = classKey === 'class11';
+                            const className = isClass11 ? 'Class 11' : 'Class 12';
+                            const subjName = subjKey === 'math' ? 'Math' : (subjKey === 'physics' ? 'Physics' : 'Chemistry');
+                            chapters.forEach(chap => {
+                                subjectsList.push({
+                                    id: chap.id,
+                                    name: chap.name,
+                                    subjectKey: subjKey,
+                                    classKey: classKey,
+                                    className,
+                                    subjName
+                                });
+                            });
+                        });
+                    });
+                }
+
+                const filteredSubjects = subjectsList.filter(sub => {
+                    const matchesTab = selectedSubjectTab === 'all' || sub.subjectKey === selectedSubjectTab;
+                    const matchesSearch = sub.name.toLowerCase().includes(subjectModalSearch.toLowerCase()) ||
+                                          sub.subjName.toLowerCase().includes(subjectModalSearch.toLowerCase()) ||
+                                          sub.className.toLowerCase().includes(subjectModalSearch.toLowerCase());
+                    return matchesTab && matchesSearch;
+                });
+
+                const class11Subjects = filteredSubjects.filter(sub => sub.classKey === 'class11');
+                const class12Subjects = filteredSubjects.filter(sub => sub.classKey === 'class12');
+
+                return (
+                    <div 
+                        className="fixed inset-0 bg-black/85 backdrop-blur-md z-[60] flex items-center justify-center p-4 animate-in fade-in duration-200"
+                        onClick={() => setActiveSubjectSelect(null)}
+                    >
+                        <div 
+                            className="w-full max-w-5xl h-[80vh] bg-zinc-950/95 border border-zinc-800/80 rounded-3xl flex flex-col shadow-2xl overflow-hidden backdrop-blur-xl animate-in zoom-in-95 duration-200"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            {/* Header */}
+                            <div className="p-6 border-b border-zinc-800/60 flex items-center justify-between">
+                                <div>
+                                    <h3 className="text-xl font-bold text-white tracking-tight">Change Subject</h3>
+                                    <p className="text-xs text-zinc-400 mt-1">
+                                        Select a syllabus topic to assign to the study block. Currently assigned: <span className="text-white font-semibold">{targetSub.subject ? targetSub.subject.split('(')[0].trim() : 'Permutations & Combinations'}</span>
+                                    </p>
+                                </div>
+                                <button 
+                                    onClick={() => setActiveSubjectSelect(null)}
+                                    className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800/60 text-zinc-400 hover:text-white rounded-xl text-xs font-semibold border border-zinc-800 transition-colors"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                            
+                            {/* Toolbar: Tabs & Search */}
+                            <div className="px-6 py-4 border-b border-zinc-800/40 bg-zinc-900/20 flex flex-col sm:flex-row gap-4 justify-between items-center">
+                                {/* Subject Tabs */}
+                                <div className="flex gap-1.5 bg-zinc-950 p-1 rounded-2xl border border-zinc-800">
+                                    {[
+                                        { id: 'all', label: 'All Subjects', color: 'text-zinc-300' },
+                                        { id: 'physics', label: 'Physics', color: 'text-rose-400 bg-rose-500/10 border-rose-500/20' },
+                                        { id: 'chemistry', label: 'Chemistry', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' },
+                                        { id: 'math', label: 'Math', color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' }
+                                    ].map(tab => {
+                                        const isActive = selectedSubjectTab === tab.id;
+                                        return (
+                                            <button
+                                                key={tab.id}
+                                                onClick={() => setSelectedSubjectTab(tab.id)}
+                                                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                                                    isActive 
+                                                        ? `${tab.color || 'bg-zinc-800 text-white'} border border-zinc-700` 
+                                                        : 'text-zinc-500 hover:text-zinc-300'
+                                                }`}
+                                            >
+                                                {tab.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Search Input */}
+                                <div className="relative w-full sm:w-80">
+                                    <input
+                                        type="text"
+                                        placeholder="Search syllabus chapters..."
+                                        value={subjectModalSearch}
+                                        onChange={(e) => setSubjectModalSearch(e.target.value)}
+                                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2 text-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all placeholder:text-zinc-600 font-medium"
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Organized Two-Column Scroll Area */}
+                            <div className="flex-1 overflow-y-auto custom-scrollbar p-6 grid grid-cols-1 md:grid-cols-2 gap-6 bg-zinc-950/20">
+                                
+                                {/* Class 11 Section */}
+                                <div className="flex flex-col gap-4">
+                                    <div className="flex justify-between items-center border-b border-zinc-800/80 pb-2">
+                                        <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                                            <span className="w-1.5 h-3 rounded-full bg-blue-500 animate-pulse" />
+                                            Class 11 Syllabus
+                                        </h4>
+                                        <span className="text-[10px] bg-zinc-900 border border-zinc-800 px-2.5 py-0.5 rounded-full text-zinc-400 font-medium">
+                                            {class11Subjects.length} chapters
+                                        </span>
+                                    </div>
+                                    <div className="grid grid-cols-1 gap-2.5 max-h-[48vh] overflow-y-auto custom-scrollbar pr-1">
+                                        {class11Subjects.length === 0 ? (
+                                            <div className="text-zinc-600 text-xs py-8 text-center bg-zinc-900/10 rounded-2xl border border-dashed border-zinc-800/40">No chapters found</div>
+                                        ) : (
+                                            class11Subjects.map(sub => {
+                                                const theme = sub.subjectKey === 'physics' 
+                                                    ? 'hover:border-rose-500/40 hover:bg-rose-950/10 border-rose-500/10 bg-rose-500/5 text-rose-350'
+                                                    : (sub.subjectKey === 'chemistry'
+                                                        ? 'hover:border-emerald-500/40 hover:bg-emerald-950/10 border-emerald-500/10 bg-emerald-500/5 text-emerald-350'
+                                                        : 'hover:border-amber-500/40 hover:bg-amber-950/10 border-amber-500/10 bg-amber-500/5 text-amber-350');
+                                                const tagColor = sub.subjectKey === 'physics'
+                                                    ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                                                    : (sub.subjectKey === 'chemistry'
+                                                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                                        : 'bg-amber-500/10 text-amber-400 border border-amber-500/20');
+                                                
+                                                return (
+                                                    <button
+                                                        key={sub.id}
+                                                        onClick={() => {
+                                                            const updated = sBlocks.map(s => 
+                                                                s.id === targetSub.id 
+                                                                    ? { ...s, subject: `${sub.name} (${sub.className} ${sub.subjName})` } 
+                                                                    : s
+                                                            );
+                                                            updateBlock(block.id, { subBlocks: updated });
+                                                            setActiveSubjectSelect(null);
+                                                            setSubjectModalSearch('');
+                                                        }}
+                                                        className={`text-left p-3.5 rounded-2xl border transition-all duration-200 flex justify-between items-center gap-4 group/item ${theme}`}
+                                                    >
+                                                        <span className="text-xs font-bold text-zinc-100 group-hover/item:text-white transition-colors leading-tight">
+                                                            {sub.name}
+                                                        </span>
+                                                        <span className={`text-[8.5px] px-2 py-0.5 rounded-md font-extrabold shrink-0 uppercase tracking-wider ${tagColor}`}>
+                                                            {sub.subjName.slice(0, 4)}
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Class 12 Section */}
+                                <div className="flex flex-col gap-4">
+                                    <div className="flex justify-between items-center border-b border-zinc-800/80 pb-2">
+                                        <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                                            <span className="w-1.5 h-3 rounded-full bg-emerald-500 animate-pulse" />
+                                            Class 12 Syllabus
+                                        </h4>
+                                        <span className="text-[10px] bg-zinc-900 border border-zinc-800 px-2.5 py-0.5 rounded-full text-zinc-400 font-medium">
+                                            {class12Subjects.length} chapters
+                                        </span>
+                                    </div>
+                                    <div className="grid grid-cols-1 gap-2.5 max-h-[48vh] overflow-y-auto custom-scrollbar pr-1">
+                                        {class12Subjects.length === 0 ? (
+                                            <div className="text-zinc-650 text-xs py-8 text-center bg-zinc-900/10 rounded-2xl border border-dashed border-zinc-800/40">No chapters found</div>
+                                        ) : (
+                                            class12Subjects.map(sub => {
+                                                const theme = sub.subjectKey === 'physics' 
+                                                    ? 'hover:border-rose-500/40 hover:bg-rose-950/10 border-rose-500/10 bg-rose-500/5 text-rose-350'
+                                                    : (sub.subjectKey === 'chemistry'
+                                                        ? 'hover:border-emerald-500/40 hover:bg-emerald-950/10 border-emerald-500/10 bg-emerald-500/5 text-emerald-350'
+                                                        : 'hover:border-amber-500/40 hover:bg-amber-950/10 border-amber-500/10 bg-amber-500/5 text-amber-350');
+                                                const tagColor = sub.subjectKey === 'physics'
+                                                    ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                                                    : (sub.subjectKey === 'chemistry'
+                                                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                                        : 'bg-amber-500/10 text-amber-400 border border-amber-500/20');
+                                                
+                                                return (
+                                                    <button
+                                                        key={sub.id}
+                                                        onClick={() => {
+                                                            const updated = sBlocks.map(s => 
+                                                                s.id === targetSub.id 
+                                                                    ? { ...s, subject: `${sub.name} (${sub.className} ${sub.subjName})` } 
+                                                                    : s
+                                                            );
+                                                            updateBlock(block.id, { subBlocks: updated });
+                                                            setActiveSubjectSelect(null);
+                                                            setSubjectModalSearch('');
+                                                        }}
+                                                        className={`text-left p-3.5 rounded-2xl border transition-all duration-200 flex justify-between items-center gap-4 group/item ${theme}`}
+                                                    >
+                                                        <span className="text-xs font-bold text-zinc-100 group-hover/item:text-white transition-colors leading-tight">
+                                                            {sub.name}
+                                                        </span>
+                                                        <span className={`text-[8.5px] px-2 py-0.5 rounded-md font-extrabold shrink-0 uppercase tracking-wider ${tagColor}`}>
+                                                            {sub.subjName.slice(0, 4)}
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })
+                                        )}
+                                    </div>
+                                </div>
+                                
+                            </div>
                         </div>
                     </div>
                 );
