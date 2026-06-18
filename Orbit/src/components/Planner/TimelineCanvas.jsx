@@ -638,7 +638,6 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                 <>
                                     {isParentRightClick && <div className="h-px bg-zinc-800/60 my-0.5" />}
                                     <div className="flex flex-col gap-1.5">
-                                        <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider">Study Sub-Blocks</span>
                                         
                                         {/* 1. Take a Break */}
                                         {!isParentRightClick && lastSub && lastSub.type === 'study' && (
@@ -651,7 +650,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                                     updateBlock(block.id, { subBlocks: [...sBlocks, newSub] });
                                                     setContextMenu(null);
                                                 }}
-                                                className="w-full px-2.5 py-1.5 text-left bg-zinc-900 hover:bg-zinc-800 text-emerald-400 rounded-lg text-xs font-semibold transition-all border border-zinc-800/80"
+                                                className="w-full px-2.5 py-1.5 text-center bg-zinc-900 hover:bg-zinc-800 text-emerald-400 rounded-lg text-xs font-semibold transition-all border border-zinc-800/80"
                                             >
                                                 Take a Break
                                             </button>
@@ -668,27 +667,25 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                                     });
                                                     setContextMenu(null);
                                                 }}
-                                                className="w-full px-2.5 py-1.5 text-left bg-zinc-900 hover:bg-zinc-800 text-blue-400 rounded-lg text-xs font-semibold transition-all border border-zinc-800/80"
+                                                className="w-full px-2.5 py-1.5 text-center bg-zinc-900 hover:bg-zinc-800 text-blue-400 rounded-lg text-xs font-semibold transition-all border border-zinc-800/80"
                                             >
                                                 Edit Subject
                                             </button>
                                         )}
 
                                         {/* 3. Change Subject / Add Study Sub-block */}
-                                        {(isParentRightClick || !isLastBreak) && (
-                                            <button
-                                                onClick={() => {
-                                                    setActiveSubjectSelect({
-                                                        blockId: block.id,
-                                                        mode: 'add'
-                                                    });
-                                                    setContextMenu(null);
-                                                }}
-                                                className="w-full px-2.5 py-1.5 text-left bg-zinc-900 hover:bg-zinc-800 text-red-400 rounded-lg text-xs font-semibold transition-all border border-zinc-800/80"
-                                            >
-                                                {isParentRightClick && isLastBreak ? 'Add Study Sub-block' : 'Change Subject'}
-                                            </button>
-                                        )}
+                                        <button
+                                            onClick={() => {
+                                                setActiveSubjectSelect({
+                                                    blockId: block.id,
+                                                    mode: 'add'
+                                                });
+                                                setContextMenu(null);
+                                            }}
+                                            className="w-full px-2.5 py-1.5 text-center bg-zinc-900 hover:bg-zinc-800 text-yellow-400 rounded-lg text-xs font-semibold transition-all border border-zinc-800/80"
+                                        >
+                                            {isLastBreak ? 'Add Study Sub-block' : 'Change Subject'}
+                                        </button>
 
                                         {/* 4. Delete Sub-block */}
                                         {!isParentRightClick && sBlocks.length > 1 && targetSub && (
@@ -698,9 +695,9 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                                     updateBlock(block.id, { subBlocks: updated });
                                                     setContextMenu(null);
                                                 }}
-                                                className="w-full px-2.5 py-1.5 text-left bg-zinc-900 hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-lg text-xs font-semibold transition-all border border-zinc-800/80"
+                                                className="w-full px-2.5 py-1.5 text-center bg-zinc-900 hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-lg text-xs font-semibold transition-all border border-zinc-800/80"
                                             >
-                                                Delete Sub-block ({targetSub.type === 'study' ? 'Study' : 'Break'})
+                                                Delete Sub-block
                                             </button>
                                         )}
                                     </div>
@@ -716,7 +713,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                         handleAddBlock(block.title, block.color, block.subBlocks);
                                         setContextMenu(null);
                                     }}
-                                    className="w-full px-2.5 py-1.5 text-left hover:bg-zinc-800/60 hover:text-white text-zinc-300 rounded-lg text-xs font-semibold transition-all flex items-center gap-2"
+                                    className="w-full px-2.5 py-1.5 text-center hover:bg-zinc-800/60 hover:text-white text-zinc-300 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2"
                                 >
                                     <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
                                     Duplicate Block
@@ -727,7 +724,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                         handleDeleteBlock(block.id);
                                         setContextMenu(null);
                                     }}
-                                    className="w-full px-2.5 py-1.5 text-left hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-lg text-xs font-semibold transition-all flex items-center gap-2"
+                                    className="w-full px-2.5 py-1.5 text-center hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2"
                                 >
                                     <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
                                     Delete Block

@@ -394,36 +394,26 @@ const ActionBlock = ({ block, scale, timelineStart, onUpdate, onContextMenu, onI
             
             setSubDragOffsetPx(deltaX);
             
-            // Find if we should swap with any neighbor
+            // Find which slot newIdx the dragged block should occupy by finding the closest center among all slots
             let newIdx = idx;
-            if (idx > 0) {
-                const leftSub = originalSubBlocks[idx - 1];
-                const leftDur = origDurs[idx - 1];
-                const leftSubLeft = ((new Date(leftSub.startTime).getTime() - parentStartMs) / 60000) * containerScale + paddingX;
-                const leftSubWidth = (leftDur / 60000) * containerScale;
-                const leftSubCenter = leftSubLeft + leftSubWidth / 2;
+            let closestDist = Infinity;
+            for (let k = 0; k < N; k++) {
+                const sub_k = originalSubBlocks[k];
+                const left_k = ((new Date(sub_k.startTime).getTime() - parentStartMs) / 60000) * containerScale + paddingX;
+                const width_k = (origDurs[k] / 60000) * containerScale;
+                const center_k = left_k + width_k / 2;
                 
-                if (dragSubCenter < leftSubCenter) {
-                    newIdx = idx - 1;
-                }
-            }
-            if (newIdx === idx && idx < N - 1) {
-                const rightSub = originalSubBlocks[idx + 1];
-                const rightDur = origDurs[idx + 1];
-                const rightSubLeft = ((new Date(rightSub.startTime).getTime() - parentStartMs) / 60000) * containerScale + paddingX;
-                const rightSubWidth = (rightDur / 60000) * containerScale;
-                const rightSubCenter = rightSubLeft + rightSubWidth / 2;
-                
-                if (dragSubCenter > rightSubCenter) {
-                    newIdx = idx + 1;
+                const dist = Math.abs(dragSubCenter - center_k);
+                if (dist < closestDist) {
+                    closestDist = dist;
+                    newIdx = k;
                 }
             }
             
             if (newIdx !== idx) {
                 const reordered = [...originalSubBlocks];
-                const temp = reordered[idx];
-                reordered[idx] = reordered[newIdx];
-                reordered[newIdx] = temp;
+                const [draggedItem] = reordered.splice(idx, 1);
+                reordered.splice(newIdx, 0, draggedItem);
                 
                 const newDurs = reordered.map(s => {
                     const start = new Date(s.startTime).getTime();
