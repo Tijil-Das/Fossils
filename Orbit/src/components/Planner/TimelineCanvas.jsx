@@ -35,7 +35,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     const timelineWidth = totalMinutes * scale;
 
     const hasMusicTrack = blocks.some(b => b.track === 'music');
-    const trackHeight = hasMusicTrack ? 320 : 180;
+    const trackHeight = hasMusicTrack ? 316 : 176;
 
     const [hoverInfo, setHoverInfo] = useState(null); // { x: number, timeStr: string }
 
@@ -320,6 +320,25 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         const targetBlock = blocks.find(b => b.id === id);
         if (!targetBlock) return;
 
+        // Prevent moving music block to primary track if it doesn't fit
+        if (targetBlock.color === 'bg-emerald-600' && 
+            blockUpdates.track === 'primary' && 
+            (targetBlock.track || 'primary') === 'music') {
+            
+            const preferredDuration = (blockUpdates.startTime && blockUpdates.endTime)
+                ? (blockUpdates.endTime.getTime() - blockUpdates.startTime.getTime())
+                : (targetBlock.endTime.getTime() - targetBlock.startTime.getTime());
+                
+            const space = findFreeSpace('primary', preferredDuration, id);
+            
+            if (!space || space.duration < preferredDuration) {
+                if (!warningMessage) {
+                    setWarningMessage("Please make some free space on the primary track to move this block");
+                }
+                delete blockUpdates.track;
+            }
+        }
+
         const updatedTargetBlock = { ...targetBlock, ...blockUpdates };
         const targetTrack = updatedTargetBlock.track || 'primary';
 
@@ -550,11 +569,11 @@ const TimelineCanvas = ({ startTime, endTime }) => {
             <div className="flex-1 flex flex-col justify-center items-center p-8 overflow-hidden bg-zinc-950">
                 
                 {/* Fixed Canvas Card */}
-                <div className="w-full max-w-7xl bg-zinc-900/20 border border-zinc-800/60 rounded-2xl p-8 flex flex-col shadow-2xl relative overflow-hidden backdrop-blur-sm">
+                <div className="w-fit max-w-7xl bg-zinc-900/20 border border-zinc-800/60 rounded-2xl p-8 flex flex-col shadow-2xl relative overflow-hidden backdrop-blur-sm mx-auto">
                     
                     {/* Free Time Label centered in visible area */}
-                    <div className="absolute top-[64px] left-1/2 -translate-x-1/2 pointer-events-none select-none z-20 bg-zinc-950 px-4 py-0.5">
-                        <span className="text-sm font-semibold text-zinc-500/70">
+                    <div className="absolute top-[56px] left-1/2 -translate-x-1/2 pointer-events-none select-none z-20 bg-zinc-950 px-4 py-0.5">
+                        <span className="text-sm font-semibold text-zinc-400/80">
                             Free Time
                         </span>
                     </div>
@@ -567,7 +586,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                         {/* Scrollable Track Content (Scales with zoom) */}
                         <div 
                             className="relative flex flex-col py-4 px-8"
-                            style={{ width: `${timelineWidth + 64}px`, minWidth: '100%' }}
+                            style={{ width: `${timelineWidth + 64}px` }}
                         >
                             {/* The Track */}
                             <div 
@@ -798,7 +817,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                             const nextTrack = (block.track || 'primary') === 'music' ? 'primary' : 'music';
                                             const preferredDuration = block.endTime.getTime() - block.startTime.getTime();
                                             const space = findFreeSpace(nextTrack, preferredDuration, block.id);
-                                            if (!space) {
+                                            if (!space || space.duration < preferredDuration) {
                                                 setWarningMessage(`Please make some free space on the ${nextTrack} track to move this block`);
                                                 setContextMenu(null);
                                                 return;

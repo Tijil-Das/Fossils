@@ -149,9 +149,9 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
     const widthPx = durationMinutes * scale;
 
     const blockStyle = useMemo(() => {
-        let top = '48px';
+        let top = '44px';
         if (hasMusicTrack) {
-            top = block.track === 'music' ? '190px' : '48px';
+            top = block.track === 'music' ? '186px' : '44px';
         }
         return {
             left: `${leftPx}px`,
@@ -201,9 +201,9 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                     
                     let targetTrack = block.track || 'primary';
                     if (hasMusicTrack) {
-                        targetTrack = relativeY > 180 ? 'music' : 'primary';
+                        targetTrack = relativeY > 160 ? 'music' : 'primary';
                     } else {
-                        targetTrack = relativeY > 140 ? 'music' : 'primary';
+                        targetTrack = relativeY > 130 ? 'music' : 'primary';
                     }
                     if (targetTrack !== block.track) {
                         trackUpdate.track = targetTrack;
@@ -550,10 +550,16 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                             <div 
                                 className="absolute top-0 bottom-0 px-6 py-1 overflow-hidden pointer-events-none flex flex-col justify-between items-center text-center select-none box-border w-full"
                             >
-                                <div className="text-white font-semibold text-xs whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1">
+                                <div 
+                                    title={block.title}
+                                    className="text-white font-semibold text-xs whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 pointer-events-auto"
+                                >
                                     {block.title}
                                 </div>
-                                <div className={`text-[10px] font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 ${theme.textMuted}`}>
+                                <div 
+                                    title={`${formatTime(block.startTime)} - ${formatTime(block.endTime)} | ${getDurationText(block.startTime, block.endTime)}`}
+                                    className={`text-[10px] font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 pointer-events-auto ${theme.textMuted}`}
+                                >
                                     {formatTime(block.startTime)} - {formatTime(block.endTime)} | {getDurationText(block.startTime, block.endTime)}
                                 </div>
                             </div>
@@ -587,6 +593,7 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                     return (
                                         <div
                                             key={sub.id}
+                                            title={isSubStudy ? sub.subject : '☕ Break'}
                                             className={`absolute top-1 bottom-1 rounded-lg flex flex-col justify-center items-center overflow-hidden text-center cursor-grab active:cursor-grabbing transition-opacity duration-200 select-none border group/sub ${
                                                 isSubStudy 
                                                     ? 'bg-gradient-to-r from-red-600/40 to-rose-600/40 hover:from-red-600/50 hover:to-rose-600/50 border-red-500/40 hover:border-red-500/60 shadow-inner' 
@@ -647,10 +654,16 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                     <div 
                         className="absolute top-0 bottom-0 px-6 py-1 overflow-hidden pointer-events-none flex flex-col justify-between items-center text-center select-none box-border w-full"
                     >
-                        <div className="text-white font-semibold text-xs whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1">
+                        <div 
+                            title={block.title}
+                            className="text-white font-semibold text-xs whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 pointer-events-auto"
+                        >
                             {block.title}
                         </div>
-                        <div className={`text-[10px] font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 ${theme.textMuted}`}>
+                        <div 
+                            title={`${formatTime(block.startTime)} - ${formatTime(block.endTime)} | ${getDurationText(block.startTime, block.endTime)}`}
+                            className={`text-[10px] font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 pointer-events-auto ${theme.textMuted}`}
+                        >
                             {formatTime(block.startTime)} - {formatTime(block.endTime)} | {getDurationText(block.startTime, block.endTime)}
                         </div>
                     </div>
