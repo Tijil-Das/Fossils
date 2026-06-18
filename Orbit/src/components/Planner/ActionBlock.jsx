@@ -12,9 +12,14 @@ const COLOR_THEMES = {
         textMuted: 'text-emerald-50/95',
     },
     'bg-amber-500': {
-        bg: 'bg-amber-500/40 backdrop-blur-md',
-        border: 'border-amber-500/50',
-        textMuted: 'text-amber-50/95',
+        bg: 'bg-yellow-500/50 backdrop-blur-md',
+        border: 'border-yellow-500/60',
+        textMuted: 'text-yellow-100/90',
+    },
+    'bg-yellow-500': {
+        bg: 'bg-yellow-500/50 backdrop-blur-md',
+        border: 'border-yellow-500/60',
+        textMuted: 'text-yellow-100/90',
     },
     'bg-sky-600': {
         bg: 'bg-sky-500/40 backdrop-blur-md',
@@ -117,6 +122,7 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
     const theme = COLOR_THEMES[block.color] || COLOR_THEMES['bg-sky-600'];
     const isStudy = block.color === 'bg-red-600';
     const isMusic = block.color === 'bg-emerald-600';
+    const isGame = block.color === 'bg-yellow-500' || block.color === 'bg-amber-500';
     
     const rawSubBlocks = block.subBlocks || (isStudy ? [
         {
@@ -124,14 +130,20 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
             type: 'study',
             subject: 'Permutations & Combinations (Class 11 Math)'
         }
-    ] : []);
+    ] : (isGame ? [
+        {
+            id: `sub-default-${block.id}`,
+            type: 'game',
+            subject: 'Flappy bird'
+        }
+    ] : []));
 
     const subBlocks = useMemo(() => {
-        if (!isStudy) return [];
+        if (!isStudy && !isGame) return [];
         return ensureSubBlockTimes(rawSubBlocks, block.startTime, block.endTime);
-    }, [rawSubBlocks, block.startTime, block.endTime, isStudy]);
+    }, [rawSubBlocks, block.startTime, block.endTime, isStudy, isGame]);
 
-    const minParentDuration = isStudy ? Math.max(1, rawSubBlocks.length) * 5 * 60000 : 5 * 60000;
+    const minParentDuration = (isStudy || isGame) ? Math.max(1, rawSubBlocks.length) * 5 * 60000 : 5 * 60000;
 
     // Internal state for dragging
     const [isDragging, setIsDragging] = useState(false);
@@ -641,109 +653,117 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
             {/* Content */}
             {(() => {
                 if (widthPx < 50) return null;
-                if (isStudy || isMusic) {
+                if (isStudy || isMusic || isGame) {
                     return (
                         <>
-                            {/* Header & Footer Wrapper */}
-                            <div 
-                                className="absolute top-0 bottom-0 px-6 py-1 overflow-hidden flex flex-col justify-between items-center text-center select-none box-border w-full pointer-events-none"
-                            >
-                                <div 
-                                    title={block.title}
-                                    className="text-white font-semibold text-xs whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 pointer-events-auto"
-                                >
-                                    {block.title}
-                                </div>
-                                <div 
-                                    title={`${formatTime(block.startTime)} - ${formatTime(block.endTime)} | ${getDurationText(block.startTime, block.endTime)}`}
-                                    className={`text-[10px] font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 pointer-events-auto ${theme.textMuted}`}
-                                >
-                                    {formatTime(block.startTime)} - {formatTime(block.endTime)} | {getDurationText(block.startTime, block.endTime)}
-                                </div>
-                            </div>
+                             {/* Header & Footer Wrapper */}
+                             <div 
+                                 className="absolute top-0 bottom-0 px-6 py-1 overflow-hidden flex flex-col justify-between items-center text-center select-none box-border w-full pointer-events-none"
+                             >
+                                 <div 
+                                     title={block.title}
+                                     className="text-white font-semibold text-xs whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 pointer-events-auto"
+                                 >
+                                     {block.title}
+                                 </div>
+                                 <div 
+                                     title={`${formatTime(block.startTime)} - ${formatTime(block.endTime)} | ${getDurationText(block.startTime, block.endTime)}`}
+                                     className={`text-[10px] font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 pointer-events-auto ${theme.textMuted}`}
+                                 >
+                                     {formatTime(block.startTime)} - {formatTime(block.endTime)} | {getDurationText(block.startTime, block.endTime)}
+                                 </div>
+                             </div>
 
-                            {/* Fixed Sub-blocks Container */}
-                            {isStudy ? (
-                                <div 
-                                    className="absolute bottom-[22px] left-[14px] right-[14px] top-[26px] bg-zinc-950/50 border border-dashed border-red-500/30 hover:border-red-500/45 rounded-xl pointer-events-auto transition-colors"
-                                    onPointerDown={(e) => e.stopPropagation()}
-                                    onContextMenu={(e) => {
-                                        e.preventDefault();
-                                        e.stopPropagation();
-                                        onContextMenu(e, block.id);
-                                    }}
-                                >
-                                    {subBlocks.map((sub, idx) => {
-                                    const isSubStudy = sub.type === 'study';
-                                    let subLeftPx = ((sub.startTime - block.startTime) / 60000) * containerScale + paddingX;
-                                    let subWidthPx = ((sub.endTime - sub.startTime) / 60000) * containerScale;
-                                    const durMin = Math.round((sub.endTime - sub.startTime) / 60000);
-                                    
-                                    subWidthPx = Math.max(subWidthPx, 12);
-                                    if (subLeftPx + subWidthPx > containerWidth - paddingX - 2) {
-                                        subLeftPx = containerWidth - paddingX - 2 - subWidthPx;
-                                        if (subLeftPx < paddingX) {
-                                            subLeftPx = paddingX;
-                                            subWidthPx = Math.max(containerWidth - 2 * paddingX - 2, 10);
-                                        }
-                                    }
-                                    
-                                    const isDraggedBody = sub.id === activeSubDragId && subDragType === 'body';
-                                    return (
-                                        <div
-                                            key={sub.id}
-                                            title={isSubStudy ? sub.subject : '☕ Break'}
-                                            className={`absolute top-1 bottom-1 rounded-lg flex flex-col justify-center items-center overflow-hidden text-center cursor-grab active:cursor-grabbing transition-opacity duration-200 select-none border group/sub ${
-                                                isSubStudy 
-                                                    ? 'bg-gradient-to-r from-red-600/40 to-rose-600/40 hover:from-red-600/50 hover:to-rose-600/50 border-red-500/40 hover:border-red-500/60 shadow-inner' 
-                                                    : 'bg-zinc-900/60 hover:bg-zinc-900/80 border-zinc-800/80 hover:border-zinc-700'
-                                            } ${isDraggedBody ? 'z-20 opacity-90 shadow-2xl ring-2 ring-white/10' : ''}`}
-                                            style={{
-                                                left: `${subLeftPx}px`,
-                                                width: `${subWidthPx}px`,
-                                                transform: isDraggedBody ? `translateX(${subDragOffsetPx}px)` : 'none'
-                                            }}
-                                            onPointerDown={(e) => handleSubPointerDown(e, sub.id, 'body')}
-                                            onContextMenu={(e) => {
-                                                e.preventDefault();
-                                                e.stopPropagation();
-                                                onContextMenu(e, block.id, sub.id);
-                                            }}
-                                        >
-                                            {/* Sub-block Left Resize Handle */}
-                                            {idx > 0 && (
-                                                <div 
-                                                    className="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize group/handle z-10"
-                                                    onPointerDown={(e) => handleSubPointerDown(e, sub.id, 'left')}
-                                                >
-                                                    <div className="absolute left-0.5 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-white/20 rounded-full group-hover/handle:bg-white/50 transition-colors" />
-                                                </div>
-                                            )}
+                             {/* Fixed Sub-blocks Container */}
+                             {(isStudy || isGame) ? (
+                                 <div 
+                                     className={`absolute bottom-[22px] left-[14px] right-[14px] top-[26px] bg-zinc-950/50 border border-dashed rounded-xl pointer-events-auto transition-colors ${
+                                         isStudy ? 'border-red-500/30 hover:border-red-500/45' : 'border-yellow-500/30 hover:border-yellow-500/45'
+                                     }`}
+                                     onPointerDown={(e) => e.stopPropagation()}
+                                     onContextMenu={(e) => {
+                                         e.preventDefault();
+                                         e.stopPropagation();
+                                         onContextMenu(e, block.id);
+                                     }}
+                                 >
+                                     {subBlocks.map((sub, idx) => {
+                                     const isSubStudy = sub.type === 'study';
+                                     let subLeftPx = ((sub.startTime - block.startTime) / 60000) * containerScale + paddingX;
+                                     let subWidthPx = ((sub.endTime - sub.startTime) / 60000) * containerScale;
+                                     const durMin = Math.round((sub.endTime - sub.startTime) / 60000);
+                                     
+                                     subWidthPx = Math.max(subWidthPx, 12);
+                                     if (subLeftPx + subWidthPx > containerWidth - paddingX - 2) {
+                                         subLeftPx = containerWidth - paddingX - 2 - subWidthPx;
+                                         if (subLeftPx < paddingX) {
+                                             subLeftPx = paddingX;
+                                             subWidthPx = Math.max(containerWidth - 2 * paddingX - 2, 10);
+                                         }
+                                     }
+                                     
+                                     const isDraggedBody = sub.id === activeSubDragId && subDragType === 'body';
+                                     return (
+                                         <div
+                                             key={sub.id}
+                                             title={isSubStudy ? sub.subject : (sub.type === 'game' ? sub.subject : '☕ Break')}
+                                             className={`absolute top-1 bottom-1 rounded-lg flex flex-col justify-center items-center overflow-hidden text-center cursor-grab active:cursor-grabbing transition-opacity duration-200 select-none border group/sub ${
+                                                 isSubStudy 
+                                                     ? 'bg-gradient-to-r from-red-600/40 to-rose-600/40 hover:from-red-600/50 hover:to-rose-600/50 border-red-500/40 hover:border-red-500/60 shadow-inner' 
+                                                     : (sub.type === 'game'
+                                                         ? 'bg-gradient-to-r from-yellow-600/40 to-amber-600/40 hover:from-yellow-600/50 hover:to-amber-600/50 border-yellow-500/40 hover:border-yellow-500/60 shadow-inner'
+                                                         : 'bg-zinc-900/60 hover:bg-zinc-900/80 border-zinc-800/80 hover:border-zinc-700')
+                                             } ${isDraggedBody ? 'z-20 opacity-90 shadow-2xl ring-2 ring-white/10' : ''}`}
+                                             style={{
+                                                 left: `${subLeftPx}px`,
+                                                 width: `${subWidthPx}px`,
+                                                 transform: isDraggedBody ? `translateX(${subDragOffsetPx}px)` : 'none'
+                                             }}
+                                             onPointerDown={(e) => handleSubPointerDown(e, sub.id, 'body')}
+                                             onContextMenu={(e) => {
+                                                 e.preventDefault();
+                                                 e.stopPropagation();
+                                                 onContextMenu(e, block.id, sub.id);
+                                             }}
+                                         >
+                                             {/* Sub-block Left Resize Handle */}
+                                             {idx > 0 && (
+                                                 <div 
+                                                     className="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize group/handle z-10"
+                                                     onPointerDown={(e) => handleSubPointerDown(e, sub.id, 'left')}
+                                                 >
+                                                     <div className="absolute left-0.5 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-white/20 rounded-full group-hover/handle:bg-white/50 transition-colors" />
+                                                 </div>
+                                             )}
  
-                                            {/* Sub-block Right Resize Handle */}
-                                            {idx < subBlocks.length - 1 && (
-                                                <div 
-                                                    className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize group/handle z-10"
-                                                    onPointerDown={(e) => handleSubPointerDown(e, sub.id, 'right')}
-                                                >
-                                                    <div className="absolute right-0.5 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-white/20 rounded-full group-hover/handle:bg-white/50 transition-colors" />
-                                                </div>
-                                            )}
+                                             {/* Sub-block Right Resize Handle */}
+                                             {idx < subBlocks.length - 1 && (
+                                                 <div 
+                                                     className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize group/handle z-10"
+                                                     onPointerDown={(e) => handleSubPointerDown(e, sub.id, 'right')}
+                                                 >
+                                                     <div className="absolute right-0.5 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-white/20 rounded-full group-hover/handle:bg-white/50 transition-colors" />
+                                                 </div>
+                                             )}
 
-                                            <span className="text-[11px] font-bold truncate w-full px-2.5 text-white pointer-events-none select-none">
-                                                {isSubStudy ? sub.subject.split('(')[0].trim() : '☕ Break'}
-                                            </span>
-                                            <span className="text-[9px] text-white/60 truncate w-full px-2.5 font-semibold leading-none mt-0.5 pointer-events-none select-none">
-                                                {isSubStudy ? (
-                                                    `${durMin}m • ${sub.subject.includes('(') ? sub.subject.slice(sub.subject.indexOf('(') + 1, sub.subject.indexOf(')')) : 'Math'}`
-                                                ) : (
-                                                    `${durMin}m`
-                                                )}
-                                            </span>
-                                        </div>
-                                    );
-                                })}
-                            </div>
+                                             <span className="text-[11px] font-bold truncate w-full px-2.5 text-white pointer-events-none select-none">
+                                                 {isSubStudy 
+                                                     ? sub.subject.split('(')[0].trim() 
+                                                     : (sub.type === 'game' 
+                                                         ? sub.subject 
+                                                         : '☕ Break')}
+                                             </span>
+                                             <span className="text-[9px] text-white/60 truncate w-full px-2.5 font-semibold leading-none mt-0.5 pointer-events-none select-none">
+                                                 {isSubStudy ? (
+                                                     `${durMin}m • ${sub.subject.includes('(') ? sub.subject.slice(sub.subject.indexOf('(') + 1, sub.subject.indexOf(')')) : 'Math'}`
+                                                 ) : (
+                                                     `${durMin}m`
+                                                 )}
+                                             </span>
+                                         </div>
+                                     );
+                                 })}
+                             </div>
                             ) : (
                                 <div 
                                     className="absolute bottom-[22px] left-[14px] right-[14px] top-[26px] bg-zinc-950/40 border border-dashed border-emerald-500/30 hover:border-emerald-500/50 hover:bg-zinc-950/60 rounded-xl pointer-events-auto cursor-pointer transition-colors overflow-hidden flex flex-col justify-center items-center"

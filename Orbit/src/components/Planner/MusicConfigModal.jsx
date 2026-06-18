@@ -182,7 +182,7 @@ const MusicConfigModal = ({ isOpen, onClose, initialSelection, onSave, onAddMore
                             {configuredSongs.length} track{configuredSongs.length !== 1 ? 's' : ''} in queue
                         </div>
                         <button 
-                            onClick={onAddMore}
+                            onClick={() => onAddMore && onAddMore(configuredSongs)}
                             className="p-1 text-zinc-400 hover:text-white bg-zinc-800 hover:bg-zinc-700 rounded-lg transition-colors"
                             title="Add More Music"
                         >
@@ -213,81 +213,81 @@ const MusicConfigModal = ({ isOpen, onClose, initialSelection, onSave, onAddMore
                     ) : (
                         <div className="flex flex-col gap-2">
                             {configuredSongs.map((item, idx) => (
-                                <div 
-                                    key={item.instanceId}
-                                    onPointerDown={(e) => handlePointerDown(e, idx)}
-                                    className={`flex items-center gap-3 py-1.5 px-3 bg-zinc-950/50 border rounded-xl group select-none cursor-grab active:cursor-grabbing ${
-                                        draggedIdx === idx 
-                                            ? 'opacity-95 border-primary bg-primary/10 shadow-2xl z-50 scale-[1.02] cursor-grabbing ring-1 ring-primary/30' 
-                                            : 'border-zinc-800 hover:border-zinc-700/80 hover:bg-zinc-800/40 hover:scale-[1.005]'
-                                    }`}
-                                    style={{
-                                        transform: draggedIdx === idx ? `translateY(${dragOffsetY}px)` : 'none',
-                                        touchAction: 'none',
-                                        transition: draggedIdx === idx ? 'none' : 'transform 0.18s cubic-bezier(0.25, 0.46, 0.45, 0.94), border-color 0.2s, background-color 0.2s, box-shadow 0.2s'
-                                    }}
-                                >
-                                    <div className="text-xs font-bold text-zinc-500/80 min-w-[16px] text-center select-none pointer-events-none">
-                                        {idx + 1}
-                                    </div>
-                                    
-                                    <div className="relative w-10 h-10 rounded bg-zinc-800 shrink-0 overflow-hidden select-none pointer-events-none">
-                                        <img 
-                                            src={item.track.thumbnailPath ? `file://${item.track.thumbnailPath}` : DEFAULT_ALBUM_ART} 
-                                            alt="" 
-                                            className="w-full h-full object-cover"
-                                            onError={(e) => { e.target.src = DEFAULT_ALBUM_ART; }}
-                                        />
-                                    </div>
-                                    
-                                    <div className="flex-1 min-w-0 select-none pointer-events-none">
-                                        <div className="text-sm font-semibold text-white truncate">{item.track.title}</div>
-                                        <div className="text-xs text-zinc-500 truncate">{formatDuration(item.track.duration)}</div>
-                                    </div>
-                                    
-                                    <div className="flex items-center gap-2 bg-zinc-900/40 px-2 py-1 rounded-xl border border-zinc-800/50 pointer-events-auto select-none">
-                                        <div className="flex items-center gap-1.5">
-                                            <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-wider">Looping</span>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    const currentlyEnabled = item.loops > 0;
-                                                    handleLoopChange(item.instanceId, currentlyEnabled ? 0 : 1);
-                                                }}
-                                                className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide border transition-all ${
-                                                    item.loops > 0 
-                                                        ? 'bg-primary/20 border-primary/40 text-primary shadow-sm' 
-                                                        : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:text-zinc-300'
-                                                }`}
-                                            >
-                                                {item.loops > 0 ? 'Enabled' : 'Disabled'}
-                                            </button>
-                                        </div>
-                                        
-                                        {item.loops > 0 && (
-                                            <div className="flex items-center gap-1 border-l border-zinc-800/80 pl-2 animate-in fade-in slide-in-from-left-1 duration-200">
-                                                <span className="text-[9px] font-bold text-zinc-500">Loop</span>
-                                                <input 
-                                                    type="number" 
-                                                    min="1"
-                                                    value={item.loops}
-                                                    onChange={(e) => handleLoopChange(item.instanceId, e.target.value)}
-                                                    className="w-8 bg-zinc-950 border border-zinc-800/80 rounded px-0.5 py-0.5 text-white text-[10px] font-bold text-center focus:outline-none focus:border-primary/50"
-                                                />
-                                                <span className="text-[9px] font-bold text-zinc-500">times</span>
-                                            </div>
-                                        )}
-                                    </div>
-                                    
-                                    <button 
-                                        onClick={() => handleDelete(item.instanceId)}
-                                        className="p-1.5 text-zinc-500 hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-colors pointer-events-auto"
-                                        title="Remove"
-                                    >
-                                        <Trash2 size={16} />
-                                    </button>
-                                </div>
-                            ))}
+                                 <div 
+                                     key={item.instanceId}
+                                     onPointerDown={(e) => handlePointerDown(e, idx)}
+                                     className={`flex items-center gap-3 py-1.5 px-3 border rounded-xl group select-none cursor-grab active:cursor-grabbing ${
+                                         draggedIdx === idx 
+                                             ? 'opacity-95 bg-primary text-white border-transparent shadow-2xl z-50 scale-[1.02] cursor-grabbing' 
+                                             : 'bg-zinc-950/50 border-zinc-800 border hover:border-zinc-700/80 hover:bg-zinc-800/40 hover:scale-[1.005]'
+                                     }`}
+                                     style={{
+                                         transform: draggedIdx === idx ? `translateY(${dragOffsetY}px)` : 'none',
+                                         touchAction: 'none',
+                                         transition: draggedIdx === idx ? 'none' : 'transform 0.18s cubic-bezier(0.25, 0.46, 0.45, 0.94), border-color 0.2s, background-color 0.2s, box-shadow 0.2s'
+                                     }}
+                                 >
+                                     <div className={`text-xs font-bold min-w-[16px] text-center select-none pointer-events-none ${draggedIdx === idx ? 'text-white/80' : 'text-zinc-500/80'}`}>
+                                         {idx + 1}
+                                     </div>
+                                     
+                                     <div className="relative w-10 h-10 rounded bg-zinc-800 shrink-0 overflow-hidden select-none pointer-events-none">
+                                         <img 
+                                             src={item.track.thumbnailPath ? `file://${item.track.thumbnailPath}` : DEFAULT_ALBUM_ART} 
+                                             alt="" 
+                                             className="w-full h-full object-cover"
+                                             onError={(e) => { e.target.src = DEFAULT_ALBUM_ART; }}
+                                         />
+                                     </div>
+                                     
+                                     <div className="flex-1 min-w-0 select-none pointer-events-none">
+                                         <div className="text-sm font-semibold truncate text-white">{item.track.title}</div>
+                                         <div className={`text-xs truncate ${draggedIdx === idx ? 'text-white/80' : 'text-zinc-500'}`}>{formatDuration(item.track.duration)}</div>
+                                     </div>
+                                     
+                                     <div className={`flex items-center gap-2 px-2 py-1 rounded-xl border pointer-events-auto select-none ${draggedIdx === idx ? 'bg-white/10 border-white/20' : 'bg-zinc-900/40 border-zinc-800/50'}`}>
+                                         <div className="flex items-center gap-1.5">
+                                             <span className={`text-[9px] font-bold uppercase tracking-wider ${draggedIdx === idx ? 'text-white/70' : 'text-zinc-500'}`}>Looping</span>
+                                             <button
+                                                 type="button"
+                                                 onClick={() => {
+                                                     const currentlyEnabled = item.loops > 0;
+                                                     handleLoopChange(item.instanceId, currentlyEnabled ? 0 : 1);
+                                                 }}
+                                                 className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide border transition-all ${
+                                                     item.loops > 0 
+                                                         ? (draggedIdx === idx ? 'bg-white text-primary border-white' : 'bg-primary text-white border-primary') 
+                                                         : (draggedIdx === idx ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-zinc-950 border border-zinc-800 text-zinc-500 hover:text-zinc-300')
+                                                 }`}
+                                             >
+                                                 {item.loops > 0 ? 'Enabled' : 'Disabled'}
+                                             </button>
+                                         </div>
+                                         
+                                         {item.loops > 0 && (
+                                             <div className={`flex items-center gap-1 border-l pl-2 animate-in fade-in slide-in-from-left-1 duration-200 ${draggedIdx === idx ? 'border-white/20' : 'border-zinc-800/80'}`}>
+                                                 <span className={`text-[9px] font-bold ${draggedIdx === idx ? 'text-white/80' : 'text-zinc-500'}`}>Loop</span>
+                                                 <input 
+                                                     type="number" 
+                                                     min="1"
+                                                     value={item.loops}
+                                                     onChange={(e) => handleLoopChange(item.instanceId, e.target.value)}
+                                                     className={`w-8 rounded px-0.5 py-0.5 text-[10px] font-bold text-center focus:outline-none ${draggedIdx === idx ? 'bg-white text-zinc-900 focus:ring-0' : 'bg-zinc-950 border border-zinc-800/80 text-white focus:border-primary/50'}`}
+                                                 />
+                                                 <span className={`text-[9px] font-bold ${draggedIdx === idx ? 'text-white/80' : 'text-zinc-500'}`}>times</span>
+                                             </div>
+                                         )}
+                                     </div>
+                                     
+                                     <button 
+                                         onClick={() => handleDelete(item.instanceId)}
+                                         className={`p-1.5 rounded-lg transition-colors pointer-events-auto ${draggedIdx === idx ? 'text-white/80 hover:text-white hover:bg-white/10' : 'text-zinc-500 hover:text-red-400 hover:bg-red-400/10'}`}
+                                         title="Remove"
+                                     >
+                                         <Trash2 size={16} />
+                                     </button>
+                                 </div>
+                             ))}
                         </div>
                     )}
                 </div>

@@ -28,7 +28,7 @@ const getMinBlockDuration = (b) => {
             }, 0);
             return Math.max(60000, totalSecs * 1000);
         }
-        return 5 * 60000;
+        return 50 * 60000;
     }
     return 5 * 60000;
 };
@@ -36,7 +36,14 @@ const getMinBlockDuration = (b) => {
 const TimelineCanvas = ({ startTime, endTime }) => {
     const containerRef = useRef(null);
     const outerRef = useRef(null);
-    const [scale, setScale] = useState(DEFAULT_PIXELS_PER_MINUTE);
+    const [scale, setScale] = useState(() => {
+        const planDurationMs = endTime.getTime() - startTime.getTime();
+        const thresholdMs = 4.5 * 60 * 60 * 1000;
+        if (planDurationMs <= thresholdMs) {
+            return DEFAULT_PIXELS_PER_MINUTE * 5.5;
+        }
+        return DEFAULT_PIXELS_PER_MINUTE;
+    });
     const [blocks, setBlocks] = useState([]);
     const [contextMenu, setContextMenu] = useState(null); // { x: number, y: number, blockId: string, subBlockId: string }
     const [activeSubjectSelect, setActiveSubjectSelect] = useState(null); // { blockId: string, subBlockId: string }
@@ -295,7 +302,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
             }
         }
         
-        const preferredDuration = color === 'bg-emerald-600' ? 5 * 60000 : 90 * 60000;
+        const preferredDuration = color === 'bg-emerald-600' ? 50 * 60000 : 90 * 60000;
         const space = findFreeSpace(track, preferredDuration, null, virtualBlocks);
         if (!space) {
             setWarningMessage("Please make some free space for a new action block insertion");
@@ -337,7 +344,15 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                             type: 'study',
                             subject: 'Permutations & Combinations (Class 11 Math)'
                         }
-                    ] : undefined
+                    ] : (
+                        (color === 'bg-yellow-500' || color === 'bg-amber-500') ? [
+                            {
+                                id: `sub-${Date.now()}-1`,
+                                type: 'game',
+                                subject: 'Flappy bird'
+                            }
+                        ] : undefined
+                    )
                 )
             };
             setBlocks(prev => {
@@ -401,8 +416,8 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         const updatedTargetBlock = { ...targetBlock, ...blockUpdates };
         const targetTrack = updatedTargetBlock.track || 'primary';
 
-        // Filter blocks belonging to the target track
-        const trackBlocks = blocks.map(b => b.id === id ? updatedTargetBlock : b)
+        // Filter blocks belonging to the target track — spread into NEW objects to avoid mutating React state directly
+        const trackBlocks = blocks.map(b => b.id === id ? { ...updatedTargetBlock } : { ...b })
                                   .filter(b => (b.track || 'primary') === targetTrack);
 
         // Sort chronologically within this track
@@ -501,9 +516,10 @@ const TimelineCanvas = ({ startTime, endTime }) => {
             }
         }
 
-        // Merge trackBlocks back with the rest of the blocks (from other tracks)
-        const otherTrackBlocks = blocks.map(b => b.id === id ? updatedTargetBlock : b)
-                                       .filter(b => (b.track || 'primary') !== targetTrack);
+        // Merge trackBlocks back with the rest of the blocks (from other tracks) — use fresh copies, exclude dragged block's id from other track
+        const otherTrackBlocks = blocks
+            .filter(b => b.id !== id && (b.track || 'primary') !== targetTrack)
+            .map(b => ({ ...b }));
 
         const newBlocks = [...trackBlocks, ...otherTrackBlocks];
         newBlocks.sort((a, b) => a.startTime - b.startTime);
@@ -598,6 +614,18 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                 .animate-toast-in {
                     animation: slideInDown 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
                 }
+                summary::-webkit-details-marker {
+                    display: none;
+                }
+                summary {
+                    list-style: none;
+                }
+                summary .summary-text::before {
+                    content: "Show Info";
+                }
+                details[open] summary .summary-text::before {
+                    content: "Hide Info";
+                }
             `}} />
 
             {warningMessage && (
@@ -618,7 +646,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                     <div className="flex items-center gap-2 bg-zinc-900/50 p-1.5 rounded-xl border border-zinc-800">
                         <button onClick={() => handleAddBlock('Study', 'bg-red-600')} className="px-3 py-1.5 bg-red-600/35 hover:bg-red-600/55 text-red-100 rounded-lg text-sm font-medium transition-all">Study</button>
                         <button onClick={() => handleAddBlock('Music', 'bg-emerald-600')} className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 rounded-lg text-sm font-medium transition-all">Music</button>
-                        <button onClick={() => handleAddBlock('Game', 'bg-amber-500')} className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 rounded-lg text-sm font-medium transition-all">Game</button>
+                        <button onClick={() => handleAddBlock('Game', 'bg-yellow-500')} className="px-3 py-1.5 bg-yellow-500/25 hover:bg-yellow-500/45 text-yellow-300 rounded-lg text-sm font-medium transition-all">Game</button>
                         <button onClick={() => handleAddBlock('Custom', 'bg-sky-600')} className="px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 rounded-lg text-sm font-medium transition-all">Custom</button>
                     </div>
                 </div>
@@ -744,17 +772,19 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                     >
                         {contextMenu.subBlockId === null && (
                             <>
-                                <div className="flex flex-col gap-1">
-                                    <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Action Name</span>
-                                    <input 
-                                        type="text"
-                                        defaultValue={block.title}
-                                        className="w-full bg-zinc-900 border border-zinc-800/80 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all font-medium"
-                                        onChange={(e) => {
-                                            updateBlock(block.id, { title: e.target.value });
-                                        }}
-                                    />
-                                </div>
+                                {!['bg-red-600', 'bg-yellow-500', 'bg-amber-500', 'bg-emerald-600'].includes(block.color) && (
+                                    <div className="flex flex-col gap-1">
+                                        <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Action Name</span>
+                                        <input 
+                                            type="text"
+                                            defaultValue={block.title}
+                                            className="w-full bg-zinc-900 border border-zinc-800/80 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all font-medium"
+                                            onChange={(e) => {
+                                                updateBlock(block.id, { title: e.target.value });
+                                            }}
+                                        />
+                                    </div>
+                                )}
 
                                 <div className="grid grid-cols-2 gap-2">
                                     <div className="flex flex-col gap-1">
@@ -874,7 +904,113 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                 </>
                             );
                         })()}
-                        
+
+                        {(block.color === 'bg-yellow-500' || block.color === 'bg-amber-500') && (() => {
+                            const sBlocks = block.subBlocks || [
+                                {
+                                    id: `sub-default-${block.id}`,
+                                    type: 'game',
+                                    subject: 'Flappy bird'
+                                }
+                            ];
+                            const lastSub = sBlocks[sBlocks.length - 1];
+                            const targetSub = sBlocks.find(s => s.id === contextMenu.subBlockId) || sBlocks.find(s => s.type === 'game') || sBlocks[sBlocks.length - 1];
+                            
+                            const isParentRightClick = contextMenu.subBlockId === null;
+                            const isLastBreak = lastSub && lastSub.type === 'break';
+
+                            return (
+                                <>
+                                    {isParentRightClick && <div className="h-px bg-zinc-800/60 my-0.5" />}
+                                    <div className="flex flex-col gap-1.5">
+                                        
+                                        {/* 1. Take a Break */}
+                                        {!isParentRightClick && lastSub && lastSub.type === 'game' && (
+                                            <button
+                                                onClick={() => {
+                                                    const newSub = {
+                                                        id: `sub-${Date.now()}`,
+                                                        type: 'break'
+                                                    };
+                                                    updateBlock(block.id, { subBlocks: [...sBlocks, newSub] });
+                                                    setContextMenu(null);
+                                                }}
+                                                className="w-full px-2.5 py-1.5 text-center bg-zinc-900 hover:bg-zinc-800 text-emerald-400 rounded-lg text-xs font-semibold transition-all border border-zinc-800/80"
+                                            >
+                                                Take a Break
+                                            </button>
+                                        )}
+
+                                        {/* 2. Edit/Change Game (select from 4 games) */}
+                                        {!isParentRightClick && targetSub && targetSub.type === 'game' && (
+                                            <div className="flex flex-col gap-1 bg-zinc-900/40 p-2 rounded-xl border border-zinc-800/80">
+                                                <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider text-center">
+                                                    {sBlocks.length > 1 ? 'Change Game' : 'Edit Game'}
+                                                </span>
+                                                <div className="grid grid-cols-2 gap-1.5">
+                                                    {['Flappy bird', 'Tic-Tac-Toe', 'Chess', 'Ludo'].map(gameName => {
+                                                        const isCurrent = targetSub.subject === gameName;
+                                                        return (
+                                                            <button
+                                                                key={gameName}
+                                                                onClick={() => {
+                                                                    const updated = sBlocks.map(s => 
+                                                                        s.id === targetSub.id 
+                                                                            ? { ...s, subject: gameName } 
+                                                                            : s
+                                                                    );
+                                                                    updateBlock(block.id, { subBlocks: updated });
+                                                                    setContextMenu(null);
+                                                                }}
+                                                                className={`px-2 py-1 rounded-md text-[10px] font-semibold transition-all border ${
+                                                                    isCurrent 
+                                                                        ? 'bg-yellow-500/20 border-yellow-500 text-yellow-300' 
+                                                                        : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800/80 text-zinc-400'
+                                                                }`}
+                                                            >
+                                                                {gameName}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {/* 3. Add Game Sub-block */}
+                                        <button
+                                            onClick={() => {
+                                                const newSub = {
+                                                    id: `sub-${Date.now()}`,
+                                                    type: 'game',
+                                                    subject: 'Flappy bird'
+                                                };
+                                                updateBlock(block.id, { subBlocks: [...sBlocks, newSub] });
+                                                setContextMenu(null);
+                                            }}
+                                            className="w-full px-2.5 py-1.5 text-center bg-zinc-900 hover:bg-zinc-800 text-yellow-400 rounded-lg text-xs font-semibold transition-all border border-zinc-800/80"
+                                        >
+                                            Add Game Sub-block
+                                        </button>
+
+                                        {/* 4. Delete Sub-block */}
+                                        {!isParentRightClick && sBlocks.length > 1 && targetSub && (
+                                            <button
+                                                onClick={() => {
+                                                    const updated = sBlocks.filter(s => s.id !== targetSub.id);
+                                                    updateBlock(block.id, { subBlocks: updated });
+                                                    setContextMenu(null);
+                                                }}
+                                                className="w-full px-2.5 py-1.5 text-center bg-zinc-900 hover:bg-red-950/40 hover:text-red-400 text-red-500 rounded-lg text-xs font-semibold transition-all border border-zinc-800/80"
+                                            >
+                                                Delete Sub-block
+                                            </button>
+                                        )}
+                                    </div>
+                                    {isParentRightClick && <div className="h-px bg-zinc-800/60 my-0.5" />}
+                                </>
+                            );
+                        })()}
+
                         {contextMenu.subBlockId === null && (
                             <div className="flex flex-col gap-0.5">
                                 {block.color === 'bg-emerald-600' && (
@@ -941,6 +1077,17 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                     Delete Block
                                 </button>
                             </div>
+                        )}
+
+                        {block.color === 'bg-emerald-600' && (
+                            <details className="mt-1.5 border-t border-zinc-800/80 pt-2 text-center select-none w-full max-w-[220px]">
+                                <summary className="cursor-pointer text-[10px] font-bold text-zinc-500 hover:text-zinc-300 transition-colors select-none text-center outline-none">
+                                    <span className="summary-text" />
+                                </summary>
+                                <div className="mt-1.5 px-1 text-[9.5px] leading-relaxed font-semibold text-emerald-400/75 text-center">
+                                    Duration of a Music block is determined by the duration of its songs' total playtime. It's duration can't be extended or compressed by dragging the resize handles.
+                                </div>
+                            </details>
                         )}
                     </div>
                 );
@@ -1025,10 +1172,10 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                 {/* Subject Tabs */}
                                 <div className="flex gap-1.5 bg-zinc-950 p-1 rounded-2xl border border-zinc-800">
                                     {[
-                                        { id: 'all', label: 'All Subjects', color: 'text-zinc-300' },
-                                        { id: 'physics', label: 'Physics', color: 'text-rose-400 bg-rose-500/10 border-rose-500/20' },
-                                        { id: 'chemistry', label: 'Chemistry', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' },
-                                        { id: 'math', label: 'Math', color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' }
+                                        { id: 'all', label: 'All Subjects', activeClass: 'bg-zinc-800 text-white shadow-md' },
+                                        { id: 'physics', label: 'Physics', activeClass: 'bg-rose-600 text-white shadow-md shadow-rose-600/10' },
+                                        { id: 'chemistry', label: 'Chemistry', activeClass: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/10' },
+                                        { id: 'math', label: 'Math', activeClass: 'bg-amber-500 text-white shadow-md shadow-amber-500/10' }
                                     ].map(tab => {
                                         const isActive = selectedSubjectTab === tab.id;
                                         return (
@@ -1037,7 +1184,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                                 onClick={() => setSelectedSubjectTab(tab.id)}
                                                 className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
                                                     isActive 
-                                                        ? `${tab.color || 'bg-zinc-800 text-white'} border border-zinc-700` 
+                                                        ? tab.activeClass 
                                                         : 'text-zinc-500 hover:text-zinc-300'
                                                 }`}
                                             >
@@ -1197,31 +1344,46 @@ const TimelineCanvas = ({ startTime, endTime }) => {
             })()}
 
             {/* Music Modals */}
-            {musicSelectionTarget && (
-                <MusicSelectionModal
-                    isOpen={true}
-                    onClose={() => setMusicSelectionTarget(null)}
-                    onSelect={(selection) => {
-                        setMusicSelectionTarget(null);
-                        setMusicConfigTarget({ blockId: musicSelectionTarget, selection });
-                    }}
-                />
-            )}
+            {musicSelectionTarget && (() => {
+                const blockId = typeof musicSelectionTarget === 'string' 
+                    ? musicSelectionTarget 
+                    : musicSelectionTarget.blockId;
+                const initialSelection = typeof musicSelectionTarget === 'string' 
+                    ? [] 
+                    : (musicSelectionTarget.initialSelection || []);
+
+                return (
+                    <MusicSelectionModal
+                        isOpen={true}
+                        initialSelection={initialSelection}
+                        onClose={() => setMusicSelectionTarget(null)}
+                        onSelect={(selection) => {
+                            setMusicSelectionTarget(null);
+                            setMusicConfigTarget({ blockId, selection });
+                        }}
+                    />
+                );
+            })()}
             {musicConfigTarget && (
                 <MusicConfigModal
                     isOpen={true}
                     onClose={() => setMusicConfigTarget(null)}
                     initialSelection={musicConfigTarget.selection}
-                    onAddMore={() => {
+                    onAddMore={(currentSongs) => {
                         const blockId = musicConfigTarget.blockId;
                         setMusicConfigTarget(null);
-                        setMusicSelectionTarget(blockId);
+                        const initialSelection = (currentSongs || []).map(s => ({
+                            type: 'song',
+                            id: s.track.id,
+                            item: s.track
+                        }));
+                        setMusicSelectionTarget({ blockId, initialSelection });
                     }}
                     onSave={(configuredSongs, totalSeconds) => {
                         const durationMs = totalSeconds * 1000;
                         const targetBlock = blocks.find(b => b.id === musicConfigTarget.blockId);
-                        // Prevent duration from being 0. Set minimum to 1 minute if no duration.
-                        const safeDurationMs = Math.max(durationMs, 60000);
+                        // Prevent duration from being 0. Set minimum to 50 minutes if no duration.
+                        const safeDurationMs = durationMs > 0 ? durationMs : 50 * 60000;
                         const newEndTime = new Date(targetBlock.startTime.getTime() + safeDurationMs);
                         updateBlock(musicConfigTarget.blockId, { 
                             subBlocks: configuredSongs,

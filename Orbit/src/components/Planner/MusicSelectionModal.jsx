@@ -4,7 +4,7 @@ import { getMusicLibrary, getPlaylists } from '../../utils/store';
 
 const DEFAULT_ALBUM_ART = '/Default Music Icon.png';
 
-const MusicSelectionModal = ({ isOpen, onClose, onSelect }) => {
+const MusicSelectionModal = ({ isOpen, onClose, onSelect, initialSelection = [] }) => {
     const [tracks, setTracks] = useState([]);
     const [playlists, setPlaylists] = useState([]);
     const [searchQuery, setSearchQuery] = useState('');
@@ -16,10 +16,10 @@ const MusicSelectionModal = ({ isOpen, onClose, onSelect }) => {
         if (isOpen) {
             setTracks(getMusicLibrary().filter(t => !t.isHidden));
             setPlaylists(getPlaylists());
-            setSelectedItems([]);
+            setSelectedItems(initialSelection || []);
             setSearchQuery('');
         }
-    }, [isOpen]);
+    }, [isOpen, initialSelection]);
 
     const filteredTracks = useMemo(() => {
         if (!searchQuery.trim()) return tracks;
@@ -70,8 +70,8 @@ const MusicSelectionModal = ({ isOpen, onClose, onSelect }) => {
                             onClick={() => setActiveTab('songs')}
                             className={`px-4 py-1.5 text-sm font-bold rounded-lg transition-all ${
                                 activeTab === 'songs' 
-                                    ? 'bg-primary/20 text-primary border border-primary/30 shadow-sm shadow-primary/10' 
-                                    : 'text-zinc-500 hover:text-zinc-300 border border-transparent'
+                                    ? 'bg-primary text-white shadow-md shadow-primary/10' 
+                                    : 'text-zinc-500 hover:text-zinc-300'
                             }`}
                         >
                             Songs ({filteredTracks.length})
@@ -80,8 +80,8 @@ const MusicSelectionModal = ({ isOpen, onClose, onSelect }) => {
                             onClick={() => setActiveTab('playlists')}
                             className={`px-4 py-1.5 text-sm font-bold rounded-lg transition-all ${
                                 activeTab === 'playlists' 
-                                    ? 'bg-primary/20 text-primary border border-primary/30 shadow-sm shadow-primary/10' 
-                                    : 'text-zinc-500 hover:text-zinc-300 border border-transparent'
+                                    ? 'bg-primary text-white shadow-md shadow-primary/10' 
+                                    : 'text-zinc-500 hover:text-zinc-300'
                             }`}
                         >
                             Playlists ({filteredPlaylists.length})
@@ -126,7 +126,7 @@ const MusicSelectionModal = ({ isOpen, onClose, onSelect }) => {
                                     <div 
                                         key={track.id}
                                         onClick={() => toggleSelection('song', track)}
-                                        className={`group relative flex flex-col items-center gap-1.5 p-1.5 rounded-xl cursor-pointer transition-all ${selected ? 'bg-primary/20 ring-2 ring-primary/60 shadow-lg shadow-primary/10' : 'hover:bg-zinc-800'}`}
+                                        className={`group relative flex flex-col items-center gap-1.5 p-1.5 rounded-xl cursor-pointer transition-all ${selected ? 'bg-primary text-white shadow-lg shadow-primary/20' : 'hover:bg-zinc-800'}`}
                                     >
                                         <div className="relative w-full aspect-square rounded-lg overflow-hidden bg-zinc-800">
                                             <img 
@@ -143,13 +143,13 @@ const MusicSelectionModal = ({ isOpen, onClose, onSelect }) => {
                                                 </div>
                                             )}
                                         </div>
-                                        <span className="text-[11px] text-center text-zinc-300 font-medium truncate w-full px-1">{track.title}</span>
+                                        <span className={`text-[11px] text-center font-medium truncate w-full px-1 ${selected ? 'text-white' : 'text-zinc-300'}`}>{track.title}</span>
                                     </div>
                                 ) : (
                                     <div 
                                         key={track.id}
                                         onClick={() => toggleSelection('song', track)}
-                                        className={`flex items-center gap-3 p-1.5 rounded-lg cursor-pointer transition-colors ${selected ? 'bg-primary/10 border border-primary/30' : 'hover:bg-zinc-800 border border-transparent'}`}
+                                        className={`flex items-center gap-3 p-1.5 rounded-lg cursor-pointer transition-colors ${selected ? 'bg-primary text-white shadow-md shadow-primary/10' : 'hover:bg-zinc-800'}`}
                                     >
                                         <div className="relative w-8 h-8 rounded shrink-0 overflow-hidden bg-zinc-800">
                                             <img 
@@ -165,7 +165,7 @@ const MusicSelectionModal = ({ isOpen, onClose, onSelect }) => {
                                             )}
                                         </div>
                                         <div className="flex-1 min-w-0">
-                                            <div className="text-sm font-medium text-zinc-200 truncate">{track.title}</div>
+                                            <div className={`text-sm font-medium truncate ${selected ? 'text-white font-semibold' : 'text-zinc-200'}`}>{track.title}</div>
                                         </div>
                                     </div>
                                 );
@@ -182,10 +182,10 @@ const MusicSelectionModal = ({ isOpen, onClose, onSelect }) => {
                                     <div 
                                         key={playlist.id}
                                         onClick={() => toggleSelection('playlist', playlist)}
-                                        className={`group relative flex flex-col items-center gap-1.5 p-1.5 rounded-xl cursor-pointer transition-all ${selected ? 'bg-primary/20 ring-2 ring-primary/60 shadow-lg shadow-primary/10' : 'hover:bg-zinc-800'}`}
+                                        className={`group relative flex flex-col items-center gap-1.5 p-1.5 rounded-xl cursor-pointer transition-all ${selected ? 'bg-primary text-white shadow-lg shadow-primary/20' : 'hover:bg-zinc-800'}`}
                                     >
                                         <div className="relative w-full aspect-square rounded-lg bg-zinc-800 flex items-center justify-center">
-                                            <ListPlus size={28} className="text-zinc-600" />
+                                            <ListPlus size={28} className={selected ? 'text-white' : 'text-zinc-600'} />
                                             {selected && (
                                                 <div className="absolute inset-0 bg-primary/30 flex items-center justify-center backdrop-blur-[2px] rounded-lg">
                                                     <div className="bg-primary text-white rounded-full p-1 shadow-lg">
@@ -195,18 +195,18 @@ const MusicSelectionModal = ({ isOpen, onClose, onSelect }) => {
                                             )}
                                         </div>
                                         <div className="w-full text-center px-1">
-                                            <div className="text-[11px] text-zinc-300 font-medium truncate">{playlist.name}</div>
-                                            <div className="text-[9px] text-zinc-500">{playlist.tracks.length} songs</div>
+                                            <div className={`text-[11px] font-medium truncate ${selected ? 'text-white font-semibold' : 'text-zinc-300'}`}>{playlist.name}</div>
+                                            <div className={`text-[9px] ${selected ? 'text-white/90' : 'text-zinc-500'}`}>{playlist.tracks.length} songs</div>
                                         </div>
                                     </div>
                                 ) : (
                                     <div 
                                         key={playlist.id}
                                         onClick={() => toggleSelection('playlist', playlist)}
-                                        className={`flex items-center gap-3 p-1.5 rounded-lg cursor-pointer transition-colors ${selected ? 'bg-primary/10 border border-primary/30' : 'hover:bg-zinc-800 border border-transparent'}`}
+                                        className={`flex items-center gap-3 p-1.5 rounded-lg cursor-pointer transition-colors ${selected ? 'bg-primary text-white shadow-md shadow-primary/10' : 'hover:bg-zinc-800'}`}
                                     >
                                         <div className="relative w-8 h-8 rounded shrink-0 bg-zinc-800 flex items-center justify-center">
-                                            <ListPlus size={18} className="text-zinc-500" />
+                                            <ListPlus size={18} className={selected ? 'text-white/90' : 'text-zinc-500'} />
                                             {selected && (
                                                 <div className="absolute inset-0 bg-primary/20 flex items-center justify-center backdrop-blur-[2px] rounded">
                                                     <Check size={14} className="text-white drop-shadow-md" />
@@ -214,8 +214,8 @@ const MusicSelectionModal = ({ isOpen, onClose, onSelect }) => {
                                             )}
                                         </div>
                                         <div className="flex-1 min-w-0">
-                                            <div className="text-sm font-medium text-zinc-200 truncate">{playlist.name}</div>
-                                            <div className="text-xs text-zinc-500">{playlist.tracks.length} songs</div>
+                                            <div className={`text-sm font-medium truncate ${selected ? 'text-white font-semibold' : 'text-zinc-200'}`}>{playlist.name}</div>
+                                            <div className={`text-xs ${selected ? 'text-white/90' : 'text-zinc-500'}`}>{playlist.tracks.length} songs</div>
                                         </div>
                                     </div>
                                 );
