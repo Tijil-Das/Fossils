@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import ActionBlock from './ActionBlock';
+import MusicSelectionModal from './MusicSelectionModal';
+import MusicConfigModal from './MusicConfigModal';
 import { Plus, AlertCircle } from 'lucide-react';
 import { syllabusData } from '../../data/syllabus';
 
@@ -15,6 +17,19 @@ const getMinBlockDuration = (b) => {
         const subBlocks = b.subBlocks || [];
         return Math.max(1, subBlocks.length) * 5 * 60000;
     }
+    const isMusic = b.color === 'bg-emerald-600';
+    if (isMusic) {
+        const subBlocks = b.subBlocks || [];
+        if (subBlocks.length > 0) {
+            const totalSecs = subBlocks.reduce((sum, item) => {
+                const dur = item.track?.duration || 0;
+                const loops = parseInt(item.loops) || 0;
+                return sum + (dur * (1 + loops));
+            }, 0);
+            return Math.max(60000, totalSecs * 1000);
+        }
+        return 5 * 60000;
+    }
     return 5 * 60000;
 };
 
@@ -29,6 +44,8 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     const [subjectModalSearch, setSubjectModalSearch] = useState('');
     const [lastInteractedBlockId, setLastInteractedBlockId] = useState(null); // ID of recently clicked/dragged/edited block
     const [warningMessage, setWarningMessage] = useState(null);
+    const [musicSelectionTarget, setMusicSelectionTarget] = useState(null); // blockId
+    const [musicConfigTarget, setMusicConfigTarget] = useState(null); // { blockId, selection }
 
     // Total duration in minutes
     const totalMinutes = Math.floor((endTime - startTime) / 60000);
@@ -151,8 +168,9 @@ const TimelineCanvas = ({ startTime, endTime }) => {
         }
     }, [handleWheel]);
 
-    const findFreeSpace = (targetTrack, preferredDuration, excludingBlockId = null) => {
-        const trackBlocks = blocks.filter(b => b.id !== excludingBlockId && (b.track || 'primary') === targetTrack);
+    const findFreeSpace = (targetTrack, preferredDuration, excludingBlockId = null, customBlocksList = null) => {
+        const blocksToUse = customBlocksList || blocks;
+        const trackBlocks = blocksToUse.filter(b => b.id !== excludingBlockId && (b.track || 'primary') === targetTrack);
         const sorted = [...trackBlocks].sort((a, b) => a.startTime - b.startTime);
         const minDuration = 5 * 60000;  // 5 mins minimum threshold
         
@@ -252,9 +270,33 @@ const TimelineCanvas = ({ startTime, endTime }) => {
     const handleAddBlock = (overrideTitle = 'New Action', overrideColor = 'bg-sky-600', overrideSubBlocks = null, overrideTrack = null) => {
         const title = typeof overrideTitle === 'string' ? overrideTitle : 'New Action';
         const color = typeof overrideColor === 'string' ? overrideColor : 'bg-sky-600';
-        const track = overrideTrack || (color === 'bg-emerald-600' ? 'music' : 'primary');
         
-        const space = findFreeSpace(track, 90 * 60000);
+        let virtualBlocks = blocks;
+        if (color !== 'bg-emerald-600') {
+            virtualBlocks = blocks.map(b => {
+                if (b.color === 'bg-emerald-600' && (b.track || 'primary') === 'primary' && b.manualTrackDragged === false) {
+                    return { ...b, track: 'music' };
+                }
+                return b;
+            });
+        }
+
+        let track = overrideTrack;
+        let manualTrackDragged = undefined;
+        if (color === 'bg-emerald-600') {
+            manualTrackDragged = false;
+            if (!track) {
+                const isPrimaryEmpty = !virtualBlocks.some(b => (b.track || 'primary') === 'primary');
+                track = isPrimaryEmpty ? 'primary' : 'music';
+            }
+        } else {
+            if (!track) {
+                track = 'primary';
+            }
+        }
+        
+        const preferredDuration = color === 'bg-emerald-600' ? 5 * 60000 : 90 * 60000;
+        const space = findFreeSpace(track, preferredDuration, null, virtualBlocks);
         if (!space) {
             setWarningMessage("Please make some free space for a new action block insertion");
             return;
@@ -287,6 +329,7 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                 endTime: newEndTime,
                 color: color,
                 track: track,
+                ...(color === 'bg-emerald-600' ? { manualTrackDragged } : {}),
                 subBlocks: overrideSubBlocks ? JSON.parse(JSON.stringify(overrideSubBlocks)) : (
                     color === 'bg-red-600' ? [
                         {
@@ -298,7 +341,16 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                 )
             };
             setBlocks(prev => {
-                const newList = [...prev, newBlock];
+                let updatedPrev = prev;
+                if (color !== 'bg-emerald-600') {
+                    updatedPrev = prev.map(b => {
+                        if (b.color === 'bg-emerald-600' && (b.track || 'primary') === 'primary' && b.manualTrackDragged === false) {
+                            return { ...b, track: 'music' };
+                        }
+                        return b;
+                    });
+                }
+                const newList = [...updatedPrev, newBlock];
                 newList.sort((a, b) => a.startTime - b.startTime);
                 return newList;
             });
@@ -319,6 +371,13 @@ const TimelineCanvas = ({ startTime, endTime }) => {
 
         const targetBlock = blocks.find(b => b.id === id);
         if (!targetBlock) return;
+
+        if (targetBlock.color === 'bg-emerald-600') {
+            if ((blockUpdates.track !== undefined && blockUpdates.track !== targetBlock.track) || 
+                (blockUpdates.startTime !== undefined && blockUpdates.endTime !== undefined)) {
+                blockUpdates.manualTrackDragged = true;
+            }
+        }
 
         // Prevent moving music block to primary track if it doesn't fit
         if (targetBlock.color === 'bg-emerald-600' && 
@@ -610,6 +669,13 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                                         onUpdate={(updates) => updateBlock(block.id, updates)}
                                         onContextMenu={handleBlockContextMenu}
                                         onInteract={() => setLastInteractedBlockId(block.id)}
+                                        onMusicClick={(configuredSongs) => {
+                                            if (!configuredSongs || configuredSongs.length === 0) {
+                                                setMusicSelectionTarget(block.id);
+                                            } else {
+                                                setMusicConfigTarget({ blockId: block.id, selection: configuredSongs });
+                                            }
+                                        }}
                                     />
                                 ))}
                             </div>
@@ -1129,6 +1195,42 @@ const TimelineCanvas = ({ startTime, endTime }) => {
                     </div>
                 );
             })()}
+
+            {/* Music Modals */}
+            {musicSelectionTarget && (
+                <MusicSelectionModal
+                    isOpen={true}
+                    onClose={() => setMusicSelectionTarget(null)}
+                    onSelect={(selection) => {
+                        setMusicSelectionTarget(null);
+                        setMusicConfigTarget({ blockId: musicSelectionTarget, selection });
+                    }}
+                />
+            )}
+            {musicConfigTarget && (
+                <MusicConfigModal
+                    isOpen={true}
+                    onClose={() => setMusicConfigTarget(null)}
+                    initialSelection={musicConfigTarget.selection}
+                    onAddMore={() => {
+                        const blockId = musicConfigTarget.blockId;
+                        setMusicConfigTarget(null);
+                        setMusicSelectionTarget(blockId);
+                    }}
+                    onSave={(configuredSongs, totalSeconds) => {
+                        const durationMs = totalSeconds * 1000;
+                        const targetBlock = blocks.find(b => b.id === musicConfigTarget.blockId);
+                        // Prevent duration from being 0. Set minimum to 1 minute if no duration.
+                        const safeDurationMs = Math.max(durationMs, 60000);
+                        const newEndTime = new Date(targetBlock.startTime.getTime() + safeDurationMs);
+                        updateBlock(musicConfigTarget.blockId, { 
+                            subBlocks: configuredSongs,
+                            endTime: newEndTime
+                        });
+                        setMusicConfigTarget(null);
+                    }}
+                />
+            )}
         </div>
     );
 };

@@ -4,22 +4,22 @@ const COLOR_THEMES = {
     'bg-red-600': {
         bg: 'bg-red-600/85 backdrop-blur-md',
         border: 'border-red-500/95',
-        textMuted: 'text-red-100/90',
+        textMuted: 'text-red-50/95',
     },
     'bg-emerald-600': {
         bg: 'bg-emerald-500/40 backdrop-blur-md',
         border: 'border-emerald-500/50',
-        textMuted: 'text-emerald-200/80',
+        textMuted: 'text-emerald-50/95',
     },
     'bg-amber-500': {
         bg: 'bg-amber-500/40 backdrop-blur-md',
         border: 'border-amber-500/50',
-        textMuted: 'text-amber-200/80',
+        textMuted: 'text-amber-50/95',
     },
     'bg-sky-600': {
         bg: 'bg-sky-500/40 backdrop-blur-md',
         border: 'border-sky-500/50',
-        textMuted: 'text-sky-200/80',
+        textMuted: 'text-sky-50/95',
     }
 };
 
@@ -110,11 +110,13 @@ const ensureSubBlockTimes = (sBlocks, parentStart, parentEnd) => {
     });
 };
 
-const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onContextMenu, onInteract }) => {
+const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onContextMenu, onInteract, onMusicClick }) => {
     const blockRef = useRef(null);
+    const musicScrollContainerRef = useRef(null);
 
     const theme = COLOR_THEMES[block.color] || COLOR_THEMES['bg-sky-600'];
     const isStudy = block.color === 'bg-red-600';
+    const isMusic = block.color === 'bg-emerald-600';
     
     const rawSubBlocks = block.subBlocks || (isStudy ? [
         {
@@ -509,6 +511,72 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
         };
     }, [activeSubDragId, handleSubPointerMove, handleSubPointerUp]);
 
+    useEffect(() => {
+        const el = musicScrollContainerRef.current;
+        if (!el) return;
+        
+        const songs = block.subBlocks || [];
+        if (songs.length <= 3) {
+            el.scrollTop = 0;
+            return;
+        }
+        
+        let animationFrameId;
+        let lastTime = performance.now();
+        let scrollPos = el.scrollTop;
+        const speed = 22; // pixels per second
+        let isHovered = false;
+        
+        const update = (now) => {
+            if (isHovered) {
+                lastTime = now;
+                animationFrameId = requestAnimationFrame(update);
+                return;
+            }
+            
+            const delta = (now - lastTime) / 1000;
+            lastTime = now;
+            
+            scrollPos += speed * delta;
+            
+            const wrapBoundary = songs.length * 24;
+            if (scrollPos >= wrapBoundary) {
+                scrollPos = scrollPos - wrapBoundary;
+            }
+            
+            el.scrollTop = scrollPos;
+            animationFrameId = requestAnimationFrame(update);
+        };
+        
+        const handleMouseEnter = () => {
+            isHovered = true;
+            scrollPos = el.scrollTop;
+        };
+        
+        const handleMouseLeave = () => {
+            isHovered = false;
+            scrollPos = el.scrollTop;
+            lastTime = performance.now();
+        };
+        
+        const handleWheel = (e) => {
+            e.stopPropagation();
+        };
+        
+        el.addEventListener('mouseenter', handleMouseEnter);
+        el.addEventListener('mouseleave', handleMouseLeave);
+        el.addEventListener('wheel', handleWheel, { passive: false });
+        
+        animationFrameId = requestAnimationFrame(update);
+        
+        return () => {
+            cancelAnimationFrame(animationFrameId);
+            el.removeEventListener('mouseenter', handleMouseEnter);
+            el.removeEventListener('mouseleave', handleMouseLeave);
+            el.removeEventListener('wheel', handleWheel);
+        };
+    }, [block.subBlocks]);
+
     return (
         <>
             <style dangerouslySetInnerHTML={{__html: `
@@ -518,6 +586,34 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                 }
                 .animate-block-zoom {
                     animation: blockZoomIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+                }
+                @keyframes marquee_horizontal {
+                    0% { transform: translateX(0); }
+                    100% { transform: translateX(-50%); }
+                }
+                .marquee-inner {
+                    display: flex;
+                    white-space: nowrap;
+                }
+                .group-song:hover .marquee-inner {
+                    animation: marquee_horizontal 8s linear infinite;
+                }
+                .music-scroll-container::-webkit-scrollbar {
+                    width: 3px;
+                }
+                .music-scroll-container::-webkit-scrollbar-track {
+                    background: transparent;
+                }
+                .music-scroll-container::-webkit-scrollbar-thumb {
+                    background: transparent;
+                    border-radius: 9999px;
+                    transition: background-color 0.2s;
+                }
+                .music-scroll-container:hover::-webkit-scrollbar-thumb {
+                    background: rgba(16, 185, 129, 0.3);
+                }
+                .music-scroll-container::-webkit-scrollbar-thumb:hover {
+                    background: rgba(16, 185, 129, 0.55);
                 }
             `}} />
             <div 
@@ -533,22 +629,24 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
             }}
         >
             {/* Left Resize Handle */}
-            <div 
-                className="absolute left-0 top-0 bottom-0 w-3 cursor-ew-resize group"
-                onPointerDown={(e) => handlePointerDown(e, 'left')}
-            >
-                <div className="absolute left-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
-            </div>
+            {!isMusic && (
+                <div 
+                    className="absolute left-0 top-0 bottom-0 w-3 cursor-ew-resize group"
+                    onPointerDown={(e) => handlePointerDown(e, 'left')}
+                >
+                    <div className="absolute left-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
+                </div>
+            )}
 
             {/* Content */}
             {(() => {
                 if (widthPx < 50) return null;
-                if (isStudy) {
+                if (isStudy || isMusic) {
                     return (
                         <>
                             {/* Header & Footer Wrapper */}
                             <div 
-                                className="absolute top-0 bottom-0 px-6 py-1 overflow-hidden pointer-events-none flex flex-col justify-between items-center text-center select-none box-border w-full"
+                                className="absolute top-0 bottom-0 px-6 py-1 overflow-hidden flex flex-col justify-between items-center text-center select-none box-border w-full pointer-events-none"
                             >
                                 <div 
                                     title={block.title}
@@ -564,17 +662,18 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                 </div>
                             </div>
 
-                            {/* Fixed Sub-blocks Container (Blank Space) */}
-                            <div 
-                                className="absolute bottom-[22px] left-[14px] right-[14px] top-[26px] bg-zinc-950/50 border border-dashed border-red-500/30 hover:border-red-500/45 rounded-xl pointer-events-auto transition-colors"
-                                onPointerDown={(e) => e.stopPropagation()}
-                                onContextMenu={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    onContextMenu(e, block.id);
-                                }}
-                            >
-                                {subBlocks.map((sub, idx) => {
+                            {/* Fixed Sub-blocks Container */}
+                            {isStudy ? (
+                                <div 
+                                    className="absolute bottom-[22px] left-[14px] right-[14px] top-[26px] bg-zinc-950/50 border border-dashed border-red-500/30 hover:border-red-500/45 rounded-xl pointer-events-auto transition-colors"
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onContextMenu={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        onContextMenu(e, block.id);
+                                    }}
+                                >
+                                    {subBlocks.map((sub, idx) => {
                                     const isSubStudy = sub.type === 'study';
                                     let subLeftPx = ((sub.startTime - block.startTime) / 60000) * containerScale + paddingX;
                                     let subWidthPx = ((sub.endTime - sub.startTime) / 60000) * containerScale;
@@ -645,6 +744,68 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                     );
                                 })}
                             </div>
+                            ) : (
+                                <div 
+                                    className="absolute bottom-[22px] left-[14px] right-[14px] top-[26px] bg-zinc-950/40 border border-dashed border-emerald-500/30 hover:border-emerald-500/50 hover:bg-zinc-950/60 rounded-xl pointer-events-auto cursor-pointer transition-colors overflow-hidden flex flex-col justify-center items-center"
+                                    onPointerDown={(e) => {
+                                        // Stop propagation to prevent dragging the block when clicking here
+                                        e.stopPropagation();
+                                    }}
+                                    onContextMenu={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        onContextMenu(e, block.id);
+                                    }}
+                                    onPointerUp={(e) => {
+                                        e.stopPropagation();
+                                        if (onMusicClick && !isDragging) {
+                                            onMusicClick(block.subBlocks || []);
+                                        }
+                                    }}
+                                >
+                                    {(() => {
+                                        const songs = block.subBlocks || [];
+                                        if (songs.length === 0) {
+                                            return (
+                                                <div className="w-full text-center text-[10px] font-bold text-emerald-500/50 uppercase tracking-widest pointer-events-none">Select Music</div>
+                                            );
+                                        }
+                                        const needsScroll = songs.length > 3;
+
+                                        return (
+                                            <div 
+                                                ref={musicScrollContainerRef}
+                                                className="music-scroll-container w-full h-full overflow-y-auto flex flex-col relative"
+                                                style={{
+                                                    maskImage: 'linear-gradient(to bottom, transparent, black 8px, black calc(100% - 8px), transparent)',
+                                                    WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 8px, black calc(100% - 8px), transparent)'
+                                                }}
+                                            >
+                                                <div className="flex flex-col w-full">
+                                                    {(needsScroll ? [...songs, ...songs] : songs).map((song, idx) => {
+                                                        const displayIdx = (idx % songs.length) + 1;
+                                                        return (
+                                                            <div 
+                                                                key={`${song.instanceId || idx}-${idx}`}
+                                                                title={`${song.track?.title} (${1 + (song.loops || 0)}x plays)`}
+                                                                className="group-song h-[24px] flex items-center px-3 text-[10.5px] text-emerald-300 font-semibold hover:bg-emerald-500/10 border-b border-emerald-500/10 last:border-b-0 transition-colors w-full min-w-0"
+                                                            >
+                                                                <span className="text-emerald-500/40 mr-1.5 font-bold shrink-0">{displayIdx}.</span>
+                                                                <div className="flex-1 overflow-hidden relative flex items-center h-full">
+                                                                    <div className="flex whitespace-nowrap marquee-inner">
+                                                                        <span className="pr-8 shrink-0">{song.track?.title}</span>
+                                                                        <span className="pr-8 shrink-0">{song.track?.title}</span>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
+                                </div>
+                            )}
                         </>
                     );
                 }
@@ -671,12 +832,14 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
             })()}
 
             {/* Right Resize Handle */}
-            <div 
-                className="absolute right-0 top-0 bottom-0 w-3 cursor-ew-resize group"
-                onPointerDown={(e) => handlePointerDown(e, 'right')}
-            >
-                <div className="absolute right-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
-            </div>
+            {!isMusic && (
+                <div 
+                    className="absolute right-0 top-0 bottom-0 w-3 cursor-ew-resize group"
+                    onPointerDown={(e) => handlePointerDown(e, 'right')}
+                >
+                    <div className="absolute right-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
+                </div>
+            )}
         </div>
     </>
 );
