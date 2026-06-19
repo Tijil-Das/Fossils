@@ -245,7 +245,15 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                     
                     let targetTrack = block.track || 'primary';
                     if (hasMusicTrack) {
-                        targetTrack = relativeY > 160 ? 'music' : 'primary';
+                        if (block.track === 'music') {
+                            if (relativeY < 130) {
+                                targetTrack = 'primary';
+                            }
+                        } else {
+                            if (relativeY > 185) {
+                                targetTrack = 'music';
+                            }
+                        }
                     } else {
                         targetTrack = relativeY > 130 ? 'music' : 'primary';
                     }

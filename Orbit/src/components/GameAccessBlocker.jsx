@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { BookOpen } from 'lucide-react';
 
-const GameAccessBlocker = ({ isStudySessionActive, gameEnded }) => {
+const GameAccessBlocker = ({ isStudySessionActive, gameEnded, onBack }) => {
     useEffect(() => {
         // Ensure loader is hidden if we are blocking the game mount
         if (typeof window.hideNoteLoader === 'function') {
@@ -10,6 +10,10 @@ const GameAccessBlocker = ({ isStudySessionActive, gameEnded }) => {
     }, []);
 
     const handleExit = () => {
+        if (onBack) {
+            onBack();
+            return;
+        }
         try {
             const { ipcRenderer } = window.require('electron');
             ipcRenderer.send('go-to-study');
@@ -45,7 +49,7 @@ const GameAccessBlocker = ({ isStudySessionActive, gameEnded }) => {
                     onClick={handleExit}
                     className="px-6 py-3 bg-primary hover:bg-blue-600 text-white rounded-xl font-medium transition-colors"
                 >
-                    Go Back to Study Session
+                    {onBack ? "Go Back" : "Go Back to Study Session"}
                 </button>
             </div>
         </div>

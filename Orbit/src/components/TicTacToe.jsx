@@ -1,6 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Trophy, Handshake, RefreshCw, RotateCcw, Bot, Users, ChevronRight, Send, MessageCircle, X, Flag } from 'lucide-react';
+import { Trophy, Handshake, RefreshCw, RotateCcw, Bot, Users, ChevronRight, Send, MessageCircle, X, Flag, Clock } from 'lucide-react';
 import tttMultiplayer from '../ticTacToe/tttMultiplayer.js';
+import { useGameAccess } from '../hooks/useGameAccess';
+import { useGameTimer } from '../hooks/useGameTimer';
+import GameAccessBlocker from './GameAccessBlocker';
+import GameTimerDisplay from './GameTimerDisplay';
 
 // ─────────────────────────────────────────────
 // CSS ANIMATIONS — injected once via module-level guard
@@ -554,7 +558,8 @@ function ChatPanel({ messages, onSend, onClose }) {
 // ─────────────────────────────────────────────
 // MAIN COMPONENT
 // ─────────────────────────────────────────────
-export default function TicTacToe() {
+export default function TicTacToe({ onNavigate }) {
+  const { initialGameplaySeconds, isStudySessionActive } = useGameAccess();
   const [boardSize, setBoardSize] = useState(() => tttMultiplayer.state.boardSize || 3);
   const [gameMode, setGameMode] = useState(() => tttMultiplayer.state.phase === 'active' ? 'friend' : 'pvp');
   const [difficulty, setDifficulty] = useState('hard');
@@ -576,6 +581,13 @@ export default function TicTacToe() {
   // Refs
   const aiTimerRef = useRef(null);
   const myMarkRef = useRef('X');     // stays current in callbacks
+
+  // ── Game access & timer (placed after all state so friendStep is in scope) ──
+  const isGameOver = !!winner;
+  const isGameActive = gameMode !== null &&
+    (gameMode !== 'friend' || friendStep === 'playing') &&
+    !isGameOver;
+  const { remainingSeconds, gameEnded } = useGameTimer(initialGameplaySeconds, true, isGameActive);
 
   // Derived
   const myMark = mpState.myMark || 'X';
@@ -793,11 +805,18 @@ export default function TicTacToe() {
     }
   }, [isAIThinking, checkOutcome]);
 
-  const isGameOver = !!winner;
+
   const gap = boardSize === 9 ? 5 : 8;
   const turnColor = currentPlayer === 'X' ? 'var(--primary)' : 'var(--accent)';
   const isFriendPlaying = gameMode === 'friend' && friendStep === 'playing';
   const isMyFriendTurn = isFriendPlaying && currentPlayer === myMark;
+
+
+  // ── Blocked state ──────────────────────────────────────────────────────────
+  const isBlocked = isStudySessionActive || initialGameplaySeconds < 1 || gameEnded;
+  if (isBlocked) {
+    return <GameAccessBlocker isStudySessionActive={isStudySessionActive} gameEnded={gameEnded} onBack={() => onNavigate?.('game')} />;
+  }
 
   return (
     <div style={{
@@ -812,8 +831,17 @@ export default function TicTacToe() {
         <h1 className="fade-up" style={{
           fontSize: 36, fontWeight: 900, marginBottom: 6,
           color: '#3b82f6', letterSpacing: -0.5,
+          display: 'flex', alignItems: 'center', gap: 12,
         }}>
           Tic-Tac-Toe
+          {isGameActive && (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5,
+              background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)',
+              borderRadius: 999, padding: '3px 10px', fontSize: 13, fontWeight: 600 }}>
+              <Clock size={12} style={{ color: '#71717a' }} />
+              <GameTimerDisplay remainingSeconds={remainingSeconds} />
+            </span>
+          )}
         </h1>
 
         {/* Board size tabs */}

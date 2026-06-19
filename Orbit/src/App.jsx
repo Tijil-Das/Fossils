@@ -1062,7 +1062,7 @@ function MainAppContent() {
             {currentView === 'flashcards' && <FlashcardStudio />}
             {/* Unwind Section Split into Game and Music */}
             {currentView === 'game' && <GameSection onNavigate={setCurrentView} />}
-            {currentView === 'tictactoe' && <TicTacToe />}
+            {currentView === 'tictactoe' && <TicTacToe onNavigate={setCurrentView} />}
             {currentView === 'chess' && <ChessGame onNavigate={setCurrentView} />}
             {currentView === 'ludo' && <LudoGame onNavigate={setCurrentView} />}
             {currentView === 'music' && <MusicLibrary />}

@@ -5,6 +5,7 @@ import MusicSelectionModal from './MusicSelectionModal';
 import MusicConfigModal from './MusicConfigModal';
 import { Plus } from 'lucide-react';
 import { syllabusData } from '../../data/syllabus';
+import { getGameplayBalance, getTimeRules } from '../../utils/store';
 
 // Default scaling: 3 pixels per minute
 const DEFAULT_PIXELS_PER_MINUTE = 3;
@@ -23,7 +24,17 @@ const getMinBlockDuration = (b) => {
     return 5 * 60000;
 };
 
-const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, ref) => {
+const formatTotalTime = (totalMin) => {
+    if (totalMin <= 0) return '0m';
+    const h = Math.floor(totalMin / 60);
+    const m = Math.round(totalMin % 60);
+    if (h > 0) {
+        return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    }
+    return `${m}m`;
+};
+
+const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWarning, onClose }, ref) => {
     const containerRef = useRef(null);
     const outerRef = useRef(null);
     const contextMenuRef = useRef(null);
@@ -35,9 +46,11 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
         }
         return DEFAULT_PIXELS_PER_MINUTE;
     });
+    const [dynamicMinScale, setDynamicMinScale] = useState(MIN_SCALE);
     const [blocks, setBlocks] = useState([]);
     const [contextMenu, setContextMenu] = useState(null); // { x: number, y: number, blockId: string, subBlockId: string }
     const [activeSubjectSelect, setActiveSubjectSelect] = useState(null); // { blockId: string, subBlockId: string }
+    const [previewColor, setPreviewColor] = useState(null); // { blockId: string, color: string }
     const [selectedSubjectTab, setSelectedSubjectTab] = useState('all'); // 'all', 'physics', 'chemistry', 'math'
     const [subjectModalSearch, setSubjectModalSearch] = useState('');
     const [lastInteractedBlockId, setLastInteractedBlockId] = useState(null); // ID of recently clicked/dragged/edited block
@@ -45,6 +58,8 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
     const showWarning = (msg) => { setWarningMessage(msg); if (onWarning) onWarning(msg); };
     const [musicSelectionTarget, setMusicSelectionTarget] = useState(null); // blockId
     const [musicConfigTarget, setMusicConfigTarget] = useState(null); // { blockId, selection }
+    // Plan check modal: { message, onConfirm }
+    const [planCheckModal, setPlanCheckModal] = useState(null);
 
     // Total duration in minutes
     const totalMinutes = Math.floor((endTime - startTime) / 60000);
@@ -52,6 +67,12 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
 
     const hasMusicTrack = blocks.some(b => b.track === 'music');
     const trackHeight = hasMusicTrack ? 316 : 176;
+
+    const studyBlocks = blocks.filter(b => b.color === 'bg-red-600');
+    const gameBlocks = blocks.filter(b => b.color === 'bg-yellow-500' || b.color === 'bg-amber-500');
+
+    const totalStudyMinutes = studyBlocks.reduce((acc, b) => acc + (b.endTime - b.startTime) / 60000, 0);
+    const totalGameMinutes = gameBlocks.reduce((acc, b) => acc + (b.endTime - b.startTime) / 60000, 0);
 
     const [hoverInfo, setHoverInfo] = useState(null); // { x: number, timeStr: string }
 
@@ -90,10 +111,17 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
     useEffect(() => {
         const handleDismiss = () => {
             setContextMenu(null);
+            setPreviewColor(null);
         };
         window.addEventListener('click', handleDismiss);
         return () => window.removeEventListener('click', handleDismiss);
     }, []);
+
+    useEffect(() => {
+        if (!contextMenu) {
+            setPreviewColor(null);
+        }
+    }, [contextMenu]);
 
     // Keep context menu within panel bounds dynamically after render
     useEffect(() => {
@@ -134,6 +162,42 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
         }
     }, [contextMenu?.blockId, contextMenu?.subBlockId, contextMenu?.x, contextMenu?.y]);
 
+    // Ensure timeline always fills the container width (except < 4hr plans)
+    useEffect(() => {
+        if (!containerRef.current) return;
+        
+        const updateScale = () => {
+            if (!containerRef.current) return;
+            const planDurationMs = endTime.getTime() - startTime.getTime();
+            const thresholdMs = 4 * 60 * 60 * 1000;
+            
+            if (planDurationMs <= thresholdMs) {
+                setDynamicMinScale(MIN_SCALE);
+                setScale(DEFAULT_PIXELS_PER_MINUTE * 5.5);
+                return;
+            }
+
+            const containerWidth = containerRef.current.clientWidth - 56; // 56px padding
+            const totalMins = Math.floor(planDurationMs / 60000);
+            if (totalMins <= 0) return;
+
+            const minScaleToFill = containerWidth / totalMins;
+            setDynamicMinScale(minScaleToFill);
+
+            setScale(prev => Math.max(prev, minScaleToFill));
+        };
+
+        const timer = setTimeout(() => {
+            requestAnimationFrame(updateScale);
+        }, 50);
+
+        window.addEventListener('resize', updateScale);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener('resize', updateScale);
+        };
+    }, [startTime, endTime]);
+
     // Handle Zoom (Ctrl + Scroll) and Horizontal Scroll (Normal Scroll)
     const handleWheel = useCallback((e) => {
         if (e.ctrlKey) {
@@ -141,7 +205,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
             
             // Calculate zoom direction based on scroll delta
             const zoomDelta = e.deltaY > 0 ? -0.1 : 0.1;
-            const newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale * (1 + zoomDelta)));
+            const newScale = Math.max(dynamicMinScale, Math.min(MAX_SCALE, scale * (1 + zoomDelta)));
             
             // Maintain scroll position relative to mouse cursor
             if (containerRef.current && newScale !== scale) {
@@ -178,7 +242,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                 }
             }
         }
-    }, [scale]);
+    }, [scale, dynamicMinScale]);
 
     // Handle Zoom with Ctrl + / - keys
     useEffect(() => {
@@ -189,13 +253,13 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                     setScale(s => Math.min(MAX_SCALE, s * 1.2));
                 } else if (e.key === '-') {
                     e.preventDefault();
-                    setScale(s => Math.max(MIN_SCALE, s / 1.2));
+                    setScale(s => Math.max(dynamicMinScale, s / 1.2));
                 }
             }
         };
         window.addEventListener('keydown', handleKeyDown, { passive: false });
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, []);
+    }, [dynamicMinScale]);
 
     // Attach non-passive wheel listener for Ctrl+Scroll
     useEffect(() => {
@@ -371,6 +435,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                 endTime: newEndTime,
                 color: color,
                 track: track,
+                isEdited: false,
                 ...(color === 'bg-emerald-600' ? { manualTrackDragged } : {}),
                 subBlocks: overrideSubBlocks ? JSON.parse(JSON.stringify(overrideSubBlocks)) : (
                     color === 'bg-red-600' ? [
@@ -450,7 +515,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
             }
         }
 
-        const updatedTargetBlock = { ...targetBlock, ...blockUpdates };
+        const updatedTargetBlock = { ...targetBlock, ...blockUpdates, isEdited: true };
         const targetTrack = updatedTargetBlock.track || 'primary';
 
         // Filter blocks belonging to the target track — spread into NEW objects to avoid mutating React state directly
@@ -635,6 +700,48 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
         return d;
     };
 
+    const handleStartTimeEdit = (e) => {
+        if (!onStartTimeChange) return;
+        const newStart = timeString24ToDate(e.target.value, startTime);
+        if (isNaN(newStart.getTime())) return;
+        
+        if (newStart.getTime() === startTime.getTime()) return;
+
+        let nextBlocks = blocks;
+        const oldDurationMs = endTime.getTime() - startTime.getTime();
+        const newDurationMs = endTime.getTime() - newStart.getTime();
+        const thresholdMs = 4 * 60 * 60 * 1000;
+        
+        if (oldDurationMs > thresholdMs && newDurationMs <= thresholdMs) {
+            nextBlocks = nextBlocks.map(b => {
+                if (!b.isEdited) {
+                    const newDuration = b.color === 'bg-emerald-600' ? 20 * 60000 : 30 * 60000;
+                    return { ...b, endTime: new Date(b.startTime.getTime() + newDuration) };
+                }
+                return b;
+            });
+        }
+
+        if (newStart < startTime) {
+            setBlocks(nextBlocks);
+            onStartTimeChange(newStart);
+        } else {
+            const earliestBlock = nextBlocks.reduce((min, b) => b.startTime < min ? b.startTime : min, new Date(8640000000000000));
+            if (nextBlocks.length > 0 && earliestBlock < newStart) {
+                const shiftMs = newStart.getTime() - earliestBlock.getTime();
+                const shiftedBlocks = nextBlocks.map(b => ({
+                    ...b,
+                    startTime: new Date(b.startTime.getTime() + shiftMs),
+                    endTime: new Date(b.endTime.getTime() + shiftMs)
+                })).filter(b => b.endTime <= endTime);
+                setBlocks(shiftedBlocks);
+            } else {
+                setBlocks(nextBlocks);
+            }
+            onStartTimeChange(newStart);
+        }
+    };
+
     // Helper: format time for the ruler
     const formatRulerTime = (date) => {
         return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -670,7 +777,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
     rulerMarks.push(endTime);
 
     return (
-        <div ref={outerRef} className="h-full flex flex-col bg-zinc-950 overflow-hidden relative">
+        <div ref={outerRef} className="h-fit flex flex-col bg-zinc-950 overflow-hidden relative">
             <style dangerouslySetInnerHTML={{__html: `
                 @keyframes slideInDown {
                     from { transform: translate(-50%, -20px); opacity: 0; }
@@ -692,21 +799,36 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
             {/* Header / Tools */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800/60 bg-zinc-950/80 backdrop-blur-md z-20 shrink-0">
                 <div>
-                    <h2 className="text-xl font-bold text-white tracking-tight">Today's Timeline</h2>
-                    <p className="text-xs text-zinc-400 mt-0.5">Scroll to navigate • Ctrl + Scroll to zoom</p>
-                </div>
-                <div className="flex items-center gap-4">
                     <div className="flex items-center gap-3">
-                        <span className="text-sm font-semibold text-zinc-300">Action Blocks</span>
-                        <div className="flex items-center gap-2 bg-zinc-900/50 p-1.5 rounded-xl border border-zinc-800">
-                            <button onClick={() => handleAddBlock('Study', 'bg-red-600')} className="px-3 py-1.5 bg-red-600/35 hover:bg-red-600/55 text-red-100 rounded-lg text-sm font-medium transition-all">Study</button>
-                            <button onClick={() => handleAddBlock('Music', 'bg-emerald-600')} className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 rounded-lg text-sm font-medium transition-all">Music</button>
-                            <button onClick={() => handleAddBlock('Game', 'bg-yellow-500')} className="px-3 py-1.5 bg-yellow-500/25 hover:bg-yellow-500/45 text-yellow-300 rounded-lg text-sm font-medium transition-all">Game</button>
-                            <button onClick={() => handleAddBlock('Custom', 'custom-sky')} className="px-3 py-1.5 bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 rounded-lg text-sm font-medium transition-all">Custom</button>
+                        <h2 className="text-xl font-bold text-white tracking-tight">Today's Plan</h2>
+                        <div className="flex items-center gap-1.5 text-xs text-zinc-300 font-medium bg-zinc-900/50 border border-zinc-800/80 px-2.5 py-1 rounded-lg">
+                            <span>starts from</span>
+                            <input 
+                                type="time" 
+                                value={dateToTimeString24(startTime)}
+                                onChange={handleStartTimeEdit}
+                                className="bg-transparent border-none text-blue-400 focus:outline-none focus:ring-0 font-bold p-0 w-auto [color-scheme:dark] select-none"
+                            />
                         </div>
                     </div>
+                    <p className="text-xs text-zinc-400 mt-1">Scroll to navigate • Ctrl + Scroll to zoom</p>
+                </div>
+                <div className="flex items-center gap-6">
+                    {/* Time Statistics */}
+                    <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-300 text-xs font-semibold">
+                            <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                            <span>Study: {formatTotalTime(totalStudyMinutes)}</span>
+                        </div>
+                        {gameBlocks.length > 0 && (
+                            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-yellow-500/10 border border-yellow-500/25 text-yellow-300 text-xs font-semibold">
+                                <span className="w-1.5 h-1.5 rounded-full bg-yellow-500" />
+                                <span>Gaming: {formatTotalTime(totalGameMinutes)}</span>
+                            </div>
+                        )}
+                    </div>
                     {onClose && (
-                        <div className="h-8 w-px bg-zinc-800/60 mx-1"></div>
+                        <div className="h-6 w-px bg-zinc-800/80"></div>
                     )}
                     {onClose && (
                         <button 
@@ -720,7 +842,18 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
             </div>
 
             {/* Main Viewport Container */}
-            <div className="flex-1 flex flex-col justify-center items-center px-8 py-6 overflow-hidden bg-zinc-950">
+            <div className="flex flex-col justify-center items-center px-8 pt-6 pb-6 bg-zinc-950">
+
+                {/* Adding Blocks Row (above canvas, centered horizontally) */}
+                <div className="flex items-center justify-center gap-3.5 mt-0 mb-6 select-none">
+                    <span className="text-sm font-semibold text-zinc-300">Add Action Blocks</span>
+                    <div className="flex items-center gap-2 bg-zinc-900/50 p-1.5 rounded-xl border border-zinc-800">
+                        <button onClick={() => handleAddBlock('Study', 'bg-red-600')} className="px-3 py-1.5 bg-red-600/35 hover:bg-red-600/55 text-red-100 rounded-lg text-sm font-medium transition-all">Study</button>
+                        <button onClick={() => handleAddBlock('Music', 'bg-emerald-600')} className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 rounded-lg text-sm font-medium transition-all">Music</button>
+                        <button onClick={() => handleAddBlock('Game', 'bg-yellow-500')} className="px-3 py-1.5 bg-yellow-500/25 hover:bg-yellow-500/45 text-yellow-300 rounded-lg text-sm font-medium transition-all">Game</button>
+                        <button onClick={() => handleAddBlock('Custom', 'custom-sky')} className="px-3 py-1.5 bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 rounded-lg text-sm font-medium transition-all">Custom</button>
+                    </div>
+                </div>
 
                 {/* Static Track Border Wrapper — direct child, both edges static */}
                 <div className="w-full border border-zinc-800/60 bg-black rounded-2xl shadow-2xl overflow-hidden relative">
@@ -753,25 +886,29 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                                     }}
                                 >
 
-                                {blocks.map(block => (
-                                    <ActionBlock
-                                        key={block.id}
-                                        block={block}
-                                        scale={scale}
-                                        timelineStart={startTime}
-                                        hasMusicTrack={hasMusicTrack}
-                                        onUpdate={(updates) => updateBlock(block.id, updates)}
-                                        onContextMenu={handleBlockContextMenu}
-                                        onInteract={() => setLastInteractedBlockId(block.id)}
-                                        onMusicClick={(configuredSongs) => {
-                                            if (!configuredSongs || configuredSongs.length === 0) {
-                                                setMusicSelectionTarget(block.id);
-                                            } else {
-                                                setMusicConfigTarget({ blockId: block.id, selection: configuredSongs });
-                                            }
-                                        }}
-                                    />
-                                ))}
+                                {blocks.map(block => {
+                                    const isPreviewed = previewColor && previewColor.blockId === block.id;
+                                    const displayBlock = isPreviewed ? { ...block, color: previewColor.color } : block;
+                                    return (
+                                        <ActionBlock
+                                            key={block.id}
+                                            block={displayBlock}
+                                            scale={scale}
+                                            timelineStart={startTime}
+                                            hasMusicTrack={hasMusicTrack}
+                                            onUpdate={(updates) => updateBlock(block.id, updates)}
+                                            onContextMenu={handleBlockContextMenu}
+                                            onInteract={() => setLastInteractedBlockId(block.id)}
+                                            onMusicClick={(configuredSongs) => {
+                                                if (!configuredSongs || configuredSongs.length === 0) {
+                                                    setMusicSelectionTarget(block.id);
+                                                } else {
+                                                    setMusicConfigTarget({ blockId: block.id, selection: configuredSongs });
+                                                }
+                                            }}
+                                        />
+                                    );
+                                })}
                             </div>
 
                             {/* Hover Indicator Line & Tooltip */}
@@ -871,7 +1008,10 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                                                             onClick={() => {
                                                                 updateBlock(block.id, { color: `custom-${preset.id}` });
                                                                 setContextMenu(null);
+                                                                setPreviewColor(null);
                                                             }}
+                                                            onMouseEnter={() => setPreviewColor({ blockId: block.id, color: `custom-${preset.id}` })}
+                                                            onMouseLeave={() => setPreviewColor(null)}
                                                             className={`w-[18px] h-[18px] rounded-full transition-all border-2 ${
                                                                 isSelected
                                                                     ? 'border-white scale-110 shadow-lg'
@@ -1184,6 +1324,51 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                 );
             })()}
 
+            {/* Bottom Action Footer */}
+            <div className="flex items-center justify-end gap-3 px-6 py-2.5 border-t border-zinc-800/60 bg-zinc-950/80 backdrop-blur-md shrink-0">
+                <button 
+                    onClick={onClose}
+                    className="px-4 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 hover:text-white text-sm font-semibold transition-all"
+                >
+                    Cancel
+                </button>
+                <button 
+                    onClick={() => {
+                        // ── Plan game-time checker ──
+                        const balance = getGameplayBalance(); // in seconds
+                        const ratio = getTimeRules().gameSecondsPerStudyMinute; // seconds per study minute
+                        const totalStudy = studyBlocks.reduce((acc, b) => acc + (b.endTime - b.startTime) / 60000, 0);
+                        const totalGame = gameBlocks.reduce((acc, b) => acc + (b.endTime - b.startTime) / 60000, 0);
+
+                        const studyGeneratedSecs = totalStudy * ratio;
+                        const totalAvailableSecs = balance + studyGeneratedSecs;
+                        const totalNeededSecs = totalGame * 60;
+                        const deficitSecs = totalNeededSecs - totalAvailableSecs;
+
+                        if (totalGame > 0 && deficitSecs > 1) {
+                            const additionalStudyMins = Math.ceil(deficitSecs / ratio);
+                            const deficitMins = Math.ceil(deficitSecs / 60);
+                            const availMins = Math.floor(totalAvailableSecs / 60);
+                            const msg = `You’ve planned ${Math.round(totalGame)} mins of gaming 🎮, ` +
+                                `but you’ve only earned ${availMins} mins of game time ` +
+                                `(from your balance + today’s planned study). ` +
+                                `You’re ${deficitMins} min${deficitMins !== 1 ? 's' : ''} short — ` +
+                                `try studying ${additionalStudyMins} more min${additionalStudyMins !== 1 ? 's' : ''} or playing a little less. ` +
+                                `No worries, you can still save this plan and adjust as you go! 💪`;
+                            setPlanCheckModal({
+                                message: msg,
+                                onConfirm: () => { setPlanCheckModal(null); showWarning('Plan saved!'); }
+                            });
+                        } else {
+                            showWarning('Plan saved!');
+                        }
+                    }}
+                    className="px-5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-all shadow-md shadow-blue-900/20"
+                >
+                    Save
+                </button>
+            </div>
+
             {/* Subject Selector Modal */}
             {activeSubjectSelect && (() => {
                 const block = blocks.find(b => b.id === activeSubjectSelect.blockId);
@@ -1481,6 +1666,53 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                         setMusicConfigTarget(null);
                     }}
                 />,
+                document.body
+            )}
+
+            {/* Plan Check Warning Modal */}
+            {planCheckModal && createPortal(
+                <div
+                    className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-md"
+                    onClick={(e) => { if (e.target === e.currentTarget) setPlanCheckModal(null); }}
+                >
+                    <div className="relative w-full max-w-md mx-4 bg-zinc-900 border border-zinc-700/60 rounded-2xl shadow-2xl shadow-black/60 overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-300">
+                        {/* Header gradient strip */}
+                        <div className="h-1 w-full bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-500" />
+                        <div className="p-6">
+                            {/* Icon + title */}
+                            <div className="flex items-start gap-4 mb-4">
+                                <div className="w-11 h-11 rounded-xl bg-amber-500/15 flex items-center justify-center flex-shrink-0 text-2xl">
+                                    🎮
+                                </div>
+                                <div>
+                                    <h3 className="text-base font-bold text-white mb-0.5">Heads up about your game time!</h3>
+                                    <p className="text-xs text-zinc-500">Your plan looks great — just a small thing to note</p>
+                                </div>
+                            </div>
+
+                            {/* Message */}
+                            <p className="text-sm text-zinc-300 leading-relaxed bg-zinc-800/60 rounded-xl px-4 py-3 border border-zinc-700/40">
+                                {planCheckModal.message}
+                            </p>
+
+                            {/* Actions */}
+                            <div className="flex gap-3 mt-5">
+                                <button
+                                    onClick={() => setPlanCheckModal(null)}
+                                    className="flex-1 px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-sm font-semibold border border-zinc-700 transition-all"
+                                >
+                                    Got it, I'll Adjust
+                                </button>
+                                <button
+                                    onClick={planCheckModal.onConfirm}
+                                    className="flex-1 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-all shadow-md shadow-blue-900/30"
+                                >
+                                    Save Anyway
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>,
                 document.body
             )}
         </div>

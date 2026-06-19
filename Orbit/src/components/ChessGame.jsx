@@ -3,7 +3,7 @@ import { Chess } from 'chess.js';
 import {
   ArrowLeft, RotateCcw, Settings, Crown, Cpu, Users,
   Signal, Loader2, AlertCircle, UserCheck, Send,
-  MessageSquare, Flag, Handshake, X, ChevronRight, Wifi
+  MessageSquare, Flag, Handshake, X, ChevronRight, Wifi, Clock
 } from 'lucide-react';
 import { generateMessageId } from '../data_exchange/messageId';
 import {
@@ -11,6 +11,10 @@ import {
 } from '../utils/values.js';
 import chessMultiplayer from '../chess/chessMultiplayer.js';
 import { generateAvatarSVG } from '../utils/avatarUtils';
+import { useGameAccess } from '../hooks/useGameAccess';
+import { useGameTimer } from '../hooks/useGameTimer';
+import GameAccessBlocker from './GameAccessBlocker';
+import GameTimerDisplay from './GameTimerDisplay';
 
 // ── Piece SVGs ────────────────────────────────────────────────────────────────
 const PIECE_SVGS = {
@@ -503,6 +507,8 @@ function ChessBoard({
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export default function ChessGame({ onNavigate }) {
+  // ── Game access & timer ────────────────────────────────────────────────────
+  const { initialGameplaySeconds, isStudySessionActive } = useGameAccess();
   // ── Mode selection ─────────────────────────────────────────────────────────
   const [gameMode, setGameMode] = useState(() => {
     // If the multiplayer singleton already has an active game (user was navigated
@@ -550,6 +556,12 @@ export default function ChessGame({ onNavigate }) {
   const [showChat, setShowChat] = useState(false);
   const [drawOfferReceived, setDrawOfferReceived] = useState(false);
   const chatBottomRef = useRef(null);
+
+  // ── isGameActive for timer: only tick while a game is running ──────────────
+  const isChessActive = gameMode !== null &&
+    (gameMode !== 'friend' || friendPickerStep === 'playing');
+  const chessGameActive = isChessActive && !isOver;
+  const { remainingSeconds, gameEnded } = useGameTimer(initialGameplaySeconds, true, chessGameActive);
 
   // ── AI check ──────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -891,6 +903,12 @@ export default function ChessGame({ onNavigate }) {
     ? (mpState.remoteName || 'Opponent')
     : `AI (${aiColor === 'w' ? 'White' : 'Black'})`;
 
+  // ── Blocked state ──────────────────────────────────────────────────────────
+  const isBlocked = isStudySessionActive || initialGameplaySeconds < 1 || gameEnded;
+  if (isBlocked) {
+    return <GameAccessBlocker isStudySessionActive={isStudySessionActive} gameEnded={gameEnded} onBack={() => onNavigate?.('game')} />;
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // RENDER — MODE SELECTION
   // ══════════════════════════════════════════════════════════════════════════
@@ -1068,6 +1086,13 @@ export default function ChessGame({ onNavigate }) {
           )}
         </div>
         <div className="flex items-center gap-2.5">
+          {/* Game Timer Badge */}
+          {chessGameActive && (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10">
+              <Clock size={13} className="text-zinc-400" />
+              <GameTimerDisplay remainingSeconds={remainingSeconds} />
+            </div>
+          )}
           {isFriendGame && (
             <>
               <button onClick={() => setShowChat(c => !c)}

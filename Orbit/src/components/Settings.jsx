@@ -2028,7 +2028,7 @@ const Settings = ({
                                 <div className="flex items-center gap-4">
                                     <h2 className="text-xl font-semibold whitespace-nowrap">Game Rule</h2>
                                     <div className="flex-1 flex items-center gap-2 flex-wrap py-2 px-4 bg-zinc-900/40 rounded-full border border-zinc-800/50">
-                                        <span className="text-sm text-secondary">I can Play Game for</span>
+                                        <span className="text-sm text-secondary">I can play any game for</span>
                                         <select
                                             value={getTimeRules().gameSecondsPerStudyMinute}
                                             onChange={(e) => {
@@ -2041,10 +2041,36 @@ const Settings = ({
                                                 <option key={val} value={val}>{val} seconds</option>
                                             ))}
                                         </select>
-                                        <span className="text-sm text-secondary">for Every Minute I Study</span>
+                                        <span className="text-sm text-secondary">for every minute I study</span>
+                                    </div>
+                                </div>
+
+                                {/* Info card */}
+                                <div className="mt-4 p-4 bg-zinc-900/50 rounded-xl border border-zinc-800/50">
+                                    <div className="flex items-start gap-3">
+                                        <div className="w-8 h-8 rounded-lg bg-blue-500/10 flex items-center justify-center flex-shrink-0 text-base">
+                                            ℹ️
+                                        </div>
+                                        <div className="text-sm space-y-2">
+                                            <p className="font-semibold text-white">How does the game time system work?</p>
+                                            <p className="text-secondary leading-relaxed">
+                                                Every minute you study earns you <strong className="text-primary">{getTimeRules().gameSecondsPerStudyMinute} seconds</strong> of game time.
+                                                So if you study for <strong className="text-white">1 hour (60 mins)</strong>, you unlock{' '}
+                                                <strong className="text-emerald-400">{Math.floor(getTimeRules().gameSecondsPerStudyMinute * 60 / 60)} min{getTimeRules().gameSecondsPerStudyMinute !== 1 ? 's' : ''}</strong> of gameplay.
+                                                The more you study, the more you get to play — simple and fair! 🎓
+                                            </p>
+                                            <p className="text-secondary leading-relaxed">
+                                                This balance is <strong className="text-white">shared across all four games</strong> — Flappy Bird, Tic-Tac-Toe, Chess & Ludo.
+                                                They all draw from the same pool, so plan your sessions wisely! 💡
+                                            </p>
+                                            <p className="text-xs text-zinc-500 pt-1 border-t border-zinc-800/60 mt-2">
+                                                ⏱ The timer only counts down while you're <em>actively playing</em> — not while browsing menus, waiting in a lobby, or looking at game results.
+                                            </p>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
+
 
                             {/* Streak Customization Section */}
                             <div className="bg-surface border border-zinc-800 rounded-xl p-6 relative">

@@ -11,7 +11,7 @@ import ludoMultiplayer from '../ludo/ludoMultiplayer';
 import {
   Bot, User, Users, Cpu, Dices, ArrowLeft, Send,
   MessageSquare, Flag, Signal, Loader2, AlertCircle,
-  UserCheck, Wifi,
+  UserCheck, Wifi, Clock,
 } from 'lucide-react';
 import { generateMessageId } from '../data_exchange/messageId';
 import {
@@ -19,6 +19,10 @@ import {
   P2P_CALL_PRESENCE_REPLY,
 } from '../utils/values.js';
 import { generateAvatarSVG } from '../utils/avatarUtils';
+import { useGameAccess } from '../hooks/useGameAccess';
+import { useGameTimer } from '../hooks/useGameTimer';
+import GameAccessBlocker from './GameAccessBlocker';
+import GameTimerDisplay from './GameTimerDisplay';
 
 // ── Visual constants ───────────────────────────────────────────────────────────
 
@@ -416,6 +420,8 @@ function DiceFace({ value, size = 48 }) {
 // ── Main LudoGame component ────────────────────────────────────────────────────
 
 export default function LudoGame({ onNavigate }) {
+  // ── Game access & timer ────────────────────────────────────────────────────
+  const { initialGameplaySeconds, isStudySessionActive } = useGameAccess();
   // ── Mode selection ──────────────────────────────────────────────────────────
   const [gameMode, setGameMode] = useState(() => {
     const s = ludoMultiplayer.state;
@@ -796,6 +802,18 @@ export default function LudoGame({ onNavigate }) {
   // ── Active colors for sidebar legend ───────────────────────────────────────
   const activeColors = isFriendGame ? ['red', 'green'] : ['red', 'green', 'yellow', 'blue'];
 
+  // ── Ludo game timer ────────────────────────────────────────────────────
+  const ludoGameActive = gameMode !== null &&
+    (gameMode !== 'friend' || friendStep === 'playing') &&
+    gameState.phase !== 'end' && !gameResult;
+  const { remainingSeconds, gameEnded } = useGameTimer(initialGameplaySeconds, true, ludoGameActive);
+
+  // ── Blocked state ────────────────────────────────────────────────────
+  const isBlocked = isStudySessionActive || initialGameplaySeconds < 1 || gameEnded;
+  if (isBlocked) {
+    return <GameAccessBlocker isStudySessionActive={isStudySessionActive} gameEnded={gameEnded} onBack={() => onNavigate?.('game')} />;
+  }
+
   // ══════════════════════════════════════════════════════════════════════════════
   // RENDER — MODE SELECTION
   // ══════════════════════════════════════════════════════════════════════════════
@@ -902,14 +920,24 @@ export default function LudoGame({ onNavigate }) {
                 {isFriendGame ? '1v1 · Hyperswarm P2P' : '4-player Free-for-all'}
               </p>
             </div>
-            {isFriendGame && (
-              <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/5 border border-white/5">
-                <div className={`w-2 h-2 rounded-full animate-pulse ${mpState.phase === 'active' ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]' : 'bg-amber-500'}`} />
-                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                  {mpState.phase === 'active' ? 'Live' : 'Connect'}
-                </span>
-              </div>
-            )}
+            <div className="flex items-center gap-2">
+              {/* Game Timer Badge */}
+              {ludoGameActive && (
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10">
+                  <Clock size={12} className="text-zinc-400" />
+                  <GameTimerDisplay remainingSeconds={remainingSeconds} />
+                </div>
+              )}
+              {isFriendGame && (
+                <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/5 border border-white/5">
+                  <div className={`w-2 h-2 rounded-full animate-pulse ${mpState.phase === 'active' ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]' : 'bg-amber-500'}`} />
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    {mpState.phase === 'active' ? 'Live' : 'Connect'}
+                  </span>
+                </div>
+              )}
+            </div>
+
           </div>
         </div>
 

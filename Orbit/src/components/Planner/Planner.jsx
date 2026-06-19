@@ -28,14 +28,13 @@ const Planner = () => {
 
     const handlePlanForToday = () => {
         const now = new Date();
-        const coeff = 1000 * 60;
-        const roundedStart = new Date(Math.round(now.getTime() / coeff) * coeff);
-        const endOfPlan = new Date(roundedStart);
+        const start = new Date(now.getTime() + 15 * 60000);
+        const endOfPlan = new Date(start);
         endOfPlan.setHours(23, 59, 0, 0);
-        if (endOfPlan <= roundedStart) {
+        if (endOfPlan <= start) {
             endOfPlan.setDate(endOfPlan.getDate() + 1);
         }
-        setPlanStartTime(roundedStart);
+        setPlanStartTime(start);
         setPlanEndTime(endOfPlan);
         setIsOpen(true);
     };
@@ -78,7 +77,8 @@ const Planner = () => {
                             className="pointer-events-auto rounded-2xl overflow-hidden shadow-2xl border border-zinc-700/60"
                             style={{
                                 width: `${panelDimensions.width}px`,
-                                height: `${panelDimensions.height}px`,
+                                height: 'fit-content',
+                                maxHeight: '95vh',
                                 imageRendering: 'crisp-edges',
                                 animation: 'panelIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.1) forwards'
                             }}
@@ -87,6 +87,7 @@ const Planner = () => {
                             <TimelineCanvas
                                 startTime={planStartTime}
                                 endTime={planEndTime}
+                                onStartTimeChange={(newStart) => setPlanStartTime(newStart)}
                                 onClose={() => setIsOpen(false)}
                             />
                         </div>
