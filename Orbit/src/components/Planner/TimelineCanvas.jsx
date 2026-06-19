@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
-import ActionBlock from './ActionBlock';
+import { createPortal } from 'react-dom';
+import ActionBlock, { CUSTOM_COLOR_PRESETS } from './ActionBlock';
 import MusicSelectionModal from './MusicSelectionModal';
 import MusicConfigModal from './MusicConfigModal';
 import { Plus } from 'lucide-react';
@@ -17,28 +18,18 @@ const getMinBlockDuration = (b) => {
         const subBlocks = b.subBlocks || [];
         return Math.max(1, subBlocks.length) * 5 * 60000;
     }
-    const isMusic = b.color === 'bg-emerald-600';
-    if (isMusic) {
-        const subBlocks = b.subBlocks || [];
-        if (subBlocks.length > 0) {
-            const totalSecs = subBlocks.reduce((sum, item) => {
-                const dur = item.track?.duration || 0;
-                const loops = parseInt(item.loops) || 0;
-                return sum + (dur * (1 + loops));
-            }, 0);
-            return Math.max(60000, totalSecs * 1000);
-        }
-        return 50 * 60000;
-    }
+    // Music blocks are now user-resizable — their timeline span is independent
+    // of song playtime, so we just enforce a 5-min minimum like any other block.
     return 5 * 60000;
 };
 
 const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, ref) => {
     const containerRef = useRef(null);
     const outerRef = useRef(null);
+    const contextMenuRef = useRef(null);
     const [scale, setScale] = useState(() => {
         const planDurationMs = endTime.getTime() - startTime.getTime();
-        const thresholdMs = 4.5 * 60 * 60 * 1000;
+        const thresholdMs = 4 * 60 * 60 * 1000;
         if (planDurationMs <= thresholdMs) {
             return DEFAULT_PIXELS_PER_MINUTE * 5.5;
         }
@@ -103,6 +94,45 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
         window.addEventListener('click', handleDismiss);
         return () => window.removeEventListener('click', handleDismiss);
     }, []);
+
+    // Keep context menu within panel bounds dynamically after render
+    useEffect(() => {
+        if (contextMenu && contextMenuRef.current && outerRef.current) {
+            const menu = contextMenuRef.current;
+            const outer = outerRef.current;
+            const menuRect = menu.getBoundingClientRect();
+            const outerRect = outer.getBoundingClientRect();
+
+            let adjustedX = contextMenu.x;
+            let adjustedY = contextMenu.y;
+            const menuWidth = menuRect.width || 240;
+            const menuHeight = menuRect.height || 250;
+
+            let updated = false;
+
+            if (adjustedX + menuWidth > outerRect.width) {
+                adjustedX = outerRect.width - menuWidth - 16;
+                updated = true;
+            }
+            if (adjustedY + menuHeight > outerRect.height) {
+                adjustedY = outerRect.height - menuHeight - 16;
+                updated = true;
+            }
+
+            if (adjustedX < 16) {
+                adjustedX = 16;
+                updated = true;
+            }
+            if (adjustedY < 16) {
+                adjustedY = 16;
+                updated = true;
+            }
+
+            if (updated && (Math.abs(adjustedX - contextMenu.x) > 1 || Math.abs(adjustedY - contextMenu.y) > 1)) {
+                setContextMenu(prev => prev ? { ...prev, x: adjustedX, y: adjustedY } : null);
+            }
+        }
+    }, [contextMenu?.blockId, contextMenu?.subBlockId, contextMenu?.x, contextMenu?.y]);
 
     // Handle Zoom (Ctrl + Scroll) and Horizontal Scroll (Normal Scroll)
     const handleWheel = useCallback((e) => {
@@ -302,8 +332,12 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                 track = 'primary';
             }
         }
-        
-        const preferredDuration = color === 'bg-emerald-600' ? 50 * 60000 : 90 * 60000;
+        const planDurationMs = endTime.getTime() - startTime.getTime();
+        const thresholdMs = 4 * 60 * 60 * 1000;
+        const isLess4Hours = planDurationMs <= thresholdMs;
+        const preferredDuration = isLess4Hours 
+            ? (color === 'bg-emerald-600' ? 20 * 60000 : 30 * 60000)
+            : (color === 'bg-emerald-600' ? 50 * 60000 : 90 * 60000);
         const space = findFreeSpace(track, preferredDuration, null, virtualBlocks);
         if (!space) {
             showWarning("Please make some free space for a new action block insertion");
@@ -538,9 +572,33 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
         let x = e.clientX - rect.left;
         let y = e.clientY - rect.top;
         
-        // Clamp coordinates so context menu doesn't overflow container bounds
-        const menuWidth = 256;  // w-64 is 256px
-        const menuHeight = 450; // Estimated height including custom duplicate and sub-block options
+        // Find block to estimate height
+        const block = blocks.find(b => b.id === blockId);
+        if (!block) return;
+
+        // Estimate menu dimensions for initial clamping
+        const menuWidth = 240;
+        let menuHeight = 250;
+        if (subBlockId !== null) {
+            if (block.color === 'bg-red-600') {
+                menuHeight = 160;
+            } else if (block.color === 'bg-yellow-500' || block.color === 'bg-amber-500') {
+                menuHeight = 220;
+            } else {
+                menuHeight = 120;
+            }
+        } else {
+            const isCustomColor = !['bg-red-600', 'bg-yellow-500', 'bg-amber-500', 'bg-emerald-600'].includes(block.color);
+            if (isCustomColor) {
+                menuHeight = 310;
+            } else if (block.color === 'bg-red-600') {
+                menuHeight = 240;
+            } else if (block.color === 'bg-yellow-500' || block.color === 'bg-amber-500') {
+                menuHeight = 240;
+            } else if (block.color === 'bg-emerald-600') {
+                menuHeight = 270;
+            }
+        }
         
         if (x + menuWidth > rect.width) {
             x = rect.width - menuWidth - 16;
@@ -587,16 +645,20 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
     const intervalMinutes = scale > 15 ? 15 : (scale < 3 ? 60 : 30);
     const rulerMarks = [startTime]; // always include the exact starting time first
 
+    const planDurationMs = endTime.getTime() - startTime.getTime();
+    const isLess4Hours = planDurationMs <= 4 * 60 * 60 * 1000;
+    const boundaryBuffer = isLess4Hours ? 10 : 15;
+
     const tempDate = new Date(startTime);
     tempDate.setMinutes(0, 0, 0); // start at the beginning of the current hour
     while (tempDate < endTime) {
         if (tempDate > startTime) {
             const diffMinutes = (tempDate.getTime() - startTime.getTime()) / 60000;
-            // Skip if too close to the start time (less than 15 minutes)
-            if (diffMinutes >= 15) {
-                // Skip if too close to the end of the day (less than 15 minutes)
+            // Skip if too close to the start time (less than buffer)
+            if (diffMinutes >= boundaryBuffer) {
+                // Skip if too close to the end of the day (less than buffer)
                 const diffEndMinutes = (endTime.getTime() - tempDate.getTime()) / 60000;
-                if (diffEndMinutes >= 15) {
+                if (diffEndMinutes >= boundaryBuffer) {
                     rulerMarks.push(new Date(tempDate));
                 }
             }
@@ -616,18 +678,6 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                 }
                 .animate-toast-in {
                     animation: slideInDown 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
-                }
-                summary::-webkit-details-marker {
-                    display: none;
-                }
-                summary {
-                    list-style: none;
-                }
-                summary .summary-text::before {
-                    content: "Show Info";
-                }
-                details[open] summary .summary-text::before {
-                    content: "Hide Info";
                 }
             `}} />
 
@@ -652,7 +702,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                             <button onClick={() => handleAddBlock('Study', 'bg-red-600')} className="px-3 py-1.5 bg-red-600/35 hover:bg-red-600/55 text-red-100 rounded-lg text-sm font-medium transition-all">Study</button>
                             <button onClick={() => handleAddBlock('Music', 'bg-emerald-600')} className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 rounded-lg text-sm font-medium transition-all">Music</button>
                             <button onClick={() => handleAddBlock('Game', 'bg-yellow-500')} className="px-3 py-1.5 bg-yellow-500/25 hover:bg-yellow-500/45 text-yellow-300 rounded-lg text-sm font-medium transition-all">Game</button>
-                            <button onClick={() => handleAddBlock('Custom', 'bg-sky-600')} className="px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 rounded-lg text-sm font-medium transition-all">Custom</button>
+                            <button onClick={() => handleAddBlock('Custom', 'custom-sky')} className="px-3 py-1.5 bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 rounded-lg text-sm font-medium transition-all">Custom</button>
                         </div>
                     </div>
                     {onClose && (
@@ -784,6 +834,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                 if (!block) return null;
                 return (
                     <div 
+                        ref={contextMenuRef}
                         className="absolute bg-zinc-950/95 border border-zinc-800/90 text-white rounded-2xl shadow-2xl p-3 w-max z-50 flex flex-col gap-2 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl max-h-[85vh] overflow-y-auto custom-scrollbar"
                         style={{ 
                             left: `${contextMenu.x}px`, 
@@ -794,16 +845,44 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                         {contextMenu.subBlockId === null && (
                             <>
                                 {!['bg-red-600', 'bg-yellow-500', 'bg-amber-500', 'bg-emerald-600'].includes(block.color) && (
-                                    <div className="flex flex-col gap-1">
-                                        <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Action Name</span>
-                                        <input 
-                                            type="text"
-                                            defaultValue={block.title}
-                                            className="w-full bg-zinc-900 border border-zinc-800/80 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all font-medium"
-                                            onChange={(e) => {
-                                                updateBlock(block.id, { title: e.target.value });
-                                            }}
-                                        />
+                                    <div className="flex flex-col gap-2">
+                                        <div className="flex flex-col gap-1">
+                                            <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Action Name</span>
+                                            <input 
+                                                type="text"
+                                                defaultValue={block.title}
+                                                maxLength={20}
+                                                className="w-full bg-zinc-900 border border-zinc-800/80 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all font-medium"
+                                                onChange={(e) => {
+                                                    updateBlock(block.id, { title: e.target.value });
+                                                }}
+                                            />
+                                        </div>
+                                        <div className="flex flex-col gap-1.5">
+                                            <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Colour Theme</span>
+                                            <div className="grid grid-cols-8 gap-1">
+                                                {CUSTOM_COLOR_PRESETS.map(preset => {
+                                                    const isSelected = block.color === `custom-${preset.id}` ||
+                                                        (!block.color.startsWith('custom-') && preset.id === 'sky');
+                                                    return (
+                                                        <button
+                                                            key={preset.id}
+                                                            title={preset.name}
+                                                            onClick={() => {
+                                                                updateBlock(block.id, { color: `custom-${preset.id}` });
+                                                                setContextMenu(null);
+                                                            }}
+                                                            className={`w-[18px] h-[18px] rounded-full transition-all border-2 ${
+                                                                isSelected
+                                                                    ? 'border-white scale-110 shadow-lg'
+                                                                    : 'border-transparent hover:border-white/40 hover:scale-105'
+                                                            }`}
+                                                            style={{ backgroundColor: preset.hex }}
+                                                        />
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
                                     </div>
                                 )}
 
@@ -1010,7 +1089,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                                             }}
                                             className="w-full px-2.5 py-1.5 text-center bg-zinc-900 hover:bg-zinc-800 text-yellow-400 rounded-lg text-xs font-semibold transition-all border border-zinc-800/80"
                                         >
-                                            Add Game Sub-block
+                                            {isLastBreak ? 'Add Game Sub-block' : 'Change Game'}
                                         </button>
 
                                         {/* 4. Delete Sub-block */}
@@ -1100,16 +1179,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                             </div>
                         )}
 
-                        {block.color === 'bg-emerald-600' && (
-                            <details className="mt-1.5 border-t border-zinc-800/80 pt-2 text-center select-none w-full max-w-[220px]">
-                                <summary className="cursor-pointer text-[10px] font-bold text-zinc-500 hover:text-zinc-300 transition-colors select-none text-center outline-none">
-                                    <span className="summary-text" />
-                                </summary>
-                                <div className="mt-1.5 px-1 text-[9.5px] leading-relaxed font-semibold text-emerald-400/75 text-center">
-                                    Duration of a Music block is determined by the duration of its songs' total playtime. It's duration can't be extended or compressed by dragging the resize handles.
-                                </div>
-                            </details>
-                        )}
+
                     </div>
                 );
             })()}
@@ -1155,7 +1225,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                 const class11Subjects = filteredSubjects.filter(sub => sub.classKey === 'class11');
                 const class12Subjects = filteredSubjects.filter(sub => sub.classKey === 'class12');
 
-                return (
+                return createPortal(
                     <div 
                         className="fixed inset-0 bg-black/85 backdrop-blur-md z-[60] flex items-center justify-center p-4 animate-in fade-in duration-200"
                         onClick={() => setActiveSubjectSelect(null)}
@@ -1360,7 +1430,8 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                                 
                             </div>
                         </div>
-                    </div>
+                    </div>,
+                    document.body
                 );
             })()}
 
@@ -1373,7 +1444,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                     ? [] 
                     : (musicSelectionTarget.initialSelection || []);
 
-                return (
+                return createPortal(
                     <MusicSelectionModal
                         isOpen={true}
                         initialSelection={initialSelection}
@@ -1382,10 +1453,11 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                             setMusicSelectionTarget(null);
                             setMusicConfigTarget({ blockId, selection });
                         }}
-                    />
+                    />,
+                    document.body
                 );
             })()}
-            {musicConfigTarget && (
+            {musicConfigTarget && createPortal(
                 <MusicConfigModal
                     isOpen={true}
                     onClose={() => setMusicConfigTarget(null)}
@@ -1400,19 +1472,16 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onWarning, onClose }, r
                         }));
                         setMusicSelectionTarget({ blockId, initialSelection });
                     }}
-                    onSave={(configuredSongs, totalSeconds) => {
-                        const durationMs = totalSeconds * 1000;
-                        const targetBlock = blocks.find(b => b.id === musicConfigTarget.blockId);
-                        // Prevent duration from being 0. Set minimum to 50 minutes if no duration.
-                        const safeDurationMs = durationMs > 0 ? durationMs : 50 * 60000;
-                        const newEndTime = new Date(targetBlock.startTime.getTime() + safeDurationMs);
+                    onSave={(configuredSongs) => {
+                        // Only update the playlist — do NOT touch the block's endTime.
+                        // The block's timeline span is now user-controlled, independent of song durations.
                         updateBlock(musicConfigTarget.blockId, { 
-                            subBlocks: configuredSongs,
-                            endTime: newEndTime
+                            subBlocks: configuredSongs
                         });
                         setMusicConfigTarget(null);
                     }}
-                />
+                />,
+                document.body
             )}
         </div>
     );

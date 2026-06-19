@@ -6,6 +6,25 @@ const Planner = () => {
     const [isOpen, setIsOpen] = useState(false);
     const [planStartTime, setPlanStartTime] = useState(null);
     const [planEndTime, setPlanEndTime] = useState(null);
+    const [panelDimensions, setPanelDimensions] = useState({ width: 1200, height: 540 });
+
+    useEffect(() => {
+        if (!isOpen) return;
+
+        const updateSizes = () => {
+            const rawW = Math.min(1200, Math.floor(window.innerWidth * 0.92));
+            const rawH = Math.min(540, Math.floor(window.innerHeight * 0.80));
+            
+            const w = rawW % 2 === 0 ? rawW : rawW - 1;
+            const h = rawH % 2 === 0 ? rawH : rawH - 1;
+            
+            setPanelDimensions({ width: w, height: h });
+        };
+
+        updateSizes();
+        window.addEventListener('resize', updateSizes);
+        return () => window.removeEventListener('resize', updateSizes);
+    }, [isOpen]);
 
     const handlePlanForToday = () => {
         const now = new Date();
@@ -52,29 +71,33 @@ const Planner = () => {
                         className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40"
                     />
 
-                    {/* The Panel */}
-                    <div
-                        className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 rounded-2xl overflow-hidden shadow-2xl border border-zinc-700/60"
-                        style={{
-                            width: 'min(1200px, 92vw)',
-                            height: 'min(540px, 80vh)',
-                            animation: 'panelIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.1) forwards'
-                        }}
-                    >
-                        {/* Full TimelineCanvas lives here */}
-                        <TimelineCanvas
-                            startTime={planStartTime}
-                            endTime={planEndTime}
-                            onClose={() => setIsOpen(false)}
-                        />
+                    {/* Centering wrapper using flexbox layout (eliminating translate centering) */}
+                    <div className="fixed inset-0 z-50 flex items-center justify-center pointer-events-none">
+                        {/* The Panel — forced to even-numbered integer dimensions */}
+                        <div
+                            className="pointer-events-auto rounded-2xl overflow-hidden shadow-2xl border border-zinc-700/60"
+                            style={{
+                                width: `${panelDimensions.width}px`,
+                                height: `${panelDimensions.height}px`,
+                                imageRendering: 'crisp-edges',
+                                animation: 'panelIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.1) forwards'
+                            }}
+                        >
+                            {/* Full TimelineCanvas lives here */}
+                            <TimelineCanvas
+                                startTime={planStartTime}
+                                endTime={planEndTime}
+                                onClose={() => setIsOpen(false)}
+                            />
+                        </div>
                     </div>
                 </>
             )}
 
             <style dangerouslySetInnerHTML={{__html: `
                 @keyframes panelIn {
-                    from { opacity: 0; transform: translate(-50%, -46%); }
-                    to   { opacity: 1; transform: translate(-50%, -50%); }
+                    from { opacity: 0; transform: scale(0.96); }
+                    to   { opacity: 1; transform: scale(1); }
                 }
             `}} />
         </div>

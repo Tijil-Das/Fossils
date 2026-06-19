@@ -65,15 +65,6 @@ const MusicConfigModal = ({ isOpen, onClose, initialSelection, onSave, onAddMore
             setConfiguredSongs(unpacked);
         }
     }, [isOpen, initialSelection]);
-
-    const totalSeconds = useMemo(() => {
-        return configuredSongs.reduce((sum, item) => {
-            const dur = item.track.duration || 0;
-            const loops = parseInt(item.loops) || 0;
-            return sum + (dur * (1 + loops));
-        }, 0);
-    }, [configuredSongs]);
-
     const handleLoopChange = (instanceId, newLoops) => {
         let val = parseInt(newLoops);
         if (isNaN(val) || val < 0) val = 0;
@@ -159,7 +150,7 @@ const MusicConfigModal = ({ isOpen, onClose, initialSelection, onSave, onAddMore
     };
 
     const handleSave = () => {
-        onSave(configuredSongs, totalSeconds);
+        onSave(configuredSongs);
     };
 
     if (!isOpen) return null;
@@ -188,13 +179,6 @@ const MusicConfigModal = ({ isOpen, onClose, initialSelection, onSave, onAddMore
                         >
                             <Plus size={16} />
                         </button>
-                    </div>
-                    <div className="flex items-center gap-2 text-primary text-sm font-bold select-none drop-shadow-[0_0_8px_rgba(var(--color-primary),0.3)]">
-                        <Clock size={16} className="text-primary animate-pulse" />
-                        <span>Total Playtime:</span>
-                        <span className="text-primary font-bold text-lg ml-1">
-                            {formatDuration(totalSeconds)}
-                        </span>
                     </div>
                 </div>
 
@@ -244,7 +228,6 @@ const MusicConfigModal = ({ isOpen, onClose, initialSelection, onSave, onAddMore
                                          <div className="text-sm font-semibold truncate text-white">{item.track.title}</div>
                                          <div className={`text-xs truncate ${draggedIdx === idx ? 'text-white/80' : 'text-zinc-500'}`}>{formatDuration(item.track.duration)}</div>
                                      </div>
-                                     
                                      <div className={`flex items-center gap-2 px-2 py-1 rounded-xl border pointer-events-auto select-none ${draggedIdx === idx ? 'bg-white/10 border-white/20' : 'bg-zinc-900/40 border-zinc-800/50'}`}>
                                          <div className="flex items-center gap-1.5">
                                              <span className={`text-[9px] font-bold uppercase tracking-wider ${draggedIdx === idx ? 'text-white/70' : 'text-zinc-500'}`}>Looping</span>

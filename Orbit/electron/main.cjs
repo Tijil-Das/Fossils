@@ -1,4 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, globalShortcut, shell, protocol, net } = require('electron');
+app.commandLine.appendSwitch('font-render-hinting', 'medium');
+app.commandLine.appendSwitch('high-dpi-support', '1');
+app.commandLine.appendSwitch('force-device-scale-factor', '1');
 const path = require('path');
 const appStartTime = Date.now();
 
@@ -1305,8 +1308,14 @@ function createWindow(options = { initialSplash: false }) {
 
     if (!mainWindow || mainWindow.isDestroyed()) {
         const windowOptions = {
-            width: savedState?.width || 1200,
-            height: savedState?.height || 800,
+            width: (() => {
+                const w = savedState?.width || 1200;
+                return w % 2 === 0 ? w : w - 1;
+            })(),
+            height: (() => {
+                const h = savedState?.height || 800;
+                return h % 2 === 0 ? h : h - 1;
+            })(),
             x: savedState?.x,
             y: savedState?.y,
             minWidth: 800,

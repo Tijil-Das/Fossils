@@ -1,5 +1,24 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 
+export const CUSTOM_COLOR_PRESETS = [
+    { id: 'cobalt',     name: 'Cobalt',        hex: '#1D4ED8' },
+    { id: 'sky',        name: 'Ocean Blue',    hex: '#0369A1' },
+    { id: 'cyan',       name: 'Deep Cyan',     hex: '#0E7490' },
+    { id: 'seafoam',    name: 'Deep Teal',     hex: '#0F766E' },
+    { id: 'mint',       name: 'Forest Green',  hex: '#15803D' },
+    { id: 'acidlime',   name: 'Dark Lime',     hex: '#3F6212' },
+    { id: 'peach',      name: 'Burnt Orange',  hex: '#C2410C' },
+    { id: 'coral',      name: 'Deep Rose',     hex: '#BE123C' },
+    { id: 'magenta',    name: 'Dark Magenta',  hex: '#A21CAF' },
+    { id: 'deeppink',   name: 'Dark Pink',     hex: '#9D174D' },
+    { id: 'salmon',     name: 'Rust',          hex: '#EA580C' },
+    { id: 'gold',       name: 'Dark Amber',    hex: '#B45309' },
+    { id: 'periwinkle', name: 'Deep Indigo',   hex: '#4338CA' },
+    { id: 'violet',     name: 'Deep Violet',   hex: '#6D28D9' },
+    { id: 'lavender',   name: 'Dark Purple',   hex: '#7E22CE' },
+    { id: 'chartreuse', name: 'Olive',         hex: '#4D7C0F' },
+];
+
 const COLOR_THEMES = {
     'bg-red-600': {
         bg: 'bg-red-600/85 backdrop-blur-md',
@@ -123,6 +142,10 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
     const isStudy = block.color === 'bg-red-600';
     const isMusic = block.color === 'bg-emerald-600';
     const isGame = block.color === 'bg-yellow-500' || block.color === 'bg-amber-500';
+    const isCustom = !isStudy && !isMusic && !isGame;
+    const customColorHex = isCustom
+        ? (CUSTOM_COLOR_PRESETS.find(p => p.id === block.color.replace('custom-', '')) || CUSTOM_COLOR_PRESETS[0]).hex
+        : null;
     
     const rawSubBlocks = block.subBlocks || (isStudy ? [
         {
@@ -154,6 +177,13 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
     const [originalScrollLeft, setOriginalScrollLeft] = useState(0);
     const latestPointerXRef = useRef(0);
     const latestPointerYRef = useRef(0);
+
+    // Task description inline editing (custom blocks only)
+    const [isEditingTask, setIsEditingTask] = useState(false);
+    const [editedTask, setEditedTask] = useState('');
+    const [isHoveringTask, setIsHoveringTask] = useState(false);
+    const taskScrollContainerRef = useRef(null);
+    const lastUserInteractionTimeRef = useRef(0);
 
     // Position calculations directly from props
     const minutesFromStart = (block.startTime - timelineStart) / 60000;
@@ -589,6 +619,65 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
         };
     }, [block.subBlocks]);
 
+    useEffect(() => {
+        const el = taskScrollContainerRef.current;
+        if (!el || !isHoveringTask) {
+            if (el) el.scrollTop = 0;
+            return;
+        }
+
+        const scrollHeight = el.scrollHeight;
+        const clientHeight = el.clientHeight;
+        if (scrollHeight <= clientHeight) return;
+
+        let animationFrameId;
+        let lastTime = performance.now();
+        let scrollPos = el.scrollTop;
+        const speed = 8; // pixels per second
+        let direction = 1; // 1 = down, -1 = up
+        let pauseTimer = 0.5; // initial pause
+
+        const update = (now) => {
+            const delta = (now - lastTime) / 1000;
+            lastTime = now;
+
+            // If user scrolled manually in the last 2 seconds, pause auto-scroll
+            if (now - lastUserInteractionTimeRef.current < 2000) {
+                scrollPos = el.scrollTop; // track current scroll position
+                animationFrameId = requestAnimationFrame(update);
+                return;
+            }
+
+            if (pauseTimer > 0) {
+                pauseTimer -= delta;
+                animationFrameId = requestAnimationFrame(update);
+                return;
+            }
+
+            scrollPos += speed * delta * direction;
+
+            if (direction === 1 && scrollPos >= scrollHeight - clientHeight) {
+                scrollPos = scrollHeight - clientHeight;
+                direction = -1;
+                pauseTimer = 1.0;
+            } else if (direction === -1 && scrollPos <= 0) {
+                scrollPos = 0;
+                direction = 1;
+                pauseTimer = 1.0;
+            }
+
+            el.scrollTop = scrollPos;
+            animationFrameId = requestAnimationFrame(update);
+        };
+
+        animationFrameId = requestAnimationFrame(update);
+
+        return () => {
+            cancelAnimationFrame(animationFrameId);
+            if (el) el.scrollTop = 0;
+        };
+    }, [isHoveringTask, block.taskDescription]);
+
     return (
         <>
             <style dangerouslySetInnerHTML={{__html: `
@@ -627,28 +716,41 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                 .music-scroll-container::-webkit-scrollbar-thumb:hover {
                     background: rgba(16, 185, 129, 0.55);
                 }
-            `}} />
+                .scrollbar-none::-webkit-scrollbar {
+                    display: none;
+                }
+                .scrollbar-none {
+                    -ms-overflow-style: none;
+                    scrollbar-width: none;
+                }
+            `} } />
             <div 
                 ref={blockRef}
-                className={`absolute rounded-xl shadow-lg border animate-block-zoom ${theme.bg} ${theme.border} ${
+                className={`absolute rounded-xl shadow-lg border animate-block-zoom ${
+                    isCustom ? 'backdrop-blur-md' : `${theme.bg} ${theme.border}`
+                } ${
                     isDragging ? 'opacity-90 z-10 cursor-grabbing ring-2 ring-white/20' : 'opacity-100 hover:ring-1 hover:ring-white/10 cursor-grab hover:z-10'
                 } transition-opacity`}
-            style={blockStyle}
-            onPointerDown={(e) => handlePointerDown(e, 'body')}
-            onContextMenu={(e) => {
-                e.preventDefault();
-                onContextMenu(e, block.id);
-            }}
-        >
+                style={{
+                    ...blockStyle,
+                    ...(isCustom && customColorHex ? {
+                        backgroundColor: customColorHex,
+                        borderColor: customColorHex,
+                    } : {}),
+                }}
+                onPointerDown={(e) => handlePointerDown(e, 'body')}
+                onContextMenu={(e) => {
+                    e.preventDefault();
+                    onContextMenu(e, block.id);
+                }}
+            >
             {/* Left Resize Handle */}
-            {!isMusic && (
-                <div 
-                    className="absolute left-0 top-0 bottom-0 w-3 cursor-ew-resize group"
-                    onPointerDown={(e) => handlePointerDown(e, 'left')}
-                >
-                    <div className="absolute left-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
-                </div>
-            )}
+            <div 
+                className="absolute left-0 top-0 bottom-0 w-3 cursor-ew-resize group"
+                onPointerDown={(e) => handlePointerDown(e, 'left')}
+            >
+                <div className="absolute left-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
+            </div>
 
             {/* Content */}
             {(() => {
@@ -790,7 +892,22 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                                 <div className="w-full text-center text-[10px] font-bold text-emerald-500/50 uppercase tracking-widest pointer-events-none">Select Music</div>
                                             );
                                         }
-                                        const needsScroll = songs.length > 3;
+
+                                        let loopedSongs = [...songs];
+                                        const blockDurationMs = block.endTime.getTime() - block.startTime.getTime();
+                                        const playlistDurationMs = songs.reduce((sum, item) => sum + (item.track?.duration || 0) * (1 + (parseInt(item.loops) || 0)) * 1000, 0);
+
+                                        if (playlistDurationMs > 0 && blockDurationMs > playlistDurationMs) {
+                                            const loopCount = Math.ceil(blockDurationMs / playlistDurationMs);
+                                            loopedSongs = [];
+                                            // Cap at 100 loops just to prevent massive DOM nodes if user puts a 10s song for 10 hours
+                                            const safeLoopCount = Math.min(loopCount, 100);
+                                            for (let i = 0; i < safeLoopCount; i++) {
+                                                loopedSongs.push(...songs);
+                                            }
+                                        }
+
+                                        const needsScroll = loopedSongs.length > 3;
 
                                         return (
                                             <div 
@@ -802,7 +919,7 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                                 }}
                                             >
                                                 <div className="flex flex-col w-full">
-                                                    {(needsScroll ? [...songs, ...songs] : songs).map((song, idx) => {
+                                                    {(needsScroll ? [...loopedSongs, ...loopedSongs] : loopedSongs).map((song, idx) => {
                                                         const displayIdx = (idx % songs.length) + 1;
                                                         return (
                                                             <div 
@@ -830,36 +947,132 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                     );
                 }
 
-                // Default layout for other action blocks
+                // Custom block layout with task description sub-block
                 return (
-                    <div 
-                        className="absolute top-0 bottom-0 px-6 py-1 overflow-hidden pointer-events-none flex flex-col justify-between items-center text-center select-none box-border w-full"
-                    >
-                        <div 
-                            title={block.title}
-                            className="text-white font-semibold text-xs whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 pointer-events-auto"
-                        >
-                            {block.title}
+                    <>
+                        {/* Title (top) + Time (bottom) — always visible */}
+                        <div className="absolute top-0 bottom-0 px-6 py-1 overflow-hidden flex flex-col justify-between items-center text-center select-none box-border w-full pointer-events-none">
+                            <div
+                                title={block.title}
+                                className="text-white font-semibold text-xs whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 pointer-events-auto"
+                            >
+                                {block.title}
+                            </div>
+                            <div
+                                title={`${formatTime(block.startTime)} - ${formatTime(block.endTime)} | ${getDurationText(block.startTime, block.endTime)}`}
+                                className="text-[10px] font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 pointer-events-auto text-white/70"
+                            >
+                                {formatTime(block.startTime)} - {formatTime(block.endTime)} | {getDurationText(block.startTime, block.endTime)}
+                            </div>
                         </div>
-                        <div 
-                            title={`${formatTime(block.startTime)} - ${formatTime(block.endTime)} | ${getDurationText(block.startTime, block.endTime)}`}
-                            className={`text-[10px] font-medium whitespace-nowrap truncate drop-shadow-md w-full max-w-full px-1 pointer-events-auto ${theme.textMuted}`}
+
+                        {/* Task Description Sub-block — click to inline-edit */}
+                        <div
+                            className="absolute bottom-[22px] left-[14px] right-[14px] top-[26px] border border-dashed rounded-xl pointer-events-auto transition-colors overflow-hidden flex flex-col justify-center items-center"
+                            style={{
+                                backgroundColor: 'rgba(0, 0, 0, 0.25)',
+                                borderColor: 'rgba(255, 255, 255, 0.2)',
+                            }}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                onContextMenu(e, block.id);
+                            }}
+                            onClick={() => {
+                                setIsEditingTask(true);
+                                setEditedTask(block.taskDescription || '');
+                                setIsHoveringTask(false);
+                            }}
+                            onMouseEnter={() => setIsHoveringTask(true)}
+                            onMouseLeave={() => setIsHoveringTask(false)}
                         >
-                            {formatTime(block.startTime)} - {formatTime(block.endTime)} | {getDurationText(block.startTime, block.endTime)}
+                            {isEditingTask ? (
+                                <div className="w-full h-full flex flex-col justify-between items-center py-1">
+                                    <textarea
+                                        className="flex-1 w-full bg-transparent text-white resize-none outline-none text-center leading-tight px-2 py-0.5"
+                                        style={{
+                                            fontSize: (() => {
+                                                const len = editedTask?.length || 0;
+                                                if (len === 0) return '11px';
+                                                if (len <= 50) return '13px';
+                                                if (len <= 150) return '12px';
+                                                return '11px';
+                                            })()
+                                        }}
+                                        value={editedTask}
+                                        onChange={(e) => setEditedTask(e.target.value)}
+                                        onBlur={() => {
+                                            const finalVal = editedTask.length > 450 ? editedTask.slice(0, 450) : editedTask;
+                                            onUpdate({ taskDescription: finalVal });
+                                            setIsEditingTask(false);
+                                        }}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Escape') {
+                                                setIsEditingTask(false);
+                                                setEditedTask(block.taskDescription || '');
+                                            }
+                                            e.stopPropagation();
+                                        }}
+                                        autoFocus
+                                        onClick={(e) => e.stopPropagation()}
+                                    />
+                                    {editedTask.length > 450 ? (
+                                        <div className="text-[9px] text-red-400 font-semibold px-2 pb-0.5 text-center select-none animate-pulse shrink-0">
+                                            ⚠️ Max 450 characters ({editedTask.length}/450)
+                                        </div>
+                                    ) : (
+                                        editedTask.length > 400 && (
+                                            <div className="text-[8px] text-white/50 px-2 pb-0.5 text-center select-none shrink-0">
+                                                {editedTask.length}/450
+                                            </div>
+                                        )
+                                    )}
+                                </div>
+                            ) : (
+                                <div
+                                    ref={taskScrollContainerRef}
+                                    className="w-full h-full overflow-y-auto scrollbar-none flex flex-col"
+                                    style={{ justifyContent: 'safe center' }}
+                                    onWheel={(e) => {
+                                        lastUserInteractionTimeRef.current = performance.now();
+                                        e.stopPropagation();
+                                    }}
+                                    onTouchMove={(e) => {
+                                        lastUserInteractionTimeRef.current = performance.now();
+                                        e.stopPropagation();
+                                    }}
+                                >
+                                    <p
+                                        className={`w-full px-2 text-center leading-tight select-none font-medium whitespace-pre-wrap break-words ${
+                                            block.taskDescription ? 'text-white/95' : 'text-white/50 italic'
+                                        }`}
+                                        style={{
+                                            fontSize: (() => {
+                                                const len = block.taskDescription?.length || 0;
+                                                if (len === 0) return '11px';
+                                                if (len <= 50) return '13px';
+                                                if (len <= 150) return '12px';
+                                                return '11px';
+                                            })()
+                                        }}
+                                    >
+                                        {block.taskDescription || 'Write down Task'}
+                                    </p>
+                                </div>
+                            )}
                         </div>
-                    </div>
+                    </>
                 );
             })()}
 
             {/* Right Resize Handle */}
-            {!isMusic && (
-                <div 
-                    className="absolute right-0 top-0 bottom-0 w-3 cursor-ew-resize group"
-                    onPointerDown={(e) => handlePointerDown(e, 'right')}
-                >
-                    <div className="absolute right-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
-                </div>
-            )}
+            <div 
+                className="absolute right-0 top-0 bottom-0 w-3 cursor-ew-resize group"
+                onPointerDown={(e) => handlePointerDown(e, 'right')}
+            >
+                <div className="absolute right-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
+            </div>
         </div>
     </>
 );
