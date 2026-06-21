@@ -11,7 +11,8 @@ export const useGameTimer = (initialSeconds, isGameReady, isGameActive) => {
         const interval = setInterval(() => {
             setRemainingSeconds(prev => {
                 const newVal = Math.max(0, prev - 1);
-                setGameplayBalance(newVal);
+                // TEMPORARY: Disabled for P2P testing to avoid overwriting database
+                // setGameplayBalance(newVal);
 
                 if (newVal === 0) {
                     setGameEnded(true);
