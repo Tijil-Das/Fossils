@@ -78,7 +78,7 @@ function fmt(s) {
 // FRIEND PICKER — Scan for online friends & invite one to a chess game
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const SCAN_MS = 6000;
+const SCAN_MS = 20000;
 
 function FriendPicker({ onInvite, onBack }) {
   const [phase, setPhase] = useState('idle'); // idle | scanning | done | no_friends
@@ -216,7 +216,7 @@ function FriendPicker({ onInvite, onBack }) {
             <div className="text-center">
               <p className="text-base font-semibold" style={{ color: C.textPri }}>Searching for Friends</p>
               <p className="text-sm mt-1" style={{ color: C.textSec }}>
-                We'll ping the Hyperswarm network<br/>and show who responds within 6s.
+                We'll ping the Hyperswarm network<br/>and show who responds within 20s.
               </p>
             </div>
           </div>

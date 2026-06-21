@@ -54,7 +54,7 @@ const U = {
   red: '#f38ba8', green: '#a6e3a1', accent: '#10b981',
 };
 
-const SCAN_MS = 6000;
+const SCAN_MS = 20000;
 
 // ── Board drawing ──────────────────────────────────────────────────────────────
 
@@ -250,7 +250,7 @@ function FriendPicker({ onInvite, onBack }) {
               <Wifi size={26} color={U.accent} />
             </div>
             <p className="text-sm font-medium text-center" style={{ color: U.textSec }}>
-              We'll ping all your friends over Hyperswarm<br />and show who responds within 6s.
+              We'll ping all your friends over Hyperswarm<br />and show who responds within 20s.
             </p>
           </div>
         )}

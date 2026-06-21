@@ -5,7 +5,7 @@ import { P2P_CALL_PRESENCE_PROBE, P2P_CALL_PRESENCE_REPLY } from '../utils/value
 import { generateAvatarSVG } from '../utils/avatarUtils';
 
 // Duration to wait for replies (ms) — Hyperswarm DHT lookup can take a few seconds
-const SCAN_TIMEOUT_MS = 6000;
+const SCAN_TIMEOUT_MS = 20000;
 
 const OnlineFriendsPanel = ({ onClose, onCallFriend }) => {
     const [phase, setPhase] = useState('idle'); // 'idle' | 'scanning' | 'done' | 'no_friends'
