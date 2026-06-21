@@ -28,7 +28,7 @@ const Planner = () => {
 
     const handlePlanForToday = () => {
         const now = new Date();
-        const start = new Date(now.getTime() + 15 * 60000);
+        const start = new Date(now.getTime() + 20 * 60000);
         const endOfPlan = new Date(start);
         endOfPlan.setHours(23, 59, 0, 0);
         if (endOfPlan <= start) {

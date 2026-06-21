@@ -60,6 +60,8 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
     const [musicConfigTarget, setMusicConfigTarget] = useState(null); // { blockId, selection }
     // Plan check modal: { message, onConfirm }
     const [planCheckModal, setPlanCheckModal] = useState(null);
+    // Time conflict modal: { message }
+    const [timeConflictModal, setTimeConflictModal] = useState(null);
 
     // Total duration in minutes
     const totalMinutes = Math.floor((endTime - startTime) / 60000);
@@ -846,7 +848,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
 
                 {/* Adding Blocks Row (above canvas, centered horizontally) */}
                 <div className="flex items-center justify-center gap-3.5 mt-0 mb-6 select-none">
-                    <span className="text-sm font-semibold text-zinc-300">Add Action Blocks</span>
+                    <span className="text-sm font-semibold text-zinc-300">Add Task Blocks</span>
                     <div className="flex items-center gap-2 bg-zinc-900/50 p-1.5 rounded-xl border border-zinc-800">
                         <button onClick={() => handleAddBlock('Study', 'bg-red-600')} className="px-3 py-1.5 bg-red-600/35 hover:bg-red-600/55 text-red-100 rounded-lg text-sm font-medium transition-all">Study</button>
                         <button onClick={() => handleAddBlock('Music', 'bg-emerald-600')} className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 rounded-lg text-sm font-medium transition-all">Music</button>
@@ -984,7 +986,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                                 {!['bg-red-600', 'bg-yellow-500', 'bg-amber-500', 'bg-emerald-600'].includes(block.color) && (
                                     <div className="flex flex-col gap-2">
                                         <div className="flex flex-col gap-1">
-                                            <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Action Name</span>
+                                            <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Task Name</span>
                                             <input 
                                                 type="text"
                                                 defaultValue={block.title}
@@ -1334,6 +1336,20 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                 </button>
                 <button 
                     onClick={() => {
+                        // ── Time conflict check ──
+                        if (blocks.length > 0) {
+                            const now = new Date();
+                            const firstBlockStart = new Date(Math.min(...blocks.map(b => new Date(b.startTime).getTime())));
+                            if (now.getTime() > firstBlockStart.getTime()) {
+                                const formattedFirstBlock = firstBlockStart.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                                const formattedNow = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                                setTimeConflictModal({
+                                    message: `Your first planned block starts at ${formattedFirstBlock}, which is in the past compared to the current time (${formattedNow}). Please adjust your blocks to start in the future before saving.`
+                                });
+                                return; // Block saving!
+                            }
+                        }
+
                         // ── Plan game-time checker ──
                         const balance = getGameplayBalance(); // in seconds
                         const ratio = getTimeRules().gameSecondsPerStudyMinute; // seconds per study minute
@@ -1666,6 +1682,47 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                         setMusicConfigTarget(null);
                     }}
                 />,
+                document.body
+            )}
+
+            {/* Time Conflict Warning Modal */}
+            {timeConflictModal && createPortal(
+                <div
+                    className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-md"
+                    onClick={(e) => { if (e.target === e.currentTarget) setTimeConflictModal(null); }}
+                >
+                    <div className="relative w-full max-w-md mx-4 bg-zinc-900 border border-zinc-700/60 rounded-2xl shadow-2xl shadow-black/60 overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-300">
+                        {/* Header gradient strip - Red/Rose theme for blocking conflict */}
+                        <div className="h-1 w-full bg-gradient-to-r from-red-600 via-rose-500 to-orange-500" />
+                        <div className="p-6">
+                            {/* Icon + title */}
+                            <div className="flex items-start gap-4 mb-4">
+                                <div className="w-11 h-11 rounded-xl bg-red-500/15 flex items-center justify-center flex-shrink-0 text-2xl">
+                                    ⏰
+                                </div>
+                                <div>
+                                    <h3 className="text-base font-bold text-white mb-0.5">Adjust Block Start Times</h3>
+                                    <p className="text-xs text-zinc-500">Cannot save because a block has already started</p>
+                                </div>
+                            </div>
+
+                            {/* Message */}
+                            <p className="text-sm text-zinc-300 leading-relaxed bg-zinc-800/60 rounded-xl px-4 py-3 border border-zinc-700/40">
+                                {timeConflictModal.message}
+                            </p>
+
+                            {/* Actions */}
+                            <div className="flex gap-3 mt-5">
+                                <button
+                                    onClick={() => setTimeConflictModal(null)}
+                                    className="flex-1 px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 hover:text-white border border-zinc-700 text-zinc-300 text-sm font-semibold transition-all text-center"
+                                >
+                                    Got it, I'll Adjust
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>,
                 document.body
             )}
 

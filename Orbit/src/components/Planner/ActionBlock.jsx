@@ -901,45 +901,36 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                             );
                                         }
 
-                                        let loopedSongs = [...songs];
-                                        const blockDurationMs = block.endTime.getTime() - block.startTime.getTime();
-                                        const playlistDurationMs = songs.reduce((sum, item) => sum + (item.track?.duration || 0) * (1 + (parseInt(item.loops) || 0)) * 1000, 0);
-
-                                        if (playlistDurationMs > 0 && blockDurationMs > playlistDurationMs) {
-                                            const loopCount = Math.ceil(blockDurationMs / playlistDurationMs);
-                                            loopedSongs = [];
-                                            // Cap at 100 loops just to prevent massive DOM nodes if user puts a 10s song for 10 hours
-                                            const safeLoopCount = Math.min(loopCount, 100);
-                                            for (let i = 0; i < safeLoopCount; i++) {
-                                                loopedSongs.push(...songs);
-                                            }
-                                        }
-
-                                        const needsScroll = loopedSongs.length > 3;
+                                        const needsScroll = songs.length > 3;
+                                        const centerSongs = songs.length < 3;
 
                                         return (
                                             <div 
                                                 ref={musicScrollContainerRef}
-                                                className="music-scroll-container w-full h-full overflow-y-auto flex flex-col relative"
+                                                className={`music-scroll-container w-full h-full overflow-y-auto flex flex-col relative ${
+                                                    centerSongs ? 'justify-center items-center' : ''
+                                                }`}
                                                 style={{
-                                                    maskImage: 'linear-gradient(to bottom, transparent, black 8px, black calc(100% - 8px), transparent)',
-                                                    WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 8px, black calc(100% - 8px), transparent)'
+                                                    maskImage: needsScroll ? 'linear-gradient(to bottom, transparent, black 8px, black calc(100% - 8px), transparent)' : undefined,
+                                                    WebkitMaskImage: needsScroll ? 'linear-gradient(to bottom, transparent, black 8px, black calc(100% - 8px), transparent)' : undefined
                                                 }}
                                             >
-                                                <div className="flex flex-col w-full">
-                                                    {(needsScroll ? [...loopedSongs, ...loopedSongs] : loopedSongs).map((song, idx) => {
-                                                        const displayIdx = (idx % songs.length) + 1;
+                                                <div className={`flex flex-col w-full ${centerSongs ? 'items-center justify-center' : ''}`}>
+                                                    {songs.map((song, idx) => {
+                                                        const displayIdx = idx + 1;
                                                         return (
                                                             <div 
                                                                 key={`${song.instanceId || idx}-${idx}`}
                                                                 title={`${song.track?.title} (${1 + (song.loops || 0)}x plays)`}
-                                                                className="group-song h-[24px] flex items-center px-3 text-[10.5px] text-emerald-300 font-semibold hover:bg-emerald-500/10 border-b border-emerald-500/10 last:border-b-0 transition-colors w-full min-w-0"
+                                                                className={`group-song h-[24px] flex items-center text-[10.5px] text-emerald-300 font-semibold hover:bg-emerald-500/10 border-b border-emerald-500/10 last:border-b-0 transition-colors w-full min-w-0 ${
+                                                                    centerSongs ? 'justify-center gap-1.5' : 'px-3 justify-start'
+                                                                }`}
                                                             >
-                                                                <span className="text-emerald-500/40 mr-1.5 font-bold shrink-0">{displayIdx}.</span>
-                                                                <div className="flex-1 overflow-hidden relative flex items-center h-full">
+                                                                <span className="text-emerald-500/40 font-bold shrink-0">{displayIdx}.</span>
+                                                                <div className={`overflow-hidden relative flex items-center h-full ${centerSongs ? 'flex-initial' : 'flex-1'}`}>
                                                                     <div className="flex whitespace-nowrap marquee-inner">
-                                                                        <span className="pr-8 shrink-0">{song.track?.title}</span>
-                                                                        <span className="pr-8 shrink-0">{song.track?.title}</span>
+                                                                        <span className={`${needsScroll ? 'pr-8' : ''} shrink-0`}>{song.track?.title}</span>
+                                                                        {needsScroll && <span className="pr-8 shrink-0">{song.track?.title}</span>}
                                                                     </div>
                                                                 </div>
                                                             </div>
