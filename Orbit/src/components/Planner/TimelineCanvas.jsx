@@ -63,6 +63,10 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
     // Time conflict modal: { message }
     const [timeConflictModal, setTimeConflictModal] = useState(null);
 
+    // Android Planner Notification state
+    const notifyTimersRef = useRef([]); // array of timer IDs to clear on close
+    const [devTestStatus, setDevTestStatus] = useState(null); // null | 'sending' | 'sent' | 'acked' | 'error'
+
     // Total duration in minutes
     const totalMinutes = Math.floor((endTime - startTime) / 60000);
     const timelineWidth = totalMinutes * scale;
@@ -681,6 +685,122 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
         setLastInteractedBlockId(blockId); // note recently interacted block!
     };
 
+    // ─── Android Planner Notification Helpers ──────────────────────────────────
+    const sendAndroidNotification = useCallback(async (title, body) => {
+        if (!window.electron?.phone?.notifyPlanner) return;
+        const { getCurrentAccount } = await import('../../utils/store');
+        const accountName = getCurrentAccount();
+        const result = await window.electron.phone.notifyPlanner({ accountName, title, body });
+        if (result?.reason === 'no-phone') {
+            if (window.showStatus) {
+                window.showStatus('📱 No Android phone connected. Go to Settings to connect one first.');
+            }
+        } else if (!result?.success) {
+            console.error('[planner notify] Failed:', result);
+        }
+    }, []);
+
+    const clearNotifyTimers = useCallback(() => {
+        notifyTimersRef.current.forEach(id => clearTimeout(id));
+        notifyTimersRef.current = [];
+    }, []);
+
+    // Schedule notifications for all blocks (and sub-blocks) after Save.
+    // Adjacent end+start within 1 second are coalesced into one message.
+    const scheduleNotifications = useCallback((savedBlocks) => {
+        clearNotifyTimers();
+        const now = Date.now();
+        const formatTime = (date) => new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+        // Collect all events: { time, type: 'start'|'end', label }
+        const events = [];
+
+        savedBlocks.forEach(block => {
+            const isCustom = !['bg-red-600', 'bg-yellow-500', 'bg-amber-500', 'bg-emerald-600'].includes(block.color);
+
+            if (isCustom) {
+                // Custom block — parent level
+                if (block.notifyStart) {
+                    events.push({ time: new Date(block.startTime).getTime(), type: 'start', label: block.title || 'Task' });
+                }
+                if (block.notifyEnd) {
+                    events.push({ time: new Date(block.endTime).getTime(), type: 'end', label: block.title || 'Task' });
+                }
+            } else if (block.color === 'bg-red-600' || block.color === 'bg-yellow-500' || block.color === 'bg-amber-500') {
+                // Study / Game block — sub-block level
+                const sBlocks = block.subBlocks || [];
+                sBlocks.forEach(sub => {
+                    const subLabel = sub.type === 'break' ? 'Break' : (sub.subject || 'Sub-task');
+                    if (sub.notifyStart && sub.startTime) {
+                        events.push({ time: new Date(sub.startTime).getTime(), type: 'start', label: subLabel });
+                    }
+                    if (sub.notifyEnd && sub.endTime) {
+                        events.push({ time: new Date(sub.endTime).getTime(), type: 'end', label: subLabel });
+                    }
+                });
+            }
+        });
+
+        if (events.length === 0) return;
+
+        // Sort events by time
+        events.sort((a, b) => a.time - b.time);
+
+        // Coalesce adjacent end+start within 1 second
+        const coalesced = [];
+        let i = 0;
+        while (i < events.length) {
+            const cur = events[i];
+            const next = events[i + 1];
+            if (cur.type === 'end' && next && next.type === 'start' && Math.abs(next.time - cur.time) <= 1000) {
+                coalesced.push({ time: cur.time, endLabel: cur.label, startLabel: next.label });
+                i += 2;
+            } else {
+                coalesced.push(cur);
+                i++;
+            }
+        }
+
+        // Schedule timers
+        coalesced.forEach(ev => {
+            const delay = ev.time - now;
+            if (delay < -5000) return; // skip past events (>5s ago)
+            const actualDelay = Math.max(0, delay);
+
+            const timerId = setTimeout(() => {
+                const timeStr = formatTime(ev.time);
+                let title = 'Orbit Planner';
+                let body;
+                if (ev.endLabel && ev.startLabel) {
+                    body = `It's ${timeStr}. Time to end '${ev.endLabel}' and start '${ev.startLabel}'`;
+                } else if (ev.type === 'end') {
+                    body = `It's ${timeStr}. Time to end '${ev.label}'`;
+                } else {
+                    body = `It's ${timeStr}. Time for '${ev.label}'`;
+                }
+                sendAndroidNotification(title, body);
+            }, actualDelay);
+
+            notifyTimersRef.current.push(timerId);
+        });
+    }, [clearNotifyTimers, sendAndroidNotification]);
+
+    // Clean up timers when panel closes
+    useEffect(() => {
+        return () => clearNotifyTimers();
+    }, [clearNotifyTimers]);
+
+    // Listen for ACK from Android phone
+    useEffect(() => {
+        if (!window.electron?.phone?.onAck) return;
+        const cleanup = window.electron.phone.onAck(() => {
+            if (window.showStatus) window.showStatus('✅ Android responded to notification!');
+            setDevTestStatus('acked');
+        });
+        return cleanup;
+    }, []);
+    // ─────────────────────────────────────────────────────────────────────────
+
     const handleDeleteBlock = (blockId) => {
         setBlocks(blocks.filter(b => b.id !== blockId));
         if (lastInteractedBlockId === blockId) {
@@ -997,6 +1117,32 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                                                 }}
                                             />
                                         </div>
+                                        {/* Android Notification Toggles — custom blocks only */}
+                                        <div className="flex flex-col gap-1">
+                                            <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">📱 Android Alerts</span>
+                                            <div className="flex gap-1.5">
+                                                <button
+                                                    onClick={() => updateBlock(block.id, { notifyStart: !block.notifyStart })}
+                                                    className={`flex-1 px-2 py-1.5 rounded-lg text-[10px] font-semibold transition-all border flex items-center justify-center gap-1 ${
+                                                        block.notifyStart
+                                                            ? 'bg-blue-600 border-blue-500 text-white'
+                                                            : 'bg-zinc-900 border-zinc-800/80 text-zinc-400 hover:border-blue-500/40 hover:text-blue-400'
+                                                    }`}
+                                                >
+                                                    {block.notifyStart ? '✓' : '○'} On Start
+                                                </button>
+                                                <button
+                                                    onClick={() => updateBlock(block.id, { notifyEnd: !block.notifyEnd })}
+                                                    className={`flex-1 px-2 py-1.5 rounded-lg text-[10px] font-semibold transition-all border flex items-center justify-center gap-1 ${
+                                                        block.notifyEnd
+                                                            ? 'bg-blue-600 border-blue-500 text-white'
+                                                            : 'bg-zinc-900 border-zinc-800/80 text-zinc-400 hover:border-blue-500/40 hover:text-blue-400'
+                                                    }`}
+                                                >
+                                                    {block.notifyEnd ? '✓' : '○'} On End
+                                                </button>
+                                            </div>
+                                        </div>
                                         <div className="flex flex-col gap-1.5">
                                             <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Colour Theme</span>
                                             <div className="grid grid-cols-8 gap-1">
@@ -1080,6 +1226,41 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                                     {isParentRightClick && <div className="h-px bg-zinc-800/60 my-0.5" />}
                                     <div className="flex flex-col gap-1.5">
                                         
+                                        {/* Android Notification Toggles — study sub-blocks (shown when sub is right-clicked) */}
+                                        {!isParentRightClick && targetSub && (
+                                            <div className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">📱 Android Alerts</span>
+                                                <div className="flex gap-1.5">
+                                                    <button
+                                                        onClick={() => {
+                                                            const updated = sBlocks.map(s => s.id === targetSub.id ? { ...s, notifyStart: !s.notifyStart } : s);
+                                                            updateBlock(block.id, { subBlocks: updated });
+                                                        }}
+                                                        className={`flex-1 px-2 py-1.5 rounded-lg text-[10px] font-semibold transition-all border flex items-center justify-center gap-1 ${
+                                                            targetSub.notifyStart
+                                                                ? 'bg-blue-600 border-blue-500 text-white'
+                                                                : 'bg-zinc-900 border-zinc-800/80 text-zinc-400 hover:border-blue-500/40 hover:text-blue-400'
+                                                        }`}
+                                                    >
+                                                        {targetSub.notifyStart ? '✓' : '○'} On Start
+                                                    </button>
+                                                    <button
+                                                        onClick={() => {
+                                                            const updated = sBlocks.map(s => s.id === targetSub.id ? { ...s, notifyEnd: !s.notifyEnd } : s);
+                                                            updateBlock(block.id, { subBlocks: updated });
+                                                        }}
+                                                        className={`flex-1 px-2 py-1.5 rounded-lg text-[10px] font-semibold transition-all border flex items-center justify-center gap-1 ${
+                                                            targetSub.notifyEnd
+                                                                ? 'bg-blue-600 border-blue-500 text-white'
+                                                                : 'bg-zinc-900 border-zinc-800/80 text-zinc-400 hover:border-blue-500/40 hover:text-blue-400'
+                                                        }`}
+                                                    >
+                                                        {targetSub.notifyEnd ? '✓' : '○'} On End
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+
                                         {/* 1. Take a Break */}
                                         {!isParentRightClick && lastSub && lastSub.type === 'study' && (
                                             <button
@@ -1166,6 +1347,41 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                                     {isParentRightClick && <div className="h-px bg-zinc-800/60 my-0.5" />}
                                     <div className="flex flex-col gap-1.5">
                                         
+                                        {/* Android Notification Toggles — game sub-blocks (shown when sub is right-clicked) */}
+                                        {!isParentRightClick && targetSub && (
+                                            <div className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">📱 Android Alerts</span>
+                                                <div className="flex gap-1.5">
+                                                    <button
+                                                        onClick={() => {
+                                                            const updated = sBlocks.map(s => s.id === targetSub.id ? { ...s, notifyStart: !s.notifyStart } : s);
+                                                            updateBlock(block.id, { subBlocks: updated });
+                                                        }}
+                                                        className={`flex-1 px-2 py-1.5 rounded-lg text-[10px] font-semibold transition-all border flex items-center justify-center gap-1 ${
+                                                            targetSub.notifyStart
+                                                                ? 'bg-blue-600 border-blue-500 text-white'
+                                                                : 'bg-zinc-900 border-zinc-800/80 text-zinc-400 hover:border-blue-500/40 hover:text-blue-400'
+                                                        }`}
+                                                    >
+                                                        {targetSub.notifyStart ? '✓' : '○'} On Start
+                                                    </button>
+                                                    <button
+                                                        onClick={() => {
+                                                            const updated = sBlocks.map(s => s.id === targetSub.id ? { ...s, notifyEnd: !s.notifyEnd } : s);
+                                                            updateBlock(block.id, { subBlocks: updated });
+                                                        }}
+                                                        className={`flex-1 px-2 py-1.5 rounded-lg text-[10px] font-semibold transition-all border flex items-center justify-center gap-1 ${
+                                                            targetSub.notifyEnd
+                                                                ? 'bg-blue-600 border-blue-500 text-white'
+                                                                : 'bg-zinc-900 border-zinc-800/80 text-zinc-400 hover:border-blue-500/40 hover:text-blue-400'
+                                                        }`}
+                                                    >
+                                                        {targetSub.notifyEnd ? '✓' : '○'} On End
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+
                                         {/* 1. Take a Break */}
                                         {!isParentRightClick && lastSub && lastSub.type === 'game' && (
                                             <button
@@ -1327,7 +1543,48 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
             })()}
 
             {/* Bottom Action Footer */}
-            <div className="flex items-center justify-end gap-3 px-6 py-2.5 border-t border-zinc-800/60 bg-zinc-950/80 backdrop-blur-md shrink-0">
+            <div className="flex items-center justify-between gap-3 px-6 py-2.5 border-t border-zinc-800/60 bg-zinc-950/80 backdrop-blur-md shrink-0">
+                {/* Dev Tool: Test Android Notification */}
+                {window.electron?.phone?.notifyPlanner && (
+                    <button
+                        id="planner-dev-test-android"
+                        onClick={async () => {
+                            if (devTestStatus === 'sending') return;
+                            setDevTestStatus('sending');
+                            if (window.showStatus) window.showStatus('📱 Sending test notification… tunnel active 3 min');
+                            const { getCurrentAccount } = await import('../../utils/store');
+                            const result = await window.electron.phone.notifyPlanner({
+                                accountName: getCurrentAccount(),
+                                title: 'Orbit Dev Test',
+                                body: `It's a test notification from Orbit Planner!`
+                            });
+                            if (result?.reason === 'no-phone') {
+                                setDevTestStatus('error');
+                                if (window.showStatus) window.showStatus('📱 No phone connected. Go to Settings first.');
+                            } else if (result?.success) {
+                                setDevTestStatus('sent');
+                            } else {
+                                setDevTestStatus('error');
+                            }
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border flex items-center gap-1.5 ${
+                            devTestStatus === 'acked' ? 'bg-green-600/20 border-green-500/60 text-green-400' :
+                            devTestStatus === 'sent' ? 'bg-blue-600/20 border-blue-500/60 text-blue-400' :
+                            devTestStatus === 'error' ? 'bg-red-600/20 border-red-500/60 text-red-400' :
+                            devTestStatus === 'sending' ? 'bg-zinc-900 border-zinc-700 text-zinc-400 opacity-60' :
+                            'bg-zinc-900 border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
+                        }`}
+                    >
+                        🔧 {
+                            devTestStatus === 'sending' ? 'Sending…' :
+                            devTestStatus === 'sent' ? 'Tunnel active (3 min)' :
+                            devTestStatus === 'acked' ? 'Android responded! ✓' :
+                            devTestStatus === 'error' ? 'Failed' :
+                            'Test Android Notify'
+                        }
+                    </button>
+                )}
+                <div className="flex items-center gap-3">
                 <button 
                     onClick={onClose}
                     className="px-4 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 hover:text-white text-sm font-semibold transition-all"
@@ -1373,16 +1630,18 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                                 `No worries, you can still save this plan and adjust as you go! 💪`;
                             setPlanCheckModal({
                                 message: msg,
-                                onConfirm: () => { setPlanCheckModal(null); showWarning('Plan saved!'); }
+                                onConfirm: () => { setPlanCheckModal(null); showWarning('Plan saved!'); scheduleNotifications(blocks); }
                             });
                         } else {
                             showWarning('Plan saved!');
+                            scheduleNotifications(blocks);
                         }
                     }}
                     className="px-5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-all shadow-md shadow-blue-900/20"
                 >
                     Save
                 </button>
+                </div>
             </div>
 
             {/* Subject Selector Modal */}

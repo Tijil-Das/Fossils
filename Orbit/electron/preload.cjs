@@ -111,6 +111,27 @@ window.electron = {
      * Returns { canceled, files: [{filePath, fileName, fileSize}] }.
      */
     pickMoreFiles: (payload) => ipcRenderer.invoke('dialog:pick-files', payload),
+    /**
+     * Planner → Android Phone notifications via Cloudflare tunnel + FCM.
+     *
+     * notifyPlanner({ accountName, title, body })
+     *   Opens a 3-minute tunnel window, sends FCM push to the connected Android
+     *   with the tunnel URL, and waits for the phone's Accept POST.
+     *   Returns { success, tunnelUrl?, reason?, error? }.
+     *   reason: 'no-phone' | 'fcm-error' | 'tunnel-error'
+     *
+     * onAck(cb)
+     *   Fires when the Android phone POSTs to the tunnel URL (i.e. user clicked Accept).
+     *   Returns a cleanup function.
+     */
+    phone: {
+        notifyPlanner: (payload) => ipcRenderer.invoke('phone:notify-planner', payload),
+        onAck: (cb) => {
+            const sub = (_e, data) => cb(data);
+            ipcRenderer.on('planner:android-ack', sub);
+            return () => ipcRenderer.removeListener('planner:android-ack', sub);
+        },
+    },
 };
 
 /**
