@@ -1551,41 +1551,49 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                         onClick={async () => {
                             if (devTestStatus === 'sending') return;
                             setDevTestStatus('sending');
-                            if (window.showStatus) window.showStatus('📱 Sending test notification… tunnel active 3 min');
+                            // Dynamic message: timestamp + random ID so every test is unique
+                            const now = new Date();
+                            const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                            const randId = Math.random().toString(36).slice(2, 6).toUpperCase();
+                            const testBody = `Test at ${timeStr} [#${randId}] — Planner notification wiring check. Tap Accept to confirm.`;
+                            if (window.showStatus) window.showStatus('📱 Opening tunnel… (may take ~10s)');
                             const { getCurrentAccount } = await import('../../utils/store');
                             const result = await window.electron.phone.notifyPlanner({
                                 accountName: getCurrentAccount(),
-                                title: 'Orbit Dev Test',
-                                body: `It's a test notification from Orbit Planner!`
+                                title: '🔧 Orbit Dev Test',
+                                body: testBody
                             });
                             if (result?.reason === 'no-phone') {
                                 setDevTestStatus('error');
                                 if (window.showStatus) window.showStatus('📱 No phone connected. Go to Settings first.');
                             } else if (result?.success) {
                                 setDevTestStatus('sent');
+                                if (window.showStatus) window.showStatus('✅ Notification sent! Tunnel active for 3 min. Accept on Android to confirm.');
                             } else {
                                 setDevTestStatus('error');
+                                const errDetail = result?.error || result?.reason || 'unknown';
+                                if (window.showStatus) window.showStatus(`❌ Notify failed: ${errDetail}`);
                             }
                         }}
                         className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border flex items-center gap-1.5 ${
-                            devTestStatus === 'acked' ? 'bg-green-600/20 border-green-500/60 text-green-400' :
-                            devTestStatus === 'sent' ? 'bg-blue-600/20 border-blue-500/60 text-blue-400' :
-                            devTestStatus === 'error' ? 'bg-red-600/20 border-red-500/60 text-red-400' :
+                            devTestStatus === 'acked'   ? 'bg-green-600/20 border-green-500/60 text-green-400' :
+                            devTestStatus === 'sent'    ? 'bg-blue-600/20  border-blue-500/60  text-blue-400'  :
+                            devTestStatus === 'error'   ? 'bg-red-600/20   border-red-500/60   text-red-400'   :
                             devTestStatus === 'sending' ? 'bg-zinc-900 border-zinc-700 text-zinc-400 opacity-60' :
                             'bg-zinc-900 border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
                         }`}
                     >
                         🔧 {
-                            devTestStatus === 'sending' ? 'Sending…' :
-                            devTestStatus === 'sent' ? 'Tunnel active (3 min)' :
-                            devTestStatus === 'acked' ? 'Android responded! ✓' :
-                            devTestStatus === 'error' ? 'Failed' :
+                            devTestStatus === 'sending' ? 'Opening tunnel…' :
+                            devTestStatus === 'sent'    ? 'Sent — awaiting ACK' :
+                            devTestStatus === 'acked'   ? 'Android responded! ✓' :
+                            devTestStatus === 'error'   ? 'Failed — see status bar' :
                             'Test Android Notify'
                         }
                     </button>
                 )}
                 <div className="flex items-center gap-3">
-                <button 
+                <button
                     onClick={onClose}
                     className="px-4 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 hover:text-white text-sm font-semibold transition-all"
                 >

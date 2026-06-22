@@ -829,100 +829,140 @@ ipcMain.handle('phone:notify-planner', async (event, { accountName, title, body 
         const filePath = path.join(targetDir, 'phone_connections.json');
 
         if (!fs.existsSync(filePath)) {
+            console.log('[phone:notify-planner] No phone_connections.json found for account:', accountName);
             return { success: false, reason: 'no-phone' };
         }
-        const connections = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        let connections;
+        try {
+            connections = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        } catch (e) {
+            return { success: false, reason: 'no-phone', error: 'Invalid phone_connections.json' };
+        }
         if (!connections || connections.length === 0) {
+            console.log('[phone:notify-planner] No connections in phone_connections.json');
             return { success: false, reason: 'no-phone' };
         }
         const fcmToken = connections[0].fcmToken;
+        if (!fcmToken) {
+            return { success: false, reason: 'no-phone', error: 'No FCM token in connection' };
+        }
+        console.log('[phone:notify-planner] Phone found, starting tunnel…');
 
-        // 2. Start tunnel window — get URL, then send FCM, then listen for ACK
-        const result = await new Promise((resolve) => {
-            let fcmSent = false;
+        // 2. Start tunnel window — hard 30s timeout so this never hangs the IPC call
+        const result = await Promise.race([
+            new Promise((resolve) => {
+                // Monkey-patch startTunnelWindow to capture server/tunnel errors.
+                // We wrap it so that if the HTTP server fails (e.g. EADDRINUSE),
+                // we resolve immediately with an error instead of hanging forever.
+                const http = require('http');
+                const originalListen = http.Server.prototype.listen;
 
-            startTunnelWindow(
-                // onTunnelReady(url)
-                async (tunnelUrl) => {
-                    try {
-                        // Build FCM payload — include tunnelUrl so the website
-                        // can open planner-notify.html?tunnel=<url>
-                        const adminKeyPath = path.join(__dirname, 'firebase-admin.json');
-                        let authOptions = {
-                            scopes: ['https://www.googleapis.com/auth/firebase.messaging'],
-                        };
-                        try {
-                            const serviceAccount = JSON.parse(fs.readFileSync(adminKeyPath, 'utf8'));
-                            authOptions.credentials = {
-                                client_email: serviceAccount.client_email,
-                                private_key: serviceAccount.private_key,
-                            };
-                            authOptions.projectId = serviceAccount.project_id;
-                        } catch (e) {
-                            console.error('[phone:notify-planner] Missing firebase-admin.json:', e);
-                            resolve({ success: false, reason: 'fcm-error', error: 'Firebase admin config missing' });
-                            return;
-                        }
-
-                        const auth = new GoogleAuth(authOptions);
-                        const authPromise = auth.getAccessToken();
-                        const authTimeout = new Promise((_, rej) => setTimeout(() => rej(new Error('Auth timeout')), 10000));
-                        const accessToken = await Promise.race([authPromise, authTimeout]);
-
-                        const controller = new AbortController();
-                        const fetchTimeout = setTimeout(() => controller.abort(), 10000);
-
-                        const response = await fetch('https://fcm.googleapis.com/v1/projects/orbit-site-reviews/messages:send', {
-                            method: 'POST',
-                            signal: controller.signal,
-                            headers: {
-                                'Authorization': `Bearer ${accessToken}`,
-                                'Content-Type': 'application/json'
-                            },
-                            body: JSON.stringify({
-                                message: {
-                                    token: fcmToken,
-                                    data: {
-                                        title: title || 'Orbit Planner',
-                                        body: body || 'Tap to respond',
-                                        tunnelUrl: tunnelUrl,
-                                        type: 'planner'
-                                    },
-                                    webpush: { headers: { Urgency: 'high' } }
-                                }
-                            })
+                // Intercept the next http.Server.listen call to attach a one-shot
+                // error handler that resolves our promise.
+                let listenIntercepted = false;
+                http.Server.prototype.listen = function (...args) {
+                    if (!listenIntercepted) {
+                        listenIntercepted = true;
+                        this.once('error', (err) => {
+                            console.error('[phone:notify-planner] HTTP server listen error:', err.message);
+                            http.Server.prototype.listen = originalListen; // restore
+                            resolve({ success: false, reason: 'tunnel-error', error: err.message });
                         });
+                    }
+                    http.Server.prototype.listen = originalListen; // restore before calling
+                    return originalListen.call(this, ...args);
+                };
 
-                        clearTimeout(fetchTimeout);
+                startTunnelWindow(
+                    // onTunnelReady(url)
+                    async (tunnelUrl) => {
+                        try {
+                            const adminKeyPath = path.join(__dirname, 'firebase-admin.json');
+                            let authOptions = {
+                                scopes: ['https://www.googleapis.com/auth/firebase.messaging'],
+                            };
+                            try {
+                                const serviceAccount = JSON.parse(fs.readFileSync(adminKeyPath, 'utf8'));
+                                authOptions.credentials = {
+                                    client_email: serviceAccount.client_email,
+                                    private_key: serviceAccount.private_key,
+                                };
+                                authOptions.projectId = serviceAccount.project_id;
+                            } catch (e) {
+                                console.error('[phone:notify-planner] firebase-admin.json error:', e.message);
+                                resolve({ success: false, reason: 'fcm-error', error: 'Firebase admin config missing or invalid' });
+                                return;
+                            }
 
-                        if (!response.ok) {
-                            const errText = await response.text();
-                            console.error('[phone:notify-planner] FCM error:', response.status, errText);
-                            resolve({ success: false, reason: 'fcm-error', error: errText });
-                            return;
+                            const auth = new GoogleAuth(authOptions);
+                            const accessToken = await Promise.race([
+                                auth.getAccessToken(),
+                                new Promise((_, rej) => setTimeout(() => rej(new Error('Auth timeout')), 15000))
+                            ]);
+
+                            const controller = new AbortController();
+                            const fetchTimeoutId = setTimeout(() => controller.abort(), 15000);
+
+                            const response = await fetch('https://fcm.googleapis.com/v1/projects/orbit-site-reviews/messages:send', {
+                                method: 'POST',
+                                signal: controller.signal,
+                                headers: {
+                                    'Authorization': `Bearer ${accessToken}`,
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                    message: {
+                                        token: fcmToken,
+                                        data: {
+                                            title: title || 'Orbit Planner',
+                                            body: body || 'Tap to respond',
+                                            tunnelUrl: tunnelUrl,
+                                            type: 'planner'
+                                        },
+                                        webpush: { headers: { Urgency: 'high' } }
+                                    }
+                                })
+                            });
+
+                            clearTimeout(fetchTimeoutId);
+
+                            if (!response.ok) {
+                                const errText = await response.text();
+                                console.error('[phone:notify-planner] FCM HTTP error:', response.status, errText);
+                                resolve({ success: false, reason: 'fcm-error', error: `FCM ${response.status}: ${errText}` });
+                                return;
+                            }
+
+                            console.log('[phone:notify-planner] FCM sent OK. Tunnel active for 3 min.');
+                            resolve({ success: true, tunnelUrl });
+
+                        } catch (err) {
+                            console.error('[phone:notify-planner] onTunnelReady error:', err.message);
+                            resolve({ success: false, reason: 'fcm-error', error: err.message });
                         }
+                    },
+                    // onResponseReceived — Android phone POSTed Accept
+                    (data) => {
+                        console.log('[phone:notify-planner] ACK from Android:', data);
+                        if (mainWindow && !mainWindow.isDestroyed()) {
+                            mainWindow.webContents.send('planner:android-ack', data);
+                        }
+                    }
+                );
+            }),
 
-                        fcmSent = true;
-                        console.log('[phone:notify-planner] FCM sent. Tunnel active 3 min for ACK.');
-                        resolve({ success: true, tunnelUrl });
-                    } catch (err) {
-                        console.error('[phone:notify-planner] onTunnelReady error:', err);
-                        resolve({ success: false, reason: 'fcm-error', error: err.message });
-                    }
-                },
-                // onResponseReceived(data) — Android phone posted Accept
-                (data) => {
-                    console.log('[phone:notify-planner] ACK received from Android:', data);
-                    if (mainWindow && !mainWindow.isDestroyed()) {
-                        mainWindow.webContents.send('planner:android-ack', { data, fcmSent });
-                    }
-                }
-            );
-        });
+            // Hard 30-second timeout — ensures IPC never hangs
+            new Promise((resolve) =>
+                setTimeout(() => {
+                    console.error('[phone:notify-planner] Timed out waiting for tunnel/FCM (30s)');
+                    resolve({ success: false, reason: 'tunnel-error', error: 'Timed out (30s). Check if port 3000 is already in use, or if cloudflared binary is present.' });
+                }, 30000)
+            )
+        ]);
 
         return result;
     } catch (error) {
-        console.error('[phone:notify-planner] Unexpected error:', error);
+        console.error('[phone:notify-planner] Unexpected error:', error.message);
         return { success: false, reason: 'tunnel-error', error: error.message };
     }
 });

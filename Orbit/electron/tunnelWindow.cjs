@@ -153,8 +153,9 @@ function startTunnelWindow(onTunnelReady, onResponseReceived) {
         shutdown('http-server-error');
     });
 
-    httpServer.listen(TUNNEL_PORT, '127.0.0.1', () => {
-        console.log(`[TunnelWindow] HTTP server up on http://127.0.0.1:${TUNNEL_PORT}`);
+    httpServer.listen(0, '127.0.0.1', () => {
+        const assignedPort = httpServer.address().port;
+        console.log(`[TunnelWindow] HTTP server up on http://127.0.0.1:${assignedPort}`);
 
         // ── Cloudflare Quick Tunnel ───────────────────────────────────────────
         let pkg;
@@ -171,7 +172,7 @@ function startTunnelWindow(onTunnelReady, onResponseReceived) {
         // Tunnel.quick() starts `cloudflared tunnel --url http://localhost:<port>`
         // and returns an EventEmitter.
         // Tunnel.quick() takes a full URL string, not a port number
-        tunnel = Tunnel.quick(`http://localhost:${TUNNEL_PORT}`);
+        tunnel = Tunnel.quick(`http://localhost:${assignedPort}`);
 
         // ── URL ready ─────────────────────────────────────────────────────────
         tunnel.once('url', (url) => {
