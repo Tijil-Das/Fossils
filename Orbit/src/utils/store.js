@@ -398,20 +398,103 @@ export const getSyllabus = () => {
     const config = getSyllabusConfig();
 
     // Use stored data or default data (if store was just created)
-    let merged = stored ? { ...stored } : { ...DEFAULT_ACCOUNT_CONFIG.syllabus.data };
+    let merged = stored ? JSON.parse(JSON.stringify(stored)) : JSON.parse(JSON.stringify(DEFAULT_ACCOUNT_CONFIG.syllabus.data));
+
+    let needsSave = false;
 
     // Ensure all classes in config have an entry in data
     config.classes.forEach(cls => {
-        if (!merged[cls.id]) merged[cls.id] = {};
+        if (!merged[cls.id]) {
+            merged[cls.id] = {};
+            needsSave = true;
+        }
 
         // Ensure all subjects in class have an entry (array)
         const subjects = cls.subjects || [];
         subjects.forEach(subject => {
             if (!merged[cls.id][subject.id]) {
                 merged[cls.id][subject.id] = [];
+                needsSave = true;
+            }
+
+            // Normalize chapters
+            const chapters = merged[cls.id][subject.id];
+            if (Array.isArray(chapters)) {
+                merged[cls.id][subject.id] = chapters.map(ch => {
+                    let isLegacy = false;
+                    let status = 'untouched';
+                    let revisions = ch.revisions || 0;
+
+                    if (ch.status && typeof ch.status === 'object') {
+                        isLegacy = true;
+                        const theory = !!ch.status.theory;
+                        const problems = !!ch.status.problems;
+                        const pyqs = !!ch.status.pyqs;
+                        if (ch.status.revision && typeof ch.status.revision === 'number') {
+                            revisions = Math.max(revisions, ch.status.revision);
+                        }
+                        if (theory && problems && pyqs) {
+                            status = 'done';
+                        } else if (theory || problems || pyqs || revisions > 0) {
+                            status = 'in-progress';
+                        } else {
+                            status = 'untouched';
+                        }
+                    } else if (typeof ch.status === 'string') {
+                        status = ch.status;
+                    } else {
+                        isLegacy = true;
+                    }
+
+                    const revisitUrgency = typeof ch.revisitUrgency === 'number' ? ch.revisitUrgency : 1;
+                    const confidence = typeof ch.confidence === 'number' ? ch.confidence : 1;
+                    
+                    const subTopics = Array.isArray(ch.subTopics) ? ch.subTopics.map(st => {
+                        let stLegacy = false;
+                        const stStatus = typeof st.status === 'string' ? st.status : 'untouched';
+                        const stRevisit = typeof st.revisitUrgency === 'number' ? st.revisitUrgency : 1;
+                        const stConf = typeof st.confidence === 'number' ? st.confidence : 1;
+                        
+                        if (stStatus !== st.status || stRevisit !== st.revisitUrgency || stConf !== st.confidence) {
+                            stLegacy = true;
+                        }
+                        
+                        if (stLegacy) needsSave = true;
+
+                        return {
+                            ...st,
+                            status: stStatus,
+                            revisitUrgency: stRevisit,
+                            confidence: stConf
+                        };
+                    }) : [];
+
+                    if (
+                        isLegacy ||
+                        revisitUrgency !== ch.revisitUrgency ||
+                        confidence !== ch.confidence ||
+                        revisions !== ch.revisions ||
+                        !Array.isArray(ch.subTopics)
+                    ) {
+                        needsSave = true;
+                    }
+
+                    return {
+                        ...ch,
+                        status,
+                        revisitUrgency,
+                        confidence,
+                        revisions,
+                        subTopics
+                    };
+                });
             }
         });
     });
+
+    if (needsSave && stores.syllabus) {
+        stores.syllabus.set('data', merged);
+    }
 
     return merged;
 };
@@ -422,7 +505,36 @@ export const updateChapterStatus = (classId, subjectId, chapterId, statusUpdate)
     if (syllabus[classId] && syllabus[classId][subjectId]) {
         const chIndex = syllabus[classId][subjectId].findIndex((c) => c.id === chapterId);
         if (chIndex !== -1) {
-            syllabus[classId][subjectId][chIndex].status = { ...syllabus[classId][subjectId][chIndex].status, ...statusUpdate };
+            if (typeof statusUpdate === 'string') {
+                syllabus[classId][subjectId][chIndex].status = statusUpdate;
+            } else if (statusUpdate && typeof statusUpdate === 'object') {
+                if (typeof statusUpdate.status === 'string') {
+                    syllabus[classId][subjectId][chIndex] = {
+                        ...syllabus[classId][subjectId][chIndex],
+                        ...statusUpdate
+                    };
+                } else {
+                    const currentCh = syllabus[classId][subjectId][chIndex];
+                    const theory = statusUpdate.theory !== undefined ? !!statusUpdate.theory : (currentCh.status && typeof currentCh.status === 'object' ? !!currentCh.status.theory : false);
+                    const problems = statusUpdate.problems !== undefined ? !!statusUpdate.problems : (currentCh.status && typeof currentCh.status === 'object' ? !!currentCh.status.problems : false);
+                    const pyqs = statusUpdate.pyqs !== undefined ? !!statusUpdate.pyqs : (currentCh.status && typeof currentCh.status === 'object' ? !!currentCh.status.pyqs : false);
+                    
+                    let revisions = currentCh.revisions || 0;
+                    if (statusUpdate.revision !== undefined) {
+                        revisions = Math.max(revisions, statusUpdate.revision);
+                    }
+                    
+                    let status = 'untouched';
+                    if (theory && problems && pyqs) {
+                        status = 'done';
+                    } else if (theory || problems || pyqs || revisions > 0) {
+                        status = 'in-progress';
+                    }
+                    
+                    syllabus[classId][subjectId][chIndex].status = status;
+                    syllabus[classId][subjectId][chIndex].revisions = revisions;
+                }
+            }
             setSyllabus(syllabus);
         }
     }

@@ -86,6 +86,7 @@ import callManager from './call/callManager';
 
 import ModelPicker from './components/ai/ModelPicker';
 import { useOllamaSetup } from './hooks/useOllamaSetup';
+import { DialogProvider } from './contexts/DialogContext';
 
 // --- URL Parameter Parsing ---
 const urlParams = new URLSearchParams(window.location.search);
@@ -1388,16 +1389,22 @@ function HydrationWatcher() {
 // Root App Component
 function App() {
   // If standalone window, render specific content without MusicProvider
-  if (isInitiallyPDFWindow || isInitiallyNoteWindow || isGameWindow || isFocusWindow || isLiveStudyWindow) {
-    return <WindowContent />;
+  if (isInitiallyPDFWindow || isInitiallyNoteWindow || isGameWindow || isFocusWindow || isLiveStudyWindow || isYtPlayerWindow) {
+    return (
+      <DialogProvider>
+        <WindowContent />
+      </DialogProvider>
+    );
   }
 
   // Otherwise, render full app with MusicProvider
   return (
     <ErrorBoundary>
-      <MusicProvider>
-        <MainAppContent />
-      </MusicProvider>
+      <DialogProvider>
+        <MusicProvider>
+          <MainAppContent />
+        </MusicProvider>
+      </DialogProvider>
     </ErrorBoundary>
   );
 }

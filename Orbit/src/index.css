@@ -492,3 +492,26 @@ body {
 .animate-scan-line {
   animation: diagonal-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
+
+/* Dynamic Subject Styling */
+.subject-card {
+  background-color: var(--subj-bg) !important;
+  border-color: var(--subj-border) !important;
+}
+.subject-header-btn:hover {
+  background-color: var(--subj-hover) !important;
+}
+.chapters-container {
+  background-color: var(--chaps-bg) !important;
+  border-top: 1px solid var(--subj-border) !important;
+}
+.chapter-row-item {
+  border-bottom: 1px solid var(--chap-border) !important;
+}
+.chapter-row-item:last-child {
+  border-bottom-width: 0 !important;
+}
+.chapter-row-btn:hover {
+  background-color: var(--chap-hover) !important;
+}
+

@@ -72,7 +72,10 @@ const Dashboard = memo(({ onNavigate }) => {
                     const classChapters = currentSyllabus[cls.id]?.[sub.id] || [];
                     uniqueSubjects[sub.id].totalChapters += classChapters.length;
                     uniqueSubjects[sub.id].completedChapters += classChapters.filter(
-                        (ch) => ch.status.theory && ch.status.problems && ch.status.pyqs
+                        (ch) => {
+                            const status = typeof ch.status === 'string' ? ch.status : 'untouched';
+                            return status === 'done';
+                        }
                     ).length;
                 });
             });
