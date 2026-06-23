@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
+import { Wifi, WifiOff } from 'lucide-react';
 
 export const CUSTOM_COLOR_PRESETS = [
     { id: 'cobalt',     name: 'Cobalt',        hex: '#1D4ED8' },
@@ -731,6 +732,16 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                     -ms-overflow-style: none;
                     scrollbar-width: none;
                 }
+                .wifi-slide-label {
+                    opacity: 0;
+                    transform: translateX(-8px);
+                    pointer-events: none;
+                    transition: opacity 0.2s ease-out, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+                }
+                .wifi-btn:hover + .wifi-slide-label {
+                    opacity: 1;
+                    transform: translateX(0);
+                }
             `} } />
             <div 
                 ref={blockRef}
@@ -766,9 +777,42 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                 if (isStudy || isMusic || isGame) {
                     return (
                         <>
+                             {/* Wifi Toggle Button (Study Blocks Only) */}
+                             {isStudy && (
+                                 <div 
+                                     className="absolute left-[10px] top-[2.5px] z-20 flex items-center pointer-events-none wifi-container"
+                                 >
+                                     <button
+                                         type="button"
+                                         onPointerDown={(e) => e.stopPropagation()}
+                                         onClick={(e) => {
+                                             e.stopPropagation();
+                                             onUpdate({ wifiDisabled: !block.wifiDisabled });
+                                         }}
+                                         className={`h-[18px] w-[18px] flex items-center justify-center transition-all duration-200 pointer-events-auto wifi-btn ${
+                                             block.wifiDisabled 
+                                                 ? 'text-white/50 hover:text-white/80' 
+                                                 : 'text-white hover:text-white/80'
+                                         }`}
+                                     >
+                                         {block.wifiDisabled ? (
+                                             <WifiOff size={14} className="stroke-[2.5]" />
+                                         ) : (
+                                             <Wifi size={14} className="stroke-[2.5]" />
+                                         )}
+                                     </button>
+                                     <span className="ml-1.5 px-2 py-0.5 rounded bg-zinc-900/95 text-white border border-zinc-700/50 text-[9px] font-bold tracking-wide uppercase select-none pointer-events-none whitespace-nowrap wifi-slide-label shadow-lg flex flex-col items-center leading-[1.2]">
+                                         <span>{block.wifiDisabled ? 'Offline Study Session' : 'Live Study Room'}</span>
+                                         <span className="text-[7.5px] text-zinc-400 font-medium normal-case tracking-normal">click to switch</span>
+                                     </span>
+                                 </div>
+                             )}
+
                              {/* Header & Footer Wrapper */}
                              <div 
-                                 className="absolute top-0 bottom-0 px-6 py-1 overflow-hidden flex flex-col justify-between items-center text-center select-none box-border w-full pointer-events-none"
+                                 className={`absolute top-0 bottom-0 py-1 overflow-hidden flex flex-col justify-between items-center text-center select-none box-border w-full pointer-events-none ${
+                                     isStudy ? 'px-8' : 'px-6'
+                                 }`}
                              >
                                  <div 
                                      title={block.title}

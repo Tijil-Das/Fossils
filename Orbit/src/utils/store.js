@@ -2124,6 +2124,10 @@ export const setGameSettings = (gameId, settings) => {
 // 8. PLANNER (planner.json)
 // ============================================
 
+// --- TIMELINE / DAILY PLAN ---
+export const getDailyPlanToken = () => stores.planner?.get('dailyPlanToken') || null;
+export const setDailyPlanToken = (token) => stores.planner?.set('dailyPlanToken', token);
+
 // --- TASKS ---
 export const getPlannerTasks = () => stores.planner?.get('tasks') || [];
 export const setPlannerTasks = (tasks) => stores.planner?.set('tasks', tasks);

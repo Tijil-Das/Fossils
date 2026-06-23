@@ -20,7 +20,7 @@ import {
     resetTimelineForNewDay,
     mergeTimelines,
 } from '../utils/studyDuration';
-import { getTodayOfflineStudySeconds } from '../utils/store';
+import { getTodayOfflineStudySeconds, startAnalyticsSession, logAnalyticsEvent, updateActiveSessionMinute, finalizeAnalyticsSession } from '../utils/store';
 import {
     LIVE_STUDY_STATE_KEY,
     P2P_JOIN_ROOM,
@@ -369,6 +369,10 @@ const LiveStudyRoom = () => {
     const audioRef = useRef(null);
     const pingIntervalRef = useRef(null);
 
+    // Analytics tracking
+    const analyticsSessionIdRef = useRef(null);
+    const activeSecondsAccumulator = useRef(0);
+
     // -- Network monitor gate -----------------------------------------------
     // 'checking' → waiting for first probe result
     // 'online'   → connected, room is active
@@ -652,6 +656,19 @@ const LiveStudyRoom = () => {
                     s.offlineStudySecondsToday = offlineStudySecondsToday;
                     s.earlierLiveRoomSecondsToday = s.earlierLiveRoomSecondsToday || 0;
                     s.isOnBreak = false;
+                    
+                    if (!s.analyticsSessionId) {
+                        s.analyticsSessionId = startAnalyticsSession({
+                            session: 'live-study-room',
+                            subject: 'Live Study',
+                            chapter: 'General',
+                            category: 'Live Study',
+                            focusContext: 'Live Study Room',
+                            color: '#3b82f6'
+                        });
+                    }
+                    analyticsSessionIdRef.current = s.analyticsSessionId;
+                    
                     localStorage.setItem(LIVE_STUDY_STATE_KEY, JSON.stringify(s));
                 }
 
@@ -1010,6 +1027,13 @@ const LiveStudyRoom = () => {
         workerRef.current = new Worker(new URL('../workers/timer.worker.js', import.meta.url));
         workerRef.current.onmessage = (e) => {
             if (e.data.type === 'tick') {
+                if (analyticsSessionIdRef.current) {
+                    activeSecondsAccumulator.current += 1;
+                    if (activeSecondsAccumulator.current >= 60) {
+                        activeSecondsAccumulator.current -= 60;
+                        updateActiveSessionMinute(analyticsSessionIdRef.current);
+                    }
+                }
                 setTimeLeft((prev) => {
                     if (isTimerless) return prev + 1;
                     const next = prev - 1;
@@ -1061,6 +1085,7 @@ const LiveStudyRoom = () => {
         
         // Broadcast P2P_BREAK_START to peers
         await broadcastBreak(P2P_BREAK_START, { breakStartUtc: ts });
+        if (analyticsSessionIdRef.current) logAnalyticsEvent(analyticsSessionIdRef.current, 'PAUSE');
     }, [broadcastBreak]);
 
     const handleBreakEnd = useCallback(async () => {
@@ -1087,6 +1112,7 @@ const LiveStudyRoom = () => {
         
         // Broadcast P2P_BREAK_END to peers
         await broadcastBreak(P2P_BREAK_END, { breakEndUtc: ts });
+        if (analyticsSessionIdRef.current) logAnalyticsEvent(analyticsSessionIdRef.current, 'RESUME');
     }, [broadcastBreak]);
 
     const handlePause = useCallback(() => { handleBreakStart(); }, [handleBreakStart]);
@@ -1168,8 +1194,17 @@ const LiveStudyRoom = () => {
         if (isTerminating) return;
         setIsTerminating(true);
         const code = goalAchieved ? TERMINATION_CODES.GOAL_ACHIEVED : TERMINATION_CODES.NORMAL_LEAVE;
+        
+        if (analyticsSessionIdRef.current) {
+            const penaltyRatio = honestyAnswer === false ? 1 : 0;
+            logAnalyticsEvent(analyticsSessionIdRef.current, 'COMPLETE');
+            finalizeAnalyticsSession(analyticsSessionIdRef.current, activeSecondsAccumulator.current, penaltyRatio);
+            activeSecondsAccumulator.current = 0;
+            analyticsSessionIdRef.current = null;
+        }
+
         await terminateLiveRoom(code);
-    }, [isTerminating]);
+    }, [isTerminating, honestyAnswer]);
 
     // Cancelled — resume
     const cancelExit = useCallback(() => {

@@ -5,7 +5,8 @@ import MusicSelectionModal from './MusicSelectionModal';
 import MusicConfigModal from './MusicConfigModal';
 import { Plus } from 'lucide-react';
 import { syllabusData } from '../../data/syllabus';
-import { getGameplayBalance, getTimeRules } from '../../utils/store';
+import { getGameplayBalance, getTimeRules, setDailyPlanToken, getDailyPlanToken, getMusicLibrary } from '../../utils/store';
+import { encodePlan, decodePlan } from '../../utils/plannerCodec';
 
 // Default scaling: 3 pixels per minute
 const DEFAULT_PIXELS_PER_MINUTE = 3;
@@ -47,7 +48,18 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
         return DEFAULT_PIXELS_PER_MINUTE;
     });
     const [dynamicMinScale, setDynamicMinScale] = useState(MIN_SCALE);
-    const [blocks, setBlocks] = useState([]);
+    const [blocks, setBlocks] = useState(() => {
+        const token = getDailyPlanToken();
+        if (token) {
+            try {
+                const { blocks: decodedBlocks } = decodePlan(token, { getMusicLibrary });
+                return decodedBlocks;
+            } catch (e) {
+                console.error("Failed to decode saved plan:", e);
+            }
+        }
+        return [];
+    });
     const [contextMenu, setContextMenu] = useState(null); // { x: number, y: number, blockId: string, subBlockId: string }
     const [activeSubjectSelect, setActiveSubjectSelect] = useState(null); // { blockId: string, subBlockId: string }
     const [previewColor, setPreviewColor] = useState(null); // { blockId: string, color: string }
@@ -1638,9 +1650,17 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                                 `No worries, you can still save this plan and adjust as you go! 💪`;
                             setPlanCheckModal({
                                 message: msg,
-                                onConfirm: () => { setPlanCheckModal(null); showWarning('Plan saved!'); scheduleNotifications(blocks); }
+                                onConfirm: () => { 
+                                    setPlanCheckModal(null); 
+                                    const token = encodePlan(blocks, startTime, endTime);
+                                    setDailyPlanToken(token);
+                                    showWarning('Plan saved!'); 
+                                    scheduleNotifications(blocks); 
+                                }
                             });
                         } else {
+                            const token = encodePlan(blocks, startTime, endTime);
+                            setDailyPlanToken(token);
                             showWarning('Plan saved!');
                             scheduleNotifications(blocks);
                         }
