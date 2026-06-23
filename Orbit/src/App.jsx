@@ -58,6 +58,7 @@ import { TicTacToeInviteOverlay } from './components/TicTacToe';
 const Dashboard = lazy(() => import('./components/Dashboard'));
 const Syllabus = lazy(() => import('./components/Syllabus'));
 const Planner = lazy(() => import('./components/Planner'));
+import PlannerTaskOverlay from './components/Planner/PlannerTaskOverlay';
 const FocusTimer = lazy(() => import('./components/FocusTimer'));
 const LiveStudyRoom = lazy(() => import('./components/LiveStudyRoom'));
 const Library = lazy(() => import('./components/Library'));
@@ -195,6 +196,7 @@ function WindowContent() {
           )}
         </Suspense>
         <HydrationWatcher />
+        <PlannerTaskOverlay />
       </div>
     );
   }
@@ -210,6 +212,7 @@ function WindowContent() {
           <PDFReader book={initialPdfBook} onClose={handleCloseBook} isPDFWindow={true} />
         </Suspense>
         <HydrationWatcher />
+        <PlannerTaskOverlay />
       </div>
     );
   }
@@ -221,6 +224,7 @@ function WindowContent() {
           <EagleGame />
         </Suspense>
         <HydrationWatcher />
+        <PlannerTaskOverlay />
       </div>
     );
   }
@@ -234,6 +238,7 @@ function WindowContent() {
           <FocusTimer />
         </Suspense>
         <HydrationWatcher />
+        <PlannerTaskOverlay />
       </div>
     );
   }
@@ -247,6 +252,7 @@ function WindowContent() {
           <LiveStudyRoom />
         </Suspense>
         <HydrationWatcher />
+        <PlannerTaskOverlay />
       </div>
     );
   }
@@ -1040,6 +1046,7 @@ function MainAppContent() {
         <FloatingProfileIcon 
           setCurrentView={setCurrentView} 
         />
+        <PlannerTaskOverlay navigate={setCurrentView} />
 
 
         <Navbar

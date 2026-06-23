@@ -135,7 +135,7 @@ const ensureSubBlockTimes = (sBlocks, parentStart, parentEnd) => {
     });
 };
 
-const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onContextMenu, onInteract, onMusicClick }) => {
+const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onContextMenu, onInteract, onMusicClick, readOnly = false, onBlockHover, onBlockHoverEnd }) => {
     const blockRef = useRef(null);
     const musicScrollContainerRef = useRef(null);
 
@@ -194,17 +194,20 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
     const widthPx = durationMinutes * scale;
 
     const blockStyle = useMemo(() => {
-        let top = '44px';
+        let top = readOnly ? '20px' : '44px';
         if (hasMusicTrack) {
-            top = block.track === 'music' ? '186px' : '44px';
+            top = block.track === 'music' 
+                ? (readOnly ? '145px' : '186px') 
+                : (readOnly ? '20px' : '44px');
         }
+        const height = readOnly ? '100px' : '120px';
         return {
             left: `${leftPx}px`,
             width: `${Math.max(widthPx, 10)}px`,
             top,
-            height: '120px'
+            height
         };
-    }, [leftPx, widthPx, hasMusicTrack, block.track]);
+    }, [leftPx, widthPx, hasMusicTrack, block.track, readOnly]);
 
     const paddingX = 4; // Horizontal padding inside the container
     const containerWidth = Math.max(widthPx - 30, 10); // left-[14px] and right-[14px] = 28px offset, plus 2px for parent's 1px left/right borders = 30px
@@ -214,6 +217,7 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
 
 
     const handlePointerDown = (e, type) => {
+        if (readOnly) return;
         e.stopPropagation();
         e.preventDefault(); // prevent text selection
         setIsDragging(true);
@@ -232,7 +236,7 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
     };
 
     useEffect(() => {
-        if (!isDragging) return;
+        if (!isDragging || readOnly) return;
 
         let animationFrameId;
 
@@ -377,7 +381,7 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
             window.removeEventListener('pointermove', handlePointerMove);
             window.removeEventListener('pointerup', handlePointerUp);
         };
-    }, [isDragging, dragType, dragStartMouseX, scale, originalStartTime, originalEndTime, originalScrollLeft, onUpdate, minParentDuration, block.color, block.track, hasMusicTrack]);
+    }, [isDragging, dragType, dragStartMouseX, scale, originalStartTime, originalEndTime, originalScrollLeft, onUpdate, minParentDuration, block.color, block.track, hasMusicTrack, readOnly]);
 
     const formatTime = (date) => {
         return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -393,6 +397,7 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
     const [subDragOffsetPx, setSubDragOffsetPx] = useState(0);
 
     const handleSubPointerDown = (e, subId, type) => {
+        if (readOnly) return;
         e.stopPropagation();
         e.preventDefault();
         setActiveSubDragId(subId);
@@ -410,7 +415,7 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
     };
 
     const handleSubPointerMove = useCallback((e) => {
-        if (!activeSubDragId) return;
+        if (!activeSubDragId || readOnly) return;
         const deltaX = e.clientX - subDragStartMouseX;
         const deltaMinutes = deltaX / containerScale;
         const deltaMs = deltaMinutes * 60000;
@@ -542,7 +547,7 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                 setOriginalSubEndTime(updatedList[newIdx].endTime);
             }
         }
-    }, [activeSubDragId, subDragStartMouseX, containerScale, originalSubStartTime, originalSubEndTime, originalSubBlocks, block.startTime, block.endTime, subDragType, onUpdate]);
+    }, [activeSubDragId, subDragStartMouseX, containerScale, originalSubStartTime, originalSubEndTime, originalSubBlocks, block.startTime, block.endTime, subDragType, onUpdate, readOnly]);
 
     const handleSubPointerUp = useCallback(() => {
         setActiveSubDragId(null);
@@ -743,12 +748,12 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                     transform: translateX(0);
                 }
             `} } />
-            <div 
+             <div 
                 ref={blockRef}
                 className={`absolute rounded-xl shadow-lg border animate-block-zoom ${
                     isCustom ? 'backdrop-blur-md' : `${theme.bg} ${theme.border}`
                 } ${
-                    isDragging ? 'opacity-90 z-10 cursor-grabbing ring-2 ring-white/20' : 'opacity-100 hover:ring-1 hover:ring-white/10 cursor-grab hover:z-10'
+                    isDragging ? 'opacity-90 z-10 cursor-grabbing ring-2 ring-white/20' : readOnly ? 'opacity-100 hover:z-10' : 'opacity-100 hover:ring-1 hover:ring-white/10 cursor-grab hover:z-10'
                 } transition-opacity`}
                 style={{
                     ...blockStyle,
@@ -757,19 +762,30 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                         borderColor: customColorHex,
                     } : {}),
                 }}
-                onPointerDown={(e) => handlePointerDown(e, 'body')}
+                onPointerDown={(e) => !readOnly && handlePointerDown(e, 'body')}
                 onContextMenu={(e) => {
                     e.preventDefault();
-                    onContextMenu(e, block.id);
+                    if (!readOnly) onContextMenu(e, block.id);
+                }}
+                onMouseEnter={(e) => {
+                    if (!readOnly || !onBlockHover) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    onBlockHover(block, null, rect);
+                }}
+                onMouseLeave={(e) => {
+                    if (!readOnly || !onBlockHoverEnd) return;
+                    onBlockHoverEnd();
                 }}
             >
             {/* Left Resize Handle */}
-            <div 
-                className="absolute left-0 top-0 bottom-0 w-3 cursor-ew-resize group"
-                onPointerDown={(e) => handlePointerDown(e, 'left')}
-            >
-                <div className="absolute left-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
-            </div>
+            {!readOnly && (
+                <div 
+                    className="absolute left-0 top-0 bottom-0 w-3 cursor-ew-resize group"
+                    onPointerDown={(e) => handlePointerDown(e, 'left')}
+                >
+                    <div className="absolute left-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
+                </div>
+            )}
 
             {/* Content */}
             {(() => {
@@ -780,37 +796,58 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                              {/* Wifi Toggle Button (Study Blocks Only) */}
                              {isStudy && (
                                  <div 
-                                     className="absolute left-[10px] top-[2.5px] z-20 flex items-center pointer-events-none wifi-container"
+                                     className="absolute left-[12px] top-[1.5px] z-20 flex items-center pointer-events-none"
                                  >
-                                     <button
-                                         type="button"
-                                         onPointerDown={(e) => e.stopPropagation()}
-                                         onClick={(e) => {
-                                             e.stopPropagation();
-                                             onUpdate({ wifiDisabled: !block.wifiDisabled });
-                                         }}
-                                         className={`h-[18px] w-[18px] flex items-center justify-center transition-all duration-200 pointer-events-auto wifi-btn ${
-                                             block.wifiDisabled 
-                                                 ? 'text-white/50 hover:text-white/80' 
-                                                 : 'text-white hover:text-white/80'
-                                         }`}
-                                     >
-                                         {block.wifiDisabled ? (
-                                             <WifiOff size={14} className="stroke-[2.5]" />
-                                         ) : (
-                                             <Wifi size={14} className="stroke-[2.5]" />
-                                         )}
-                                     </button>
-                                     <span className="ml-1.5 px-2 py-0.5 rounded bg-zinc-900/95 text-white border border-zinc-700/50 text-[9px] font-bold tracking-wide uppercase select-none pointer-events-none whitespace-nowrap wifi-slide-label shadow-lg flex flex-col items-center leading-[1.2]">
-                                         <span>{block.wifiDisabled ? 'Offline Study Session' : 'Live Study Room'}</span>
-                                         <span className="text-[7.5px] text-zinc-400 font-medium normal-case tracking-normal">click to switch</span>
-                                     </span>
+                                     {readOnly ? (
+                                         <div 
+                                             title={block.wifiDisabled ? 'Offline Study Session' : 'Live Study Room'}
+                                             className={`flex items-center justify-center p-1 pointer-events-auto ${
+                                                 block.wifiDisabled 
+                                                     ? 'text-white/40 hover:text-white/60' 
+                                                     : 'text-white/80 hover:text-white'
+                                             }`}
+                                         >
+                                             {block.wifiDisabled ? (
+                                                 <WifiOff size={14} className="stroke-[2.5]" />
+                                             ) : (
+                                                 <Wifi size={14} className="stroke-[2.5]" />
+                                             )}
+                                         </div>
+                                     ) : (
+                                         <div className="flex items-center wifi-container">
+                                             <button
+                                                 type="button"
+                                                 onPointerDown={(e) => e.stopPropagation()}
+                                                 onClick={(e) => {
+                                                     e.stopPropagation();
+                                                     onUpdate({ wifiDisabled: !block.wifiDisabled });
+                                                 }}
+                                                 className={`flex items-center justify-center transition-all duration-200 pointer-events-auto wifi-btn ${
+                                                     block.wifiDisabled 
+                                                         ? 'text-white/50 hover:text-white/80' 
+                                                         : 'text-white hover:text-white/80'
+                                                 }`}
+                                             >
+                                                 {block.wifiDisabled ? (
+                                                     <WifiOff size={16} className="stroke-[2.5]" />
+                                                 ) : (
+                                                     <Wifi size={16} className="stroke-[2.5]" />
+                                                 )}
+                                             </button>
+                                             <span className="ml-1.5 px-2 py-0.5 rounded bg-zinc-900/95 text-white border border-zinc-700/50 text-[9px] font-bold tracking-wide uppercase select-none pointer-events-none whitespace-nowrap wifi-slide-label shadow-lg flex flex-col items-center text-center leading-[1.2]">
+                                                 <span>{block.wifiDisabled ? 'Offline Study Session' : 'Live Study Room'}</span>
+                                                 <span className="text-[7.5px] text-zinc-400 font-medium normal-case tracking-normal">click to switch</span>
+                                             </span>
+                                         </div>
+                                     )}
                                  </div>
                              )}
 
                              {/* Header & Footer Wrapper */}
                              <div 
-                                 className={`absolute top-0 bottom-0 py-1 overflow-hidden flex flex-col justify-between items-center text-center select-none box-border w-full pointer-events-none ${
+                                 className={`absolute top-0 bottom-0 overflow-hidden flex flex-col justify-between items-center text-center select-none box-border w-full pointer-events-none ${
+                                     readOnly ? 'py-0.5' : 'py-1'
+                                 } ${
                                      isStudy ? 'px-8' : 'px-6'
                                  }`}
                              >
@@ -831,14 +868,16 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                              {/* Fixed Sub-blocks Container */}
                              {(isStudy || isGame) ? (
                                  <div 
-                                     className={`absolute bottom-[22px] left-[14px] right-[14px] top-[26px] bg-zinc-950/50 border border-dashed rounded-xl pointer-events-auto transition-colors ${
+                                     className={`absolute left-[14px] right-[14px] bg-zinc-950/50 border border-dashed rounded-xl pointer-events-auto transition-colors ${
+                                         readOnly ? 'top-[20px] bottom-[18px]' : 'top-[26px] bottom-[22px]'
+                                     } ${
                                          isStudy ? 'border-red-500/30 hover:border-red-500/45' : 'border-yellow-500/30 hover:border-yellow-500/45'
                                      }`}
                                      onPointerDown={(e) => e.stopPropagation()}
                                      onContextMenu={(e) => {
                                          e.preventDefault();
                                          e.stopPropagation();
-                                         onContextMenu(e, block.id);
+                                         if (!readOnly) onContextMenu(e, block.id);
                                      }}
                                  >
                                      {subBlocks.map((sub, idx) => {
@@ -861,7 +900,7 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                          <div
                                              key={sub.id}
                                              title={isSubStudy ? sub.subject : (sub.type === 'game' ? sub.subject : '☕ Break')}
-                                             className={`absolute top-1 bottom-1 rounded-lg flex flex-col justify-center items-center overflow-hidden text-center cursor-grab active:cursor-grabbing transition-opacity duration-200 select-none border group/sub ${
+                                             className={`absolute top-1 bottom-1 rounded-lg flex flex-col justify-center items-center overflow-hidden text-center ${readOnly ? '' : 'cursor-grab active:cursor-grabbing'} transition-opacity duration-200 select-none border group/sub ${
                                                  isSubStudy 
                                                      ? 'bg-gradient-to-r from-red-600/40 to-rose-600/40 hover:from-red-600/50 hover:to-rose-600/50 border-red-500/40 hover:border-red-500/60 shadow-inner' 
                                                      : (sub.type === 'game'
@@ -873,15 +912,31 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                                  width: `${subWidthPx}px`,
                                                  transform: isDraggedBody ? `translateX(${subDragOffsetPx}px)` : 'none'
                                              }}
-                                             onPointerDown={(e) => handleSubPointerDown(e, sub.id, 'body')}
+                                             onPointerDown={(e) => !readOnly && handleSubPointerDown(e, sub.id, 'body')}
                                              onContextMenu={(e) => {
                                                  e.preventDefault();
                                                  e.stopPropagation();
-                                                 onContextMenu(e, block.id, sub.id);
+                                                 if (!readOnly) onContextMenu(e, block.id, sub.id);
+                                             }}
+                                             onMouseEnter={(e) => {
+                                                 if (!readOnly || !onBlockHover) return;
+                                                 e.stopPropagation();
+                                                 const rect = e.currentTarget.getBoundingClientRect();
+                                                 onBlockHover(block, sub, rect);
+                                             }}
+                                             onMouseLeave={(e) => {
+                                                 if (!readOnly || !onBlockHover) return;
+                                                 e.stopPropagation();
+                                                 if (blockRef.current) {
+                                                     const parentRect = blockRef.current.getBoundingClientRect();
+                                                     onBlockHover(block, null, parentRect);
+                                                 } else {
+                                                     onBlockHoverEnd();
+                                                 }
                                              }}
                                          >
                                              {/* Sub-block Left Resize Handle */}
-                                             {idx > 0 && (
+                                             {!readOnly && idx > 0 && (
                                                  <div 
                                                      className="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize group/handle z-10"
                                                      onPointerDown={(e) => handleSubPointerDown(e, sub.id, 'left')}
@@ -891,7 +946,7 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                              )}
  
                                              {/* Sub-block Right Resize Handle */}
-                                             {idx < subBlocks.length - 1 && (
+                                             {!readOnly && idx < subBlocks.length - 1 && (
                                                  <div 
                                                      className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize group/handle z-10"
                                                      onPointerDown={(e) => handleSubPointerDown(e, sub.id, 'right')}
@@ -900,14 +955,18 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                                  </div>
                                              )}
 
-                                             <span className="text-[11px] font-bold truncate w-full px-2.5 text-white pointer-events-none select-none">
+                                             <span className={`font-bold truncate w-full px-2.5 text-white pointer-events-none select-none ${
+                                                 readOnly ? 'text-[9.5px]' : 'text-[11px]'
+                                             }`}>
                                                  {isSubStudy 
                                                      ? sub.subject.split('(')[0].trim() 
                                                      : (sub.type === 'game' 
                                                          ? sub.subject 
                                                          : '☕ Break')}
                                              </span>
-                                             <span className="text-[9px] text-white/60 truncate w-full px-2.5 font-semibold leading-none mt-0.5 pointer-events-none select-none">
+                                             <span className={`truncate w-full px-2.5 font-semibold leading-none mt-0.5 pointer-events-none select-none ${
+                                                 readOnly ? 'text-[8px] text-white/50' : 'text-[9px] text-white/60'
+                                             }`}>
                                                  {isSubStudy ? (
                                                      `${durMin}m • ${sub.subject.includes('(') ? sub.subject.slice(sub.subject.indexOf('(') + 1, sub.subject.indexOf(')')) : 'Math'}`
                                                  ) : (
@@ -920,7 +979,9 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                              </div>
                             ) : (
                                 <div 
-                                    className="absolute bottom-[22px] left-[14px] right-[14px] top-[26px] bg-zinc-950/40 border border-dashed border-emerald-500/30 hover:border-emerald-500/50 hover:bg-zinc-950/60 rounded-xl pointer-events-auto cursor-pointer transition-colors overflow-hidden flex flex-col justify-center items-center"
+                                    className={`absolute left-[14px] right-[14px] bg-zinc-950/40 border border-dashed border-emerald-500/30 hover:border-emerald-500/50 hover:bg-zinc-950/60 rounded-xl pointer-events-auto cursor-pointer transition-colors overflow-hidden flex flex-col justify-center items-center ${
+                                        readOnly ? 'top-[20px] bottom-[18px]' : 'top-[26px] bottom-[22px]'
+                                    }`}
                                     onPointerDown={(e) => {
                                         // Stop propagation to prevent dragging the block when clicking here
                                         e.stopPropagation();
@@ -928,11 +989,11 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                     onContextMenu={(e) => {
                                         e.preventDefault();
                                         e.stopPropagation();
-                                        onContextMenu(e, block.id);
+                                        if (!readOnly) onContextMenu(e, block.id);
                                     }}
                                     onPointerUp={(e) => {
                                         e.stopPropagation();
-                                        if (onMusicClick && !isDragging) {
+                                        if (!readOnly && onMusicClick && !isDragging) {
                                             onMusicClick(block.subBlocks || []);
                                         }
                                     }}
@@ -966,7 +1027,9 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                                             <div 
                                                                 key={`${song.instanceId || idx}-${idx}`}
                                                                 title={`${song.track?.title} (${1 + (song.loops || 0)}x plays)`}
-                                                                className={`group-song h-[24px] flex items-center text-[10.5px] text-emerald-300 font-semibold hover:bg-emerald-500/10 border-b border-emerald-500/10 last:border-b-0 transition-colors w-full min-w-0 ${
+                                                                className={`group-song flex items-center text-emerald-300 font-semibold hover:bg-emerald-500/10 border-b border-emerald-500/10 last:border-b-0 transition-colors w-full min-w-0 ${
+                                                                    readOnly ? 'h-[18px] text-[9px]' : 'h-[24px] text-[10.5px]'
+                                                                } ${
                                                                     centerSongs ? 'justify-center gap-1.5' : 'px-3 justify-start'
                                                                 }`}
                                                             >
@@ -1011,7 +1074,9 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
 
                         {/* Task Description Sub-block — click to inline-edit */}
                         <div
-                            className="absolute bottom-[22px] left-[14px] right-[14px] top-[26px] border border-dashed rounded-xl pointer-events-auto transition-colors overflow-hidden flex flex-col justify-center items-center"
+                            className={`absolute left-[14px] right-[14px] border border-dashed rounded-xl pointer-events-auto transition-colors overflow-hidden flex flex-col justify-center items-center ${
+                                readOnly ? 'top-[20px] bottom-[18px]' : 'top-[26px] bottom-[22px]'
+                            }`}
                             style={{
                                 backgroundColor: 'rgba(0, 0, 0, 0.25)',
                                 borderColor: 'rgba(255, 255, 255, 0.2)',
@@ -1020,9 +1085,10 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                             onContextMenu={(e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
-                                onContextMenu(e, block.id);
+                                if (!readOnly) onContextMenu(e, block.id);
                             }}
                             onClick={() => {
+                                if (readOnly) return;
                                 setIsEditingTask(true);
                                 setEditedTask(block.taskDescription || '');
                                 setIsHoveringTask(false);
@@ -1093,10 +1159,17 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                                         style={{
                                             fontSize: (() => {
                                                 const len = block.taskDescription?.length || 0;
-                                                if (len === 0) return '11px';
-                                                if (len <= 50) return '13px';
-                                                if (len <= 150) return '12px';
-                                                return '11px';
+                                                if (readOnly) {
+                                                    if (len === 0) return '9px';
+                                                    if (len <= 50) return '11px';
+                                                    if (len <= 150) return '10px';
+                                                    return '9px';
+                                                } else {
+                                                    if (len === 0) return '11px';
+                                                    if (len <= 50) return '13px';
+                                                    if (len <= 150) return '12px';
+                                                    return '11px';
+                                                }
                                             })()
                                         }}
                                     >
@@ -1110,12 +1183,14 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
             })()}
 
             {/* Right Resize Handle */}
-            <div 
-                className="absolute right-0 top-0 bottom-0 w-3 cursor-ew-resize group"
-                onPointerDown={(e) => handlePointerDown(e, 'right')}
-            >
-                <div className="absolute right-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
-            </div>
+            {!readOnly && (
+                <div 
+                    className="absolute right-0 top-0 bottom-0 w-3 cursor-ew-resize group"
+                    onPointerDown={(e) => handlePointerDown(e, 'right')}
+                >
+                    <div className="absolute right-1 top-1/2 -translate-y-1/2 w-1 h-6 bg-white/20 rounded-full group-hover:bg-white/50 transition-colors" />
+                </div>
+            )}
         </div>
     </>
 );

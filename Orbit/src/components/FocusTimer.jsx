@@ -1792,57 +1792,8 @@ const FocusTimer = () => {
                             ))}
                         </div>
 
-                        {/* Feature Toggles */}
-                        <div className="mt-6 pt-4 border-t border-white/10 space-y-4">
-                            {/* Syllabus Tracking */}
-                            <div className="flex items-center justify-between group/syllabus relative">
-                                <div className="flex items-center gap-1.5 cursor-default">
-                                    <span className="text-[10px] text-white/60 uppercase tracking-widest font-bold">Syllabus Tracking</span>
-                                    <Info size={11} className="text-white/40 group-hover/syllabus:text-white/80 transition-colors cursor-default" />
-                                </div>
-                                {/* Recommendation Tooltip */}
-                                <div className="absolute bottom-full left-0 mb-2 w-56 p-2 bg-zinc-900 border border-zinc-700 rounded-lg text-[10px] text-zinc-300 leading-relaxed shadow-xl opacity-0 translate-y-1 group-hover/syllabus:opacity-100 group-hover/syllabus:translate-y-0 transition-all pointer-events-none z-50">
-                                    It is highly recommended to keep the Syllabus and the Chapterwise Tracking Enabled to precisely track your study pattern
-                                </div>
-                                <button
-                                    onClick={() => updateSelector({ enabled: !selectorConfig.enabled })}
-                                    className={`w-8 h-4 rounded-full transition-colors relative ${selectorConfig.enabled ? 'bg-teal-500' : 'bg-white/10'}`}
-                                    title={selectorConfig.enabled ? "Enabled" : "Disabled"}
-                                >
-                                    <div className={`absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-transform shadow-sm ${selectorConfig.enabled ? 'translate-x-4' : ''}`} />
-                                </button>
-                            </div>
 
-                            {/* Chapter-Wise Tracking (Sub-menu) */}
-                            {selectorConfig.enabled && (
-                                <div className="flex items-center justify-between pl-3 border-l-2 border-white/10 ml-1 relative group/chapter">
-                                    <div className="flex items-center gap-1.5 cursor-default">
-                                        <span className={`text-[10px] uppercase tracking-widest font-bold ${(syllabusData?.[selectorConfig.session]?.[selectorConfig.subject] || []).length === 0 ? 'text-white/30' : 'text-white/60'}`}>Chapter-Wise</span>
-                                    </div>
-                                    <button
-                                        onClick={() => {
-                                            const chapters = syllabusData?.[selectorConfig.session]?.[selectorConfig.subject] || [];
-                                            if (chapters.length > 0) {
-                                                updateSelector({ chapterTracking: !selectorConfig.chapterTracking });
-                                            }
-                                        }}
-                                        disabled={(syllabusData?.[selectorConfig.session]?.[selectorConfig.subject] || []).length === 0}
-                                        className={`w-8 h-4 rounded-full transition-colors relative ${(syllabusData?.[selectorConfig.session]?.[selectorConfig.subject] || []).length === 0
-                                            ? 'bg-white/5 cursor-not-allowed opacity-40'
-                                            : selectorConfig.chapterTracking ? 'bg-teal-500' : 'bg-white/10'
-                                            }`}
-                                        title={
-                                            (syllabusData?.[selectorConfig.session]?.[selectorConfig.subject] || []).length === 0
-                                                ? 'No chapters available for this subject'
-                                                : (selectorConfig.chapterTracking ? 'Enabled' : 'Disabled')
-                                        }
-                                    >
-                                        <div className={`absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-transform shadow-sm ${selectorConfig.chapterTracking && (syllabusData?.[selectorConfig.session]?.[selectorConfig.subject] || []).length > 0 ? 'translate-x-4' : ''
-                                            }`} />
-                                    </button>
-                                </div>
-                            )}
-                        </div>
+
                     </div>
                 )}
 

@@ -5,13 +5,14 @@
  * Produces a URL-safe Base64 string (no padding) of a custom binary payload.
  * Zero dependencies — works in any modern browser / Electron renderer context.
  *
- * ─── Wire Format (Version 1, all integers big-endian) ────────────────────────
+ * ─── Wire Format (Version 2, all integers big-endian) ────────────────────────
  *
  *  HEADER
- *    u8   version = 1
+ *    u8   version = 2
  *    u8   blockCount
  *    u32  planStart  (minutes since Unix epoch)
  *    u32  planEnd    (minutes since Unix epoch)
+ *    str8 planGoal   [NEW in V2] — overall plan goal (up to 130 chars)
  *
  *  PER BLOCK
  *    u8   colorCode  — 0-27 = COLOR_TABLE index; 28-43 = CUSTOM_PRESET index;
@@ -20,8 +21,9 @@
  *    u16  startOff   — minutes from planStart
  *    u16  duration   — minutes
  *    u8   flags      — b0=track_music  b1=isEdited  b2=manualTrackDragged
- *                      b3=notifyStart  b4=notifyEnd
+ *                      b3=notifyStart  b4=notifyEnd  b5=wifiDisabled
  *    str8 title
+ *    str8 goal       [NEW in V2] — optional block goal (up to 100 chars)
  *    u8   subCount
  *
  *  PER SUB-BLOCK
@@ -37,16 +39,20 @@
  *
  * str8 = u8 length (0-255) followed by that many UTF-8 bytes (long strings truncated)
  *
+ * ─── Version 1 backward compat ───────────────────────────────────────────────
+ *  V1 had no planGoal field and no per-block goal field. The decoder handles
+ *  version 1 tokens gracefully, returning empty strings for those fields.
+ *
  * ─── Usage ───────────────────────────────────────────────────────────────────
  *
  *   import { encodePlan, decodePlan } from '../utils/plannerCodec';
  *   import { getMusicLibrary } from '../utils/store';
  *
  *   // Encode
- *   const token = encodePlan(blocks, startTime, endTime);
+ *   const token = encodePlan(blocks, startTime, endTime, planGoal);
  *
  *   // Decode (pass getMusicLibrary so music tracks are fully hydrated)
- *   const { blocks, startTime, endTime } = decodePlan(token, { getMusicLibrary });
+ *   const { blocks, startTime, endTime, planGoal } = decodePlan(token, { getMusicLibrary });
  */
 
 // ─── Color encoding tables ────────────────────────────────────────────────────
@@ -181,24 +187,26 @@ const minsToDate = m => new Date(m * 60000);
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /**
- * encodePlan(blocks, startTime, endTime) → base64url string
+ * encodePlan(blocks, startTime, endTime, planGoal) → base64url string
  *
- * Encodes the full planner state into a compact, lossless base64url token.
+ * Encodes the full planner state into a compact, lossless base64url token (V2).
  *
  * @param {object[]}            blocks    — Block array from TimelineCanvas state
  * @param {Date|string|number}  startTime — Plan window start
  * @param {Date|string|number}  endTime   — Plan window end
+ * @param {string}              [planGoal=''] — Overall plan goal (up to 130 chars)
  * @returns {string} URL-safe, padding-free base64 token
  */
-export function encodePlan(blocks, startTime, endTime) {
+export function encodePlan(blocks, startTime, endTime, planGoal = '') {
     const w           = new Writer();
     const planStartMs = toMs(startTime);
 
     // ── Header ──
-    w.u8(1);                                          // version
+    w.u8(2);                                          // version 2
     w.u8(Math.min(blocks.length, 255));               // block count
     w.u32(toMins(planStartMs));                       // plan start (epoch mins)
     w.u32(toMins(toMs(endTime)));                     // plan end   (epoch mins)
+    w.str(planGoal ?? '');                            // [V2] plan-level goal
 
     const blockList = blocks.slice(0, 255);
     for (const block of blockList) {
@@ -225,6 +233,9 @@ export function encodePlan(blocks, startTime, endTime) {
 
         // ── Title ──
         w.str(block.title ?? '');
+
+        // ── [V2] Block Goal ──
+        w.str(block.goal ?? '');
 
         // ── Sub-blocks ──
         const subs = (block.subBlocks ?? []).slice(0, 255);
@@ -273,18 +284,14 @@ export function encodePlan(blocks, startTime, endTime) {
 }
 
 /**
- * decodePlan(encoded, opts) → { blocks, startTime, endTime }
+ * decodePlan(encoded, opts) → { blocks, startTime, endTime, planGoal }
  *
  * Decodes a base64url token back into a fully-hydrated planner state.
- * Decoded block IDs are freshly generated so they are safe to insert into
- * React state without key collisions.
+ * Supports V1 (no planGoal / no block goal) and V2.
  *
  * @param {string}  encoded
  * @param {{ getMusicLibrary?: () => object[] }} [opts]
- *   Supply getMusicLibrary to re-hydrate music tracks with full local metadata
- *   (thumbnailPath, duration, etc.).  If omitted, tracks are returned with only
- *   id and title.
- * @returns {{ blocks: object[], startTime: Date, endTime: Date }}
+ * @returns {{ blocks: object[], startTime: Date, endTime: Date, planGoal: string }}
  * @throws {Error} on unsupported version or malformed data
  */
 export function decodePlan(encoded, opts = {}) {
@@ -293,8 +300,8 @@ export function decodePlan(encoded, opts = {}) {
 
     // ── Header ──
     const version = r.u8();
-    if (version !== 1) {
-        throw new Error(`[plannerCodec] Unsupported version: ${version}. Expected 1.`);
+    if (version !== 1 && version !== 2) {
+        throw new Error(`[plannerCodec] Unsupported version: ${version}. Expected 1 or 2.`);
     }
     const blockCount   = r.u8();
     const planStartMin = r.u32();
@@ -303,6 +310,9 @@ export function decodePlan(encoded, opts = {}) {
     const planStartMs = planStartMin * 60000;
     const startTime   = minsToDate(planStartMin);
     const endTime     = minsToDate(planEndMin);
+
+    // [V2] Plan-level goal
+    const planGoal = version >= 2 ? r.str() : '';
 
     // Pre-load music library once if available
     const musicLib = getMusicLibrary ? getMusicLibrary() : [];
@@ -332,6 +342,9 @@ export function decodePlan(encoded, opts = {}) {
 
         // ── Title ──
         const title = r.str();
+
+        // ── [V2] Block Goal ──
+        const goal = version >= 2 ? r.str() : '';
 
         // ── Sub-blocks ──
         const subCount = r.u8();
@@ -417,6 +430,7 @@ export function decodePlan(encoded, opts = {}) {
             ...(notifyStart                ? { notifyStart: true }  : {}),
             ...(notifyEnd                  ? { notifyEnd:   true }  : {}),
             ...(wifiDisabled               ? { wifiDisabled: true } : {}),
+            ...(goal                       ? { goal }               : {}),
             ...(subBlocks.length > 0       ? { subBlocks }          : {}),
         };
 
@@ -426,5 +440,5 @@ export function decodePlan(encoded, opts = {}) {
     // Sort by startTime (matches TimelineCanvas internal ordering)
     blocks.sort((a, b) => a.startTime - b.startTime);
 
-    return { blocks, startTime, endTime };
+    return { blocks, startTime, endTime, planGoal };
 }
