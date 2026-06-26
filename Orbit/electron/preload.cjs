@@ -383,6 +383,54 @@ window.orbitCall = {
     getTurnConfig: () => ipcRenderer.invoke('get-turn-config'),
 };
 
+/**
+ * Office Converter Bridge
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Converts .docx / .pptx → PDF by silently driving Word / PowerPoint COM
+ * automation via an embedded PowerShell script in the main process.
+ * No Word / PowerPoint window is ever shown to the user.
+ *
+ * Both methods return Promise<ConversionResult>:
+ *   { success: boolean, outputPath?: string, errorCode?: string, error?: string }
+ *
+ * Error codes:
+ *   WORD_NOT_FOUND          – Word is not installed on this machine
+ *   POWERPOINT_NOT_FOUND    – PowerPoint is not installed on this machine
+ *   WORD_NOT_LICENSED       – Word is in reduced-functionality / deactivated mode
+ *   POWERPOINT_NOT_LICENSED – PowerPoint is in reduced-functionality / deactivated mode
+ *   FILE_NOT_FOUND          – The input file path does not exist
+ *   UNSUPPORTED_FORMAT      – File is not a .docx or .pptx
+ *   CONVERSION_FAILED       – Office started but the export threw an exception
+ *   TIMEOUT                 – Office process did not complete in time (default: 120 s)
+ *
+ * Usage:
+ *   const r = await window.officeConverter.docxToPdf({ inputPath: 'C:\\doc.docx' });
+ *   if (r.success) console.log('PDF saved at', r.outputPath);
+ *   else           console.error(r.errorCode, r.error);
+ */
+window.officeConverter = {
+    /**
+     * Convert a .docx file to PDF.
+     * Word automatically selects quality mode:
+     *   • text-only docs  → minimum size (online optimized)
+     *   • docs with images → standard    (print quality)
+     *
+     * @param {{ inputPath: string, outputPath?: string, timeoutMs?: number }} payload
+     * @returns {Promise<{ success: boolean, outputPath?: string, errorCode?: string, error?: string }>}
+     */
+    docxToPdf: (payload) => ipcRenderer.invoke('office:docx-to-pdf', payload),
+
+    /**
+     * Convert a .pptx file to PDF.
+     * Always uses minimum-size / screen intent.
+     *
+     * @param {{ inputPath: string, outputPath?: string, timeoutMs?: number }} payload
+     * @returns {Promise<{ success: boolean, outputPath?: string, errorCode?: string, error?: string }>}
+     */
+    pptxToPdf: (payload) => ipcRenderer.invoke('office:pptx-to-pdf', payload),
+};
+
+
 window.addEventListener('DOMContentLoaded', () => {
     const replaceText = (selector, text) => {
         const element = document.getElementById(selector);

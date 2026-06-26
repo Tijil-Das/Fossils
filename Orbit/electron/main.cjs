@@ -199,6 +199,7 @@ const {
 const { fetchUserDp, fetchUserDpBatch } = require('./userDpFetcher.cjs');
 const { fetchUserName, fetchUserNameBatch } = require('./userNameFetcher.cjs');
 const { initNetworkingIpc } = require('./networkingIpc.cjs');
+const { registerOfficeConverterIpc } = require('./officeConverter.cjs');
 
 // Feed Engine will be initialized after app is ready
 
@@ -7518,6 +7519,9 @@ import('../src/data_exchange/index.js').then(({ startReceiver, onData, sendData,
             return { success: false, error: err.message };
         }
     });
+
+    // ── Office Converter: .docx/.pptx → PDF via silent COM automation ──────────
+    registerOfficeConverterIpc(ipcMain);
 
     ipcMain.on('get-supabase-url', (event) => {
         event.returnValue = vaultManager.getSupabaseUrl();
