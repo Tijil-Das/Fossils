@@ -87,25 +87,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
     const [isHoveringGoal, setIsHoveringGoal] = useState(false);
     const goalScrollRef = useRef(null);
     const goalInputRef = useRef(null);
-    const [row1Width, setRow1Width] = useState(0);
-    const resizeObserverRef = useRef(null);
-
-    const row1Ref = useCallback(node => {
-        if (resizeObserverRef.current) {
-            resizeObserverRef.current.disconnect();
-            resizeObserverRef.current = null;
-        }
-        if (node !== null) {
-            setRow1Width(node.getBoundingClientRect().width);
-            const observer = new ResizeObserver(entries => {
-                for (let entry of entries) {
-                    setRow1Width(entry.target.getBoundingClientRect().width);
-                }
-            });
-            observer.observe(node);
-            resizeObserverRef.current = observer;
-        }
-    }, []);
+    const row1Ref = useRef(null);
 
     const getWordCount = (text) => {
         const clean = text.trim();
@@ -117,11 +99,10 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
         if (isEditingGoal && goalInputRef.current) {
             const el = goalInputRef.current;
             el.focus();
-            const val = el.value;
-            el.setSelectionRange(val.length, val.length);
-            setTimeout(() => {
-                el.setSelectionRange(val.length, val.length);
-            }, 0);
+            requestAnimationFrame(() => {
+                const len = el.value.length;
+                el.setSelectionRange(len, len);
+            });
         }
     }, [isEditingGoal]);
 
@@ -1574,53 +1555,54 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
             {!readOnly && (
                 <div className="flex items-center justify-between pl-6 pr-2.5 py-3 border-b border-zinc-800/60 bg-zinc-950/80 backdrop-blur-md z-20 shrink-0">
                     <div className="flex flex-col gap-1.5 flex-1 min-w-0 mr-4">
-                        {/* Row 1: Plan Title and starts from pill */}
-                        <div ref={row1Ref} className="flex items-center gap-3 shrink-0 w-max">
-                            <h2 className="text-xl font-bold text-white tracking-tight">Today's Plan</h2>
-                            <div className="flex items-center gap-1.5 text-xs text-zinc-300 font-medium bg-zinc-900/50 border border-zinc-800/80 px-2.5 py-1 rounded-lg shrink-0">
-                                <span>starts from</span>
-                                <input 
-                                    type="time" 
-                                    value={dateToTimeString24(startTime)}
-                                    onChange={handleStartTimeEdit}
-                                    disabled={readOnly}
-                                    className="bg-transparent border-none text-blue-400 focus:outline-none focus:ring-0 font-bold p-0 w-auto [color-scheme:dark] select-none"
-                                />
+                        <div className="flex flex-col gap-1.5 w-max max-w-full">
+                            {/* Row 1: Plan Title and starts from pill */}
+                            <div ref={row1Ref} className="flex items-center gap-3 shrink-0 w-max">
+                                <h2 className="text-xl font-bold text-white tracking-tight">Today's Plan</h2>
+                                <div className="flex items-center gap-1.5 text-xs text-zinc-300 font-medium bg-zinc-900/50 border border-zinc-800/80 px-2.5 py-1 rounded-lg shrink-0">
+                                    <span>starts from</span>
+                                    <input 
+                                        type="time" 
+                                        value={dateToTimeString24(startTime)}
+                                        onChange={handleStartTimeEdit}
+                                        disabled={readOnly}
+                                        className="bg-transparent border-none text-blue-400 focus:outline-none focus:ring-0 font-bold p-0 w-auto [color-scheme:dark] select-none"
+                                    />
+                                </div>
                             </div>
-                        </div>
-
-                        {/* Row 2: Goal Area */}
-                        <div 
-                            className={`flex items-center gap-1.5 bg-transparent w-full min-w-0 ${isEditingGoal ? 'select-text' : 'select-none'}`}
-                            style={{ maxWidth: row1Width ? `${row1Width}px` : '320px' }}
-                        >
-                            <span className="text-blue-400 font-semibold text-[10px] uppercase tracking-wider shrink-0 mr-0.5 flex items-center gap-1 select-none">
-                                🎯 Goal:
-                            </span>
-
-                            {isEditingGoal ? (
-                                <div className="flex items-center flex-1 min-w-0 gap-1.5">
-                                    <input
-                                        ref={goalInputRef}
-                                        type="text"
-                                        maxLength={115}
-                                        value={tempGoalText}
-                                        onChange={e => setTempGoalText(e.target.value)}
-                                        onKeyDown={e => {
-                                            if (e.key === 'Enter') {
+    
+                            {/* Row 2: Goal Area */}
+                            <div 
+                                className={`flex items-center gap-1.5 bg-transparent ${isEditingGoal ? 'select-text' : 'select-none'}`}
+                                style={{ width: 0, minWidth: '100%' }}
+                            >
+                                <span className="text-blue-400 font-semibold text-[10px] uppercase tracking-wider shrink-0 mr-0.5 flex items-center gap-1 select-none">
+                                    🎯 Goal:
+                                </span>
+    
+                                {isEditingGoal ? (
+                                    <div className="flex items-center flex-1 min-w-0 gap-1.5">
+                                        <input
+                                            ref={goalInputRef}
+                                            type="text"
+                                            maxLength={115}
+                                            value={tempGoalText}
+                                            onChange={e => setTempGoalText(e.target.value)}
+                                            onKeyDown={e => {
+                                                if (e.key === 'Enter') {
+                                                    setPlanGoal(tempGoalText);
+                                                    setIsEditingGoal(false);
+                                                } else if (e.key === 'Escape') {
+                                                    setIsEditingGoal(false);
+                                                }
+                                            }}
+                                            onBlur={() => {
                                                 setPlanGoal(tempGoalText);
                                                 setIsEditingGoal(false);
-                                            } else if (e.key === 'Escape') {
-                                                setIsEditingGoal(false);
-                                            }
-                                        }}
-                                        onBlur={() => {
-                                            setPlanGoal(tempGoalText);
-                                            setIsEditingGoal(false);
-                                        }}
-                                        className="bg-transparent border-none text-xs text-zinc-100 font-medium focus:outline-none focus:ring-0 p-0 flex-1 min-w-0 cursor-text select-text caret-blue-500"
-                                        placeholder="Enter plan goal..."
-                                    />
+                                            }}
+                                            className="bg-transparent border-none text-xs text-zinc-100 font-medium focus:outline-none focus:ring-0 p-0 flex-1 min-w-0 cursor-text select-text caret-zinc-200"
+                                            placeholder="Enter plan goal..."
+                                        />
                                     <span className="text-[9px] text-zinc-500 font-mono shrink-0 whitespace-nowrap bg-zinc-950 px-1.5 py-0.5 rounded">
                                         {tempGoalText.length}/115
                                     </span>
@@ -1642,6 +1624,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                                 </div>
                             )}
                         </div>
+                    </div>
                     </div>
                     <div className="flex items-center gap-3.5">
                         {/* Time Statistics */}
