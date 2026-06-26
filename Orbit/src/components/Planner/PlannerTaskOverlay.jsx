@@ -195,7 +195,7 @@ export default function PlannerTaskOverlay({ navigate }) {
             const taskObj = activeOverlay.currentTask;
             const desc = taskObj.subBlock ? taskObj.subBlock.subject : taskObj.block.title;
             tasks.push({
-                id: \`pending-\${Date.now()}\`,
+                id: `pending-${Date.now()}`,
                 date: new Date().toISOString(),
                 description: desc,
                 completed: false

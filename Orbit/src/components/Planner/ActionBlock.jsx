@@ -194,11 +194,11 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
     const widthPx = durationMinutes * scale;
 
     const blockStyle = useMemo(() => {
-        let top = readOnly ? '20px' : '44px';
+        let top = readOnly ? '17px' : '33px';
         if (hasMusicTrack) {
             top = block.track === 'music' 
-                ? (readOnly ? '145px' : '186px') 
-                : (readOnly ? '20px' : '44px');
+                ? (readOnly ? '142px' : '175px') 
+                : (readOnly ? '17px' : '33px');
         }
         const height = readOnly ? '100px' : '120px';
         return {
@@ -251,16 +251,16 @@ const ActionBlock = ({ block, scale, timelineStart, hasMusicTrack, onUpdate, onC
                     let targetTrack = block.track || 'primary';
                     if (hasMusicTrack) {
                         if (block.track === 'music') {
-                            if (relativeY < 130) {
+                            if (relativeY < 121) {
                                 targetTrack = 'primary';
                             }
                         } else {
-                            if (relativeY > 185) {
+                            if (relativeY > 174) {
                                 targetTrack = 'music';
                             }
                         }
                     } else {
-                        targetTrack = relativeY > 130 ? 'music' : 'primary';
+                        targetTrack = relativeY > 121 ? 'music' : 'primary';
                     }
                     if (targetTrack !== block.track) {
                         trackUpdate.track = targetTrack;

@@ -56,8 +56,12 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
         const token = getDailyPlanToken();
         if (token) {
             try {
-                const { blocks: decodedBlocks } = decodePlan(token, { getMusicLibrary });
-                return decodedBlocks;
+                const decoded = decodePlan(token, { getMusicLibrary });
+                const tokenDate = new Date(decoded.startTime);
+                const viewDate = new Date(startTime);
+                if (tokenDate.toDateString() === viewDate.toDateString()) {
+                    return decoded.blocks || [];
+                }
             } catch (e) {
                 console.error("Failed to decode saved plan:", e);
             }
@@ -68,12 +72,111 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
         const token = getDailyPlanToken();
         if (token) {
             try {
-                const { planGoal: savedGoal } = decodePlan(token, { getMusicLibrary });
-                return savedGoal || '';
+                const decoded = decodePlan(token, { getMusicLibrary });
+                const tokenDate = new Date(decoded.startTime);
+                const viewDate = new Date(startTime);
+                if (tokenDate.toDateString() === viewDate.toDateString()) {
+                    return decoded.planGoal || '';
+                }
             } catch (e) { /* ignore */ }
         }
         return '';
     });
+    const [isEditingGoal, setIsEditingGoal] = useState(false);
+    const [tempGoalText, setTempGoalText] = useState('');
+    const [isHoveringGoal, setIsHoveringGoal] = useState(false);
+    const goalScrollRef = useRef(null);
+    const goalInputRef = useRef(null);
+    const [row1Width, setRow1Width] = useState(0);
+    const resizeObserverRef = useRef(null);
+
+    const row1Ref = useCallback(node => {
+        if (resizeObserverRef.current) {
+            resizeObserverRef.current.disconnect();
+            resizeObserverRef.current = null;
+        }
+        if (node !== null) {
+            setRow1Width(node.getBoundingClientRect().width);
+            const observer = new ResizeObserver(entries => {
+                for (let entry of entries) {
+                    setRow1Width(entry.target.getBoundingClientRect().width);
+                }
+            });
+            observer.observe(node);
+            resizeObserverRef.current = observer;
+        }
+    }, []);
+
+    const getWordCount = (text) => {
+        const clean = text.trim();
+        if (!clean) return 0;
+        return clean.split(/\s+/).filter(Boolean).length;
+    };
+
+    useEffect(() => {
+        if (isEditingGoal && goalInputRef.current) {
+            const el = goalInputRef.current;
+            el.focus();
+            const val = el.value;
+            el.setSelectionRange(val.length, val.length);
+            setTimeout(() => {
+                el.setSelectionRange(val.length, val.length);
+            }, 0);
+        }
+    }, [isEditingGoal]);
+
+    useEffect(() => {
+        const el = goalScrollRef.current;
+        if (!el || !isHoveringGoal || isEditingGoal) {
+            if (el) el.scrollLeft = 0;
+            return;
+        }
+
+        const scrollWidth = el.scrollWidth;
+        const clientWidth = el.clientWidth;
+        if (scrollWidth <= clientWidth) return;
+
+        let animationFrameId;
+        let lastTime = performance.now();
+        let scrollPos = 0;
+        const speed = 25; // pixels per second
+        let direction = 1; // 1 = right, -1 = left
+        let pauseTimer = 0.5; // initial pause
+
+        const update = (now) => {
+            const delta = (now - lastTime) / 1000;
+            lastTime = now;
+
+            if (pauseTimer > 0) {
+                pauseTimer -= delta;
+                animationFrameId = requestAnimationFrame(update);
+                return;
+            }
+
+            scrollPos += speed * delta * direction;
+
+            if (direction === 1 && scrollPos >= scrollWidth - clientWidth) {
+                scrollPos = scrollWidth - clientWidth;
+                direction = -1;
+                pauseTimer = 1.2;
+            } else if (direction === -1 && scrollPos <= 0) {
+                scrollPos = 0;
+                direction = 1;
+                pauseTimer = 1.2;
+            }
+
+            el.scrollLeft = scrollPos;
+            animationFrameId = requestAnimationFrame(update);
+        };
+
+        animationFrameId = requestAnimationFrame(update);
+
+        return () => {
+            cancelAnimationFrame(animationFrameId);
+            if (el) el.scrollLeft = 0;
+        };
+    }, [isHoveringGoal, planGoal, isEditingGoal]);
+
     const [contextMenu, setContextMenu] = useState(null); // { x: number, y: number, blockId: string, subBlockId: string }
     const [activeSubjectSelect, setActiveSubjectSelect] = useState(null); // { blockId: string, subBlockId: string }
     const [previewColor, setPreviewColor] = useState(null); // { blockId: string, color: string }
@@ -99,8 +202,8 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
 
     const hasMusicTrack = blocks.some(b => b.track === 'music');
     const trackHeight = readOnly 
-        ? (hasMusicTrack ? 265 : 140)
-        : (hasMusicTrack ? 316 : 176);
+        ? (hasMusicTrack ? 260 : 137)
+        : (hasMusicTrack ? 303 : 165);
 
     useEffect(() => {
         const handleMouseMove = (e) => {
@@ -920,6 +1023,65 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
         }
     };
 
+    const handleSave = () => {
+        // ── Plan goal guard ──
+        if (!planGoal.trim()) {
+            showWarning('Please set a goal for today\'s plan before saving.');
+            return;
+        }
+        // ── Time conflict check ──
+        if (blocks.length > 0) {
+            const now = new Date();
+            const firstBlockStart = new Date(Math.min(...blocks.map(b => new Date(b.startTime).getTime())));
+            if (now.getTime() > firstBlockStart.getTime()) {
+                const formattedFirstBlock = firstBlockStart.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                const formattedNow = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                setTimeConflictModal({
+                    message: `Your first planned block starts at ${formattedFirstBlock}, which is in the past compared to the current time (${formattedNow}). Please adjust your blocks to start in the future before saving.`
+                });
+                return; // Block saving!
+            }
+        }
+
+        // ── Plan game-time checker ──
+        const balance = getGameplayBalance(); // in seconds
+        const ratio = getTimeRules().gameSecondsPerStudyMinute; // seconds per study minute
+        const totalStudy = studyBlocks.reduce((acc, b) => acc + (b.endTime - b.startTime) / 60000, 0);
+        const totalGame = gameBlocks.reduce((acc, b) => acc + (b.endTime - b.startTime) / 60000, 0);
+
+        const studyGeneratedSecs = totalStudy * ratio;
+        const totalAvailableSecs = balance + studyGeneratedSecs;
+        const totalNeededSecs = totalGame * 60;
+        const deficitSecs = totalNeededSecs - totalAvailableSecs;
+
+        if (totalGame > 0 && deficitSecs > 1) {
+            const additionalStudyMins = Math.ceil(deficitSecs / ratio);
+            const deficitMins = Math.ceil(deficitSecs / 60);
+            const availMins = Math.floor(totalAvailableSecs / 60);
+            const msg = `You’ve planned ${Math.round(totalGame)} mins of gaming 🎮, ` +
+                `but you’ve only earned ${availMins} mins of game time ` +
+                `(from your balance + today’s planned study). ` +
+                `You’re ${deficitMins} min${deficitMins !== 1 ? 's' : ''} short — ` +
+                `try studying ${additionalStudyMins} more min${additionalStudyMins !== 1 ? 's' : ''} or playing a little less. ` +
+                `No worries, you can still save this plan and adjust as you go! 💪`;
+            setPlanCheckModal({
+                message: msg,
+                onConfirm: () => { 
+                    setPlanCheckModal(null); 
+                    const token = encodePlan(blocks, startTime, endTime, planGoal.trim());
+                    setDailyPlanToken(token);
+                    showWarning('Plan saved!'); 
+                    scheduleNotifications(blocks); 
+                }
+            });
+        } else {
+            const token = encodePlan(blocks, startTime, endTime, planGoal.trim());
+            setDailyPlanToken(token);
+            showWarning('Plan saved!');
+            scheduleNotifications(blocks);
+        }
+    };
+
     const dateToTimeString24 = (date) => {
         if (!date) return '';
         const h = String(date.getHours()).padStart(2, '0');
@@ -1013,15 +1175,13 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
     if (readOnly) {
         return (
             <div ref={outerRef} className="w-full bg-black relative select-none">
-                {/* Free Time Label — floats over the scrolling canvas */}
-                {blocks.length === 0 && (
-                    <div className="absolute top-[20px] left-1/2 -translate-x-1/2 pointer-events-none select-none z-20 bg-black px-4 py-0.5">
-                        <span className="text-sm font-semibold text-zinc-400/80">
-                            Free Time
-                        </span>
-                    </div>
-                )}
-
+                {/* Free Time Label */}
+                <div
+                    className="absolute pointer-events-none select-none z-[99] bg-black px-2 py-0.5 text-zinc-400 font-normal text-sm"
+                    style={{ left: '50%', top: '8px', transform: 'translateX(-50%)' }}
+                >
+                    Free Time
+                </div>
                 {/* Scrollable Timeline Viewport */}
                 <div 
                     ref={containerRef}
@@ -1030,12 +1190,12 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                 >
                     {/* Scrollable Track Content (Scales with zoom) */}
                     <div 
-                        className="relative flex flex-col py-4 pr-8 pl-[24px]"
+                        className="relative flex flex-col pt-3 pb-4 pr-8 pl-[24px]"
                         style={{ width: `${timelineWidth + 56}px` }}
                     >
                         {/* The Track */}
                         <div 
-                            className="relative overflow-hidden w-full"
+                            className="relative w-full"
                             style={{ 
                                 height: `${trackHeight}px`, 
                                 width: '100%',
@@ -1075,10 +1235,11 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                         {/* Hover Indicator Line & Tooltip */}
                         {hoverInfo && (
                             <div 
-                                className="absolute top-4 pointer-events-none z-30 flex flex-col items-center"
+                                className="absolute pointer-events-none z-30 flex flex-col items-center"
                                 style={{ 
                                     left: `${hoverInfo.x}px`, 
                                     height: `${trackHeight}px`, 
+                                    top: '12px',
                                     transform: 'translateX(-50%)' 
                                 }}
                             >
@@ -1119,6 +1280,8 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                         </div>
                     </div>
                 </div>
+
+
 
                 {/* Zoomed Hover Overlay for readOnly mode */}
                 {hoveredOverlay && (() => {
@@ -1409,11 +1572,12 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
 
             {/* Header / Tools */}
             {!readOnly && (
-                <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800/60 bg-zinc-950/80 backdrop-blur-md z-20 shrink-0">
-                    <div>
-                        <div className="flex items-center gap-3">
+                <div className="flex items-center justify-between pl-6 pr-2.5 py-3 border-b border-zinc-800/60 bg-zinc-950/80 backdrop-blur-md z-20 shrink-0">
+                    <div className="flex flex-col gap-1.5 flex-1 min-w-0 mr-4">
+                        {/* Row 1: Plan Title and starts from pill */}
+                        <div ref={row1Ref} className="flex items-center gap-3 shrink-0 w-max">
                             <h2 className="text-xl font-bold text-white tracking-tight">Today's Plan</h2>
-                            <div className="flex items-center gap-1.5 text-xs text-zinc-300 font-medium bg-zinc-900/50 border border-zinc-800/80 px-2.5 py-1 rounded-lg">
+                            <div className="flex items-center gap-1.5 text-xs text-zinc-300 font-medium bg-zinc-900/50 border border-zinc-800/80 px-2.5 py-1 rounded-lg shrink-0">
                                 <span>starts from</span>
                                 <input 
                                     type="time" 
@@ -1424,11 +1588,64 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                                 />
                             </div>
                         </div>
-                        <p className="text-xs text-zinc-400 mt-1">Scroll to navigate • Ctrl + Scroll to zoom</p>
+
+                        {/* Row 2: Goal Area */}
+                        <div 
+                            className={`flex items-center gap-1.5 bg-transparent w-full min-w-0 ${isEditingGoal ? 'select-text' : 'select-none'}`}
+                            style={{ maxWidth: row1Width ? `${row1Width}px` : '320px' }}
+                        >
+                            <span className="text-blue-400 font-semibold text-[10px] uppercase tracking-wider shrink-0 mr-0.5 flex items-center gap-1 select-none">
+                                🎯 Goal:
+                            </span>
+
+                            {isEditingGoal ? (
+                                <div className="flex items-center flex-1 min-w-0 gap-1.5">
+                                    <input
+                                        ref={goalInputRef}
+                                        type="text"
+                                        maxLength={115}
+                                        value={tempGoalText}
+                                        onChange={e => setTempGoalText(e.target.value)}
+                                        onKeyDown={e => {
+                                            if (e.key === 'Enter') {
+                                                setPlanGoal(tempGoalText);
+                                                setIsEditingGoal(false);
+                                            } else if (e.key === 'Escape') {
+                                                setIsEditingGoal(false);
+                                            }
+                                        }}
+                                        onBlur={() => {
+                                            setPlanGoal(tempGoalText);
+                                            setIsEditingGoal(false);
+                                        }}
+                                        className="bg-transparent border-none text-xs text-zinc-100 font-medium focus:outline-none focus:ring-0 p-0 flex-1 min-w-0 cursor-text select-text caret-blue-500"
+                                        placeholder="Enter plan goal..."
+                                    />
+                                    <span className="text-[9px] text-zinc-500 font-mono shrink-0 whitespace-nowrap bg-zinc-950 px-1.5 py-0.5 rounded">
+                                        {tempGoalText.length}/115
+                                    </span>
+                                </div>
+                            ) : (
+                                <div 
+                                    ref={goalScrollRef}
+                                    onMouseEnter={() => setIsHoveringGoal(true)}
+                                    onMouseLeave={() => setIsHoveringGoal(false)}
+                                    onClick={() => {
+                                        setTempGoalText(planGoal || '');
+                                        setIsEditingGoal(true);
+                                    }}
+                                    className="flex-1 min-w-0 overflow-hidden relative flex items-center cursor-pointer"
+                                >
+                                    <span className={`text-xs text-zinc-300 font-medium whitespace-nowrap ${isHoveringGoal ? '' : 'truncate w-full block'}`}>
+                                        {planGoal || <span className="text-zinc-600 italic">None</span>}
+                                    </span>
+                                </div>
+                            )}
+                        </div>
                     </div>
-                    <div className="flex items-center gap-6">
+                    <div className="flex items-center gap-3.5">
                         {/* Time Statistics */}
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2">
                             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-300 text-xs font-semibold">
                                 <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
                                 <span>Study: {formatTotalTime(totalStudyMinutes)}</span>
@@ -1440,9 +1657,18 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                                 </div>
                             )}
                         </div>
-                        {onClose && (
-                            <div className="h-6 w-px bg-zinc-800/80"></div>
-                        )}
+
+                        {/* Vertical Separator */}
+                        <div className="h-6 w-px bg-zinc-800 shrink-0" />
+
+                        {/* Save Button */}
+                        <button 
+                            onClick={handleSave}
+                            className="px-5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-all shadow-md shadow-blue-900/20"
+                        >
+                            Save
+                        </button>
+
                         {onClose && (
                             <button 
                                 onClick={onClose}
@@ -1472,15 +1698,13 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
 
                 {/* Static Track Border Wrapper — direct child, both edges static */}
                 <div className="w-full border border-zinc-800/60 bg-black rounded-2xl shadow-2xl overflow-hidden relative">
-                    {/* Free Time Label — floats over the scrolling canvas */}
-                    {blocks.length === 0 && (
-                        <div className="absolute top-[20px] left-1/2 -translate-x-1/2 pointer-events-none select-none z-20 bg-black px-4 py-0.5">
-                            <span className="text-sm font-semibold text-zinc-400/80">
-                                Free Time
-                            </span>
-                        </div>
-                    )}
-
+                    {/* Free Time Label */}
+                    <div
+                        className="absolute pointer-events-none select-none z-[99] bg-black px-2 py-0.5 text-zinc-400 font-normal text-sm"
+                        style={{ left: '50%', top: '9px', transform: 'translateX(-50%)' }}
+                    >
+                        Free Time
+                    </div>
                     {/* Scrollable Timeline Viewport */}
                         <div 
                             ref={containerRef}
@@ -1488,12 +1712,12 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                         >
                             {/* Scrollable Track Content (Scales with zoom) */}
                             <div 
-                                className="relative flex flex-col py-4 pr-8 pl-[24px]"
+                                className="relative flex flex-col pt-3 pb-4 pr-8 pl-[24px]"
                                 style={{ width: `${timelineWidth + 56}px` }}
                             >
                                 {/* The Track */}
                                 <div 
-                                    className="relative overflow-hidden w-full"
+                                    className="relative w-full"
                                     style={{ 
                                         height: `${trackHeight}px`, 
                                         width: '100%',
@@ -1502,40 +1726,40 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                                         backgroundPosition: '0 0'
                                     }}
                                 >
-
-                                {blocks.map(block => {
-                                    const isPreviewed = previewColor && previewColor.blockId === block.id;
-                                    const displayBlock = isPreviewed ? { ...block, color: previewColor.color } : block;
-                                    return (
-                                        <ActionBlock
-                                            key={block.id}
-                                            block={displayBlock}
-                                            scale={scale}
-                                            timelineStart={startTime}
-                                            hasMusicTrack={hasMusicTrack}
-                                            onUpdate={(updates) => updateBlock(block.id, updates)}
-                                            onContextMenu={handleBlockContextMenu}
-                                            onInteract={() => setLastInteractedBlockId(block.id)}
-                                            onMusicClick={(configuredSongs) => {
-                                                if (!configuredSongs || configuredSongs.length === 0) {
-                                                    setMusicSelectionTarget(block.id);
-                                                } else {
-                                                    setMusicConfigTarget({ blockId: block.id, selection: configuredSongs });
-                                                }
-                                            }}
-                                            readOnly={readOnly}
-                                        />
-                                    );
-                                })}
-                            </div>
+                                    {blocks.map(block => {
+                                        const isPreviewed = previewColor && previewColor.blockId === block.id;
+                                        const displayBlock = isPreviewed ? { ...block, color: previewColor.color } : block;
+                                        return (
+                                            <ActionBlock
+                                                key={block.id}
+                                                block={displayBlock}
+                                                scale={scale}
+                                                timelineStart={startTime}
+                                                hasMusicTrack={hasMusicTrack}
+                                                onUpdate={(updates) => updateBlock(block.id, updates)}
+                                                onContextMenu={handleBlockContextMenu}
+                                                onInteract={() => setLastInteractedBlockId(block.id)}
+                                                onMusicClick={(configuredSongs) => {
+                                                    if (!configuredSongs || configuredSongs.length === 0) {
+                                                        setMusicSelectionTarget(block.id);
+                                                    } else {
+                                                        setMusicConfigTarget({ blockId: block.id, selection: configuredSongs });
+                                                    }
+                                                }}
+                                                readOnly={readOnly}
+                                            />
+                                        );
+                                    })}
+                                </div>
 
                             {/* Hover Indicator Line & Tooltip */}
                             {hoverInfo && (
                                 <div 
-                                    className="absolute top-4 pointer-events-none z-30 flex flex-col items-center"
+                                    className="absolute pointer-events-none z-30 flex flex-col items-center"
                                     style={{ 
                                         left: `${hoverInfo.x}px`, 
-                                        height: `${trackHeight}px`, // spans from top of track (16px) to top of ruler axis
+                                        height: `${trackHeight}px`, 
+                                        top: '12px',
                                         transform: 'translateX(-50%)' 
                                     }}
                                 >
@@ -1580,6 +1804,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                             </div>
                         </div>
                     </div>
+
                 </div>
             </div>
 
@@ -1933,10 +2158,15 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                                         {/* 3. Add Game Sub-block */}
                                         <button
                                             onClick={() => {
+                                                const games = ['Flappy bird', 'Tic-Tac-Toe', 'Chess', 'Ludo'];
+                                                const lastGame = lastSub ? lastSub.subject : null;
+                                                const availableGames = games.filter(g => g !== lastGame);
+                                                const randomGame = availableGames[Math.floor(Math.random() * availableGames.length)];
+
                                                 const newSub = {
                                                     id: `sub-${Date.now()}`,
                                                     type: 'game',
-                                                    subject: 'Flappy bird'
+                                                    subject: randomGame
                                                 };
                                                 updateBlock(block.id, { subBlocks: [...sBlocks, newSub] });
                                                 setContextMenu(null);
@@ -2060,153 +2290,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                 );
             })()}
 
-            {/* Bottom Action Footer */}
-            <div className="flex flex-col gap-0 border-t border-zinc-800/60 bg-zinc-950/80 backdrop-blur-md shrink-0">
-                {/* Plan Goal Field */}
-                <div className="flex items-center gap-3 px-6 pt-2.5 pb-2">
-                    <div className="flex-1 relative">
-                        <input
-                            type="text"
-                            className={`w-full bg-zinc-900 border rounded-xl px-3.5 py-2 text-sm text-zinc-200 placeholder-zinc-600 outline-none transition-colors pr-16 ${
-                                planGoal.trim().length === 0
-                                    ? 'border-zinc-700 focus:border-zinc-500'
-                                    : 'border-zinc-600 focus:border-blue-500/70'
-                            }`}
-                            placeholder="✦ What's the goal for today's plan? (required to save)"
-                            maxLength={130}
-                            value={planGoal}
-                            onChange={e => setPlanGoal(e.target.value)}
-                            onClick={e => e.stopPropagation()}
-                        />
-                        <span className={`absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono pointer-events-none ${
-                            planGoal.length > 115 ? 'text-amber-400' : 'text-zinc-600'
-                        }`}>
-                            {planGoal.length}/130
-                        </span>
-                    </div>
-                </div>
-            <div className="flex items-center justify-between gap-3 px-6 py-2.5">
-                {/* Dev Tool: Test Android Notification */}
-                {window.electron?.phone?.notifyPlanner && (
-                    <button
-                        id="planner-dev-test-android"
-                        onClick={async () => {
-                            if (devTestStatus === 'sending') return;
-                            setDevTestStatus('sending');
-                            // Dynamic message: timestamp + random ID so every test is unique
-                            const now = new Date();
-                            const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-                            const randId = Math.random().toString(36).slice(2, 6).toUpperCase();
-                            const testBody = `Test at ${timeStr} [#${randId}] — Planner notification wiring check. Tap Accept to confirm.`;
-                            if (window.showStatus) window.showStatus('📱 Opening tunnel… (may take ~10s)');
-                            const { getCurrentAccount } = await import('../../utils/store');
-                            const result = await window.electron.phone.notifyPlanner({
-                                accountName: getCurrentAccount(),
-                                title: '🔧 Orbit Dev Test',
-                                body: testBody
-                            });
-                            if (result?.reason === 'no-phone') {
-                                setDevTestStatus('error');
-                                if (window.showStatus) window.showStatus('📱 No phone connected. Go to Settings first.');
-                            } else if (result?.success) {
-                                setDevTestStatus('sent');
-                                if (window.showStatus) window.showStatus('✅ Notification sent! Tunnel active for 3 min. Accept on Android to confirm.');
-                            } else {
-                                setDevTestStatus('error');
-                                const errDetail = result?.error || result?.reason || 'unknown';
-                                if (window.showStatus) window.showStatus(`❌ Notify failed: ${errDetail}`);
-                            }
-                        }}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border flex items-center gap-1.5 ${
-                            devTestStatus === 'acked'   ? 'bg-green-600/20 border-green-500/60 text-green-400' :
-                            devTestStatus === 'sent'    ? 'bg-blue-600/20  border-blue-500/60  text-blue-400'  :
-                            devTestStatus === 'error'   ? 'bg-red-600/20   border-red-500/60   text-red-400'   :
-                            devTestStatus === 'sending' ? 'bg-zinc-900 border-zinc-700 text-zinc-400 opacity-60' :
-                            'bg-zinc-900 border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
-                        }`}
-                    >
-                        🔧 {
-                            devTestStatus === 'sending' ? 'Opening tunnel…' :
-                            devTestStatus === 'sent'    ? 'Sent — awaiting ACK' :
-                            devTestStatus === 'acked'   ? 'Android responded! ✓' :
-                            devTestStatus === 'error'   ? 'Failed — see status bar' :
-                            'Test Android Notify'
-                        }
-                    </button>
-                )}
-                <div className="flex items-center gap-3">
-                <button
-                    onClick={onClose}
-                    className="px-4 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 hover:text-white text-sm font-semibold transition-all"
-                >
-                    Cancel
-                </button>
-                <button 
-                    onClick={() => {
-                        // ── Plan goal guard ──
-                        if (!planGoal.trim()) {
-                            showWarning('Please set a goal for today\'s plan before saving.');
-                            return;
-                        }
-                        // ── Time conflict check ──
-                        if (blocks.length > 0) {
-                            const now = new Date();
-                            const firstBlockStart = new Date(Math.min(...blocks.map(b => new Date(b.startTime).getTime())));
-                            if (now.getTime() > firstBlockStart.getTime()) {
-                                const formattedFirstBlock = firstBlockStart.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                                const formattedNow = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                                setTimeConflictModal({
-                                    message: `Your first planned block starts at ${formattedFirstBlock}, which is in the past compared to the current time (${formattedNow}). Please adjust your blocks to start in the future before saving.`
-                                });
-                                return; // Block saving!
-                            }
-                        }
 
-                        // ── Plan game-time checker ──
-                        const balance = getGameplayBalance(); // in seconds
-                        const ratio = getTimeRules().gameSecondsPerStudyMinute; // seconds per study minute
-                        const totalStudy = studyBlocks.reduce((acc, b) => acc + (b.endTime - b.startTime) / 60000, 0);
-                        const totalGame = gameBlocks.reduce((acc, b) => acc + (b.endTime - b.startTime) / 60000, 0);
-
-                        const studyGeneratedSecs = totalStudy * ratio;
-                        const totalAvailableSecs = balance + studyGeneratedSecs;
-                        const totalNeededSecs = totalGame * 60;
-                        const deficitSecs = totalNeededSecs - totalAvailableSecs;
-
-                        if (totalGame > 0 && deficitSecs > 1) {
-                            const additionalStudyMins = Math.ceil(deficitSecs / ratio);
-                            const deficitMins = Math.ceil(deficitSecs / 60);
-                            const availMins = Math.floor(totalAvailableSecs / 60);
-                            const msg = `You’ve planned ${Math.round(totalGame)} mins of gaming 🎮, ` +
-                                `but you’ve only earned ${availMins} mins of game time ` +
-                                `(from your balance + today’s planned study). ` +
-                                `You’re ${deficitMins} min${deficitMins !== 1 ? 's' : ''} short — ` +
-                                `try studying ${additionalStudyMins} more min${additionalStudyMins !== 1 ? 's' : ''} or playing a little less. ` +
-                                `No worries, you can still save this plan and adjust as you go! 💪`;
-                            setPlanCheckModal({
-                                message: msg,
-                                onConfirm: () => { 
-                                    setPlanCheckModal(null); 
-                                    const token = encodePlan(blocks, startTime, endTime, planGoal.trim());
-                                    setDailyPlanToken(token);
-                                    showWarning('Plan saved!'); 
-                                    scheduleNotifications(blocks); 
-                                }
-                            });
-                        } else {
-                            const token = encodePlan(blocks, startTime, endTime, planGoal.trim());
-                            setDailyPlanToken(token);
-                            showWarning('Plan saved!');
-                            scheduleNotifications(blocks);
-                        }
-                    }}
-                    className="px-5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-all shadow-md shadow-blue-900/20"
-                >
-                    Save
-                </button>
-                </div>
-            </div>
-            </div>
 
             {/* Subject Selector Modal */}
             {activeSubjectSelect && (() => {
