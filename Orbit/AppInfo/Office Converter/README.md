@@ -1,41 +1,53 @@
 ﻿# Office Converter — `officeConverter.cjs`
 
 > **Location:** `electron/officeConverter.cjs`
-> Converts `.docx` → PDF and `.pptx` → PDF by silently driving the machine's
-> own Microsoft Word / PowerPoint installation through COM automation.
-> No window, no taskbar flash, no dialogs — ever visible to the user.
+> Converts `.docx` → PDF and `.pptx` → PDF using a **two-layer pipeline**:
+> local Microsoft Office COM automation first, cloud Cloudflare Worker as a
+> silent automatic fallback.
 
 ---
 
-## Overview
-
-This module is an Electron main-process service. It embeds a PowerShell script
-at runtime, passes it to a completely hidden `powershell.exe` process, and gets
-back a structured JSON result. The renderer communicates with it exclusively
-through IPC.
+## Pipeline Overview
 
 ```
-Renderer  ──IPC──►  main.cjs  ──require──►  officeConverter.cjs
-                                                    │
-                                          spawns powershell.exe
-                                          (windowsHide, -WindowStyle Hidden)
-                                                    │
-                                          Word / PowerPoint COM object
-                                          (Visible=$false, DisplayAlerts=0)
-                                                    │
-                                          ExportAsFixedFormat → .pdf
+convertDocxToPdf() / convertPptxToPdf()
+          │
+          ▼
+  ┌───────────────────────────────────────────┐
+  │  Layer 1 — Local (COM via PowerShell)     │
+  │  Word / PowerPoint hidden in background   │
+  └───────────────────────────────────────────┘
+          │ success → return { success, outputPath, via:'local' }
+          │
+          │ any failure (not installed, not licensed,
+          │              COM error, timeout, …)
+          ▼
+  ┌───────────────────────────────────────────┐
+  │  Layer 2 — Cloud (Cloudflare Worker)      │
+  │  POST raw file buffer → receive PDF       │
+  └───────────────────────────────────────────┘
+          │ success → return { success, outputPath, via:'cloud' }
+          │
+          │ cloud also fails
+          ▼
+  Return final combined error to UI:
+  "Microsoft Office is not installed locally, and the Cloud Fallback
+   server also failed to process the document: <reason>"
 ```
+
+The renderer/UI **never sees a failure** unless both layers fail. All
+layer-switching is transparent and logged to the main-process console only.
 
 ---
 
-## Silence Stack
+## Layer 1 — Local COM Automation
 
-Every layer is locked down so Office is completely invisible:
+### Silence Stack
 
 | Layer | Technique |
 |---|---|
 | OS / window manager | `spawn({ windowsHide: true })` |
-| PowerShell itself | `-NonInteractive -NoProfile -WindowStyle Hidden` |
+| PowerShell process | `-NonInteractive -NoProfile -WindowStyle Hidden` |
 | Word window | `$word.Visible = $false` |
 | Word dialogs | `$word.DisplayAlerts = 0` (wdAlertsNone) |
 | Document window | `Documents.Open(… Visible=$false)` |
@@ -43,94 +55,119 @@ Every layer is locked down so Office is completely invisible:
 | PowerPoint dialogs | `$ppt.DisplayAlerts = 0` |
 | PDF viewer after export | `OpenAfterExport = $false` |
 
+### Quality / Optimization Mode
+
+**`.docx` → PDF (auto-selected)**
+
+Before Word is launched, `adm-zip` inspects the `.docx` ZIP archive to check
+whether `word/media/` contains any files. No Word process is started for this.
+
+| Document type | `OptimizeFor` | Word constant | Result |
+|---|---|---|---|
+| Text-only (no images) | `0` | `wdExportOptimizeForOnScreen` | **Minimum size** (online publishing) |
+| Has images / media | `1` | `wdExportOptimizeForPrint` | **Standard** (print quality) |
+
+**`.pptx` → PDF (always minimum size)**
+
+Always uses `ppFixedFormatIntentScreen` (value `1`) — equivalent to the
+"Minimum size (publishing online)" option in PowerPoint.
+
 ---
 
-## Quality / Optimization Mode
+## Layer 2 — Cloud Fallback
 
-### `.docx` → PDF (auto-selected)
+### Trigger condition
+Any Layer 1 failure — Office not installed, not licensed, COM exception,
+PowerShell timeout, or any other error — silently triggers the cloud path.
 
-Before Word is launched, the module inspects the `.docx` ZIP archive using
-`adm-zip` to check whether the `word/media/` folder contains any files.
+### Endpoint configuration
+Set the URL in `public/Credentials.env`:
+```env
+CLOUDFLARE_WORKER_URL=https://your-worker.workers.dev/convert
+```
 
-| Document type | `OptimizeFor` value | Word constant | Result |
-|---|---|---|---|
-| **Text-only** (no embedded images) | `0` | `wdExportOptimizeForOnScreen` | **Minimum size** — equivalent to the "Minimum size (publishing online)" toggle in Word's Save As dialog |
-| **Has images / media** | `1` | `wdExportOptimizeForPrint` | **Standard** — full print-quality rendering |
+### Request specification
 
-This check is zero-cost: `adm-zip` reads only the ZIP central directory; no
-Word process is started for the detection step.
+| Property | Value |
+|---|---|
+| Method | `POST` |
+| Body | Raw file buffer (`application/octet-stream`) |
+| Query `filename` | Basename of the input file, e.g. `document.docx` — **always present** |
+| Query `pptx` | `true` — **only for `.pptx` files**, omitted for `.docx` |
+| Expected response | Raw PDF binary buffer (`application/pdf`) on 2xx |
+| Timeout | 180 seconds |
 
-### `.pptx` → PDF (always minimum size)
+**Example URLs the module will call:**
+```
+POST https://your-worker.workers.dev/convert?filename=report.docx
+POST https://your-worker.workers.dev/convert?filename=slides.pptx&pptx=true
+```
 
-PowerPoint always exports with `ppFixedFormatIntentScreen` (value `1`), which
-is the screen/online optimized minimum-size mode — equivalent to the
-"Minimum size (publishing online)" toggle in PowerPoint's Publish as PDF dialog.
+The returned PDF buffer is written directly to the resolved output path.
+No temporary files are created.
 
 ---
 
 ## Error Codes
 
-Every failure returns `{ success: false, errorCode: string, error: string }`.
+| `errorCode` | Layer | Meaning |
+|---|---|---|
+| `WORD_NOT_FOUND` | Local | `Word.Application` COM class not registered |
+| `POWERPOINT_NOT_FOUND` | Local | `PowerPoint.Application` COM class not registered |
+| `WORD_NOT_LICENSED` | Local | Word in reduced-functionality / deactivated mode |
+| `POWERPOINT_NOT_LICENSED` | Local | PowerPoint in reduced-functionality / deactivated mode |
+| `FILE_NOT_FOUND` | Pre-flight | Input file does not exist (no fallback attempted) |
+| `UNSUPPORTED_FORMAT` | Pre-flight | Extension is not `.docx` / `.pptx` (no fallback attempted) |
+| `CONVERSION_FAILED` | Local | COM export threw an exception |
+| `TIMEOUT` | Local | PowerShell process killed (default: 120 s) |
+| `CLOUD_FALLBACK_FAILED` | Final | Both local **and** cloud failed |
 
-| `errorCode` | Meaning |
-|---|---|
-| `WORD_NOT_FOUND` | `Word.Application` COM class is not registered — Word is not installed |
-| `POWERPOINT_NOT_FOUND` | `PowerPoint.Application` COM class is not registered |
-| `WORD_NOT_LICENSED` | Word launched but `Application.Path` is empty, or the export error message contains activation/trial/reduced keywords — Word is in Reduced Functionality Mode |
-| `POWERPOINT_NOT_LICENSED` | Same as above for PowerPoint |
-| `FILE_NOT_FOUND` | The `inputPath` does not exist on disk |
-| `UNSUPPORTED_FORMAT` | File extension is neither `.docx` nor `.pptx` |
-| `CONVERSION_FAILED` | Office COM object started successfully but `ExportAsFixedFormat` threw an exception (corrupt file, locked file, out of disk space, etc.) |
-| `TIMEOUT` | The PowerShell process was killed because it exceeded `timeoutMs` (default: 120 000 ms) |
-
-> **Note on unlicensed Office:** A deactivated or trial-expired Word/PowerPoint
-> will still register its COM class and will still open. The reduced-functionality
-> check catches this at two points:
-> 1. `Application.Path` being empty (the most reliable early signal).
-> 2. The exception message from `ExportAsFixedFormat` (regex match on
->    `reduc|activ|licen|trial`), surfaced as `WORD_NOT_LICENSED` /
->    `POWERPOINT_NOT_LICENSED` instead of the generic `CONVERSION_FAILED`.
+> **Note:** `FILE_NOT_FOUND` and `UNSUPPORTED_FORMAT` are pre-flight errors.
+> The cloud fallback is **not** attempted for these — they indicate a caller
+> bug, not an Office availability issue.
 
 ---
 
 ## IPC Channels
-
-Registered automatically when `registerOfficeConverterIpc(ipcMain)` is called
-inside the `app.whenReady()` block in `main.cjs`.
 
 ### `office:docx-to-pdf`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `inputPath` | `string` | ✅ | Absolute path to the `.docx` file |
-| `outputPath` | `string` | ❌ | Absolute path for the output `.pdf`. Defaults to same directory as input, same stem |
-| `timeoutMs` | `number` | ❌ | Kill timeout in milliseconds. Default: `120000` |
-
-**Returns:** `ConversionResult`
+| `outputPath` | `string` | ❌ | Destination PDF path. Defaults to same dir / same stem |
+| `timeoutMs` | `number` | ❌ | Local COM kill timeout (ms). Default: `120000` |
 
 ### `office:pptx-to-pdf`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `inputPath` | `string` | ✅ | Absolute path to the `.pptx` file |
-| `outputPath` | `string` | ❌ | Absolute path for the output `.pdf`. Defaults to same directory |
-| `timeoutMs` | `number` | ❌ | Kill timeout in milliseconds. Default: `120000` |
-
-**Returns:** `ConversionResult`
+| `outputPath` | `string` | ❌ | Destination PDF path. Defaults to same dir / same stem |
+| `timeoutMs` | `number` | ❌ | Local COM kill timeout (ms). Default: `120000` |
 
 ### `ConversionResult` shape
 
 ```ts
-type ConversionResult =
-  | { success: true;  outputPath: string }
-  | { success: false; errorCode: string; error: string }
+// Success (either layer)
+{ success: true;  outputPath: string; via: 'local' | 'cloud' }
+
+// Pre-flight failure (FILE_NOT_FOUND | UNSUPPORTED_FORMAT)
+{ success: false; errorCode: string; error: string }
+
+// Both layers failed
+{
+  success:    false;
+  errorCode:  'CLOUD_FALLBACK_FAILED';
+  error:      string;   // combined human-readable message
+  localError: { errorCode: string; error: string };
+  cloudError: string;
+}
 ```
 
 ---
 
 ## Renderer Usage (`window.officeConverter`)
-
-The preload script exposes `window.officeConverter` with two methods.
 
 ### Convert `.docx` to PDF
 
@@ -142,18 +179,18 @@ const result = await window.officeConverter.docxToPdf({
 });
 
 if (result.success) {
-    console.log('PDF saved at:', result.outputPath);
+    console.log(`PDF saved at: ${result.outputPath} (via ${result.via})`);
+    // result.via === 'local'  → converted by Word on this machine
+    // result.via === 'cloud'  → converted by Cloudflare Worker (Word was unavailable)
 } else {
+    // Only reaches here if BOTH local AND cloud failed
     console.error(`[${result.errorCode}]`, result.error);
-    // Handle specific codes:
-    if (result.errorCode === 'WORD_NOT_FOUND') {
-        // Tell the user to install Word
-    } else if (result.errorCode === 'WORD_NOT_LICENSED') {
-        // Tell the user to activate Word
-    } else if (result.errorCode === 'FILE_NOT_FOUND') {
-        // Bad path — check the inputPath value
-    } else if (result.errorCode === 'TIMEOUT') {
-        // File too large or Word hung — retry or notify
+
+    if (result.errorCode === 'FILE_NOT_FOUND')      { /* bad path */ }
+    if (result.errorCode === 'UNSUPPORTED_FORMAT')  { /* wrong extension */ }
+    if (result.errorCode === 'CLOUD_FALLBACK_FAILED') {
+        // Show result.error — it already contains the full combined explanation
+        // result.localError and result.cloudError available for detailed logging
     }
 }
 ```
@@ -167,74 +204,58 @@ const result = await window.officeConverter.pptxToPdf({
 });
 
 if (result.success) {
-    console.log('PDF saved at:', result.outputPath);
+    console.log(`PDF saved at: ${result.outputPath} (via ${result.via})`);
 } else {
-    switch (result.errorCode) {
-        case 'POWERPOINT_NOT_FOUND':
-            // PowerPoint not installed
-            break;
-        case 'POWERPOINT_NOT_LICENSED':
-            // PowerPoint in reduced-functionality mode
-            break;
-        case 'CONVERSION_FAILED':
-            // COM export exception — check result.error for details
-            break;
-        case 'TIMEOUT':
-            // Process exceeded time limit
-            break;
-    }
+    // result.errorCode, result.error — same shape as docxToPdf above
 }
 ```
 
-### Calling from the main process directly (no IPC)
+### Calling from main process directly (no IPC)
 
 ```js
 const { convertDocxToPdf, convertPptxToPdf } = require('./officeConverter.cjs');
 
-// docx → pdf
-const r1 = await convertDocxToPdf(
+const r = await convertDocxToPdf(
     'C:\\path\\to\\doc.docx',
-    'C:\\path\\to\\doc.pdf',  // null = auto-derive from input path
-    120_000                   // timeoutMs (optional)
-);
-
-// pptx → pdf
-const r2 = await convertPptxToPdf(
-    'C:\\path\\to\\slides.pptx'
-    // output and timeout are optional
+    'C:\\path\\to\\doc.pdf',  // null = auto-derive
+    120_000                   // local COM timeout (optional)
 );
 ```
 
 ---
 
-## Main Process Registration
+## Configuration
 
-`registerOfficeConverterIpc` is already called in `main.cjs` — no further
-setup is needed. This is what it does internally:
+### `public/Credentials.env`
 
-```js
-// Inside main.cjs (already wired):
-const { registerOfficeConverterIpc } = require('./officeConverter.cjs');
-// ...
-registerOfficeConverterIpc(ipcMain);
-// Registers: 'office:docx-to-pdf' and 'office:pptx-to-pdf'
+```env
+# Office → PDF cloud fallback (Cloudflare Worker)
+# POST /  body: raw file buffer (application/octet-stream)
+#          ?filename=document.docx   (always)
+#          &pptx=true                (only for .pptx files)
+# Response: raw PDF buffer (application/pdf)
+CLOUDFLARE_WORKER_URL=https://your-worker.workers.dev/convert
 ```
+
+If `CLOUDFLARE_WORKER_URL` is empty, the cloud fallback will immediately return
+`CLOUD_FALLBACK_FAILED` with a clear message that the URL is not configured.
 
 ---
 
 ## Dependencies
 
-| Package | Purpose | Already in `package.json`? |
+| Package | Purpose | In `package.json`? |
 |---|---|---|
-| `adm-zip` | Inspect `.docx` ZIP structure to detect embedded images without opening Word | ✅ Yes |
-| `child_process` | Spawn the hidden PowerShell process | Built-in Node.js |
-| `path`, `fs` | Path resolution and file existence checks | Built-in Node.js |
+| `adm-zip` | Detect embedded images in `.docx` without opening Word | ✅ Yes |
+| `https` / `http` | Upload file buffer to Cloudflare Worker | Built-in Node.js |
+| `child_process` | Spawn hidden PowerShell process | Built-in Node.js |
+| `path`, `fs` | Path resolution, file read/write | Built-in Node.js |
 
-**No new packages need to be installed.**
+**No new npm packages required.**
 
 ---
 
-## Exported API Summary
+## Exported API
 
 ```js
 // officeConverter.cjs exports:
@@ -242,40 +263,9 @@ registerOfficeConverterIpc(ipcMain);
     convertDocxToPdf(inputPath, outputPath?, timeoutMs?): Promise<ConversionResult>,
     convertPptxToPdf(inputPath, outputPath?, timeoutMs?): Promise<ConversionResult>,
     registerOfficeConverterIpc(ipcMain): void,
-    docxHasImages(inputPath): boolean,   // utility — checks word/media/ in ZIP
+    docxHasImages(inputPath): boolean,
+    cloudFallbackConversion(inputPath, resolvedOutput, isPptx): Promise<ConversionResult>,
 }
-```
-
----
-
-## Output Path Default Behaviour
-
-If `outputPath` is omitted (or `null`/`undefined`), the PDF is saved to the
-**same directory** as the input file with the **same filename** and `.pdf` extension:
-
-```
-Input:   C:\Users\tijil\Docs\assignment.docx
-Output:  C:\Users\tijil\Docs\assignment.pdf
-```
-
-If `outputPath` is provided it is used as-is. The parent directory must already
-exist — the module does not create missing directories.
-
----
-
-## Timeout Behaviour
-
-The default timeout is **120 seconds** (2 minutes). If the PowerShell process
-does not exit within that window it is killed with `SIGKILL` and the call
-returns `{ success: false, errorCode: 'TIMEOUT', … }`.
-
-Pass a custom `timeoutMs` for very large files:
-
-```js
-await window.officeConverter.docxToPdf({
-    inputPath: 'C:\\huge\\thesis.docx',
-    timeoutMs: 300_000,   // 5 minutes
-});
 ```
 
 ---
@@ -284,6 +274,8 @@ await window.officeConverter.docxToPdf({
 
 | File | Role |
 |---|---|
-| `electron/officeConverter.cjs` | Core module — image detection, PowerShell script builder, hidden spawn runner, result parser, IPC registrar |
-| `electron/main.cjs` | Imports the module and calls `registerOfficeConverterIpc(ipcMain)` |
-| `electron/preload.cjs` | Exposes `window.officeConverter.docxToPdf` and `window.officeConverter.pptxToPdf` to the renderer process |
+| `electron/officeConverter.cjs` | Core module — two-layer pipeline, PowerShell builders, cloud HTTP client |
+| `electron/env.cjs` | Reads `CLOUDFLARE_WORKER_URL` from `public/Credentials.env` |
+| `public/Credentials.env` | Stores `CLOUDFLARE_WORKER_URL` |
+| `electron/main.cjs` | Imports module, calls `registerOfficeConverterIpc(ipcMain)` |
+| `electron/preload.cjs` | Exposes `window.officeConverter.docxToPdf` / `.pptxToPdf` |

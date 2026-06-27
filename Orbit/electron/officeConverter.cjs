@@ -3,89 +3,115 @@
 /**
  * officeConverter.cjs
  * ──────────────────────────────────────────────────────────────────────────────
- * Converts .docx / .pptx files to PDF by silently driving the Microsoft
- * Word / PowerPoint COM object via an embedded PowerShell script.
+ * Converts .docx / .pptx files to PDF using a two-layer pipeline:
  *
- * Everything runs fully hidden – no window, no taskbar icon, no flash, no
- * activation pop-ups – by setting:
- *   • $app.Visible        = $false
- *   • $app.DisplayAlerts  = 0  (wdAlertsNone / ppAlertsNone)
- *   • spawn windowsHide   = true
- *   • CREATE_NO_WINDOW    flag via detached:false + windowsHide:true
+ *  Layer 1 – Local (primary)
+ *    Silently drives the machine's own Microsoft Word / PowerPoint via COM
+ *    automation inside a hidden PowerShell process.
+ *    No window, no taskbar icon, no dialogs ever shown to the user.
  *
- * ── Quality / optimization mode ──────────────────────────────────────────────
+ *  Layer 2 – Cloud fallback (automatic, silent)
+ *    If local conversion fails for ANY reason (Office not installed, not licensed,
+ *    COM error, timeout), the raw file buffer is POSTed to the Cloudflare Worker
+ *    endpoint defined in public/Credentials.env → CLOUDFLARE_WORKER_URL.
+ *    The returned PDF buffer is written to disk at the resolved output path.
+ *
+ *  Final error
+ *    Only surfaced to the UI when BOTH layers fail.
+ *    Message format: "Microsoft Office is not installed locally, and the Cloud
+ *    Fallback server also failed to process the document: <reason>"
+ *
+ * ── Silence stack (Layer 1) ──────────────────────────────────────────────────
+ *  • spawn({ windowsHide: true })            – OS-level window suppression
+ *  • -NonInteractive -NoProfile              – no prompts, no profile scripts
+ *  • -WindowStyle Hidden                     – belt-and-suspenders
+ *  • $app.Visible        = $false            – Word / PowerPoint invisible
+ *  • $app.DisplayAlerts  = 0                 – wdAlertsNone / ppAlertsNone
+ *  • Documents.Open(… Visible=$false)        – no document window (Word)
+ *  • Presentations.Open(… WithWindow=$false) – no presentation window (PPT)
+ *  • OpenAfterExport = $false                – PDF viewer never pops up
+ *
+ * ── Quality / optimization mode (Layer 1) ────────────────────────────────────
  *  .docx → PDF
- *    Text-only (no embedded media) : OptimizeFor = 0  (wdExportOptimizeForOnScreen  → minimum size)
- *    Has images / media            : OptimizeFor = 1  (wdExportOptimizeForPrint     → standard)
- *    Image-presence is detected by inspecting the word/media/ folder inside the
- *    .docx ZIP without opening Word at all (uses adm-zip, already in dependencies).
+ *    Text-only (no embedded media) : OptimizeFor = 0  (wdExportOptimizeForOnScreen → minimum size)
+ *    Has images / media            : OptimizeFor = 1  (wdExportOptimizeForPrint    → standard)
+ *    Detection done via adm-zip on the word/media/ folder — no Word process needed.
  *
  *  .pptx → PDF
- *    Always                        : Intent      = 1  (ppFixedFormatIntentScreen    → minimum size)
+ *    Always                        : Intent = 1 (ppFixedFormatIntentScreen → minimum size)
  *
- * ── Error codes ──────────────────────────────────────────────────────────────
- *  WORD_NOT_FOUND          – Word.Application COM class is not registered
- *  POWERPOINT_NOT_FOUND    – PowerPoint.Application COM class is not registered
- *  WORD_NOT_LICENSED       – Word is installed but in reduced-functionality mode
- *  POWERPOINT_NOT_LICENSED – PowerPoint is installed but in reduced-functionality mode
+ * ── Cloud endpoint spec ──────────────────────────────────────────────────────
+ *  URL    : CLOUDFLARE_WORKER_URL from public/Credentials.env
+ *  Method : POST
+ *  Body   : raw file buffer
+ *  Headers: Content-Type: application/octet-stream
+ *  Query  : ?filename=<basename>          – always
+ *           &pptx=true                    – only for .pptx
+ *  Response: raw PDF buffer (application/pdf) on success, non-2xx on error
+ *
+ * ── Error codes (Layer 1 result; never exposed directly if fallback succeeds) ─
+ *  WORD_NOT_FOUND          – Word.Application COM class not registered
+ *  POWERPOINT_NOT_FOUND    – PowerPoint.Application COM class not registered
+ *  WORD_NOT_LICENSED       – Word in reduced-functionality mode
+ *  POWERPOINT_NOT_LICENSED – PowerPoint in reduced-functionality mode
  *  FILE_NOT_FOUND          – Input file does not exist
- *  UNSUPPORTED_FORMAT      – File extension is neither .docx nor .pptx
- *  CONVERSION_FAILED       – Office process started but export threw an exception
- *  TIMEOUT                 – PowerShell process did not finish within the deadline
+ *  UNSUPPORTED_FORMAT      – Extension is neither .docx nor .pptx
+ *  CONVERSION_FAILED       – COM export threw an exception
+ *  TIMEOUT                 – PowerShell process exceeded deadline
+ *  CLOUD_FALLBACK_FAILED   – Both local and cloud conversion failed
  *
  * ── Public API ───────────────────────────────────────────────────────────────
  *  convertDocxToPdf(inputPath, outputPath?, timeoutMs?) → Promise<ConversionResult>
  *  convertPptxToPdf(inputPath, outputPath?, timeoutMs?) → Promise<ConversionResult>
  *
- *  ConversionResult: { success: bool, outputPath?: string, errorCode?: string, error?: string }
+ *  ConversionResult:
+ *    { success: true,  outputPath: string, via: 'local'|'cloud' }
+ *    { success: false, errorCode: string,  error: string }
  *
- * ── IPC channels (registered externally in main.cjs) ─────────────────────────
- *  'office:docx-to-pdf'  → { inputPath, outputPath? }
- *  'office:pptx-to-pdf'  → { inputPath, outputPath? }
+ * ── IPC channels ─────────────────────────────────────────────────────────────
+ *  'office:docx-to-pdf'  payload: { inputPath, outputPath?, timeoutMs? }
+ *  'office:pptx-to-pdf'  payload: { inputPath, outputPath?, timeoutMs? }
  * ──────────────────────────────────────────────────────────────────────────────
  */
 
 const { spawn }  = require('child_process');
 const path       = require('path');
 const fs         = require('fs');
+const https      = require('https');
+const http       = require('http');
+const { URL }    = require('url');
 const AdmZip     = require('adm-zip');
+const { getEnv } = require('./env.cjs');
 
 // ── Constants ─────────────────────────────────────────────────────────────────
-const DEFAULT_TIMEOUT_MS = 120_000; // 2 minutes – generous for large files
+const DEFAULT_TIMEOUT_MS       = 120_000; // 2 min for local COM
+const CLOUD_TIMEOUT_MS         = 180_000; // 3 min for cloud upload + render
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /**
  * Detect whether a .docx file contains any embedded images / media.
- * We inspect the ZIP structure – no Word process is launched.
- * Returns true if word/media/ contains at least one file.
+ * Inspects the ZIP structure – no Word process is launched.
  */
 function docxHasImages(inputPath) {
     try {
-        const zip      = new AdmZip(inputPath);
-        const entries  = zip.getEntries();
+        const zip     = new AdmZip(inputPath);
+        const entries = zip.getEntries();
         return entries.some(e =>
             !e.isDirectory &&
             e.entryName.startsWith('word/media/')
         );
     } catch (_) {
-        // If we cannot read the archive, assume images exist (use standard quality)
-        return true;
+        return true; // assume images exist → use standard quality
     }
 }
 
 /**
- * Run a PowerShell script string silently and return a Promise that resolves
- * with { exitCode, stdout, stderr }.  The process is fully hidden.
- *
- * @param {string}  script      – The PowerShell script text to execute.
- * @param {number}  timeoutMs   – Kill the process after this many ms.
+ * Run a PowerShell script string in a fully hidden process.
+ * Resolves with { exitCode, stdout, stderr, timedOut }.
  */
 function runPowerShell(script, timeoutMs) {
     return new Promise((resolve) => {
-        // -NonInteractive -NoProfile  → no prompts, no profile scripts
-        // -WindowStyle Hidden         → belt-and-suspenders window suppression
-        // -EncodedCommand             → safe Unicode transport, avoids shell quoting issues
         const encoded = Buffer.from(script, 'utf16le').toString('base64');
 
         const ps = spawn('powershell.exe', [
@@ -94,7 +120,7 @@ function runPowerShell(script, timeoutMs) {
             '-WindowStyle', 'Hidden',
             '-EncodedCommand', encoded
         ], {
-            windowsHide: true,       // suppresses the console window at the OS level
+            windowsHide: true,
             stdio: ['ignore', 'pipe', 'pipe']
         });
 
@@ -122,8 +148,7 @@ function runPowerShell(script, timeoutMs) {
 }
 
 /**
- * Parse the structured JSON response from the PowerShell script.
- * The script always emits a single JSON line starting with "ORBIT_RESULT:".
+ * Parse the ORBIT_RESULT JSON line emitted by the PowerShell scripts.
  */
 function parseScriptResult(stdout) {
     const line = stdout.split('\n').find(l => l.startsWith('ORBIT_RESULT:'));
@@ -135,17 +160,32 @@ function parseScriptResult(stdout) {
     }
 }
 
-// ── Word: .docx → PDF ─────────────────────────────────────────────────────────
+/**
+ * Derive a default output path (same dir, same stem, .pdf extension).
+ */
+function deriveOutputPath(inputPath) {
+    const dir  = path.dirname(inputPath);
+    const base = path.basename(inputPath, path.extname(inputPath));
+    return path.join(dir, `${base}.pdf`);
+}
 
 /**
- * Build the PowerShell script that drives Word COM silently.
- *
- * @param {string}  inputPath    – Absolute path to the .docx file.
- * @param {string}  outputPath   – Absolute path for the output .pdf file.
- * @param {number}  optimizeFor  – 0 = minimum size / online, 1 = print / standard
+ * Validate input path exists and has the expected extension.
  */
+function preflightCheck(inputPath, expectedExt) {
+    if (!fs.existsSync(inputPath)) {
+        return { ok: false, errorCode: 'FILE_NOT_FOUND', error: `Input file not found: ${inputPath}` };
+    }
+    const ext = path.extname(inputPath).toLowerCase();
+    if (ext !== expectedExt) {
+        return { ok: false, errorCode: 'UNSUPPORTED_FORMAT', error: `Expected ${expectedExt} but got ${ext}` };
+    }
+    return { ok: true };
+}
+
+// ── PowerShell script builders ────────────────────────────────────────────────
+
 function buildWordScript(inputPath, outputPath, optimizeFor) {
-    // Escape backslashes and double-quotes for PowerShell string literals
     const esc = s => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
     return `
@@ -182,13 +222,9 @@ try {
 }
 
 $word.Visible        = $false
-$word.DisplayAlerts  = 0   # wdAlertsNone – suppress ALL Word dialogs
+$word.DisplayAlerts  = 0   # wdAlertsNone
 
 # ── 3. License / activation check ──────────────────────────────────────
-# Word in Reduced Functionality Mode still opens but restricts saving.
-# We detect it by attempting a transient in-memory document save to PDF.
-# A simpler heuristic: check if the Application.Path is populated (licensed
-# installs always populate it). Additionally, we probe the ospp status.
 $appPath = ''
 try { $appPath = $word.Path } catch {}
 if ([string]::IsNullOrWhiteSpace($appPath)) {
@@ -202,24 +238,23 @@ if ([string]::IsNullOrWhiteSpace($appPath)) {
 # ── 4. Open document ────────────────────────────────────────────────────
 $doc = $null
 try {
-    # Open(FileName, ConfirmConversions, ReadOnly, AddToRecentFiles, ...)
     $doc = $word.Documents.Open(
-        "${esc(inputPath)}",  # FileName
-        $false,               # ConfirmConversions
-        $true,                # ReadOnly
-        $false,               # AddToRecentFiles
-        '',                   # PasswordDocument
-        '',                   # PasswordTemplate
-        $true,                # Revert
-        '',                   # WritePasswordDocument
-        '',                   # WritePasswordTemplate
-        [System.Reflection.Missing]::Value,  # Format
-        '',                   # Encoding
-        $false,               # Visible – keep hidden
-        $false,               # OpenAndRepair
-        [System.Reflection.Missing]::Value,  # DocumentDirection
-        $false,               # NoEncodingDialog
-        [System.Reflection.Missing]::Value   # XMLTransform
+        "${esc(inputPath)}",
+        $false,
+        $true,
+        $false,
+        '',
+        '',
+        $true,
+        '',
+        '',
+        [System.Reflection.Missing]::Value,
+        '',
+        $false,
+        $false,
+        [System.Reflection.Missing]::Value,
+        $false,
+        [System.Reflection.Missing]::Value
     )
 } catch {
     try { $word.Quit() } catch {}
@@ -230,16 +265,15 @@ try {
 }
 
 # ── 5. Export to PDF ────────────────────────────────────────────────────
-# ExportAsFixedFormat(OutputFileName, ExportFormat, OpenAfterExport, OptimizeFor, ...)
-#   ExportFormat : 17 = wdExportFormatPDF
-#   OptimizeFor  : 0  = wdExportOptimizeForOnScreen  (minimum size / online)
-#                  1  = wdExportOptimizeForPrint      (standard / high quality)
+# ExportFormat : 17 = wdExportFormatPDF
+# OptimizeFor  :  0 = wdExportOptimizeForOnScreen (minimum size)
+#                 1 = wdExportOptimizeForPrint     (standard)
 try {
     $doc.ExportAsFixedFormat(
-        "${esc(outputPath)}",   # OutputFileName
-        17,                     # ExportFormat = wdExportFormatPDF
-        $false,                 # OpenAfterExport
-        ${optimizeFor}          # OptimizeFor
+        "${esc(outputPath)}",
+        17,
+        $false,
+        ${optimizeFor}
     )
 } catch {
     $errMsg = $_.Exception.Message
@@ -247,8 +281,6 @@ try {
     try { $word.Quit() } catch {}
     [System.Runtime.InteropServices.Marshal]::ReleaseComObject($word) | Out-Null
     [System.GC]::Collect()
-    # Heuristic: if the error mentions "reduced functionality" or "activation"
-    # surface a nicer error code
     if ($errMsg -match 'reduc|activ|licen|trial') {
         Emit-Result @{ success=$false; errorCode='WORD_NOT_LICENSED'; error=$errMsg }
     } else {
@@ -258,8 +290,8 @@ try {
 }
 
 # ── 6. Cleanup ──────────────────────────────────────────────────────────
-try { $doc.Close($false) }         catch {}
-try { $word.Quit() }               catch {}
+try { $doc.Close($false) } catch {}
+try { $word.Quit() }       catch {}
 [System.Runtime.InteropServices.Marshal]::ReleaseComObject($word) | Out-Null
 [System.GC]::Collect()
 
@@ -268,14 +300,6 @@ exit 0
 `;
 }
 
-// ── PowerPoint: .pptx → PDF ───────────────────────────────────────────────────
-
-/**
- * Build the PowerShell script that drives PowerPoint COM silently.
- *
- * @param {string}  inputPath   – Absolute path to the .pptx file.
- * @param {string}  outputPath  – Absolute path for the output .pdf file.
- */
 function buildPptScript(inputPath, outputPath) {
     const esc = s => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
@@ -312,9 +336,6 @@ try {
     exit 1
 }
 
-# PowerPoint.Application does NOT have a Visible = $false setter that works
-# before a presentation is opened; instead we set the window state after open.
-# DisplayAlerts = 0 suppresses all pop-ups during the session.
 try { $ppt.DisplayAlerts = 0 } catch {}
 
 # ── 3. License / activation check ──────────────────────────────────────
@@ -328,16 +349,14 @@ if ([string]::IsNullOrWhiteSpace($appPath)) {
     exit 1
 }
 
-# ── 4. Open presentation ────────────────────────────────────────────────
-# Presentations.Open(FileName, ReadOnly, Untitled, WithWindow)
-#   WithWindow = $false → do NOT show a window; keep it invisible
+# ── 4. Open presentation (hidden) ───────────────────────────────────────
 $pres = $null
 try {
     $pres = $ppt.Presentations.Open(
-        "${esc(inputPath)}",  # FileName
-        [Microsoft.Office.Core.MsoTriState]::msoTrue,   # ReadOnly
-        [Microsoft.Office.Core.MsoTriState]::msoFalse,  # Untitled
-        [Microsoft.Office.Core.MsoTriState]::msoFalse   # WithWindow – hidden
+        "${esc(inputPath)}",
+        [Microsoft.Office.Core.MsoTriState]::msoTrue,
+        [Microsoft.Office.Core.MsoTriState]::msoFalse,
+        [Microsoft.Office.Core.MsoTriState]::msoFalse
     )
 } catch {
     try { $ppt.Quit() } catch {}
@@ -348,19 +367,13 @@ try {
 }
 
 # ── 5. Export to PDF (minimum size / screen intent) ─────────────────────
-# ExportAsFixedFormat(Path, FixedFormatType, Intent, FrameSlides,
-#                     HandoutOrder, OutputType, PrintHiddenSlides,
-#                     PrintRange, RangeType, SlideShowName,
-#                     IncludeDocProperties, KeepIRMSettings, DocStructureTags,
-#                     BitmapMissingFonts, UseISO19005_1, ExternalExporter)
-#
-#   FixedFormatType : 2 = ppFixedFormatTypePDF
-#   Intent          : 1 = ppFixedFormatIntentScreen (minimum size)
+# FixedFormatType : 2 = ppFixedFormatTypePDF
+# Intent          : 1 = ppFixedFormatIntentScreen (minimum size)
 try {
     $pres.ExportAsFixedFormat(
-        "${esc(outputPath)}",  # Path
-        2,                     # FixedFormatType = ppFixedFormatTypePDF
-        1                      # Intent          = ppFixedFormatIntentScreen (minimum size)
+        "${esc(outputPath)}",
+        2,
+        1
     )
 } catch {
     $errMsg = $_.Exception.Message
@@ -377,8 +390,8 @@ try {
 }
 
 # ── 6. Cleanup ──────────────────────────────────────────────────────────
-try { $pres.Close() }              catch {}
-try { $ppt.Quit() }                catch {}
+try { $pres.Close() } catch {}
+try { $ppt.Quit() }   catch {}
 [System.Runtime.InteropServices.Marshal]::ReleaseComObject($ppt) | Out-Null
 [System.GC]::Collect()
 
@@ -387,56 +400,191 @@ exit 0
 `;
 }
 
-// ── Pre-flight checks ─────────────────────────────────────────────────────────
+// ── Local conversion helpers ──────────────────────────────────────────────────
 
 /**
- * Validate the input path exists and has the expected extension.
- * Returns { ok: true } or { ok: false, errorCode, error }.
+ * Run the Word PowerShell script and return a ConversionResult.
+ * Never throws — all errors are returned as { success: false, ... }.
  */
-function preflightCheck(inputPath, expectedExt) {
-    if (!fs.existsSync(inputPath)) {
-        return {
-            ok: false,
-            errorCode: 'FILE_NOT_FOUND',
-            error: `Input file not found: ${inputPath}`
-        };
+async function runLocalDocxConversion(inputPath, resolvedOutput, timeoutMs) {
+    const hasImages   = docxHasImages(inputPath);
+    const optimizeFor = hasImages ? 1 : 0;
+
+    console.log(`[OfficeConverter] [local] docx→pdf | images: ${hasImages} | optimizeFor: ${optimizeFor}`);
+
+    const script = buildWordScript(inputPath, resolvedOutput, optimizeFor);
+    const result = await runPowerShell(script, timeoutMs);
+
+    if (result.timedOut) {
+        return { success: false, errorCode: 'TIMEOUT', error: 'Word did not finish within the allowed time.' };
     }
-    const ext = path.extname(inputPath).toLowerCase();
-    if (ext !== expectedExt) {
-        return {
-            ok: false,
-            errorCode: 'UNSUPPORTED_FORMAT',
-            error: `Expected ${expectedExt} but got ${ext}`
-        };
+
+    const parsed = parseScriptResult(result.stdout);
+    if (!parsed) {
+        const raw = [result.stdout, result.stderr].filter(Boolean).join('\n');
+        return { success: false, errorCode: 'CONVERSION_FAILED', error: raw || 'Word script produced no output.' };
     }
-    return { ok: true };
+
+    return parsed;
 }
 
 /**
- * Derive a default output path by replacing the input extension with .pdf,
- * placed in the same directory as the input file.
+ * Run the PowerPoint PowerShell script and return a ConversionResult.
+ * Never throws.
  */
-function deriveOutputPath(inputPath) {
-    const dir  = path.dirname(inputPath);
-    const base = path.basename(inputPath, path.extname(inputPath));
-    return path.join(dir, `${base}.pdf`);
+async function runLocalPptxConversion(inputPath, resolvedOutput, timeoutMs) {
+    console.log(`[OfficeConverter] [local] pptx→pdf | in: ${inputPath}`);
+
+    const script = buildPptScript(inputPath, resolvedOutput);
+    const result = await runPowerShell(script, timeoutMs);
+
+    if (result.timedOut) {
+        return { success: false, errorCode: 'TIMEOUT', error: 'PowerPoint did not finish within the allowed time.' };
+    }
+
+    const parsed = parseScriptResult(result.stdout);
+    if (!parsed) {
+        const raw = [result.stdout, result.stderr].filter(Boolean).join('\n');
+        return { success: false, errorCode: 'CONVERSION_FAILED', error: raw || 'PowerPoint script produced no output.' };
+    }
+
+    return parsed;
 }
 
-// ── Public conversion functions ───────────────────────────────────────────────
+// ── Cloud fallback ────────────────────────────────────────────────────────────
 
 /**
- * Convert a .docx file to PDF using the machine's installed Microsoft Word.
+ * Send the file buffer to the Cloudflare Worker and write the returned PDF
+ * to resolvedOutput.
  *
- * The optimization mode is selected automatically:
+ * URL structure:
+ *   POST <CLOUDFLARE_WORKER_URL>?filename=<basename>[&pptx=true]
+ *   Content-Type: application/octet-stream
+ *   Body: raw file buffer
+ *
+ * @param {string}  inputPath       – Absolute path to the source file.
+ * @param {string}  resolvedOutput  – Absolute path where the PDF should be saved.
+ * @param {boolean} isPptx          – true for .pptx, false for .docx
+ * @returns {Promise<ConversionResult>}
+ */
+async function cloudFallbackConversion(inputPath, resolvedOutput, isPptx) {
+    const env        = getEnv();
+    const workerUrl  = env['CLOUDFLARE_WORKER_URL'];
+
+    if (!workerUrl || workerUrl.trim() === '') {
+        return {
+            success: false,
+            errorCode: 'CLOUD_FALLBACK_FAILED',
+            error: 'CLOUDFLARE_WORKER_URL is not configured in Credentials.env — cloud fallback is unavailable.'
+        };
+    }
+
+    console.log(`[OfficeConverter] [cloud] Initiating cloud fallback for: ${path.basename(inputPath)}`);
+
+    let fileBuffer;
+    try {
+        fileBuffer = fs.readFileSync(inputPath);
+    } catch (readErr) {
+        return {
+            success: false,
+            errorCode: 'CLOUD_FALLBACK_FAILED',
+            error: `Failed to read input file for cloud upload: ${readErr.message}`
+        };
+    }
+
+    // Build the request URL with query parameters
+    let targetUrl;
+    try {
+        targetUrl = new URL(workerUrl.trim());
+        targetUrl.searchParams.set('filename', path.basename(inputPath));
+        if (isPptx) targetUrl.searchParams.set('pptx', 'true');
+    } catch (urlErr) {
+        return {
+            success: false,
+            errorCode: 'CLOUD_FALLBACK_FAILED',
+            error: `Invalid CLOUDFLARE_WORKER_URL: ${urlErr.message}`
+        };
+    }
+
+    // POST the file buffer and collect the response
+    try {
+        const pdfBuffer = await new Promise((resolve, reject) => {
+            const transport = targetUrl.protocol === 'https:' ? https : http;
+
+            const options = {
+                hostname: targetUrl.hostname,
+                port:     targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80),
+                path:     targetUrl.pathname + targetUrl.search,
+                method:   'POST',
+                headers: {
+                    'Content-Type':   'application/octet-stream',
+                    'Content-Length': fileBuffer.length
+                },
+                timeout: CLOUD_TIMEOUT_MS
+            };
+
+            const req = transport.request(options, (res) => {
+                const chunks = [];
+                res.on('data',  chunk  => chunks.push(chunk));
+                res.on('end',   ()     => {
+                    const body = Buffer.concat(chunks);
+                    if (res.statusCode >= 200 && res.statusCode < 300) {
+                        resolve(body);
+                    } else {
+                        reject(new Error(
+                            `Cloud worker returned HTTP ${res.statusCode}: ${body.toString('utf8').slice(0, 300)}`
+                        ));
+                    }
+                });
+                res.on('error', reject);
+            });
+
+            req.on('error',   reject);
+            req.on('timeout', () => {
+                req.destroy();
+                reject(new Error(`Cloud request timed out after ${CLOUD_TIMEOUT_MS / 1000}s`));
+            });
+
+            req.write(fileBuffer);
+            req.end();
+        });
+
+        // Write the PDF to disk
+        fs.writeFileSync(resolvedOutput, pdfBuffer);
+        console.log(`[OfficeConverter] [cloud] PDF written: ${resolvedOutput} (${pdfBuffer.length} bytes)`);
+        return { success: true, outputPath: resolvedOutput, via: 'cloud' };
+
+    } catch (cloudErr) {
+        console.error('[OfficeConverter] [cloud] Request failed:', cloudErr.message);
+        return {
+            success: false,
+            errorCode: 'CLOUD_FALLBACK_FAILED',
+            error: cloudErr.message
+        };
+    }
+}
+
+// ── Public conversion functions (with fallback) ───────────────────────────────
+
+/**
+ * Convert a .docx file to PDF.
+ *
+ * Pipeline:
+ *   1. Try local Word COM (silent PowerShell).
+ *   2. On any local failure → try cloud Cloudflare Worker.
+ *   3. If both fail → return { success: false, errorCode: 'CLOUD_FALLBACK_FAILED', error: "<combined>" }
+ *
+ * Quality mode is auto-selected:
  *   • No embedded images → minimum size (wdExportOptimizeForOnScreen)
  *   • Has embedded images → standard   (wdExportOptimizeForPrint)
  *
  * @param {string}  inputPath    – Absolute path to the .docx file.
- * @param {string}  [outputPath] – Where to write the PDF. Defaults to same directory.
- * @param {number}  [timeoutMs]  – Max ms to wait. Default: 120 000.
+ * @param {string}  [outputPath] – Destination PDF path. Defaults to same dir / same stem.
+ * @param {number}  [timeoutMs]  – Local COM deadline. Default: 120 000 ms.
  * @returns {Promise<ConversionResult>}
  */
 async function convertDocxToPdf(inputPath, outputPath, timeoutMs = DEFAULT_TIMEOUT_MS) {
+    // Pre-flight: file existence + extension check (no fallback for these)
     const preflight = preflightCheck(inputPath, '.docx');
     if (!preflight.ok) {
         return { success: false, errorCode: preflight.errorCode, error: preflight.error };
@@ -444,51 +592,58 @@ async function convertDocxToPdf(inputPath, outputPath, timeoutMs = DEFAULT_TIMEO
 
     const resolvedOutput = outputPath || deriveOutputPath(inputPath);
 
-    // Determine quality mode
-    const hasImages  = docxHasImages(inputPath);
-    const optimizeFor = hasImages ? 1 : 0;   // 1 = print/standard, 0 = screen/minimum
-
-    console.log(`[OfficeConverter] docx→pdf | images: ${hasImages} | optimizeFor: ${optimizeFor} | in: ${inputPath}`);
-
-    const script = buildWordScript(inputPath, resolvedOutput, optimizeFor);
-
-    const result = await runPowerShell(script, timeoutMs);
-
-    if (result.timedOut) {
-        console.error('[OfficeConverter] Word process timed out.');
-        return { success: false, errorCode: 'TIMEOUT', error: 'Word did not finish within the allowed time.' };
+    // ── Layer 1: Local COM ────────────────────────────────────────────────────
+    let localResult;
+    try {
+        localResult = await runLocalDocxConversion(inputPath, resolvedOutput, timeoutMs);
+    } catch (unexpectedErr) {
+        // Should not happen — runLocalDocxConversion never throws — but be safe
+        localResult = { success: false, errorCode: 'CONVERSION_FAILED', error: unexpectedErr.message };
     }
 
-    const parsed = parseScriptResult(result.stdout);
-
-    if (!parsed) {
-        // Script produced no structured output – surface raw stderr/stdout for debugging
-        const raw = [result.stdout, result.stderr].filter(Boolean).join('\n');
-        console.error('[OfficeConverter] No structured result from Word script. Raw output:', raw);
-        return {
-            success: false,
-            errorCode: 'CONVERSION_FAILED',
-            error: raw || 'Unknown error – Word script produced no output.'
-        };
+    if (localResult.success) {
+        console.log(`[OfficeConverter] docx→pdf success (local): ${localResult.outputPath}`);
+        return { ...localResult, via: 'local' };
     }
 
-    if (parsed.success) {
-        console.log(`[OfficeConverter] docx→pdf success: ${parsed.outputPath}`);
-    } else {
-        console.error(`[OfficeConverter] docx→pdf failed [${parsed.errorCode}]: ${parsed.error}`);
+    // ── Layer 2: Cloud fallback ───────────────────────────────────────────────
+    console.warn(`[OfficeConverter] Local docx→pdf failed [${localResult.errorCode}]: ${localResult.error}. Trying cloud fallback…`);
+
+    const cloudResult = await cloudFallbackConversion(inputPath, resolvedOutput, false);
+
+    if (cloudResult.success) {
+        console.log(`[OfficeConverter] docx→pdf success (cloud): ${cloudResult.outputPath}`);
+        return cloudResult;
     }
 
-    return parsed;
+    // ── Both failed ───────────────────────────────────────────────────────────
+    const combinedError =
+        `Microsoft Office is not installed locally, and the Cloud Fallback server also failed to process the document: ${cloudResult.error}`;
+
+    console.error(`[OfficeConverter] docx→pdf: both layers failed. Local: [${localResult.errorCode}] ${localResult.error} | Cloud: ${cloudResult.error}`);
+
+    return {
+        success:   false,
+        errorCode: 'CLOUD_FALLBACK_FAILED',
+        error:     combinedError,
+        localError: { errorCode: localResult.errorCode, error: localResult.error },
+        cloudError: cloudResult.error
+    };
 }
 
 /**
- * Convert a .pptx file to PDF using the machine's installed Microsoft PowerPoint.
+ * Convert a .pptx file to PDF.
+ *
+ * Pipeline:
+ *   1. Try local PowerPoint COM (silent PowerShell).
+ *   2. On any local failure → try cloud Cloudflare Worker.
+ *   3. If both fail → return { success: false, errorCode: 'CLOUD_FALLBACK_FAILED', error: "<combined>" }
  *
  * Always uses minimum-size / screen intent (ppFixedFormatIntentScreen).
  *
  * @param {string}  inputPath    – Absolute path to the .pptx file.
- * @param {string}  [outputPath] – Where to write the PDF. Defaults to same directory.
- * @param {number}  [timeoutMs]  – Max ms to wait. Default: 120 000.
+ * @param {string}  [outputPath] – Destination PDF path. Defaults to same dir / same stem.
+ * @param {number}  [timeoutMs]  – Local COM deadline. Default: 120 000 ms.
  * @returns {Promise<ConversionResult>}
  */
 async function convertPptxToPdf(inputPath, outputPath, timeoutMs = DEFAULT_TIMEOUT_MS) {
@@ -499,51 +654,53 @@ async function convertPptxToPdf(inputPath, outputPath, timeoutMs = DEFAULT_TIMEO
 
     const resolvedOutput = outputPath || deriveOutputPath(inputPath);
 
-    console.log(`[OfficeConverter] pptx→pdf | in: ${inputPath}`);
-
-    const script = buildPptScript(inputPath, resolvedOutput);
-
-    const result = await runPowerShell(script, timeoutMs);
-
-    if (result.timedOut) {
-        console.error('[OfficeConverter] PowerPoint process timed out.');
-        return { success: false, errorCode: 'TIMEOUT', error: 'PowerPoint did not finish within the allowed time.' };
+    // ── Layer 1: Local COM ────────────────────────────────────────────────────
+    let localResult;
+    try {
+        localResult = await runLocalPptxConversion(inputPath, resolvedOutput, timeoutMs);
+    } catch (unexpectedErr) {
+        localResult = { success: false, errorCode: 'CONVERSION_FAILED', error: unexpectedErr.message };
     }
 
-    const parsed = parseScriptResult(result.stdout);
-
-    if (!parsed) {
-        const raw = [result.stdout, result.stderr].filter(Boolean).join('\n');
-        console.error('[OfficeConverter] No structured result from PowerPoint script. Raw output:', raw);
-        return {
-            success: false,
-            errorCode: 'CONVERSION_FAILED',
-            error: raw || 'Unknown error – PowerPoint script produced no output.'
-        };
+    if (localResult.success) {
+        console.log(`[OfficeConverter] pptx→pdf success (local): ${localResult.outputPath}`);
+        return { ...localResult, via: 'local' };
     }
 
-    if (parsed.success) {
-        console.log(`[OfficeConverter] pptx→pdf success: ${parsed.outputPath}`);
-    } else {
-        console.error(`[OfficeConverter] pptx→pdf failed [${parsed.errorCode}]: ${parsed.error}`);
+    // ── Layer 2: Cloud fallback ───────────────────────────────────────────────
+    console.warn(`[OfficeConverter] Local pptx→pdf failed [${localResult.errorCode}]: ${localResult.error}. Trying cloud fallback…`);
+
+    const cloudResult = await cloudFallbackConversion(inputPath, resolvedOutput, true);
+
+    if (cloudResult.success) {
+        console.log(`[OfficeConverter] pptx→pdf success (cloud): ${cloudResult.outputPath}`);
+        return cloudResult;
     }
 
-    return parsed;
+    // ── Both failed ───────────────────────────────────────────────────────────
+    const combinedError =
+        `Microsoft Office is not installed locally, and the Cloud Fallback server also failed to process the document: ${cloudResult.error}`;
+
+    console.error(`[OfficeConverter] pptx→pdf: both layers failed. Local: [${localResult.errorCode}] ${localResult.error} | Cloud: ${cloudResult.error}`);
+
+    return {
+        success:   false,
+        errorCode: 'CLOUD_FALLBACK_FAILED',
+        error:     combinedError,
+        localError: { errorCode: localResult.errorCode, error: localResult.error },
+        cloudError: cloudResult.error
+    };
 }
 
-// ── IPC registration helper ───────────────────────────────────────────────────
+// ── IPC registration ──────────────────────────────────────────────────────────
 
 /**
  * Register the two IPC handlers in main.cjs.
- * Call this once inside the app.whenReady() / initDataExchange block.
- *
- * @param {Electron.IpcMain} ipcMain
+ * Call once inside the app.whenReady() / initDataExchange block.
  *
  * Channels:
- *   'office:docx-to-pdf'  payload: { inputPath: string, outputPath?: string, timeoutMs?: number }
- *   'office:pptx-to-pdf'  payload: { inputPath: string, outputPath?: string, timeoutMs?: number }
- *
- * Returns: ConversionResult = { success, outputPath?, errorCode?, error? }
+ *   'office:docx-to-pdf'  payload: { inputPath, outputPath?, timeoutMs? }
+ *   'office:pptx-to-pdf'  payload: { inputPath, outputPath?, timeoutMs? }
  */
 function registerOfficeConverterIpc(ipcMain) {
     ipcMain.handle('office:docx-to-pdf', async (_event, { inputPath, outputPath, timeoutMs }) => {
@@ -561,5 +718,6 @@ module.exports = {
     convertDocxToPdf,
     convertPptxToPdf,
     registerOfficeConverterIpc,
-    docxHasImages,      // exported for unit testing
+    docxHasImages,              // exported for unit testing
+    cloudFallbackConversion,    // exported for direct use / testing
 };
