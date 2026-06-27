@@ -1642,7 +1642,7 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
                         </div>
 
                         {/* Vertical Separator */}
-                        <div className="h-6 w-px bg-zinc-800 shrink-0" />
+                        <div className="h-8 w-px bg-zinc-800 shrink-0" />
 
                         {/* Save Button */}
                         <button 

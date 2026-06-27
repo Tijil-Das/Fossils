@@ -2913,7 +2913,6 @@ const Settings = ({
                                             }`} />
                                         </button>
                                     </div>
-                                </div>
 
                                     {/* Study Plan toggle */}
                                     <StudyPlanShareCard
