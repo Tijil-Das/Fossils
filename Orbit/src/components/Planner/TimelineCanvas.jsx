@@ -1156,9 +1156,9 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
     if (readOnly) {
         return (
             <div ref={outerRef} className="w-full bg-black relative select-none">
-                {/* Free Time Label */}
+                {/* Free Time Label — bg-black masks dot matrix, z-[2] keeps it below blocks & popups */}
                 <div
-                    className="absolute pointer-events-none select-none z-[99] bg-black px-2 py-0.5 text-zinc-400 font-normal text-sm"
+                    className="absolute pointer-events-none select-none z-[2] bg-black px-2 py-0.5 text-zinc-400 font-normal text-sm"
                     style={{ left: '50%', top: '8px', transform: 'translateX(-50%)' }}
                 >
                     Free Time
@@ -1681,9 +1681,9 @@ const TimelineCanvas = forwardRef(({ startTime, endTime, onStartTimeChange, onWa
 
                 {/* Static Track Border Wrapper — direct child, both edges static */}
                 <div className="w-full border border-zinc-800/60 bg-black rounded-2xl shadow-2xl overflow-hidden relative">
-                    {/* Free Time Label */}
+                    {/* Free Time Label — bg-black masks dot matrix, z-[2] keeps it below blocks & popups */}
                     <div
-                        className="absolute pointer-events-none select-none z-[99] bg-black px-2 py-0.5 text-zinc-400 font-normal text-sm"
+                        className="absolute pointer-events-none select-none z-[2] bg-black px-2 py-0.5 text-zinc-400 font-normal text-sm"
                         style={{ left: '50%', top: '9px', transform: 'translateX(-50%)' }}
                     >
                         Free Time
