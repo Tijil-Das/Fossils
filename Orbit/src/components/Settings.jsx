@@ -27,8 +27,11 @@ import {
     getModelChangeAction, setModelChangeAction as saveModelChangeAction,
     getHydrationSettings, setHydrationSettings,
     getBlockingMode, setBlockingMode,
-    getSharingSettings, setSharingSettings
+    getSharingSettings, setSharingSettings,
+    getDailyPlanToken,
+    getLastPlanUploadInfo, setLastPlanUploadInfo
 } from '../utils/store';
+import { encodePlan, decodePlan } from '../utils/plannerCodec';
 import { useUIStore } from '../utils/uiStore';
 import { useTransferStore } from '../store/transferStore';
 import { generateRandomTestData, clearTestData, getTestDataStats } from '../utils/testDataGenerator';
@@ -112,6 +115,209 @@ function OllamaGpuBadge({ ollamaStatus }) {
                 </button>
             )}
         </div>
+    );
+}
+
+// ─── Study Plan Share Card ────────────────────────────────────────────────────
+// Shown inside the "Share Study Data" settings card. Handles the Study Plan
+// toggle with a confirmation dialog and Turso upload.
+
+function StudyPlanShareCard({ sharingSettings, setSharingSettingsState }) {
+    const [confirmOpen, setConfirmOpen] = useState(false);
+    const [uploading, setUploading] = useState(false);
+    const [uploadStatus, setUploadStatus] = useState(null); // null | 'success' | 'error'
+    const [pendingToggle, setPendingToggle] = useState(false); // value the user wants to switch to
+    const uploadInfo = getLastPlanUploadInfo();
+
+    const handleToggleClick = () => {
+        if (!sharingSettings.studyPlan) {
+            // Turning ON: check if a plan exists first
+            const token = getDailyPlanToken();
+            if (!token) {
+                // No plan to upload yet — just enable the setting
+                const updated = { ...sharingSettings, studyPlan: true };
+                setSharingSettingsState(updated);
+                setSharingSettings({ studyPlan: true });
+                return;
+            }
+            // Show confirmation before uploading
+            setPendingToggle(true);
+            setConfirmOpen(true);
+        } else {
+            // Turning OFF: just disable
+            const updated = { ...sharingSettings, studyPlan: false };
+            setSharingSettingsState(updated);
+            setSharingSettings({ studyPlan: false });
+        }
+    };
+
+    const handleUploadNow = () => {
+        const token = getDailyPlanToken();
+        if (!token) {
+            setUploadStatus('error');
+            setTimeout(() => setUploadStatus(null), 3000);
+            return;
+        }
+        setPendingToggle(true);
+        setConfirmOpen(true);
+    };
+
+    const handleConfirm = async () => {
+        setConfirmOpen(false);
+        setUploading(true);
+        setUploadStatus(null);
+
+        try {
+            const token = getDailyPlanToken();
+            if (!token) throw new Error('No plan token found');
+
+            // Decode, strip music blocks, re-encode
+            const decoded = decodePlan(token);
+            // Filter out music-only top-level blocks (track === 'music')
+            const nonMusicBlocks = decoded.blocks.filter(b => b.track !== 'music');
+            // Strip music sub-blocks from study/other blocks
+            const cleanBlocks = nonMusicBlocks.map(b => ({
+                ...b,
+                subBlocks: (b.subBlocks || []).filter(sub => sub.instanceId === undefined),
+            }));
+
+            const cleanToken = encodePlan(
+                cleanBlocks,
+                decoded.startTime,
+                decoded.endTime,
+                decoded.planGoal || ''
+            );
+
+            // Get UTC timestamp
+            const { getUTCTime } = await import('../utcTime');
+            let ts;
+            try { ts = await getUTCTime() || new Date().toISOString(); }
+            catch { ts = new Date().toISOString(); }
+
+            // Upload to Turso
+            const { CustomAuth } = await import('../utils/CustomAuth');
+            const session = await CustomAuth.getValidSession();
+            const userId = session?.user?.id;
+            if (!userId) throw new Error('Not signed in');
+
+            const { ensurePersonalRow, writePlan } = await import('../utils/tursoClient');
+            await ensurePersonalRow(userId);
+            await writePlan(userId, { [ts]: cleanToken });
+
+            // Persist the upload info locally so Planner can compare
+            setLastPlanUploadInfo({ token: cleanToken, uploadedAt: ts });
+
+            // Enable the toggle
+            if (pendingToggle) {
+                const updated = { ...sharingSettings, studyPlan: true };
+                setSharingSettingsState(updated);
+                setSharingSettings({ studyPlan: true });
+            }
+
+            setUploadStatus('success');
+        } catch (err) {
+            console.error('[StudyPlanShare] Upload failed:', err);
+            setUploadStatus('error');
+        } finally {
+            setUploading(false);
+            setTimeout(() => setUploadStatus(null), 4000);
+        }
+    };
+
+    const handleCancel = () => {
+        setConfirmOpen(false);
+        setPendingToggle(false);
+    };
+
+    const isOn = sharingSettings.studyPlan;
+
+    return (
+        <>
+            <div className="flex items-start justify-between gap-4 p-4 bg-zinc-900/60 rounded-xl border border-zinc-800/60 hover:border-zinc-700/60 transition-colors">
+                <div className="flex-1">
+                    <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-white">Study Plan</span>
+                    </div>
+                    <p className="text-xs text-zinc-500 mt-1 leading-relaxed">
+                        Share your daily encoded study plan (music blocks excluded) with the network. Plan goals are included.
+                    </p>
+                    {isOn && uploadInfo && (
+                        <p className="text-[10px] text-emerald-500/80 mt-1.5">
+                            ✓ Last uploaded: {new Date(uploadInfo.uploadedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        </p>
+                    )}
+                    {isOn && !uploadInfo && (
+                        <p className="text-[10px] text-zinc-500 mt-1.5">Not uploaded yet</p>
+                    )}
+                    {uploadStatus === 'success' && (
+                        <p className="text-[10px] text-emerald-400 mt-1.5 font-medium">✓ Plan uploaded successfully</p>
+                    )}
+                    {uploadStatus === 'error' && (
+                        <p className="text-[10px] text-red-400 mt-1.5 font-medium">✗ Upload failed — check credentials or plan</p>
+                    )}
+                    {isOn && (
+                        <button
+                            onClick={handleUploadNow}
+                            disabled={uploading}
+                            className="mt-2 text-[10px] px-2 py-1 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-400 border border-emerald-500/20 transition-all disabled:opacity-50"
+                        >
+                            {uploading ? 'Uploading…' : 'Upload Now'}
+                        </button>
+                    )}
+                </div>
+                {/* Toggle switch */}
+                <button
+                    id="toggle-study-plan-sharing"
+                    onClick={handleToggleClick}
+                    disabled={uploading}
+                    className={`relative shrink-0 w-11 h-6 rounded-full transition-all duration-300 focus:outline-none disabled:opacity-50 ${
+                        isOn ? 'bg-emerald-500' : 'bg-zinc-700'
+                    }`}
+                    role="switch"
+                    aria-checked={isOn}
+                >
+                    <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-300 ${
+                        isOn ? 'translate-x-5' : 'translate-x-0'
+                    }`} />
+                </button>
+            </div>
+
+            {/* Confirmation dialog (renderer-based, no OS alert) */}
+            {confirmOpen && (
+                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+                    <div className="bg-zinc-900 border border-zinc-700 rounded-2xl p-6 max-w-sm w-full shadow-2xl">
+                        <div className="flex items-center gap-3 mb-4">
+                            <div className="p-2 bg-amber-500/15 rounded-xl">
+                                <Globe className="text-amber-400" size={20} />
+                            </div>
+                            <h3 className="text-base font-bold text-white">Share Study Plan?</h3>
+                        </div>
+                        <p className="text-sm text-zinc-400 leading-relaxed mb-2">
+                            Your daily study plan (without music blocks) will be uploaded to the Orbit network and visible to connected peers.
+                        </p>
+                        <ul className="text-xs text-zinc-500 space-y-1 mb-5 list-disc list-inside">
+                            <li>Plan goal and block goals are included</li>
+                            <li>Music blocks and tracks are stripped</li>
+                            <li>Only your latest plan is stored (previous is overwritten)</li>
+                        </ul>
+                        <div className="flex gap-3">
+                            <button
+                                onClick={handleConfirm}
+                                className="flex-1 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-sm font-semibold transition-all"
+                            >
+                                Yes, Share It
+                            </button>
+                            <button
+                                onClick={handleCancel}
+                                className="flex-1 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-semibold transition-all"
+                            >
+                                Cancel
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </>
     );
 }
 
@@ -2707,6 +2913,13 @@ const Settings = ({
                                             }`} />
                                         </button>
                                     </div>
+                                </div>
+
+                                    {/* Study Plan toggle */}
+                                    <StudyPlanShareCard
+                                        sharingSettings={sharingSettings}
+                                        setSharingSettingsState={setSharingSettingsState}
+                                    />
                                 </div>
                             </div>
                         </div>

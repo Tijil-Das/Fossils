@@ -129,3 +129,37 @@ export async function writeLastSyllUpdts(userId, batchArray) {
         args: [JSON.stringify(batchArray), userId],
     }]);
 }
+
+/**
+ * Read the `plan` column for a user.
+ * Returns the parsed JS object, or null if missing.
+ */
+export async function readPlan(userId) {
+    const resp = await tursoQuery([{
+        sql: 'SELECT plan FROM personal WHERE user_id = ?',
+        args: [userId],
+    }]);
+
+    try {
+        const rows = resp.results?.[0]?.response?.result?.rows;
+        if (!rows || rows.length === 0) return null;
+        const raw = rows[0]?.[0]?.value;
+        if (!raw) return null;
+        return JSON.parse(raw);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Write (overwrite) the `plan` column for a user.
+ * @param {string} userId
+ * @param {object} planPayload - { [utcTimestamp]: encodedToken }
+ */
+export async function writePlan(userId, planPayload) {
+    await tursoQuery([{
+        sql: 'UPDATE personal SET plan = ? WHERE user_id = ?',
+        args: [JSON.stringify(planPayload), userId],
+    }]);
+}
+

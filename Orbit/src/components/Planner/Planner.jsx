@@ -1,8 +1,75 @@
 import { useState, useEffect, useRef } from 'react';
 import TimelineCanvas from './TimelineCanvas';
-import { Calendar, ChevronRight, Target, BookOpen, Gamepad2, Music, Coffee, Edit3, CheckCircle2, Clock, X } from 'lucide-react';
-import { getDailyPlanToken, getMusicLibrary } from '../../utils/store';
-import { decodePlan } from '../../utils/plannerCodec';
+import { Calendar, ChevronRight, Target, BookOpen, Gamepad2, Music, Coffee, Edit3, CheckCircle2, Clock, X, Globe, XCircle } from 'lucide-react';
+import { getDailyPlanToken, getMusicLibrary, getSharingSettings, getLastPlanUploadInfo } from '../../utils/store';
+import { decodePlan, encodePlan } from '../../utils/plannerCodec';
+
+// ─── Plan Sync Status Icon ────────────────────────────────────────────────────
+// Shows a Globe icon + green check (synced) or red X (edited/not uploaded).
+// Only visible when studyPlan sharing is enabled.
+// Compares the cleaned (no-music) token from the last upload against the
+// cleaned version of the current plan token.
+
+function stripMusicFromToken(token) {
+    if (!token) return null;
+    try {
+        const decoded = decodePlan(token);
+        const nonMusicBlocks = decoded.blocks.filter(b => b.track !== 'music');
+        const cleanBlocks = nonMusicBlocks.map(b => ({
+            ...b,
+            subBlocks: (b.subBlocks || []).filter(sub => sub.instanceId === undefined),
+        }));
+        return encodePlan(cleanBlocks, decoded.startTime, decoded.endTime, decoded.planGoal || '');
+    } catch {
+        return null;
+    }
+}
+
+const PlanSyncStatus = () => {
+    const sharingSettings = getSharingSettings();
+    if (!sharingSettings?.studyPlan) return null;
+
+    const currentToken = getDailyPlanToken();
+    const uploadInfo = getLastPlanUploadInfo();
+
+    if (!currentToken || !uploadInfo) {
+        // Plan sharing is on but nothing has been uploaded yet — show unsynced
+        return (
+            <div
+                title="Plan not uploaded yet — go to Settings → Share Study Data to upload"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-red-500/10 border border-red-500/20"
+            >
+                <Globe size={13} className="text-red-400" />
+                <XCircle size={13} className="text-red-400" />
+            </div>
+        );
+    }
+
+    const currentClean = stripMusicFromToken(currentToken);
+    const isSynced = currentClean === uploadInfo.token;
+
+    if (isSynced) {
+        return (
+            <div
+                title={`Plan synced · Uploaded ${new Date(uploadInfo.uploadedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20"
+            >
+                <Globe size={13} className="text-emerald-400" />
+                <CheckCircle2 size={13} className="text-emerald-400" />
+            </div>
+        );
+    }
+
+    return (
+        <div
+            title="Plan has unsaved changes — not synced with network. Upload from Settings → Share Study Data."
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-red-500/10 border border-red-500/20"
+        >
+            <Globe size={13} className="text-red-400" />
+            <XCircle size={13} className="text-red-400" />
+        </div>
+    );
+};
 
 // ─── Main Planner Component ──────────────────────────────────────────────────
 const Planner = () => {
@@ -14,6 +81,9 @@ const Planner = () => {
     // Today's decoded plan
     const [todayPlan, setTodayPlan] = useState(null); // null = not yet loaded; { blocks, startTime, endTime, planGoal } | 'none'
     const [planLoadError, setPlanLoadError] = useState(false);
+
+    // Sync status re-render trigger: re-read on editor close (plan may have changed)
+    const [syncKey, setSyncKey] = useState(0);
 
     useEffect(() => {
         const token = getDailyPlanToken();
@@ -44,6 +114,9 @@ const Planner = () => {
             setPlanLoadError(true);
             setTodayPlan('none');
         }
+
+        // Bump sync key so PlanSyncStatus re-evaluates
+        setSyncKey(k => k + 1);
     }, [isEditorOpen]); // Re-decode when editor closes (in case plan was saved)
 
     useEffect(() => {
@@ -136,13 +209,18 @@ const Planner = () => {
                                 {new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
                             </h1>
                         </div>
-                        <button
-                            onClick={handleRePlan}
-                            className="flex items-center gap-2 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white rounded-xl text-sm font-semibold transition-all border border-zinc-700/60"
-                        >
-                            <Edit3 size={14} />
-                            Re-plan
-                        </button>
+                        <div className="flex items-center gap-2">
+                            {/* Sync status — non-interactive indicator */}
+                            <PlanSyncStatus key={syncKey} />
+
+                            <button
+                                onClick={handleRePlan}
+                                className="flex items-center gap-2 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white rounded-xl text-sm font-semibold transition-all border border-zinc-700/60"
+                            >
+                                <Edit3 size={14} />
+                                Re-plan
+                            </button>
+                        </div>
                     </div>
 
                     {/* Plan Goal */}

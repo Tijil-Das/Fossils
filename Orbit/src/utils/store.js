@@ -365,8 +365,9 @@ export const setModelChangeAction = (action) => stores.profile?.set('modelChange
 
 // Sharing Settings — controls what activity data is shared with friends/groups
 // syllabusActivities: bool — whether to track & upload syllabus activity events
+// studyPlan:          bool — whether to upload the encoded daily study plan to the network
 export const getSharingSettings = () =>
-    stores.profile?.get('sharingSettings') || { syllabusActivities: false };
+    stores.profile?.get('sharingSettings') || { syllabusActivities: false, studyPlan: false };
 export const setSharingSettings = (s) =>
     stores.profile?.set('sharingSettings', { ...getSharingSettings(), ...s });
 
@@ -2137,6 +2138,11 @@ export const setGameSettings = (gameId, settings) => {
 // --- TIMELINE / DAILY PLAN ---
 export const getDailyPlanToken = () => stores.planner?.get('dailyPlanToken') || null;
 export const setDailyPlanToken = (token) => stores.planner?.set('dailyPlanToken', token);
+
+// Last uploaded plan info — used to track sync status between local plan and Turso upload
+// Shape: { token: string, uploadedAt: string (UTC ISO) } | null
+export const getLastPlanUploadInfo = () => stores.planner?.get('lastPlanUploadInfo') || null;
+export const setLastPlanUploadInfo = (info) => stores.planner?.set('lastPlanUploadInfo', info);
 
 // --- TASKS ---
 export const getPlannerTasks = () => stores.planner?.get('tasks') || [];

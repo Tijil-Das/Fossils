@@ -2,9 +2,27 @@
  * syllabusActivityTracker.js
  *
  * Tracks 5 meaningful syllabus activities, encodes them compactly, stores
- * them in an in-memory "pile", and flushes the pile to Turso every 24 hours.
+ * them in an in-memory + localStorage-backed "pile", and flushes the pile to
+ * Turso once per UTC day at a gradually-adaptive target time.
  *
- * Activity Types (numbered for codec compression):
+ * ── Flush schedule ──────────────────────────────────────────────────────────
+ * The flush target hour is stored in localStorage as `orbit_syll_flush_hour`
+ * (0-23, UTC). It starts at 0 (midnight UTC) and drifts toward the user's
+ * "peak study hour" derived from analytics logs — the UTC hour that appears
+ * most frequently as a study session start. The drift is conservative:
+ * ±1 hour per day so the schedule never jumps suddenly.
+ *
+ * ── Offline handling ────────────────────────────────────────────────────────
+ * If a flush attempt fails (network unavailable), it is marked as
+ * "pending upload" in localStorage (`orbit_syll_pending_upload`).
+ * A 30-second retry loop runs while the app is open. When the flush succeeds,
+ * the pending flag is cleared.
+ *
+ * ── Pile persistence ────────────────────────────────────────────────────────
+ * The pile is written to `orbit_syll_pile_v1` on every mutation so that app
+ * restarts don't lose pending activities.
+ *
+ * Activity Types:
  *   1 → started_chapter    "Started studying [Ch] in [Sub]"
  *   2 → finished_chapter   "Finished [Ch] in [Sub]!"
  *   3 → finished_subtopic  "Completed the sub-topic [ST] of [Ch]"
@@ -12,7 +30,7 @@
  *   5 → confidence_got_it  "Is feeling confident ('Got It' - V/10) on [Ch]"
  */
 
-import { getSharingSettings } from './store';
+import { getSharingSettings, getAnalyticsLogs } from './store';
 import { getUTCTime } from '../utcTime';
 import { CustomAuth } from './CustomAuth';
 
@@ -26,19 +44,6 @@ export const ACTIVITY_TYPES = {
     CONFIDENCE_GOT_IT:  5,
 };
 
-/**
- * Encode an activity into a compact pipe-delimited string.
- * Pipe characters in values are escaped with \p to avoid collision.
- *
- * @param {number} type  - ACTIVITY_TYPES value
- * @param {object} payload
- *   type 1: { ch, sub }
- *   type 2: { ch, sub }
- *   type 3: { st, ch }
- *   type 4: { ch, n }
- *   type 5: { ch, v }
- * @returns {string} encoded compact code
- */
 export function encodeActivity(type, payload) {
     const esc = (s) => String(s).replace(/\|/g, '\\p');
     switch (type) {
@@ -51,11 +56,6 @@ export function encodeActivity(type, payload) {
     }
 }
 
-/**
- * Decode a compact activity code into a human-readable sentence.
- * @param {string} code
- * @returns {string}
- */
 export function decodeActivity(code) {
     if (!code) return '(unknown activity)';
     const unesc = (s) => s.replace(/\\p/g, '|');
@@ -78,13 +78,107 @@ export function decodeActivity(code) {
     }
 }
 
-// ─── Pile ────────────────────────────────────────────────────────────────────
+// ─── LocalStorage keys ───────────────────────────────────────────────────────
+const LS_PILE_KEY          = 'orbit_syll_pile_v1';
+const LS_LAST_FLUSH_DATE   = 'orbit_syll_last_flush_date';  // "YYYY-MM-DD" UTC
+const LS_FLUSH_HOUR        = 'orbit_syll_flush_hour';        // 0–23 (UTC hour to flush)
+const LS_PENDING_UPLOAD    = 'orbit_syll_pending_upload';    // "true" | absent
+
+// ─── Pile persistence helpers ────────────────────────────────────────────────
+
+function _loadPileFromStorage() {
+    try {
+        const raw = localStorage.getItem(LS_PILE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+}
+
+function _savePileToStorage(pile) {
+    try {
+        localStorage.setItem(LS_PILE_KEY, JSON.stringify(pile));
+    } catch (e) {
+        console.warn('[ActivityTracker] Failed to persist pile:', e);
+    }
+}
+
+// ─── Date helpers ────────────────────────────────────────────────────────────
+
+/** Returns "YYYY-MM-DD" in UTC */
+function _todayUTC() {
+    return new Date().toISOString().slice(0, 10);
+}
+
+/** Returns the current UTC hour (0–23) */
+function _currentUTCHour() {
+    return new Date().getUTCHours();
+}
+
+// ─── Adaptive flush hour ──────────────────────────────────────────────────────
+//
+// We start at 0 (midnight UTC). Each time a flush completes successfully, we
+// re-compute the peak study hour from local analytics logs, then drift the
+// stored flush hour ±1 toward that target — conservative daily drift.
+
+function _getFlushHour() {
+    const stored = localStorage.getItem(LS_FLUSH_HOUR);
+    const h = stored !== null ? parseInt(stored, 10) : 0;
+    return isNaN(h) ? 0 : Math.max(0, Math.min(23, h));
+}
+
+function _setFlushHour(h) {
+    try {
+        localStorage.setItem(LS_FLUSH_HOUR, String(Math.max(0, Math.min(23, h))));
+    } catch { /* ignore */ }
+}
 
 /**
- * Each pile entry: { code: string, ts: string (UTC ISO), key: string }
- * 'key' uniquely identifies the logical event for dedup/revert.
+ * Computes the most frequent UTC hour across all analytics session startTimes.
+ * Returns null if there aren't enough sessions to be meaningful (< 3).
  */
-let _pile = [];
+function _computePeakStudyHour() {
+    try {
+        const logs = getAnalyticsLogs?.() || {};
+        const sessions = Object.values(logs);
+        if (sessions.length < 3) return null;
+
+        const hourCounts = new Array(24).fill(0);
+        sessions.forEach(s => {
+            if (s.startTime) {
+                const h = new Date(s.startTime).getUTCHours();
+                hourCounts[h]++;
+            }
+        });
+
+        const maxCount = Math.max(...hourCounts);
+        if (maxCount === 0) return null;
+        return hourCounts.indexOf(maxCount);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * After a successful flush, drift the stored flush hour ±1 toward the peak
+ * study hour from analytics. This is called once per day at most.
+ */
+function _adaptFlushHour() {
+    const peak = _computePeakStudyHour();
+    if (peak === null) return; // not enough data yet
+
+    const current = _getFlushHour();
+    if (current === peak) return;
+
+    // Drift by at most 1 hour per day in the direction of peak
+    const step = peak > current ? 1 : -1;
+    _setFlushHour(current + step);
+    console.log(`[ActivityTracker] Flush hour drifted ${current} → ${current + step} (target: ${peak})`);
+}
+
+// ─── Pile ────────────────────────────────────────────────────────────────────
+
+let _pile = _loadPileFromStorage();
 const _listeners = [];
 
 function _notifyListeners() {
@@ -101,46 +195,29 @@ export function subscribeToPile(cb) {
     };
 }
 
-/** Returns a stable dedup key for an activity so we can detect reversals. */
 function makeKey(type, payload) {
     switch (type) {
         case 1: return `status:${payload.sub}:${payload.ch}:started`;
         case 2: return `status:${payload.sub}:${payload.ch}:finished`;
         case 3: return `subtopic:${payload.ch}:${payload.st}:finished`;
-        // Revisions are additive — each one is unique; keyed by ch+n
         case 4: return `revision:${payload.ch}:${payload.n}`;
-        // Confidence jumps can happen multiple times; key by ch (only last matters)
         case 5: return `confidence:${payload.ch}:gotit`;
         default: return `${type}:${JSON.stringify(payload)}`;
     }
 }
 
-/**
- * Track a syllabus activity.
- * - Checks sharing settings first (no-op if disabled)
- * - Dedup/revert: if the same key is already in the pile, remove it before adding
- *   the new one. If the new activity CANCELS a previous one (e.g. status reverted
- *   to untouched when we had "started"), we drop the old entry and don't add new.
- *
- * @param {number} type - ACTIVITY_TYPES value
- * @param {object} payload
- * @param {object} [opts]
- * @param {boolean} [opts.isRevert] - if true, remove the related key without adding
- */
 export async function trackActivity(type, payload, opts = {}) {
     try {
         const settings = getSharingSettings();
         if (!settings?.syllabusActivities) return;
 
         const key = makeKey(type, payload);
-
-        // Remove any existing entry with the same key (revert/replace)
         const oldLen = _pile.length;
         _pile = _pile.filter(e => e.key !== key);
 
-        // If this is a revert signal, we're done (dropped the old entry, add nothing)
         if (opts.isRevert) {
             if (_pile.length !== oldLen) {
+                _savePileToStorage(_pile);
                 _notifyListeners();
             }
             return;
@@ -149,24 +226,21 @@ export async function trackActivity(type, payload, opts = {}) {
         const code = encodeActivity(type, payload);
         if (!code) {
             if (_pile.length !== oldLen) {
+                _savePileToStorage(_pile);
                 _notifyListeners();
             }
             return;
         }
 
-        // Get UTC timestamp — fall back to local ISO if fetch fails
         let ts;
-        try {
-            ts = await getUTCTime() || new Date().toISOString();
-        } catch {
-            ts = new Date().toISOString();
-        }
+        try { ts = await getUTCTime() || new Date().toISOString(); }
+        catch { ts = new Date().toISOString(); }
 
         _pile.push({ code, ts, key });
+        _savePileToStorage(_pile);
         _notifyListeners();
 
-        // Start the flush timer if this is the first entry
-        _maybeStartFlushTimer();
+        _ensureHeartbeat();
     } catch (err) {
         console.warn('[syllabusActivityTracker] trackActivity error:', err);
     }
@@ -174,9 +248,7 @@ export async function trackActivity(type, payload, opts = {}) {
 
 // ─── Pile accessors ──────────────────────────────────────────────────────────
 
-export function getPile() {
-    return [..._pile];
-}
+export function getPile() { return [..._pile]; }
 
 export function getPileForDisplay() {
     return _pile.map(e => ({
@@ -187,34 +259,60 @@ export function getPileForDisplay() {
 
 export function clearPile() {
     _pile = [];
+    _savePileToStorage(_pile);
     _notifyListeners();
 }
 
-export function getPileSize() {
-    return _pile.length;
+export function getPileSize() { return _pile.length; }
+
+// ─── Adaptive midnight-UTC flush heartbeat ───────────────────────────────────
+//
+// A 60-second heartbeat checks:
+//   1. Has today's UTC date advanced past the last flush date?
+//   2. Has the current UTC hour reached or passed the configured flush hour?
+// When both are true, flush is triggered.
+//
+// Additionally, if `orbit_syll_pending_upload` is set, a retry fires every 30s
+// regardless of the schedule (in case the previous flush failed due to network).
+
+let _heartbeatTimer = null;
+let _retryTimer = null;
+
+function _ensureHeartbeat() {
+    if (_heartbeatTimer !== null) return;
+    _heartbeatTimer = setInterval(_checkAndFlush, 60 * 1000);
+    _ensureRetryLoop();
+    console.log('[ActivityTracker] Flush heartbeat started');
 }
 
-// ─── 24-hour flush scheduler ────────────────────────────────────────────────
+function _ensureRetryLoop() {
+    if (_retryTimer !== null) return;
+    _retryTimer = setInterval(_retryPendingUpload, 30 * 1000);
+}
 
-const FLUSH_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
+async function _checkAndFlush() {
+    if (_pile.length === 0) return;
 
-let _flushTimer = null;
-let _flushStartedAt = null; // epoch ms when the timer was started
+    const today = _todayUTC();
+    const lastFlush = localStorage.getItem(LS_LAST_FLUSH_DATE) || null;
+    if (lastFlush === today) return; // already flushed today
 
-function _maybeStartFlushTimer() {
-    if (_flushTimer !== null) return; // already running
-    _flushStartedAt = Date.now();
-    _flushTimer = setInterval(async () => {
-        await _triggerFlush();
-    }, FLUSH_INTERVAL_MS);
-    console.log('[ActivityTracker] 24-hour flush timer started at', new Date(_flushStartedAt).toISOString());
+    const flushHour = _getFlushHour();
+    const currentHour = _currentUTCHour();
+    if (currentHour < flushHour) return; // not yet the configured hour
+
+    // Time to flush!
+    await _triggerFlush();
+}
+
+async function _retryPendingUpload() {
+    const pending = localStorage.getItem(LS_PENDING_UPLOAD);
+    if (!pending || _pile.length === 0) return;
+    await _triggerFlush();
 }
 
 async function _triggerFlush() {
-    if (_pile.length === 0) return;
-
     try {
-        // Resolve user ID from the locally-persisted CustomAuth singleton
         const session = await CustomAuth.getValidSession();
         const userId = session?.user?.id;
         if (!userId) {
@@ -224,82 +322,79 @@ async function _triggerFlush() {
         await flushPileToTurso(userId);
     } catch (err) {
         console.warn('[ActivityTracker] Flush error:', err);
+        // Mark as pending so the retry loop picks it up
+        try { localStorage.setItem(LS_PENDING_UPLOAD, 'true'); } catch { /* ignore */ }
     }
 }
 
-/**
- * Returns ms remaining until the scheduled flush.
- * Returns null if no timer is running.
- */
-export function getMsUntilFlush() {
-    if (_flushStartedAt === null) return null;
-    const elapsed = Date.now() - _flushStartedAt;
-    const remaining = FLUSH_INTERVAL_MS - (elapsed % FLUSH_INTERVAL_MS);
-    return Math.max(0, remaining);
-}
-
-/**
- * Returns a human-readable expected upload time string.
- */
+/** Returns a human-readable expected upload time string (next flush target). */
 export function getExpectedUploadTime() {
-    const ms = getMsUntilFlush();
-    if (ms === null || _pile.length === 0) return null;
-    const uploadAt = new Date(Date.now() + ms);
-    return uploadAt.toLocaleString(undefined, {
+    if (_pile.length === 0) return null;
+
+    // Check if there is a pending upload from a previous attempt
+    const pending = localStorage.getItem(LS_PENDING_UPLOAD);
+    if (pending) return 'Pending upload (retrying when online)';
+
+    const flushHour = _getFlushHour();
+    const now = new Date();
+    const targetUTC = new Date(Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate(),
+        flushHour, 0, 0, 0
+    ));
+
+    // If target time already passed today, it's tomorrow's target
+    if (targetUTC <= now) {
+        targetUTC.setUTCDate(targetUTC.getUTCDate() + 1);
+    }
+
+    return targetUTC.toLocaleString(undefined, {
         month: 'short', day: 'numeric',
         hour: '2-digit', minute: '2-digit',
     });
 }
 
+// Kick off heartbeat on module init if there's already a pile or pending upload
+if (_pile.length > 0 || localStorage.getItem(LS_PENDING_UPLOAD)) {
+    _ensureHeartbeat();
+}
+
 // ─── Flush to Turso ──────────────────────────────────────────────────────────
 
-/**
- * Flushes the current pile to Turso's `personal.last_6_syll_updts` column.
- * - Reads existing column value (array of up to 6 batch objects)
- * - Prepends a new batch object: { [utcTimestamp]: [encoded_activity_codes] }
- * - Trims to 6 total (oldest dropped)
- * - Writes back in a single update
- * - Clears the local pile on success
- *
- * @param {string} userId - Supabase/Turso user ID (primary key)
- */
 export async function flushPileToTurso(userId) {
     if (!userId || _pile.length === 0) return;
 
     try {
         const { ensurePersonalRow, readLastSyllUpdts, writeLastSyllUpdts } = await import('./tursoClient');
 
-        // Ensure the row exists
         await ensurePersonalRow(userId);
 
-        // Read existing batches
-        const existing = await readLastSyllUpdts(userId); // array of batch objects, newest first
+        const existing = await readLastSyllUpdts(userId);
         const existingBatches = Array.isArray(existing) ? existing : [];
 
-        // Build new batch object: top-level key is UTC timestamp of flush
         const batchTs = await getUTCTime() || new Date().toISOString();
-        const newBatch = {
-            [batchTs]: _pile.map(e => e.code),
-        };
+        const newBatch = { [batchTs]: _pile.map(e => e.code) };
 
-        // Prepend new batch and trim to max 6
         const MAX_BATCHES = 6;
         const merged = [newBatch, ...existingBatches].slice(0, MAX_BATCHES);
 
-        // Write back
         await writeLastSyllUpdts(userId, merged);
 
-        console.log(`[ActivityTracker] Flushed ${_pile.length} activities to Turso. Batches stored: ${merged.length}`);
-        clearPile();
+        console.log(`[ActivityTracker] Flushed ${_pile.length} activities to Turso.`);
 
-        // Reset timer so it fires again from now
-        if (_flushTimer !== null) {
-            clearInterval(_flushTimer);
-            _flushTimer = null;
-            _flushStartedAt = null;
-        }
+        // Record flush date and clear pending flag
+        try { localStorage.setItem(LS_LAST_FLUSH_DATE, _todayUTC()); } catch { /* ignore */ }
+        try { localStorage.removeItem(LS_PENDING_UPLOAD); } catch { /* ignore */ }
+
+        // Drift the flush hour toward the user's peak study time
+        _adaptFlushHour();
+
+        clearPile();
     } catch (err) {
         console.warn('[ActivityTracker] flushPileToTurso failed:', err);
-        // Pile is NOT cleared — will retry on next interval
+        // Mark pending — retry loop will pick it up
+        try { localStorage.setItem(LS_PENDING_UPLOAD, 'true'); } catch { /* ignore */ }
+        // Do NOT clear the pile
     }
 }
