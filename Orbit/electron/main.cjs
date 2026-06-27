@@ -7531,6 +7531,23 @@ import('../src/data_exchange/index.js').then(({ startReceiver, onData, sendData,
         event.returnValue = vaultManager.getSupabaseAnonKey();
     });
 
+    // ── Turso personal-tracks DB credentials ─────────────────────────────────
+    // Read from Credentials.env (user will populate TURSO_DB_URL + TURSO_AUTH_TOKEN).
+    // Returns { url, token } or { url: null, token: null } if not yet configured.
+    ipcMain.on('get-turso-personal-config', (event) => {
+        try {
+            const { getEnv } = require('./env.cjs');
+            const env = getEnv();
+            event.returnValue = {
+                url:   env['TURSO_DB_URL']    || null,
+                token: env['TURSO_AUTH_TOKEN'] || null,
+            };
+        } catch (e) {
+            console.warn('[Main] get-turso-personal-config error:', e.message);
+            event.returnValue = { url: null, token: null };
+        }
+    });
+
 }).catch(err => {
     console.error('[Main] Failed to initialize data exchange:', err);
 });

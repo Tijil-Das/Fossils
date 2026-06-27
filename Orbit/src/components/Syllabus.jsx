@@ -1,11 +1,16 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
     ChevronDown, ChevronRight, Plus, Pencil, Trash2, Save, X,
     Settings as SettingsIcon, AlertTriangle, Eye, CheckCircle2,
-    BookOpen, Zap, Clock, TrendingUp, RotateCcw, Target, BarChart2
+    BookOpen, Zap, Clock, TrendingUp, RotateCcw, Target, BarChart2, Globe
 } from 'lucide-react';
 import { getSyllabus, setSyllabus, getSyllabusConfig, setSyllabusConfig, analyticsDeleteContext } from '../utils/store';
 import { useDialog } from '../contexts/DialogContext';
+import {
+    trackActivity, ACTIVITY_TYPES,
+    getPileForDisplay, getPileSize, getExpectedUploadTime, subscribeToPile
+} from '../utils/syllabusActivityTracker';
+
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -231,6 +236,37 @@ const Syllabus = () => {
     const [addingSubjectToSession, setAddingSubjectToSession] = useState(null);
     const [newSubject, setNewSubject] = useState({ name: '', icon: '📚', color: 'blue' });
 
+    // Globe / pending pile state
+    const [pileSize, setPileSize] = useState(() => getPileSize());
+    const [showPilePopover, setShowPilePopover] = useState(false);
+    const pilePopoverRef = useRef(null);
+
+    // Refresh pile count whenever syllabus data changes
+    useEffect(() => {
+        setPileSize(getPileSize());
+    }, [syllabusData]);
+
+    // Keep pile count in sync with activity tracker pile mutations
+    useEffect(() => {
+        const unsubscribe = subscribeToPile(() => {
+            setPileSize(getPileSize());
+        });
+        return unsubscribe;
+    }, []);
+
+    // Close popover on outside click
+    useEffect(() => {
+        if (!showPilePopover) return;
+        const handler = (e) => {
+            if (pilePopoverRef.current && !pilePopoverRef.current.contains(e.target)) {
+                setShowPilePopover(false);
+            }
+        };
+        document.addEventListener('mousedown', handler);
+        return () => document.removeEventListener('mousedown', handler);
+    }, [showPilePopover]);
+
+
     const currentClassSubjects = useMemo(() => {
         const cls = config.classes.find(c => c.id === selectedClass);
         return cls?.subjects || [];
@@ -241,7 +277,11 @@ const Syllabus = () => {
     const toggleSubject = (id) =>
         setExpandedSubjects(prev => ({ ...prev, [id]: prev[id] === false ? true : false }));
 
-    const updateChapterMetrics = (subjectId, chapterId, updates) =>
+    const updateChapterMetrics = (subjectId, chapterId, updates) => {
+        // Capture old state for tracking deltas
+        const oldChapter = syllabusData[selectedClass]?.[subjectId]?.find(ch => ch.id === chapterId);
+        const subjectName = currentClassSubjects.find(s => s.id === subjectId)?.name || '';
+
         setSyllabusData(prev => {
             const d = { ...prev };
             if (!d[selectedClass]) d[selectedClass] = {};
@@ -251,6 +291,51 @@ const Syllabus = () => {
             );
             return d;
         });
+
+        // ── Activity tracking ──────────────────────────────────────────────────
+        if (!oldChapter) return;
+        const chapterName = oldChapter.name;
+        const oldStatus = typeof oldChapter.status === 'string' ? oldChapter.status : 'untouched';
+        const oldRevisions = typeof oldChapter.revisions === 'number' ? oldChapter.revisions : 0;
+        const oldConfidence = typeof oldChapter.confidence === 'number' ? oldChapter.confidence : 1;
+
+        if (updates.status) {
+            const newStatus = updates.status;
+            if (newStatus === 'in-progress') {
+                // Any transition INTO in-progress = "Started studying"
+                // (untouched→in-progress, or done→in-progress)
+                trackActivity(ACTIVITY_TYPES.STARTED_CHAPTER, { ch: chapterName, sub: subjectName });
+                // If coming from done, also revert the finished event
+                if (oldStatus === 'done') {
+                    trackActivity(ACTIVITY_TYPES.FINISHED_CHAPTER, { ch: chapterName, sub: subjectName }, { isRevert: true });
+                }
+            } else if (newStatus === 'done') {
+                trackActivity(ACTIVITY_TYPES.FINISHED_CHAPTER, { ch: chapterName, sub: subjectName });
+                // Revert any pending "started" since finishing supersedes it
+                trackActivity(ACTIVITY_TYPES.STARTED_CHAPTER,  { ch: chapterName, sub: subjectName }, { isRevert: true });
+            } else if (newStatus === 'untouched') {
+                // Fully reverted — remove started & finished from pile
+                trackActivity(ACTIVITY_TYPES.STARTED_CHAPTER,  { ch: chapterName, sub: subjectName }, { isRevert: true });
+                trackActivity(ACTIVITY_TYPES.FINISHED_CHAPTER, { ch: chapterName, sub: subjectName }, { isRevert: true });
+            }
+        }
+        if (typeof updates.revisions === 'number' && updates.revisions > oldRevisions) {
+            trackActivity(ACTIVITY_TYPES.REVISION_LOGGED, { ch: chapterName, n: updates.revisions });
+        }
+        if (typeof updates.confidence === 'number') {
+            if (updates.confidence >= 8 && oldConfidence < 8) {
+                // Crossed into "Got It" zone
+                trackActivity(ACTIVITY_TYPES.CONFIDENCE_GOT_IT, { ch: chapterName, v: updates.confidence });
+            } else if (updates.confidence < 8 && oldConfidence >= 8) {
+                // Fell back below "Got It" — revert
+                trackActivity(ACTIVITY_TYPES.CONFIDENCE_GOT_IT, { ch: chapterName, v: updates.confidence }, { isRevert: true });
+            }
+        }
+
+        // Refresh pile badge
+        setPileSize(getPileSize());
+    };
+
 
     const addChapter = (subjectId) => {
         if (!newChapterName.trim()) return;
@@ -292,7 +377,11 @@ const Syllabus = () => {
             return d;
         });
 
-    const updateChapterSubtopics = (subjectId, chapterId, subTopics) =>
+    const updateChapterSubtopics = (subjectId, chapterId, subTopics) => {
+        // Capture old sub-topics for delta detection
+        const oldChapter = syllabusData[selectedClass]?.[subjectId]?.find(ch => ch.id === chapterId);
+        const oldSubTopics = oldChapter?.subTopics || [];
+
         setSyllabusData(prev => {
             const d = { ...prev };
             if (d[selectedClass]?.[subjectId]) {
@@ -311,6 +400,47 @@ const Syllabus = () => {
             }
             return d;
         });
+
+        // ── Activity tracking for sub-topic completions + chapter-level transitions ──
+        if (oldChapter && Array.isArray(subTopics) && subTopics.length > 0) {
+            const subjectName = currentClassSubjects.find(s => s.id === subjectId)?.name || '';
+            const oldChStatus = typeof oldChapter.status === 'string' ? oldChapter.status : 'untouched';
+
+            // Derive the new chapter status the same way updateChapterSubtopics will
+            const allDone      = subTopics.every(st => st.status === 'done');
+            const allUntouched = subTopics.every(st => st.status === 'untouched');
+            const newChStatus  = allDone ? 'done' : allUntouched ? 'untouched' : 'in-progress';
+
+            // Chapter-level tracking (mirrors updateChapterMetrics logic)
+            if (newChStatus !== oldChStatus) {
+                if (newChStatus === 'in-progress') {
+                    trackActivity(ACTIVITY_TYPES.STARTED_CHAPTER, { ch: oldChapter.name, sub: subjectName });
+                    if (oldChStatus === 'done') {
+                        trackActivity(ACTIVITY_TYPES.FINISHED_CHAPTER, { ch: oldChapter.name, sub: subjectName }, { isRevert: true });
+                    }
+                } else if (newChStatus === 'done') {
+                    trackActivity(ACTIVITY_TYPES.FINISHED_CHAPTER, { ch: oldChapter.name, sub: subjectName });
+                    trackActivity(ACTIVITY_TYPES.STARTED_CHAPTER,  { ch: oldChapter.name, sub: subjectName }, { isRevert: true });
+                } else if (newChStatus === 'untouched') {
+                    trackActivity(ACTIVITY_TYPES.STARTED_CHAPTER,  { ch: oldChapter.name, sub: subjectName }, { isRevert: true });
+                    trackActivity(ACTIVITY_TYPES.FINISHED_CHAPTER, { ch: oldChapter.name, sub: subjectName }, { isRevert: true });
+                }
+            }
+
+            // Sub-topic completions
+            subTopics.forEach(st => {
+                const oldSt = oldSubTopics.find(o => o.id === st.id);
+                const oldStStatus = typeof oldSt?.status === 'string' ? oldSt.status : 'untouched';
+                if (st.status === 'done' && oldStStatus !== 'done') {
+                    trackActivity(ACTIVITY_TYPES.FINISHED_SUBTOPIC, { st: st.name, ch: oldChapter.name });
+                } else if (st.status !== 'done' && oldStStatus === 'done') {
+                    trackActivity(ACTIVITY_TYPES.FINISHED_SUBTOPIC, { st: st.name, ch: oldChapter.name }, { isRevert: true });
+                }
+            });
+            setPileSize(getPileSize());
+        }
+    };
+
 
     // Session/Subject CRUD
     const handleAddConfigItem = () => {
@@ -385,11 +515,56 @@ const Syllabus = () => {
                     <h1 className="text-3xl font-bold tracking-tight">Syllabus</h1>
                     <p className="text-zinc-500 text-sm mt-0.5">Track every chapter across your subjects</p>
                 </div>
-                <button onClick={() => setShowConfigModal(true)}
-                    className="px-3.5 py-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-xl text-sm font-medium flex items-center gap-2 transition-all border border-zinc-800">
-                    <SettingsIcon size={14} /> Manage
-                </button>
+                <div className="flex items-center gap-2">
+                    {/* Globe button — only when activities are pending upload */}
+                    {pileSize > 0 && (
+                        <div className="relative" ref={pilePopoverRef}>
+                            <button
+                                onClick={() => setShowPilePopover(o => !o)}
+                                title={`${getPileForDisplay().length === 1 ? '1 activity' : `${getPileForDisplay().length} activities`} pending upload`}
+                                className="relative px-3 py-2 bg-zinc-900 hover:bg-zinc-800 text-emerald-400 hover:text-emerald-300 rounded-xl text-sm font-medium flex items-center gap-2 transition-all border border-zinc-800 hover:border-emerald-500/30"
+                            >
+                                <Globe size={14} />
+                                <span className="text-xs font-semibold">{getPileForDisplay().length}</span>
+                            </button>
+
+                            {showPilePopover && (
+                                <div className="absolute right-0 top-full mt-2 w-80 bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl z-50 overflow-hidden">
+                                    <div className="px-4 py-3 border-b border-zinc-800/60 flex items-center gap-2">
+                                        <Globe size={14} className="text-emerald-400" />
+                                        <span className="text-sm font-semibold text-white">Pending Activities</span>
+                                        <span className="ml-auto text-xs text-zinc-600">uploading in ~24h</span>
+                                    </div>
+                                    <div className="max-h-56 overflow-y-auto divide-y divide-zinc-800/40">
+                                        {getPileForDisplay().map((item, i) => (
+                                            <div key={i} className="px-4 py-2.5">
+                                                <p className="text-xs text-zinc-300 leading-snug">{item.sentence}</p>
+                                                <p className="text-[10px] text-zinc-600 mt-0.5">
+                                                    {new Date(item.ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                                                </p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    {getExpectedUploadTime() && (
+                                        <div className="px-4 py-2.5 border-t border-zinc-800/60 bg-zinc-900/40">
+                                            <p className="text-[10px] text-zinc-500">
+                                                Expected upload: <span className="text-zinc-400 font-medium">{getExpectedUploadTime()}</span>
+                                                <span className="text-zinc-600 ml-1">(only if app is online)</span>
+                                            </p>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    <button onClick={() => setShowConfigModal(true)}
+                        className="px-3.5 py-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-xl text-sm font-medium flex items-center gap-2 transition-all border border-zinc-800">
+                        <SettingsIcon size={14} /> Manage
+                    </button>
+                </div>
             </div>
+
 
             {/* Session tabs */}
             {config.classes.length > 0 && (

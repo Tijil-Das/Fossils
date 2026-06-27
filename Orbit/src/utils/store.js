@@ -363,6 +363,16 @@ export const setCustomModelPriority = (orderArray) => stores.profile?.set('custo
 export const getModelChangeAction = () => stores.profile?.get('modelChangeAction') || 'new_chat';
 export const setModelChangeAction = (action) => stores.profile?.set('modelChangeAction', action);
 
+// Sharing Settings — controls what activity data is shared with friends/groups
+// syllabusActivities: bool — whether to track & upload syllabus activity events
+export const getSharingSettings = () =>
+    stores.profile?.get('sharingSettings') || { syllabusActivities: false };
+export const setSharingSettings = (s) =>
+    stores.profile?.set('sharingSettings', { ...getSharingSettings(), ...s });
+
+
+
+
 
 
 

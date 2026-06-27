@@ -26,7 +26,8 @@ import {
     getCustomModelPriority, setCustomModelPriority,
     getModelChangeAction, setModelChangeAction as saveModelChangeAction,
     getHydrationSettings, setHydrationSettings,
-    getBlockingMode, setBlockingMode
+    getBlockingMode, setBlockingMode,
+    getSharingSettings, setSharingSettings
 } from '../utils/store';
 import { useUIStore } from '../utils/uiStore';
 import { useTransferStore } from '../store/transferStore';
@@ -439,6 +440,8 @@ const Settings = ({
     const [streakSettings, setStreakSettingsState] = useState(getStreakSettings);
     const [hydration, setHydrationState] = useState(() => getHydrationSettings());
     const [blockingModeState, setBlockingModeState] = useState(() => getBlockingMode());
+    const [sharingSettings, setSharingSettingsState] = useState(() => getSharingSettings());
+
 
     const [modelChangeAction, setModelChangeAction] = useState(() => getModelChangeAction());
     const [probeModels, setProbeModels] = useState(true);
@@ -2651,6 +2654,57 @@ const Settings = ({
                                         >
                                             <Share2 size={18} />
                                             Share Files
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Share Study Data */}
+                            <div className="bg-surface border border-zinc-800 rounded-xl p-6">
+                                <div className="flex items-center gap-3 mb-4">
+                                    <div className="p-2 bg-emerald-600/10 rounded-lg">
+                                        <Globe className="text-emerald-500" size={22} />
+                                    </div>
+                                    <div>
+                                        <h2 className="text-lg font-semibold text-white">Share Study Data</h2>
+                                        <p className="text-xs text-zinc-500 mt-0.5">Configure what activity data is shared with your friends associated in your groups and chats</p>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-3">
+                                    {/* Syllabus Activities toggle */}
+                                    <div className="flex items-start justify-between gap-4 p-4 bg-zinc-900/60 rounded-xl border border-zinc-800/60 hover:border-zinc-700/60 transition-colors">
+                                        <div className="flex-1">
+                                            <div className="flex items-center gap-2">
+                                                <span className="text-sm font-semibold text-white">Syllabus Activities</span>
+                                            </div>
+                                            <p className="text-xs text-zinc-500 mt-1 leading-relaxed">
+                                                Share when you start or finish chapters, complete sub-topics, log revisions, and reach high confidence on a topic.
+                                            </p>
+                                            {sharingSettings.syllabusActivities && (
+                                                <p className="text-[10px] text-emerald-500/80 mt-1.5">✓ Activities are being tracked and will sync every 24 hours when online</p>
+                                            )}
+                                        </div>
+                                        {/* Toggle switch */}
+                                        <button
+                                            id="toggle-syllabus-activities"
+                                            onClick={() => {
+                                                const newVal = !sharingSettings.syllabusActivities;
+                                                const updated = { ...sharingSettings, syllabusActivities: newVal };
+                                                setSharingSettingsState(updated);
+                                                setSharingSettings({ syllabusActivities: newVal });
+                                            }}
+                                            className={`relative shrink-0 w-11 h-6 rounded-full transition-all duration-300 focus:outline-none ${
+                                                sharingSettings.syllabusActivities
+                                                    ? 'bg-emerald-500'
+                                                    : 'bg-zinc-700'
+                                            }`}
+                                            role="switch"
+                                            aria-checked={sharingSettings.syllabusActivities}
+                                        >
+                                            <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-300 ${
+                                                sharingSettings.syllabusActivities ? 'translate-x-5' : 'translate-x-0'
+                                            }`} />
                                         </button>
                                     </div>
                                 </div>
