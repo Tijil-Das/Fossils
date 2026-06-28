@@ -703,6 +703,8 @@ function initResourceSharingIpc(getAccountFn) {
         try {
             if (!heading || heading.trim().length === 0) throw new Error('Notice heading is required');
             if (heading.length > 40) throw new Error('Notice heading must not exceed 40 characters');
+            if (!body || body.trim().length === 0) throw new Error('Notice body is required');
+            if (heading.length + body.length > 180) throw new Error('Total notice length (heading + body) must not exceed 180 characters');
 
             // Generate an 8-character random notice_id
             const noticeId = Array.from({ length: 8 }, () =>

@@ -173,6 +173,10 @@ const Sharing = ({ authProfile }) => {
             alert("Please provide a group name");
             return;
         }
+        if (groupName.trim().length > 15) {
+            alert("Group name cannot exceed 15 characters");
+            return;
+        }
 
         const requesterId = authProfile?.id || authProfile?.short_code || 'unknown';
         const allMembers = [requesterId, ...groupMembers];
@@ -452,7 +456,8 @@ const Sharing = ({ authProfile }) => {
                             <input 
                                 type="text"
                                 value={groupName}
-                                onChange={e => setGroupName(e.target.value)}
+                                onChange={e => setGroupName(e.target.value.slice(0, 15))}
+                                maxLength={15}
                                 placeholder="Enter group name..."
                                 className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all"
                                 autoFocus

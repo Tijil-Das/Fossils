@@ -199,6 +199,7 @@ const {
 const { fetchUserDp, fetchUserDpBatch } = require('./userDpFetcher.cjs');
 const { fetchUserName, fetchUserNameBatch } = require('./userNameFetcher.cjs');
 const { initNetworkingIpc } = require('./networkingIpc.cjs');
+const { initResourceSharingIpc } = require('./resourceSharingIpc.cjs');
 const { registerOfficeConverterIpc } = require('./officeConverter.cjs');
 
 // Feed Engine will be initialized after app is ready
@@ -2358,6 +2359,7 @@ app.whenReady().then(async () => {
 
     // Initialize networking IPC handlers
     initNetworkingIpc(() => globalStore.get('currentAccount') || 'Account 1');
+    initResourceSharingIpc(() => globalStore.get('currentAccount') || 'Account 1');
 
     // Warm up wallClock caches
     import('../src/wallClock.js')

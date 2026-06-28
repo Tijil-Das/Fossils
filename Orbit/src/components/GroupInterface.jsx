@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Bell, Link2, Edit3, Loader2, Clock } from 'lucide-react';
+import { X, Bell, Link2, Edit3, Loader2, Clock, ChevronLeft, ChevronRight, FileText, Plus } from 'lucide-react';
 import SyllabusEditor from './SyllabusEditor';
 import { getWallClockTime } from '../wallClock.js';
 
@@ -81,6 +81,11 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
     const [currentNoticeIndex, setCurrentNoticeIndex] = useState(0);
     const [userNames, setUserNames] = useState({});
     const [loadingData, setLoadingData] = useState(true);
+
+    const [showNoticeModal, setShowNoticeModal] = useState(false);
+    const [noticeHeading, setNoticeHeading] = useState('');
+    const [noticeBody, setNoticeBody] = useState('');
+    const [noticeExpiration, setNoticeExpiration] = useState('');
     
     const [showEditor, setShowEditor] = useState(false);
     const [pendingSyllabus, setPendingSyllabus] = useState(null);
@@ -92,6 +97,15 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
     const [memberNames, setMemberNames] = useState({});
     const [memberDps, setMemberDps] = useState({});
     const [groupDp, setGroupDp] = useState(null);
+
+    // Resources View state
+    const [showResourcesView, setShowResourcesView] = useState(false);
+    const [groupResources, setGroupResources] = useState([]);
+    const [resourceViewMode, setResourceViewMode] = useState('Syllabus');
+    const [selectedSubject, setSelectedSubject] = useState(null);
+    const [selectedChapter, setSelectedChapter] = useState(null);
+    const [activeHeaderSection, setActiveHeaderSection] = useState('Syllabus');
+    const [showAddDropdown, setShowAddDropdown] = useState(false);
 
     const currentUserId = authProfile?.id || authProfile?.short_code || 'unknown';
 
@@ -127,6 +141,7 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
     const dragRef = useRef(null); // { startX, startY, initialX, initialY }
     const resizeRef = useRef(null); // { startX, startY, startW, startH, startPosX, startPosY, edge }
     const layoutRef = useRef({ pos: position, dim: dimensions });
+    const dropdownRef = useRef(null);
 
     useEffect(() => {
         layoutRef.current = { pos: position, dim: dimensions };
@@ -260,6 +275,17 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
     };
 
 
+    // Handle clicking outside the dropdown to close it
+    useEffect(() => {
+        const handleClickOutside = (event) => {
+            if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+                setShowAddDropdown(false);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, []);
+
     // Handle window resize bounds
     useEffect(() => {
         const handleWindowResize = () => {
@@ -298,6 +324,173 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
         );
     };
 
+    const renderResourceCard = (res) => (
+        <div key={res.id || res.created_at || Math.random()} className="bg-[#1a1a1f] border border-white/5 rounded-xl p-3 flex flex-col gap-2 hover:bg-white/5 transition-all cursor-pointer">
+            <div className="flex items-start justify-between">
+                <FileText size={20} className="text-blue-400 opacity-80" />
+                <span className="text-[9px] text-white/30 font-mono">
+                    {new Date(res.created_at || Date.now()).toLocaleDateString()}
+                </span>
+            </div>
+            <div>
+                <h5 className="text-xs font-semibold text-white/90 leading-snug line-clamp-2">{res.title || res.name || 'Untitled'}</h5>
+                {resourceViewMode !== 'Creator' && (
+                    <p className="text-[10px] text-white/40 mt-1 truncate">By {userNames[res.userId || res.publisher_id] || res.userId || 'Unknown'}</p>
+                )}
+            </div>
+        </div>
+    );
+
+    const renderResourcesView = () => {
+        let content;
+        if (resourceViewMode === 'Syllabus') {
+            if (selectedSubject && selectedChapter) {
+                const filtered = groupResources.filter(r => (r.metadata?.subject || r.subject) === selectedSubject && (r.metadata?.chapter || r.chapter) === selectedChapter);
+                content = (
+                    <div className="flex flex-col gap-4 animate-in fade-in slide-in-from-right-4 duration-300">
+                        <div className="flex items-center gap-2 mb-2">
+                            <button onClick={() => setSelectedChapter(null)} className="text-white/50 hover:text-white transition-colors p-1">
+                                <ChevronLeft size={16} />
+                            </button>
+                            <h4 className="text-sm font-bold text-white/90">{selectedChapter}</h4>
+                            <span className="text-xs text-white/40 border border-white/10 px-2 rounded-full">{filtered.length}</span>
+                        </div>
+                        {filtered.length === 0 ? (
+                            <p className="text-xs text-white/30 italic px-4">No resources.</p>
+                        ) : (
+                            <div className="grid grid-cols-2 gap-3">
+                                {filtered.map(res => renderResourceCard(res))}
+                            </div>
+                        )}
+                    </div>
+                );
+            } else {
+                const sylData = syllabus?.subjects || [];
+                const subjectsWithResources = sylData.map(subj => {
+                    const validChapters = (subj.chapters || []).filter(chap => {
+                        return groupResources.some(r => (r.metadata?.subject || r.subject) === subj.name && (r.metadata?.chapter || r.chapter) === chap);
+                    });
+                    return { ...subj, validChapters };
+                }).filter(s => s.validChapters.length > 0);
+
+                if (subjectsWithResources.length === 0) {
+                    content = <p className="text-xs text-white/40 text-center py-8">No syllabus-mapped resources found.</p>;
+                } else {
+                    content = (
+                        <div className="flex flex-col gap-4">
+                            {subjectsWithResources.map(subj => (
+                                <div key={subj.name} className="border border-white/5 bg-[#1a1a1f] rounded-2xl p-4 shadow-sm animate-in fade-in">
+                                    <h4 className="text-sm font-bold text-white/90 mb-3 tracking-wide">{subj.name}</h4>
+                                    <div className="flex flex-col gap-2">
+                                        {subj.validChapters.map(chap => {
+                                            const count = groupResources.filter(r => (r.metadata?.subject || r.subject) === subj.name && (r.metadata?.chapter || r.chapter) === chap).length;
+                                            return (
+                                                <div 
+                                                    key={chap} 
+                                                    onClick={() => { setSelectedSubject(subj.name); setSelectedChapter(chap); }}
+                                                    className="flex items-center justify-between bg-white/5 hover:bg-white/10 border border-white/5 rounded-xl px-4 py-2.5 cursor-pointer transition-all group"
+                                                >
+                                                    <span className="text-xs font-medium text-white/80 group-hover:text-white transition-colors">{chap}</span>
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="text-[10px] text-blue-300/80 bg-blue-500/10 px-2 py-0.5 rounded-full border border-blue-500/20">{count} resource{count !== 1 && 's'}</span>
+                                                        <ChevronRight size={14} className="text-white/20 group-hover:text-white/60 transition-colors" />
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    );
+                }
+            }
+        } else {
+            let sortedResources = [...groupResources];
+            
+            if (resourceViewMode === 'Date added') {
+                sortedResources.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+            } else if (resourceViewMode === 'Name') {
+                sortedResources.sort((a, b) => (a.title || a.name || '').localeCompare(b.title || b.name || ''));
+            } else if (resourceViewMode === 'Creator') {
+                sortedResources.sort((a, b) => {
+                    const nameA = userNames[a.userId || a.publisher_id] || a.userId || '';
+                    const nameB = userNames[b.userId || b.publisher_id] || b.userId || '';
+                    return nameA.localeCompare(nameB);
+                });
+            }
+
+            if (resourceViewMode === 'Creator') {
+                const grouped = {};
+                sortedResources.forEach(res => {
+                    const creator = userNames[res.userId || res.publisher_id] || res.userId || 'Unknown';
+                    if (!grouped[creator]) grouped[creator] = [];
+                    grouped[creator].push(res);
+                });
+                content = (
+                    <div className="flex flex-col gap-6">
+                        {Object.entries(grouped).map(([creator, resList]) => (
+                            <div key={creator} className="flex flex-col gap-3 animate-in fade-in">
+                                <h4 className="text-xs font-bold text-white/50 uppercase tracking-wider pl-1 border-b border-white/5 pb-1">{creator}</h4>
+                                <div className="grid grid-cols-2 gap-3">
+                                    {resList.map(res => renderResourceCard(res))}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                );
+            } else {
+                content = (
+                    <div className="grid grid-cols-2 gap-3 animate-in fade-in">
+                        {sortedResources.map(res => renderResourceCard(res))}
+                    </div>
+                );
+            }
+        }
+
+        return (
+            <div className="flex flex-col gap-5">
+                <div className="flex justify-between items-center">
+                    <div className="flex items-center gap-2">
+                        <button 
+                            onClick={() => setShowResourcesView(false)}
+                            className="text-white/40 hover:text-white transition-colors p-1 -ml-1 rounded-full hover:bg-white/5"
+                        >
+                            <ChevronLeft size={18} />
+                        </button>
+                        <h3 className="text-sm font-bold text-white/90">Group Resources</h3>
+                    </div>
+                    
+                    <div className="flex items-center gap-2">
+                        <span className="text-[10px] text-white/40 uppercase tracking-wider font-semibold">Show by:</span>
+                        <select 
+                            value={resourceViewMode}
+                            onChange={(e) => {
+                                setResourceViewMode(e.target.value);
+                                setSelectedSubject(null);
+                                setSelectedChapter(null);
+                            }}
+                            className="bg-[#1a1a1f] text-xs font-medium text-white/80 border border-white/10 rounded-lg px-2 py-1 outline-none focus:border-white/30 cursor-pointer shadow-sm"
+                        >
+                            <option value="Syllabus">Syllabus</option>
+                            <option value="Creator">Creator</option>
+                            <option value="Date added">Date added</option>
+                            <option value="Name">Name</option>
+                        </select>
+                    </div>
+                </div>
+
+                {groupResources.length === 0 ? (
+                    <div className="border border-white/5 bg-[#1a1a1f] rounded-2xl p-8 text-center mt-4 shadow-sm">
+                        <p className="text-sm text-white/40">No resources available for this group.</p>
+                    </div>
+                ) : (
+                    content
+                )}
+            </div>
+        );
+    };
+
     const loadGroupData = async () => {
         if (!window.electron) return;
         setLoadingData(true);
@@ -333,6 +526,9 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
             if (dpRes && dpRes[group.groupId]) {
                 setGroupDp(dpRes[group.groupId]);
             }
+
+            const resList = await window.electron.invoke('get-group-resources', group.groupId);
+            setGroupResources(resList || []);
         } catch (e) {
             console.error(e);
         } finally {
@@ -420,6 +616,58 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
         }
     };
 
+    const handleAddNotice = async () => {
+        if (!noticeHeading || noticeHeading.trim().length === 0) {
+            alert("Please provide a heading.");
+            return;
+        }
+        if (noticeHeading.length > 40) {
+            alert("Notice heading must not exceed 40 characters.");
+            return;
+        }
+        if (!noticeBody || noticeBody.trim().length === 0) {
+            alert("Please provide a notice body.");
+            return;
+        }
+        const maxBodyLength = 180 - noticeHeading.length;
+        if (noticeBody.length > maxBodyLength) {
+            alert(`Notice body must not exceed ${maxBodyLength} characters.`);
+            return;
+        }
+        if (!noticeExpiration) {
+            alert("Please provide a notice expiration date.");
+            return;
+        }
+        const expDate = new Date(noticeExpiration + 'T23:59:59');
+        if (expDate <= new Date()) {
+            alert("Expiration date must be in the future.");
+            return;
+        }
+
+        try {
+            const res = await window.electron.invoke('submit-chat-notice', {
+                chatUserId: group.groupId,
+                userId: currentUserId,
+                heading: noticeHeading,
+                body: noticeBody,
+                utcTimestamp: Date.now(),
+                expiration: noticeExpiration + 'T23:59:59'
+            });
+
+            if (!res.success) throw new Error(res.error);
+
+            setShowNoticeModal(false);
+            setNoticeHeading('');
+            setNoticeBody('');
+            setNoticeExpiration('');
+            
+            loadGroupData();
+        } catch (e) {
+            console.error(e);
+            alert("Failed to post notice: " + e.message);
+        }
+    };
+
     return (
         <div 
             ref={panelRef}
@@ -430,8 +678,78 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                 width: `${dimensions.w}px`,
                 height: `${dimensions.h}px`,
             }}
-            className="fixed z-[999] bg-[#3c3c3c] shadow-2xl rounded-[20px] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 border border-white/5"
+            className="fixed z-[999] bg-[#18181b] shadow-2xl rounded-[20px] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 border border-white/5"
         >
+            {/* Notice Modal */}
+            {showNoticeModal && (
+                <div className="absolute inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 animate-in fade-in">
+                    <div className="bg-[#1a1a1f] p-6 rounded-2xl border border-white/10 shadow-2xl w-full">
+                        <h3 className="text-lg font-bold text-white mb-4">Add Notice</h3>
+                        
+                        <div className="mb-4">
+                            <div className="flex justify-between items-center mb-2">
+                                <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider">Heading</label>
+                                <span className="text-[10px] text-zinc-500 font-mono">{noticeHeading.length}/40</span>
+                            </div>
+                            <input 
+                                type="text"
+                                value={noticeHeading}
+                                onChange={e => setNoticeHeading(e.target.value)}
+                                maxLength={40}
+                                placeholder="Notice heading..."
+                                className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500/50 transition-colors"
+                            />
+                        </div>
+
+                        <div className="mb-6">
+                            <div className="flex justify-between items-center mb-2">
+                                <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider">Body</label>
+                                <span className="text-[10px] text-zinc-500 font-mono">{noticeBody.length}/{180 - noticeHeading.length}</span>
+                            </div>
+                            <textarea 
+                                value={noticeBody}
+                                onChange={e => setNoticeBody(e.target.value)}
+                                maxLength={180 - noticeHeading.length}
+                                placeholder="Notice details..."
+                                className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500/50 transition-colors resize-none h-24"
+                            />
+                        </div>
+                        
+                        <div className="mb-6">
+                            <label className="block text-xs font-semibold text-zinc-400 mb-2 uppercase tracking-wider">Expiration Date</label>
+                            <input 
+                                type="date"
+                                min={(() => {
+                                    const localDate = new Date();
+                                    const year = localDate.getFullYear();
+                                    const month = String(localDate.getMonth() + 1).padStart(2, '0');
+                                    const day = String(localDate.getDate()).padStart(2, '0');
+                                    return `${year}-${month}-${day}`;
+                                })()}
+                                value={noticeExpiration}
+                                onChange={e => setNoticeExpiration(e.target.value)}
+                                className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500/50 transition-colors"
+                            />
+                        </div>
+
+                        <div className="flex gap-3">
+                            <button 
+                                onClick={() => setShowNoticeModal(false)}
+                                className="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium transition-colors"
+                            >
+                                Cancel
+                            </button>
+                            <button 
+                                onClick={handleAddNotice}
+                                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold transition-colors"
+                            >
+                                Post Notice
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             
             {/* Header (Matching Provided UI) */}
             <div 
@@ -440,10 +758,10 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
                 style={{ cursor: 'grab' }}
-                className="bg-[#2c2c2c] px-6 py-3 flex justify-between items-start shrink-0 relative border-b border-white/5 select-none"
+                className="bg-[#0f0f11] pl-[15px] pr-6 pt-4 pb-0 flex justify-between items-end shrink-0 relative border-b border-white/5 select-none"
             >
-                <div className="flex flex-col gap-2.5">
-                    {/* Row 1: DP and Group Info */}
+                {/* Row 1: DP and Group Info */}
+                <div className="flex flex-col gap-2.5 justify-center">
                     <div className="flex items-center gap-3">
                         {groupDp ? (
                             <img src={groupDp} className="w-11 h-11 rounded-full object-cover shrink-0 shadow-md" />
@@ -453,28 +771,57 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                             </div>
                         )}
                         
-                        <div className="flex items-center gap-2">
-                            <span className="text-white text-[16px] tracking-wide font-normal">
-                                Group: {localGroup?.name || group.name}
-                            </span>
+                        <div className="flex flex-col justify-center h-11 gap-0.5 items-start">
+                            <div className="flex items-center gap-1.5">
+                                <span className="text-white text-[15px] tracking-wide font-normal leading-tight">
+                                    Group: {localGroup?.name || group.name}
+                                </span>
+                                <div className="relative" ref={dropdownRef}>
+                                    <button 
+                                        onClick={() => setShowAddDropdown(!showAddDropdown)}
+                                        onPointerDown={e => e.stopPropagation()}
+                                        className="w-[22px] h-[22px] bg-white/10 hover:bg-white/20 text-white border border-white/10 rounded flex items-center justify-center transition-colors cursor-pointer select-none"
+                                    >
+                                        <Plus size={13} />
+                                    </button>
+                                    
+                                    {showAddDropdown && (
+                                        <div className="absolute top-7 left-0 z-[1001] w-32 bg-[#121214] border border-white/10 rounded-lg shadow-xl py-1 flex flex-col no-drag" onPointerDown={e => e.stopPropagation()}>
+                                            <button onClick={() => setShowAddDropdown(false)} className="px-3 py-1.5 text-center text-xs text-white/80 hover:text-white hover:bg-white/5 transition-all select-none">Add resource</button>
+                                            <button onClick={() => setShowAddDropdown(false)} className="px-3 py-1.5 text-center text-xs text-white/80 hover:text-white hover:bg-white/5 transition-all select-none">Add classwork</button>
+                                            <button onClick={() => setShowAddDropdown(false)} className="px-3 py-1.5 text-center text-xs text-white/80 hover:text-white hover:bg-white/5 transition-all select-none">Add notice</button>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
                             <button 
                                 onClick={() => setShowMembersList(true)}
                                 onPointerDown={e => e.stopPropagation()}
-                                className="bg-black text-[#e5e5e5] text-[11px] px-3.5 py-1 rounded-full hover:bg-black/70 transition-colors shadow-sm"
+                                className="text-white/60 hover:text-blue-400 hover:font-bold hover:underline text-[11px] select-none transition-all cursor-pointer leading-tight"
                             >
                                 {localGroup?.members?.length || group.members?.length || 0} members
                             </button>
                         </div>
                     </div>
-                    
-                    {/* Row 2: Search Bar */}
-                    <div className="relative">
-                        <input 
-                            type="text"
-                            placeholder="Search the group..."
-                            onPointerDown={e => e.stopPropagation()}
-                            className="w-[280px] bg-[#5c5c5c] text-white/90 text-xs placeholder-white/50 text-center py-1.5 px-4 rounded-full outline-none border border-transparent focus:border-white/20 transition-all shadow-inner"
-                        />
+
+                    {/* Tabs below aligned with the left edge of DP */}
+                    <div className="flex items-center gap-6 -mb-[1px] no-drag" onPointerDown={e => e.stopPropagation()}>
+                        {['Syllabus', 'Doubts', 'History', 'Settings'].map((sec) => {
+                            const isActive = activeHeaderSection === sec;
+                            return (
+                                <button
+                                    key={sec}
+                                    onClick={() => setActiveHeaderSection(sec)}
+                                    className={`text-[12px] select-none transition-all cursor-pointer border-b-2 pb-0.5 ${
+                                        isActive 
+                                            ? 'text-blue-400 border-blue-400 font-bold' 
+                                            : 'text-white/60 border-transparent hover:text-white/85 font-medium'
+                                    }`}
+                                >
+                                    {sec}
+                                </button>
+                            );
+                        })}
                     </div>
                 </div>
 
@@ -482,63 +829,25 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                 <div className="flex items-end gap-1.5 pb-1 mr-2 no-drag" onPointerDown={e => e.stopPropagation()}>
                     <div className="flex flex-col items-center gap-1">
                         <div className="w-[22px] h-[22px] bg-[#d1d5db] rounded-full shadow-sm" />
-                        <div className="w-6 h-8 bg-[#d1d5db] rounded-t-md shadow-sm" />
+                        <div className="w-6 h-6 bg-[#d1d5db] rounded-t-md shadow-sm" />
                     </div>
                     <div className="flex flex-col items-center gap-1">
                         <div className="w-[22px] h-[22px] bg-[#d1d5db] rounded-full shadow-sm" />
-                        <div className="w-[28px] h-12 bg-[#eab308] rounded-t-md shadow-sm" />
+                        <div className="w-[28px] h-9 bg-[#eab308] rounded-t-md shadow-sm" />
                     </div>
                     <div className="flex flex-col items-center gap-1">
                         <div className="w-[22px] h-[22px] bg-[#d1d5db] rounded-full shadow-sm" />
-                        <div className="w-6 h-10 bg-[#d1d5db] rounded-t-md shadow-sm" />
+                        <div className="w-6 h-4 bg-[#b87333] rounded-t-md shadow-sm" />
                     </div>
                 </div>
             </div>
 
-            {/* Scrollable Container (Fills remaining height) */}
-            <div className="flex-1 overflow-y-auto p-6 bg-[#323232]">
-                {!showMembersList && notices.length > 0 && (
-                    <div className="mb-6 rounded-2xl overflow-hidden border border-blue-500/30 flex flex-col shadow-lg shadow-blue-500/10 shrink-0">
-                        {/* Notice Header */}
-                        <div className="bg-blue-900/80 px-4 py-2.5 flex justify-between items-center border-b border-blue-500/30">
-                            <span className="text-white font-semibold text-sm truncate" style={{ maxWidth: '300px' }}>
-                                {notices[currentNoticeIndex].heading}
-                            </span>
-                            <div className="flex items-center gap-2 bg-black/30 rounded-full px-2 py-1 text-xs text-blue-200">
-                                <button 
-                                    onClick={() => setCurrentNoticeIndex(prev => prev > 0 ? prev - 1 : notices.length - 1)}
-                                    className="hover:text-white transition-colors p-0.5"
-                                >
-                                    &lt;
-                                </button>
-                                <span className="font-mono">{currentNoticeIndex + 1}/{notices.length}</span>
-                                <button 
-                                    onClick={() => setCurrentNoticeIndex(prev => prev < notices.length - 1 ? prev + 1 : 0)}
-                                    className="hover:text-white transition-colors p-0.5"
-                                >
-                                    &gt;
-                                </button>
-                            </div>
-                        </div>
-                        {/* Notice Body */}
-                        <div className="bg-blue-500/10 px-4 py-4 min-h-[100px] flex flex-col justify-between">
-                            <p className="text-white/80 text-sm mb-4 break-words whitespace-pre-wrap">
-                                {notices[currentNoticeIndex].body}
-                            </p>
-                            <div className="flex justify-between items-center mt-auto">
-                                <span className="text-[10px] text-blue-300/60 font-mono flex items-center gap-1">
-                                    <Clock size={10} /> 
-                                    {new Date(notices[currentNoticeIndex].timestamp).toLocaleString()}
-                                </span>
-                                <span className="text-[11px] text-blue-300/80 font-medium tracking-wide">
-                                    -{userNames[notices[currentNoticeIndex].userId] || notices[currentNoticeIndex].userId} orBit
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-                )}
 
-                {showMembersList ? (
+            {/* Scrollable Container (Fills remaining height) */}
+            <div className={`flex-1 overflow-y-auto px-6 pb-6 bg-[#111113] ${showMembersList || showResourcesView ? 'pt-6' : 'pt-4'}`}>
+                {showResourcesView ? (
+                    renderResourcesView()
+                ) : showMembersList ? (
                     <div className="flex flex-col gap-4">
                         <div className="flex justify-between items-center">
                             <h3 className="text-white/90 font-medium">Group Members</h3>
@@ -548,11 +857,11 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                         </div>
                         <div className="grid grid-cols-2 gap-4">
                             {localGroup?.members?.map(id => (
-                                <div key={id} className="bg-[#2c2c2c] border border-white/5 rounded-2xl p-4 flex items-center gap-3">
+                                <div key={id} className="bg-[#1a1a1f] border border-white/5 rounded-2xl p-4 flex items-center gap-3">
                                     {memberDps[id] ? (
                                         <img src={memberDps[id]} className="w-9 h-9 rounded-full object-cover shrink-0 shadow-md" />
                                     ) : (
-                                        <div className="w-9 h-9 rounded-full bg-[#3c3c3c] shrink-0 shadow-md flex items-center justify-center text-white/40 text-xs">
+                                        <div className="w-9 h-9 rounded-full bg-[#111113] shrink-0 shadow-md flex items-center justify-center text-white/40 text-xs">
                                             {id.slice(0,2).toUpperCase()}
                                         </div>
                                     )}
@@ -570,6 +879,57 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                     </div>
                 ) : (
                     <div className="flex flex-col gap-8">
+                        {/* Notices Banner (Moved inside scroll) */}
+                        {notices.length > 0 ? (
+                            <div className="-mx-4 rounded-2xl overflow-hidden border border-blue-500/30 flex flex-col shadow-sm">
+                                {/* Notice Header */}
+                                <div className="bg-blue-900/80 px-4 py-1.5 flex justify-center items-center border-b border-blue-500/30 relative">
+                                    <span className="text-white font-semibold text-xs truncate text-center" style={{ maxWidth: '240px' }}>
+                                        {notices[currentNoticeIndex].heading}
+                                    </span>
+                                    {notices.length > 1 && (
+                                        <div className="absolute right-4 flex items-center gap-2 bg-black/35 rounded-full px-2 py-0.5 text-[10px] text-blue-200 select-none">
+                                            <button 
+                                                onClick={() => setCurrentNoticeIndex(prev => prev > 0 ? prev - 1 : notices.length - 1)}
+                                                className="hover:text-white transition-colors p-0.5"
+                                            >
+                                                &lt;
+                                            </button>
+                                            <span className="font-mono text-[10px]">{currentNoticeIndex + 1}/{notices.length}</span>
+                                            <button 
+                                                onClick={() => setCurrentNoticeIndex(prev => prev < notices.length - 1 ? prev + 1 : 0)}
+                                                className="hover:text-white transition-colors p-0.5"
+                                            >
+                                                &gt;
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                                {/* Notice Body */}
+                                <div className="bg-blue-500/10 px-4 pt-3 pb-2 flex flex-col justify-between">
+                                    <p className="text-white/80 text-xs mb-2 break-words whitespace-pre-wrap leading-relaxed">
+                                        {notices[currentNoticeIndex].body}
+                                    </p>
+                                    <div className="flex justify-between items-center mt-auto">
+                                        <span className="text-[10px] text-blue-300/60 font-mono flex items-center gap-1">
+                                            {new Date(notices[currentNoticeIndex].timestamp).toLocaleString([], { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                                        </span>
+                                        <span className="text-[11px] text-blue-300/80 font-medium tracking-wide">
+                                            -{userNames[notices[currentNoticeIndex].userId] || notices[currentNoticeIndex].userId}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="-mx-4 rounded-2xl overflow-hidden border border-blue-500/30 flex flex-col shadow-sm">
+                                <div className="bg-blue-900/80 px-4 py-1.5 flex justify-center items-center">
+                                    <span className="text-white font-semibold text-xs">
+                                        Notices: nothing yet. <button onClick={() => setShowNoticeModal(true)} className="text-blue-300 hover:text-white underline decoration-blue-300/40 hover:decoration-white transition-colors ml-1">Add one!</button>
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+
                         {/* Current Syllabus Tracker */}
                         <div className="flex flex-col gap-4">
                             <div className="flex justify-between items-center">
@@ -582,13 +942,13 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                             </div>
 
                             {syllabus?.subjects?.length === 0 ? (
-                                <div className="border border-white/5 bg-[#2c2c2c] rounded-2xl p-8 text-center">
+                                <div className="border border-white/5 bg-[#1a1a1f] rounded-2xl p-8 text-center">
                                     <p className="text-sm text-white/40">No syllabus loaded for this group.</p>
                                 </div>
                             ) : (
                                 <div className="flex flex-col gap-4">
                                     {syllabus.subjects.map((subj) => (
-                                        <div key={subj.name} className="border border-white/5 bg-[#2c2c2c] rounded-2xl p-5 shadow-sm">
+                                        <div key={subj.name} className="border border-white/5 bg-[#1a1a1f] rounded-2xl p-5 shadow-sm">
                                             <h4 className="text-sm font-bold text-white/90 mb-3 tracking-wide">
                                                 {subj.name}
                                             </h4>
@@ -675,21 +1035,6 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                             </div>
                         )}
 
-                        {/* Actions Quick Grid */}
-                        <div className="grid grid-cols-3 gap-3">
-                            <button className="py-3 px-4 bg-white/5 hover:bg-white/10 text-white/80 font-medium text-sm rounded-xl transition-all flex flex-col items-center justify-center gap-1 border border-white/10">
-                                <Link2 size={18} className="text-blue-400" />
-                                Add Resource
-                            </button>
-                            <button 
-                                onClick={() => setShowEditor(true)}
-                                className="col-span-2 py-3 px-4 bg-white/5 hover:bg-white/10 text-white/80 font-medium text-sm rounded-xl transition-all flex items-center justify-center gap-2 border border-white/10"
-                            >
-                                <Edit3 size={16} className="text-purple-400" />
-                                Edit Syllabus
-                            </button>
-                        </div>
-
                         {/* Recent Activities */}
                         <div className="flex flex-col gap-3">
                             <h3 className="text-xs font-bold text-white/40 uppercase tracking-wider flex items-center gap-2">
@@ -711,7 +1056,7 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                                         const dateStr = date.toLocaleDateString([], { month: 'short', day: 'numeric' });
                                         
                                         return (
-                                            <div key={act.timestamp} className="bg-[#2c2c2c] border border-white/5 rounded-xl px-4 py-3 flex flex-col gap-1.5 shadow-sm">
+                                            <div key={act.timestamp} className="bg-[#1a1a1f] border border-white/5 rounded-xl px-4 py-3 flex flex-col gap-1.5 shadow-sm">
                                                 <span className="text-[10px] text-white/40 font-mono">
                                                     {dateStr} at {timeStr}
                                                 </span>
@@ -727,6 +1072,34 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                     </div>
                 )}
             </div>
+
+            {/* Resources and Class Work Buttons */}
+            {!showMembersList && !showResourcesView && (
+                <div className="bg-[#111113] px-4 pb-2 pt-1 grid grid-cols-2 gap-3 shrink-0">
+                    <div 
+                        onClick={() => setShowResourcesView(true)}
+                        className="bg-[#1a1a1f] border border-white/5 rounded-xl py-3 px-4 flex items-center justify-center text-xs font-semibold text-white/80 hover:bg-white/5 hover:border-white/10 transition-all cursor-pointer shadow-sm"
+                    >
+                        All Resources
+                    </div>
+                    <div className="bg-[#1a1a1f] border border-white/5 rounded-xl py-3 px-4 flex items-center justify-center text-xs font-semibold text-white/80 hover:bg-white/5 hover:border-white/10 transition-all cursor-pointer shadow-sm">
+                        Class Work
+                    </div>
+                </div>
+            )}
+
+            {/* Bottom Search Bar */}
+            <div className="bg-[#111113] px-3 pb-3 pt-1 shrink-0">
+                <div className="relative w-full">
+                    <input 
+                        type="text"
+                        placeholder="Search the group..."
+                        onPointerDown={e => e.stopPropagation()}
+                        className="w-full bg-[#5c5c5c]/60 text-white/90 text-xs placeholder-white/50 text-center py-2 px-4 rounded-full outline-none border border-transparent focus:border-white/20 transition-all shadow-inner"
+                    />
+                </div>
+            </div>
+
             {renderResizeHandles()}
         </div>
     );

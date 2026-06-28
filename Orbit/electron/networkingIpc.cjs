@@ -1302,7 +1302,7 @@ function initNetworkingIpc(getAccountFn) {
         }
     });
 
-    ipcMain.handle('submit-notice', async (event, { groupId, userId, heading, body, utcTimestamp }) => {
+    ipcMain.handle('submit-notice', async (event, { groupId, userId, heading, body, utcTimestamp, expiration }) => {
         try {
             const env = getEnv();
             const tursoGrpUrl = env.turso_grp_config_URL;
@@ -1314,8 +1314,10 @@ function initNetworkingIpc(getAccountFn) {
             if (!tursoDbtsUrl || !tursoDbtsToken) throw new Error('orbit-dbts-ans credentials missing from Credentials.env');
 
             // Validate constraints (safety guard alongside UI validation)
-            if (!heading || heading.length > 65) throw new Error('Heading must be 1–65 characters');
-            if ((heading.length + (body?.length || 0)) > 180) throw new Error('Total notice length (heading + body) must not exceed 180 characters');
+            if (!heading || heading.trim().length === 0) throw new Error('Notice heading is required');
+            if (heading.length > 40) throw new Error('Notice heading must not exceed 40 characters');
+            if (!body || body.trim().length === 0) throw new Error('Notice body is required');
+            if (heading.length + body.length > 180) throw new Error('Total notice length (heading + body) must not exceed 180 characters');
 
             // Generate an 8-character random notice_id
             const noticeId = Array.from({ length: 8 }, () =>

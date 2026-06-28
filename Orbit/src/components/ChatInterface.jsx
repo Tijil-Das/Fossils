@@ -179,11 +179,20 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
             alert("Notice heading must not exceed 40 characters.");
             return;
         }
+        if (!noticeBody || noticeBody.trim().length === 0) {
+            alert("Please provide a notice body.");
+            return;
+        }
+        const maxBodyLength = 180 - noticeHeading.length;
+        if (noticeBody.length > maxBodyLength) {
+            alert(`Notice body must not exceed ${maxBodyLength} characters.`);
+            return;
+        }
         if (!noticeExpiration) {
             alert("Please provide a notice expiration date.");
             return;
         }
-        const expDate = new Date(noticeExpiration);
+        const expDate = new Date(noticeExpiration + 'T23:59:59');
         if (expDate <= new Date()) {
             alert("Expiration date must be in the future.");
             return;
@@ -200,7 +209,7 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
                 heading: noticeHeading,
                 body: noticeBody,
                 utcTimestamp: ts,
-                expiration: noticeExpiration
+                expiration: noticeExpiration + 'T23:59:59'
             });
 
             if (!res.success) throw new Error(res.error);
@@ -277,7 +286,7 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
         <>
             <div className="fixed inset-0 z-[998] bg-black/40 backdrop-blur-sm" onClick={onClose} />
             
-            <div className="fixed z-[999] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[650px] bg-[#111113] border border-white/10 shadow-2xl rounded-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="fixed z-[999] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[650px] bg-[#09090b] border border-white/10 shadow-2xl rounded-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
                 
                 {/* Loader */}
                 {isUploading && (
@@ -290,7 +299,7 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
                 {/* Resource Modal */}
                 {showResourceModal && (
                     <div className="absolute inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 animate-in fade-in">
-                        <div className="bg-[#1a1a1f] p-6 rounded-2xl border border-white/10 shadow-2xl w-full">
+                        <div className="bg-[#121214] p-6 rounded-2xl border border-white/10 shadow-2xl w-full">
                             <h3 className="text-lg font-bold text-white mb-4">Add Resource</h3>
                             
                             <div className="mb-4">
@@ -363,25 +372,33 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
                 {/* Notice Modal */}
                 {showNoticeModal && (
                     <div className="absolute inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 animate-in fade-in">
-                        <div className="bg-[#1a1a1f] p-6 rounded-2xl border border-white/10 shadow-2xl w-full">
+                        <div className="bg-[#121214] p-6 rounded-2xl border border-white/10 shadow-2xl w-full">
                             <h3 className="text-lg font-bold text-white mb-4">Add Notice</h3>
                             
                             <div className="mb-4">
-                                <label className="block text-xs font-semibold text-zinc-400 mb-2 uppercase tracking-wider">Heading</label>
+                                <div className="flex justify-between items-center mb-2">
+                                    <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider">Heading</label>
+                                    <span className="text-[10px] text-zinc-500 font-mono">{noticeHeading.length}/40</span>
+                                </div>
                                 <input 
                                     type="text"
                                     value={noticeHeading}
                                     onChange={e => setNoticeHeading(e.target.value)}
+                                    maxLength={40}
                                     placeholder="Notice heading..."
                                     className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500/50 transition-colors"
                                 />
                             </div>
 
                             <div className="mb-6">
-                                <label className="block text-xs font-semibold text-zinc-400 mb-2 uppercase tracking-wider">Body (Optional)</label>
+                                <div className="flex justify-between items-center mb-2">
+                                    <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider">Body</label>
+                                    <span className="text-[10px] text-zinc-500 font-mono">{noticeBody.length}/{180 - noticeHeading.length}</span>
+                                </div>
                                 <textarea 
                                     value={noticeBody}
                                     onChange={e => setNoticeBody(e.target.value)}
+                                    maxLength={180 - noticeHeading.length}
                                     placeholder="Notice details..."
                                     className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500/50 transition-colors resize-none h-24"
                                 />
@@ -390,7 +407,14 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
                             <div className="mb-6">
                                 <label className="block text-xs font-semibold text-zinc-400 mb-2 uppercase tracking-wider">Expiration Date</label>
                                 <input 
-                                    type="datetime-local"
+                                    type="date"
+                                    min={(() => {
+                                        const localDate = new Date();
+                                        const year = localDate.getFullYear();
+                                        const month = String(localDate.getMonth() + 1).padStart(2, '0');
+                                        const day = String(localDate.getDate()).padStart(2, '0');
+                                        return `${year}-${month}-${day}`;
+                                    })()}
                                     value={noticeExpiration}
                                     onChange={e => setNoticeExpiration(e.target.value)}
                                     className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500/50 transition-colors"
@@ -406,7 +430,7 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
                                 </button>
                                 <button 
                                     onClick={handleAddNotice}
-                                    className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold transition-colors shadow-lg shadow-blue-500/20"
+                                    className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold transition-colors"
                                 >
                                     Post Notice
                                 </button>
@@ -418,7 +442,7 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
                 {/* Doubt Modal */}
                 {showDoubtModal && (
                     <div className="absolute inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 animate-in fade-in">
-                        <div className="bg-[#1a1a1f] p-6 rounded-2xl border border-white/10 shadow-2xl w-full">
+                        <div className="bg-[#121214] p-6 rounded-2xl border border-white/10 shadow-2xl w-full">
                             <h3 className="text-lg font-bold text-white mb-2">Ask a Doubt</h3>
                             <p className="text-xs text-zinc-400 mb-4 truncate">On: {activeDoubtResource?.resName}</p>
                             
@@ -450,7 +474,7 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
                 {/* Answer Modal */}
                 {showAnswerModal && (
                     <div className="absolute inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 animate-in fade-in">
-                        <div className="bg-[#1a1a1f] p-6 rounded-2xl border border-white/10 shadow-2xl w-full">
+                        <div className="bg-[#121214] p-6 rounded-2xl border border-white/10 shadow-2xl w-full">
                             <h3 className="text-lg font-bold text-white mb-2">Answer Doubt</h3>
                             <p className="text-xs text-zinc-400 mb-4 line-clamp-2 italic">"{activeAnswerDoubt?.dbtValue}"</p>
                             
@@ -480,7 +504,7 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
                 )}
 
                 {/* Header */}
-                <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-white/5 flex-shrink-0">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-black/40 flex-shrink-0">
                     <h2 className="text-lg font-bold text-indigo-400 truncate pr-4">
                         Chat: {userNames[chat.userId] || chat.userId}
                     </h2>
