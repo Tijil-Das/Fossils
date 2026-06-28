@@ -21,6 +21,7 @@ const Sharing = ({ authProfile }) => {
     const [userNames, setUserNames] = useState({});
     const [unseenChatIds, setUnseenChatIds] = useState(new Set());
     const [unseenGroupIds, setUnseenGroupIds] = useState(new Set());
+    const [entityDps, setEntityDps] = useState({});
 
     // Call panel state
     const [showCallPanel, setShowCallPanel] = useState(false);
@@ -60,6 +61,16 @@ const Sharing = ({ authProfile }) => {
             if (allIds.size > 0) {
                 const names = await window.electron.invoke('fetch-user-names', Array.from(allIds));
                 setUserNames(names || {});
+            }
+
+            // Fetch DPs for chats and groups
+            const dpReqs = [];
+            (chatData || []).forEach(c => dpReqs.push({ userId: c.userId, size: 64 }));
+            (groupData || []).forEach(g => dpReqs.push({ userId: g.groupId, size: 64 }));
+            
+            if (dpReqs.length > 0) {
+                const dps = await window.electron.invoke('fetch-user-dps', dpReqs);
+                setEntityDps(dps || {});
             }
         } catch (error) {
             console.error('Failed to load network data:', error);
@@ -101,6 +112,24 @@ const Sharing = ({ authProfile }) => {
         if (creationMode === 'chat') {
             await finalizeCreateChat(selectedIds[0]);
         } else if (creationMode === 'group') {
+            const requesterId = authProfile?.id || authProfile?.short_code || 'unknown';
+            const proposedMembers = new Set([requesterId, ...selectedIds]);
+
+            if (proposedMembers.size > 55) {
+                alert("A group cannot have more than 55 members (including you).");
+                return;
+            }
+
+            const duplicateGroup = groups.find(g => {
+                if (g.members.length !== proposedMembers.size) return false;
+                return g.members.every(m => proposedMembers.has(m));
+            });
+
+            if (duplicateGroup) {
+                alert("You already have a group with these exact members.");
+                return;
+            }
+
             setGroupMembers(selectedIds);
             setGroupName('');
             setGroupDp(null);
@@ -274,9 +303,13 @@ const Sharing = ({ authProfile }) => {
                                     <span className="text-[10px] text-indigo-400 font-semibold">New</span>
                                 </span>
                             )}
-                            <div className="w-10 h-10 rounded-full bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
-                                <User size={18} className="text-indigo-400" />
-                            </div>
+                            {entityDps[userId] ? (
+                                <img src={entityDps[userId]} className="w-10 h-10 rounded-full object-cover flex-shrink-0 group-hover:scale-105 transition-transform" alt="DP" />
+                            ) : (
+                                <div className="w-10 h-10 rounded-full bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
+                                    <User size={18} className="text-indigo-400" />
+                                </div>
+                            )}
                             <div className="flex flex-col overflow-hidden">
                                 <span className="font-semibold truncate">
                                     {userNames[userId] || 'Loading Name...'}
@@ -324,9 +357,13 @@ const Sharing = ({ authProfile }) => {
                                 </span>
                             )}
                             <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
-                                    <Users size={18} className="text-emerald-400" />
-                                </div>
+                                {entityDps[g.groupId] ? (
+                                    <img src={entityDps[g.groupId]} className="w-10 h-10 rounded-full object-cover flex-shrink-0 group-hover:scale-105 transition-transform shadow-md" alt="DP" />
+                                ) : (
+                                    <div className="w-10 h-10 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
+                                        <Users size={18} className="text-emerald-400" />
+                                    </div>
+                                )}
                                 <div className="flex flex-col overflow-hidden">
                                     <span className="font-semibold truncate">{g.name}</span>
                                     <span className="text-xs text-zinc-500 font-mono truncate">
@@ -363,7 +400,7 @@ const Sharing = ({ authProfile }) => {
                         </button>
                         <UserFinder 
                             authProfile={authProfile}
-                            maxSelection={creationMode === 'chat' ? 1 : 8}
+                            maxSelection={creationMode === 'chat' ? 1 : 54}
                             minSelection={creationMode === 'chat' ? 1 : 2}
                             onRecipientsSelected={handleUserSelected}
                         />

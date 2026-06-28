@@ -423,7 +423,7 @@ function initNetworkingIpc(getAccountFn) {
                             const ts = parseInt(Object.keys(obj)[0], 10);
                             if (isNaN(ts) || ts <= dbtsTs) continue;
                             const payload = obj[ts];
-                            networkingDb.addGroupNotice(groupId, payload.notice_id, ts, payload.user_id, payload.heading, payload.body);
+                            networkingDb.addGroupNotice(groupId, payload.notice_id, ts, payload.user_id, payload.heading, payload.body, payload.expiration);
                             if (ts > newestTs) newestTs = ts;
                         }
 
@@ -1323,6 +1323,7 @@ function initNetworkingIpc(getAccountFn) {
             ).join('');
 
             const ts = typeof utcTimestamp === 'number' ? utcTimestamp : new Date(utcTimestamp).getTime();
+            const expTs = expiration ? new Date(expiration).getTime() : null;
 
             // Notice payload stored in orbit-dbts-ans notices column
             const noticePayload = {
@@ -1330,12 +1331,13 @@ function initNetworkingIpc(getAccountFn) {
                     user_id: userId,
                     notice_id: noticeId,
                     heading,
-                    body: body || ''
+                    body: body || '',
+                    expiration: expTs
                 }
             };
 
             // --- Step 1: Save notice to local DB ---
-            networkingDb.addGroupNotice(groupId, noticeId, ts, userId, heading, body || '');
+            networkingDb.addGroupNotice(groupId, noticeId, ts, userId, heading, body || '', expTs);
 
             // --- Step 2: Fetch username for human readable ---
             let userName = userId;

@@ -228,7 +228,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
     const handlePointerDown = (e) => {
         if (e.target.closest('button') || e.target.closest('input') || e.target.closest('select')) return;
         setIsDraggingUI(true);
-        const w = dimensions.w !== null ? dimensions.w : (isExpanded ? Math.min(window.innerWidth - 32, 800) : 360);
+        const w = dimensions.w !== null ? dimensions.w : (isExpanded ? Math.min(window.innerWidth - 32, 800) : 450);
         const h = dimensions.h !== null ? dimensions.h : (isExpanded ? Math.min(window.innerHeight - 32, 800) : 500);
         const initX = position.x !== null ? position.x : (window.innerWidth - w - 16);
         const initY = position.y !== null ? position.y : (window.innerHeight - h - 16);
@@ -244,7 +244,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         if (!isDraggingUI) return;
         const dx = e.clientX - dragPosRef.current.startX;
         const dy = e.clientY - dragPosRef.current.startY;
-        const w = dimensions.w !== null ? dimensions.w : (isExpanded ? Math.min(window.innerWidth - 32, 800) : 360);
+        const w = dimensions.w !== null ? dimensions.w : (isExpanded ? Math.min(window.innerWidth - 32, 800) : 450);
         const h = dimensions.h !== null ? dimensions.h : (isExpanded ? Math.min(window.innerHeight - 32, 800) : 500);
         let newX = dragPosRef.current.initialX + dx;
         let newY = dragPosRef.current.initialY + dy;
@@ -283,7 +283,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
         let newH = startH;
         let newX = startPosX;
         let newY = startPosY;
-        const MIN_W = 400;
+        const MIN_W = 450;
         const MIN_H = 520;
         if (edge.includes('e')) newW = Math.max(MIN_W, startW + dx);
         if (edge.includes('s')) newH = Math.max(MIN_H, startH + dy);
@@ -370,7 +370,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
             setDimensions({ w, h });
             setPosition({ x: posX, y: posY });
         } else {
-            const w = 360;
+            const w = 450;
             const h = 500;
             const posX = window.innerWidth - w - 16;
             const posY = window.innerHeight - h - 16;
@@ -492,7 +492,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                 }
                 if (prefs.position && typeof prefs.position.x === 'number') {
                     const isExp = typeof prefs.isExpanded === 'boolean' ? prefs.isExpanded : isExpanded;
-                    const w = prefs.dimensions?.w || (isExp ? Math.min(window.innerWidth - 32, 800) : 360);
+                    const w = prefs.dimensions?.w || (isExp ? Math.min(window.innerWidth - 32, 800) : 450);
                     const h = prefs.dimensions?.h || (isExp ? Math.min(window.innerHeight - 32, 800) : 500);
                     let safeX = Math.max(0, Math.min(prefs.position.x, window.innerWidth - w));
                     let safeY = Math.max(0, Math.min(prefs.position.y, window.innerHeight - h));
@@ -1217,7 +1217,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                 style={{
                     left: position.x !== null ? `${position.x}px` : undefined,
                     top: position.y !== null ? `${position.y}px` : undefined,
-                    width: dimensions.w !== null ? `${dimensions.w}px` : (isExpanded ? 'min(800px, calc(100vw - 2rem))' : '360px'),
+                    width: dimensions.w !== null ? `${dimensions.w}px` : (isExpanded ? 'min(800px, calc(100vw - 2rem))' : '450px'),
                     height: dimensions.h !== null ? `${dimensions.h}px` : (isExpanded ? 'min(800px, calc(100vh - 2rem))' : '500px'),
                     ...(position.x === null ? { bottom: '1rem', right: '1rem' } : {})
                 }}
@@ -1586,7 +1586,7 @@ const GeminiChat = ({ isOpen, onClose, setCurrentView }) => {
                             ref={logoRef}
                             src="/AI Logo.png" 
                             alt="Orbit Logo" 
-                            className="w-14 h-14 object-contain rounded-full mb-6 opacity-90 shadow-[0_0_20px_rgba(59,130,246,0.3)]" 
+                            className="w-14 h-14 object-contain rounded-full mb-6 opacity-90 shadow-[0_0_12px_rgba(59,130,246,0.2)]" 
                         />
                         <h3 className="text-[17px] font-medium text-white/80 mb-2">How can I help you today?</h3>
                         <p className="text-[13px] opacity-70">Ask questions, analyze images, or paste a file — I'm here to help.</p>

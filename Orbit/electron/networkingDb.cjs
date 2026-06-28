@@ -149,6 +149,10 @@ function _initSchema() {
         if (!chatCols.includes('has_unseen')) {
             _db.exec("ALTER TABLE chats ADD COLUMN has_unseen INTEGER NOT NULL DEFAULT 0");
         }
+        
+        // Add expiration column to group_notices
+        addColumnSafely('group_notices', 'expiration', 'INTEGER');
+
         if (!chatCols.includes('res_sharing_location')) {
             _db.exec("ALTER TABLE chats ADD COLUMN res_sharing_location INTEGER");
         }
@@ -327,11 +331,11 @@ function getAnswersForDoubt(dbtId) {
     }));
 }
 
-function addGroupNotice(groupId, noticeId, timestamp, userId, heading, body) {
+function addGroupNotice(groupId, noticeId, timestamp, userId, heading, body, expiration = null) {
     const d = getDb();
     d.prepare(
-        'INSERT OR IGNORE INTO group_notices (notice_id, group_id, timestamp, user_id, heading, body) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(noticeId, groupId, timestamp, userId, heading, body);
+        'INSERT OR IGNORE INTO group_notices (notice_id, group_id, timestamp, user_id, heading, body, expiration) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(noticeId, groupId, timestamp, userId, heading, body, expiration);
 }
 
 function getGroupNotice(noticeId) {
@@ -344,12 +348,22 @@ function getGroupNotice(noticeId) {
         timestamp: row.timestamp,
         userId: row.user_id,
         heading: row.heading,
-        body: row.body
+        body: row.body,
+        expiration: row.expiration
     };
 }
 
 function getGroupNotices(groupId) {
     const d = getDb();
+    
+    // Purge expired notices first
+    const now = Date.now();
+    try {
+        d.prepare('DELETE FROM group_notices WHERE expiration IS NOT NULL AND expiration < ?').run(now);
+    } catch(e) {
+        console.error('Error purging expired notices:', e);
+    }
+
     const rows = d.prepare('SELECT * FROM group_notices WHERE group_id = ? ORDER BY timestamp DESC').all(groupId);
     return rows.map(r => ({
         noticeId: r.notice_id,
@@ -357,7 +371,8 @@ function getGroupNotices(groupId) {
         timestamp: r.timestamp,
         userId: r.user_id,
         heading: r.heading,
-        body: r.body
+        body: r.body,
+        expiration: r.expiration
     }));
 }
 

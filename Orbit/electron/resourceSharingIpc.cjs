@@ -699,10 +699,10 @@ function initResourceSharingIpc(getAccountFn) {
      * 'submit-chat-notice'
      * Main handler for chat notices.
      */
-    ipcMain.handle('submit-chat-notice', async (event, { chatUserId, userId, heading, body, utcTimestamp }) => {
+    ipcMain.handle('submit-chat-notice', async (event, { chatUserId, userId, heading, body, utcTimestamp, expiration }) => {
         try {
             if (!heading || heading.trim().length === 0) throw new Error('Notice heading is required');
-            if ((heading.length + (body?.length || 0)) > 180) throw new Error('Total notice length (heading + body) must not exceed 180 characters');
+            if (heading.length > 40) throw new Error('Notice heading must not exceed 40 characters');
 
             // Generate an 8-character random notice_id
             const noticeId = Array.from({ length: 8 }, () =>
@@ -710,9 +710,10 @@ function initResourceSharingIpc(getAccountFn) {
             ).join('');
 
             const ts = typeof utcTimestamp === 'number' ? utcTimestamp : new Date(utcTimestamp).getTime();
+            const expTs = expiration ? new Date(expiration).getTime() : null;
 
             // 1: Save locally
-            networkingDb.addGroupNotice(chatUserId, noticeId, ts, userId, heading, body || '');
+            networkingDb.addGroupNotice(chatUserId, noticeId, ts, userId, heading, body || '', expTs);
             
             // 2: Sync local activity
             networkingDb.syncGroupActivities(chatUserId, {
@@ -737,7 +738,8 @@ function initResourceSharingIpc(getAccountFn) {
                     user_id: userId,
                     notice_id: noticeId,
                     heading: heading,
-                    body: body || ''
+                    body: body || '',
+                    expiration: expTs
                 }
             };
 

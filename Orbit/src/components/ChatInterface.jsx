@@ -23,6 +23,7 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
     const [showNoticeModal, setShowNoticeModal] = useState(false);
     const [noticeHeading, setNoticeHeading] = useState('');
     const [noticeBody, setNoticeBody] = useState('');
+    const [noticeExpiration, setNoticeExpiration] = useState('');
 
     const [showDoubtModal, setShowDoubtModal] = useState(false);
     const [activeDoubtResource, setActiveDoubtResource] = useState(null);
@@ -174,8 +175,17 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
             alert("Please provide a heading.");
             return;
         }
-        if ((noticeHeading.length + (noticeBody?.length || 0)) > 180) {
-            alert("Total notice length (heading + body) must not exceed 180 characters.");
+        if (noticeHeading.length > 40) {
+            alert("Notice heading must not exceed 40 characters.");
+            return;
+        }
+        if (!noticeExpiration) {
+            alert("Please provide a notice expiration date.");
+            return;
+        }
+        const expDate = new Date(noticeExpiration);
+        if (expDate <= new Date()) {
+            alert("Expiration date must be in the future.");
             return;
         }
 
@@ -189,7 +199,8 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
                 userId: currentUserId,
                 heading: noticeHeading,
                 body: noticeBody,
-                utcTimestamp: ts
+                utcTimestamp: ts,
+                expiration: noticeExpiration
             });
 
             if (!res.success) throw new Error(res.error);
@@ -197,6 +208,7 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
             setShowNoticeModal(false);
             setNoticeHeading('');
             setNoticeBody('');
+            setNoticeExpiration('');
             
             loadChatData();
         } catch (e) {
@@ -375,9 +387,15 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
                                 />
                             </div>
                             
-                            <p className="text-xs text-zinc-500 mb-4 text-right">
-                                {noticeHeading.length + noticeBody.length} / 180 chars
-                            </p>
+                            <div className="mb-6">
+                                <label className="block text-xs font-semibold text-zinc-400 mb-2 uppercase tracking-wider">Expiration Date</label>
+                                <input 
+                                    type="datetime-local"
+                                    value={noticeExpiration}
+                                    onChange={e => setNoticeExpiration(e.target.value)}
+                                    className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500/50 transition-colors"
+                                />
+                            </div>
 
                             <div className="flex gap-3">
                                 <button 
