@@ -59,7 +59,6 @@ const formatActivity = (act, userNames) => {
 
     const name = userNames[act.userId] || act.userId || "Unknown User";
     const meta = act.meta || {};
-    // Check if it's the group creation default activity
     if (act.code == '1') return `${name} created the group.`;
 
     switch(act.code) {
@@ -76,6 +75,7 @@ const formatActivity = (act, userNames) => {
 const GroupInterface = ({ group, onClose }) => {
     if (!group) return null;
 
+    const [localGroup, setLocalGroup] = useState(group);
     const [syllabus, setSyllabus] = useState({ subjects: [] });
     const [activities, setActivities] = useState([]);
     const [userNames, setUserNames] = useState({});
@@ -86,6 +86,11 @@ const GroupInterface = ({ group, onClose }) => {
     const [pendingDiff, setPendingDiff] = useState(null);
     const [isUpdating, setIsUpdating] = useState(false);
 
+    // Members list modal state
+    const [showMembersList, setShowMembersList] = useState(false);
+    const [memberNames, setMemberNames] = useState({});
+    const [memberDps, setMemberDps] = useState({});
+
     const authProfile = getUserProfile();
     const currentUserId = authProfile?.id || authProfile?.short_code || 'unknown';
 
@@ -93,13 +98,19 @@ const GroupInterface = ({ group, onClose }) => {
         if (!window.electron) return;
         setLoadingData(true);
         try {
+            // Live fetch group info
+            const allGroups = await window.electron.invoke('get-network-groups');
+            if (allGroups) {
+                const fresh = allGroups.find(g => g.groupId === group.groupId);
+                if (fresh) setLocalGroup(fresh);
+            }
+
             const sylRes = await window.electron.invoke('fetch-group-syllabus', group.groupId);
             if (sylRes.success) setSyllabus(sylRes.syllabus);
 
             const acts = await window.electron.invoke('get-group-activities', group.groupId);
             setActivities(acts || []);
 
-            // Fetch names for activities
             const uIds = new Set(acts.map(a => a.userId));
             if (uIds.size > 0) {
                 const names = await window.electron.invoke('fetch-user-names', Array.from(uIds));
@@ -114,12 +125,34 @@ const GroupInterface = ({ group, onClose }) => {
 
     useEffect(() => {
         loadGroupData();
+
+        let removeListener = null;
+        if (window.electron && window.electron.on) {
+            removeListener = window.electron.on('network-unseen-update', () => {
+                loadGroupData();
+            });
+        }
+        return () => {
+            if (removeListener) removeListener();
+        };
     }, [group.groupId]);
+
+    // Fetch member names and DPs when modal opens
+    useEffect(() => {
+        if (showMembersList && localGroup?.members?.length > 0) {
+            window.electron.invoke('fetch-user-names', localGroup.members)
+                .then(res => setMemberNames(res || {}));
+            
+            const dpReqs = localGroup.members.map(id => ({ userId: id, size: 64 }));
+            window.electron.invoke('fetch-user-dps', dpReqs)
+                .then(res => setMemberDps(res || {}));
+        }
+    }, [showMembersList, localGroup?.members]);
 
     const handleEditorDone = (newSyl) => {
         const diff = computeSyllabusDiff(syllabus, newSyl);
         if (!diff) {
-            setShowEditor(false); // No changes
+            setShowEditor(false); 
             return;
         }
         setPendingSyllabus(newSyl);
@@ -132,7 +165,6 @@ const GroupInterface = ({ group, onClose }) => {
             const utcDateStr = await getWallClockTime();
             const ts = new Date(utcDateStr).getTime();
             
-            // Format human readable before sending
             const mockAct = {
                 code: pendingDiff.code,
                 userId: currentUserId,
@@ -162,7 +194,6 @@ const GroupInterface = ({ group, onClose }) => {
             setPendingDiff(null);
             setShowEditor(false);
             
-            // Reload activities
             loadGroupData();
         } catch (e) {
             console.error(e);
@@ -176,111 +207,174 @@ const GroupInterface = ({ group, onClose }) => {
         <>
             <div className="fixed inset-0 z-[998] bg-black/40 backdrop-blur-sm" onClick={onClose} />
             
-            <div className="fixed z-[999] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[650px] bg-[#111113] border border-white/10 shadow-2xl rounded-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="fixed z-[999] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[720px] bg-[#3c3c3c] shadow-2xl rounded-[20px] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 border border-white/5">
                 
-                {/* Pending Diff Confirmation Overlay */}
-                {pendingDiff && (
-                    <div className="absolute inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center animate-in fade-in">
-                        <div className="bg-[#1a1a1f] p-6 rounded-2xl border border-white/10 shadow-2xl">
-                            <h3 className="text-lg font-bold text-white mb-2">Confirm Syllabus Changes</h3>
-                            <p className="text-sm text-zinc-400 mb-6">
-                                Please revise and confirm the syllabus. It's going to be uploaded to the group and visible to everyone.
-                            </p>
-                            <div className="flex gap-3 w-full">
+                {/* Header (Matching Provided UI) */}
+                <div className="bg-[#2c2c2c] px-6 py-5 flex justify-between items-start shrink-0 relative border-b border-white/5">
+                    <button onClick={onClose} className="absolute top-4 right-4 text-white/30 hover:text-white/60 transition-colors">
+                        <X size={18} />
+                    </button>
+
+                    <div className="flex gap-4 items-start">
+                        {/* Group DP */}
+                        <div className="w-[52px] h-[52px] rounded-full bg-[#d1d5db] shrink-0 shadow-md" />
+                        
+                        <div className="flex flex-col gap-1.5 pt-0.5">
+                            <div className="flex items-center gap-3">
+                                <span className="text-white text-[17px] tracking-wide font-normal">
+                                    Group: {localGroup?.name || group.name}
+                                </span>
                                 <button 
-                                    onClick={() => { setPendingDiff(null); setPendingSyllabus(null); }}
-                                    className="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium transition-colors"
+                                    onClick={() => setShowMembersList(true)}
+                                    className="bg-black text-[#e5e5e5] text-[11px] px-3.5 py-1 rounded-full hover:bg-black/70 transition-colors shadow-sm"
                                 >
-                                    Cancel
+                                    {localGroup?.members?.length || group.members?.length || 0} members
                                 </button>
-                                <button 
-                                    onClick={confirmUpdate}
-                                    className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition-colors"
-                                >
-                                    Upload
-                                </button>
+                            </div>
+                            
+                            <div className="relative mt-0.5">
+                                <input 
+                                    type="text"
+                                    placeholder="Search the group..."
+                                    className="w-[230px] bg-[#5c5c5c] text-white/90 text-xs placeholder-white/70 py-1.5 px-3 rounded-[10px] outline-none border border-transparent focus:border-white/20 transition-all shadow-inner"
+                                />
                             </div>
                         </div>
                     </div>
-                )}
 
-                {/* Updating Loader Overlay */}
-                {isUpdating && (
-                    <div className="absolute inset-0 z-[60] bg-black/90 backdrop-blur-md flex flex-col items-center justify-center animate-in fade-in">
-                        <Loader2 size={40} className="text-emerald-500 animate-spin mb-4" />
-                        <p className="text-white font-medium animate-pulse">Updating syllabus...</p>
-                    </div>
-                )}
-
-                {showEditor ? (
-                    <SyllabusEditor 
-                        initialSyllabus={syllabus} 
-                        onDone={handleEditorDone} 
-                        onCancel={() => setShowEditor(false)} 
-                    />
-                ) : (
-                    <>
-                        {/* Header */}
-                        <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-white/5 flex-shrink-0">
-                            <h2 className="text-lg font-bold text-emerald-400 truncate pr-4">
-                                {group.name}
-                            </h2>
-                            <button 
-                                onClick={onClose}
-                                className="p-1.5 hover:bg-white/10 rounded-full transition-colors text-white/50 hover:text-white flex-shrink-0"
-                            >
-                                <X size={18} />
-                            </button>
+                    {/* Podium right */}
+                    <div className="flex items-end gap-1.5 pb-1 mr-6">
+                        <div className="flex flex-col items-center gap-1">
+                            <div className="w-[22px] h-[22px] bg-[#d1d5db] rounded-full shadow-sm" />
+                            <div className="w-6 h-8 bg-[#d1d5db] rounded-t-md shadow-sm" />
                         </div>
+                        <div className="flex flex-col items-center gap-1">
+                            <div className="w-[22px] h-[22px] bg-[#d1d5db] rounded-full shadow-sm" />
+                            <div className="w-[28px] h-12 bg-[#eab308] rounded-t-md shadow-sm" />
+                        </div>
+                        <div className="flex flex-col items-center gap-1">
+                            <div className="w-[22px] h-[22px] bg-[#d1d5db] rounded-full shadow-sm" />
+                            <div className="w-6 h-5 bg-[#d97706] rounded-t-md shadow-sm" />
+                        </div>
+                    </div>
+                </div>
 
-                        {/* Content Area */}
-                        <div className="flex-1 flex flex-col p-6 overflow-y-auto">
-                            
+                {/* Content Area */}
+                <div className="flex-1 overflow-y-auto p-6 flex flex-col relative">
+                    
+                    {/* Members List Modal Overlay */}
+                    {showMembersList && (
+                        <div className="absolute inset-0 z-50 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center p-6 animate-in fade-in">
+                            <div className="bg-[#2c2c2c] w-full max-w-sm rounded-xl border border-white/10 shadow-2xl flex flex-col overflow-hidden">
+                                <div className="flex justify-between items-center p-4 border-b border-white/5 bg-white/5">
+                                    <h3 className="text-white/90 font-medium">Group Members</h3>
+                                    <button onClick={() => setShowMembersList(false)} className="text-white/40 hover:text-white transition-colors">
+                                        <X size={18} />
+                                    </button>
+                                </div>
+                                <div className="p-2 flex flex-col overflow-y-auto max-h-[320px]">
+                                    {localGroup?.members?.map(id => (
+                                        <div key={id} className="flex items-center gap-3 p-2 hover:bg-white/5 rounded-lg transition-colors">
+                                            {memberDps[id] ? (
+                                                <img src={memberDps[id]} className="w-10 h-10 rounded-full object-cover shadow-sm" />
+                                            ) : (
+                                                <div className="w-10 h-10 bg-white/10 rounded-full shrink-0 shadow-sm" />
+                                            )}
+                                            <span className="text-white/80 text-sm font-medium">{memberNames[id] || id}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Pending Diff Confirmation */}
+                    {pendingDiff && (
+                        <div className="absolute inset-0 z-40 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center animate-in fade-in">
+                            <div className="bg-[#1a1a1f] p-6 rounded-2xl border border-white/10 shadow-2xl">
+                                <h3 className="text-lg font-bold text-white mb-2">Confirm Syllabus Changes</h3>
+                                <p className="text-sm text-zinc-400 mb-6">
+                                    Please revise and confirm the syllabus. It's going to be uploaded to the group and visible to everyone.
+                                </p>
+                                <div className="flex gap-3 w-full">
+                                    <button 
+                                        onClick={() => { setPendingDiff(null); setPendingSyllabus(null); }}
+                                        className="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium transition-colors"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button 
+                                        onClick={confirmUpdate}
+                                        className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition-colors"
+                                    >
+                                        Upload
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Updating Loader Overlay */}
+                    {isUpdating && (
+                        <div className="absolute inset-0 z-[60] bg-black/90 backdrop-blur-md flex flex-col items-center justify-center animate-in fade-in">
+                            <Loader2 size={40} className="text-emerald-500 animate-spin mb-4" />
+                            <p className="text-white font-medium animate-pulse">Updating syllabus...</p>
+                        </div>
+                    )}
+
+                    {showEditor ? (
+                        <SyllabusEditor 
+                            initialSyllabus={syllabus} 
+                            onDone={handleEditorDone} 
+                            onCancel={() => setShowEditor(false)} 
+                        />
+                    ) : (
+                        <div className="flex flex-col flex-1">
                             {/* Actions */}
                             <div className="grid grid-cols-2 gap-3 mb-8">
-                                <button className="py-3 px-4 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 font-medium text-sm rounded-xl transition-all flex flex-col items-center justify-center gap-1 border border-emerald-500/20">
-                                    <Bell size={18} />
+                                <button className="py-3 px-4 bg-white/5 hover:bg-white/10 text-white/80 font-medium text-sm rounded-xl transition-all flex flex-col items-center justify-center gap-1 border border-white/10">
+                                    <Bell size={18} className="text-emerald-400" />
                                     Add Notice
                                 </button>
-                                <button className="py-3 px-4 bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 font-medium text-sm rounded-xl transition-all flex flex-col items-center justify-center gap-1 border border-blue-500/20">
-                                    <Link2 size={18} />
+                                <button className="py-3 px-4 bg-white/5 hover:bg-white/10 text-white/80 font-medium text-sm rounded-xl transition-all flex flex-col items-center justify-center gap-1 border border-white/10">
+                                    <Link2 size={18} className="text-blue-400" />
                                     Add Resource
                                 </button>
                                 <button 
                                     onClick={() => setShowEditor(true)}
-                                    className="col-span-2 py-3 px-4 bg-purple-600/20 hover:bg-purple-600/30 text-purple-400 font-medium text-sm rounded-xl transition-all flex items-center justify-center gap-2 border border-purple-500/20"
+                                    className="col-span-2 py-3 px-4 bg-white/5 hover:bg-white/10 text-white/80 font-medium text-sm rounded-xl transition-all flex items-center justify-center gap-2 border border-white/10"
                                 >
-                                    <Edit3 size={16} />
+                                    <Edit3 size={16} className="text-purple-400" />
                                     Edit Syllabus
                                 </button>
                             </div>
 
                             {/* Recent Activities */}
                             <div className="flex flex-col gap-3">
-                                <h3 className="text-sm font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-2">
+                                <h3 className="text-xs font-bold text-white/40 uppercase tracking-wider flex items-center gap-2">
                                     <Clock size={14} />
                                     Recent Activities
                                 </h3>
                                 
                                 {loadingData ? (
                                     <div className="flex items-center justify-center py-6">
-                                        <Loader2 size={20} className="text-zinc-500 animate-spin" />
+                                        <Loader2 size={20} className="text-white/30 animate-spin" />
                                     </div>
                                 ) : activities.length === 0 ? (
-                                    <p className="text-xs text-zinc-600 italic">No recent activities.</p>
+                                    <p className="text-xs text-white/30 italic">No recent activities.</p>
                                 ) : (
-                                    <div className="flex flex-col gap-2">
+                                    <div className="flex flex-col gap-2 pb-4">
                                         {activities.map((act) => {
                                             const date = new Date(act.timestamp);
                                             const timeStr = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                                             const dateStr = date.toLocaleDateString([], { month: 'short', day: 'numeric' });
                                             
                                             return (
-                                                <div key={act.timestamp} className="bg-white/5 border border-white/5 rounded-lg px-3 py-2 flex flex-col gap-1">
-                                                    <span className="text-[10px] text-zinc-500 font-mono">
+                                                <div key={act.timestamp} className="bg-[#2c2c2c] border border-white/5 rounded-xl px-4 py-3 flex flex-col gap-1.5 shadow-sm">
+                                                    <span className="text-[10px] text-white/40 font-mono">
                                                         {dateStr} at {timeStr}
                                                     </span>
-                                                    <span className="text-xs text-zinc-300 leading-snug">
+                                                    <span className="text-sm text-white/80 leading-snug">
                                                         {formatActivity(act, userNames)}
                                                     </span>
                                                 </div>
@@ -290,8 +384,8 @@ const GroupInterface = ({ group, onClose }) => {
                                 )}
                             </div>
                         </div>
-                    </>
-                )}
+                    )}
+                </div>
             </div>
         </>
     );

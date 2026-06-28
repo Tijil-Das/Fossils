@@ -8,6 +8,7 @@ const zlib = require('zlib');
 const { createClient: createTursoClient } = require('@libsql/client');
 const networkingDb = require('./networkingDb.cjs');
 const { fetchUserNameBatch } = require('./userNameFetcher.cjs');
+const { fetchUserDpBatch } = require('./userDpFetcher.cjs');
 const { getEnv } = require('./env.cjs');
 const vaultManager = require('./vaultManager.cjs');
 const { generateRandomInt } = require('./random.cjs');
@@ -78,6 +79,23 @@ function initNetworkingIpc(getAccountFn) {
             return result;
         } catch (error) {
             console.error('[NetworkingIpc] fetch-user-names error:', error);
+            return {};
+        }
+    });
+
+    ipcMain.handle('fetch-user-dps', async (event, requests) => {
+        try {
+            // requests should be [{userId, size, userName?}]
+            const dpMap = await fetchUserDpBatch(requests);
+            const result = {};
+            if (dpMap) {
+                for (const [id, dp] of dpMap.entries()) {
+                    result[id] = dp;
+                }
+            }
+            return result;
+        } catch (error) {
+            console.error('[NetworkingIpc] fetch-user-dps error:', error);
             return {};
         }
     });
@@ -319,6 +337,54 @@ function initNetworkingIpc(getAccountFn) {
 
             if (!tursoDbtsUrl || !tursoDbtsToken) throw new Error('orbit-dbts-ans credentials missing');
             if (!tursoGrpUrl || !tursoGrpToken) throw new Error('turso grp-config credentials missing');
+
+            // ── BULK GROUP STATUS SYNC ─────────────────────────────────────────────
+            const groupIds = (groups || []).map(g => g.groupId);
+            if (groupIds.length > 0 && tursoGrpUrl && tursoGrpToken) {
+                try {
+                    const grpClient = createTursoClient({ url: tursoGrpUrl, authToken: tursoGrpToken });
+                    const placeholders = groupIds.map(() => '?').join(',');
+                    const result = await grpClient.execute({
+                        sql: `SELECT grp_id, grp_name, syllabus, curr_adm_id, memb_ids, can_oth_join_oth, can_oth_rem_oth, can_oth_chng_grp_nam_and_dp FROM grp_data WHERE grp_id IN (${placeholders})`,
+                        args: groupIds
+                    });
+
+                    for (const row of result.rows) {
+                        try {
+                            let membIds = [];
+                            try { membIds = row.memb_ids ? JSON.parse(row.memb_ids) : []; } catch (e) {}
+                            
+                            networkingDb.updateGroupStatus(
+                                row.grp_id,
+                                row.grp_name,
+                                row.curr_adm_id,
+                                membIds,
+                                row.can_oth_join_oth,
+                                row.can_oth_rem_oth,
+                                row.can_oth_chng_grp_nam_and_dp
+                            );
+
+                            if (row.syllabus) {
+                                let syllabusObj = { subjects: [] };
+                                try {
+                                    const blob = row.syllabus;
+                                    const buf = Buffer.isBuffer(blob) ? blob : (blob.buffer ? Buffer.from(blob) : Buffer.from(blob, 'base64'));
+                                    const decompressed = zlib.gunzipSync(buf);
+                                    syllabusObj = JSON.parse(decompressed.toString('utf-8'));
+                                } catch (e) {
+                                    console.error("[NetworkingIpc] Failed to decompress syllabus in bulk sync:", e.message);
+                                }
+                                const sPath = getSyllabusPath(getAccountFn, row.grp_id);
+                                fs.writeFileSync(sPath, JSON.stringify(syllabusObj, null, 2));
+                            }
+                        } catch (err) {
+                            console.warn(`[IncrementalSync] Bulk status update failed for group ${row.grp_id}:`, err.message);
+                        }
+                    }
+                } catch (err) {
+                    console.warn('[IncrementalSync] Bulk group status sync failed:', err.message);
+                }
+            }
 
             // — Process each GROUP —
             for (const grp of (groups || [])) {

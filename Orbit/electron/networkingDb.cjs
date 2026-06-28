@@ -121,7 +121,26 @@ function _initSchema() {
             assigned_to TEXT NOT NULL,
             finalized_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS group_feed_views (
+            group_id TEXT,
+            viewed_at INTEGER,
+            PRIMARY KEY (group_id)
+        );
     `);
+
+    // Schema Migrations (adding new columns to groups table safely)
+    const addColumnSafely = (table, column, type) => {
+        try {
+            _db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+        } catch (e) {
+            // Column already exists, ignore
+        }
+    };
+    addColumnSafely('groups', 'curr_adm_id', 'TEXT');
+    addColumnSafely('groups', 'can_oth_join_oth', 'INTEGER');
+    addColumnSafely('groups', 'can_oth_rem_oth', 'INTEGER');
+    addColumnSafely('groups', 'can_oth_chng_grp_nam_and_dp', 'INTEGER');
 
     // Migrations for existing DBs
     try {
@@ -175,13 +194,43 @@ function addGroup(groupId, name, members, resSharingLocation = null) {
 
 function getGroups() {
     const d = getDb();
-    const rows = d.prepare('SELECT group_id, name, members, res_sharing_location FROM groups').all();
+    const rows = d.prepare('SELECT group_id, name, members, res_sharing_location, curr_adm_id, can_oth_join_oth, can_oth_rem_oth, can_oth_chng_grp_nam_and_dp FROM groups').all();
     return rows.map(r => ({
         groupId: r.group_id,
         name: r.name,
         members: r.members ? JSON.parse(r.members) : [],
-        resSharingLocation: r.res_sharing_location
+        resSharingLocation: r.res_sharing_location,
+        currAdmId: r.curr_adm_id,
+        canOthJoinOth: r.can_oth_join_oth,
+        canOthRemOth: r.can_oth_rem_oth,
+        canOthChngGrpNamAndDp: r.can_oth_chng_grp_nam_and_dp
     }));
+}
+
+function updateGroupStatus(groupId, name, currAdmId, members, canOthJoin, canOthRem, canOthChng) {
+    const d = getDb();
+    d.transaction(() => {
+        d.prepare(`
+            UPDATE groups 
+            SET name = ?, curr_adm_id = ?, members = ?, can_oth_join_oth = ?, can_oth_rem_oth = ?, can_oth_chng_grp_nam_and_dp = ?
+            WHERE group_id = ?
+        `).run(
+            name,
+            currAdmId,
+            JSON.stringify(members),
+            canOthJoin ? 1 : 0,
+            canOthRem ? 1 : 0,
+            canOthChng ? 1 : 0,
+            groupId
+        );
+        // Add all members to unique users
+        if (Array.isArray(members)) {
+            const stmt = d.prepare('INSERT OR IGNORE INTO total_networking_unique_users (user_id) VALUES (?)');
+            for (const userId of members) {
+                stmt.run(userId);
+            }
+        }
+    })();
 }
 
 function syncGroupActivities(groupId, activitiesObj) {
@@ -435,6 +484,7 @@ module.exports = {
     getChatIds,
     addGroup,
     getGroups,
+    updateGroupStatus,
     syncGroupActivities,
     getGroupActivities,
     addGroupDoubt,
