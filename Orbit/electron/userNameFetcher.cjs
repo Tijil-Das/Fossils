@@ -31,16 +31,6 @@ const {
 // Map<userId, Promise<string|null>>
 const _inFlight = new Map();
 
-// ── Supabase URL helper ───────────────────────────────────────────────────────
-
-function _getSupabaseConfig() {
-    const { getEnv } = require('./env.cjs');
-    const env = getEnv();
-    const url  = env?.SUPABASE_URL?.replace(/\/$/, '');
-    const key  = vaultManager.getSupabaseAnonKey();
-    return { url, key };
-}
-
 // ── Single user fetch ─────────────────────────────────────────────────────────
 
 /**
@@ -64,7 +54,7 @@ async function fetchUserName(userId) {
         return _inFlight.get(userId);
     }
 
-    const promise = _resolveFromSupabase([userId]).then(map => map.get(userId) ?? null);
+    const promise = _resolveFromTurso([userId]).then(map => map.get(userId) ?? null);
     _inFlight.set(userId, promise);
     promise.finally(() => _inFlight.delete(userId));
     return promise;
@@ -114,8 +104,8 @@ async function fetchUserNameBatch(userIds) {
 
     if (newFetch.length === 0) return result;
 
-    // 3. Single shared batch promise — all newFetch IDs share one Supabase IN() call
-    const batchPromise = _resolveFromSupabase(newFetch);
+    // 3. Single shared batch promise — all newFetch IDs share one Turso IN() call
+    const batchPromise = _resolveFromTurso(newFetch);
     for (const uid of newFetch) {
         const p = batchPromise.then(m => m.get(uid) ?? null);
         _inFlight.set(uid, p);
@@ -130,12 +120,13 @@ async function fetchUserNameBatch(userIds) {
     return result;
 }
 
-// ── Cloud resolution via Supabase public.users ─────────────────────────────
+const { createClient: createTursoClient } = require('@libsql/client');
+
+// ── Cloud resolution via Turso profiles table ─────────────────────────────
 
 /**
- * Fetches name from Supabase public.users for a batch of userIds.
- * Uses the anon key — users table has public SELECT RLS enabled.
- * Batches in chunks of 20 to stay under URL length limits.
+ * Fetches name from Turso users DB for a batch of userIds.
+ * Batches in chunks to stay under query limits.
  *
  * Persists every resolved (and null-fallback) result to user_name_cache so
  * subsequent calls are always served from local SQLite.
@@ -144,60 +135,48 @@ async function fetchUserNameBatch(userIds) {
  * @returns {Promise<Map<string, string|null>>}
  * @private
  */
-async function _resolveFromSupabase(userIds) {
+async function _resolveFromTurso(userIds) {
     const resolved = new Map(); // userId → name
 
-    const { url: SUPABASE_URL, key: ANON_KEY } = _getSupabaseConfig();
-
-    if (SUPABASE_URL && ANON_KEY) {
-        // Batch in chunks to avoid URL length limits with many UUIDs
-        const CHUNK_SIZE = USER_NAME_RESOLVER_CHUNK_SIZE;
-        for (let i = 0; i < userIds.length; i += CHUNK_SIZE) {
-            const chunk  = userIds.slice(i, i + CHUNK_SIZE);
-            const uuids = chunk.filter(id => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
-            const shortCodes = chunk.filter(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+    const cfg = vaultManager.getTursoConfig('users');
+    if (cfg && cfg.url) {
+        let turso;
+        try {
+            turso = createTursoClient({ url: cfg.url, authToken: cfg.token });
             
-            const orConditions = [];
-            if (uuids.length > 0) orConditions.push(`id.in.(${uuids.join(',')})`);
-            if (shortCodes.length > 0) orConditions.push(`short_code.in.(${shortCodes.join(',')})`);
-            
-            const url = `${SUPABASE_URL}/rest/v1/users?select=id,short_code,name&or=(${orConditions.join(',')})`;
+            const CHUNK_SIZE = USER_NAME_RESOLVER_CHUNK_SIZE;
+            for (let i = 0; i < userIds.length; i += CHUNK_SIZE) {
+                const chunk  = userIds.slice(i, i + CHUNK_SIZE);
+                const ph     = chunk.map(() => '?').join(', ');
+                const args   = [...chunk, ...chunk];
+                const sql    = `SELECT id, short_code, name FROM profiles WHERE id IN (${ph}) OR short_code IN (${ph})`;
 
-            try {
-                const resp = await fetch(url, {
-                    headers: {
-                        'apikey':        ANON_KEY,
-                        'Authorization': `Bearer ${ANON_KEY}`,
-                    },
-                    signal: AbortSignal.timeout(USER_NAME_RESOLVER_TIMEOUT_MS),
-                });
-
-                if (resp.ok) {
-                    const rows = await resp.json();
-                    if (Array.isArray(rows)) {
-                        for (const row of rows) {
-                            if (row.name) {
-                                if (row.id) resolved.set(String(row.id), String(row.name));
-                                if (row.short_code) resolved.set(String(row.short_code), String(row.name));
-                            }
+                try {
+                    const res = await turso.execute({ sql, args });
+                    for (const row of res.rows) {
+                        if (row.name) {
+                            if (row.id) resolved.set(String(row.id), String(row.name));
+                            if (row.short_code) resolved.set(String(row.short_code), String(row.name));
                         }
                     }
-                } else {
-                    console.warn(`[UserNameFetcher] Supabase users returned HTTP ${resp.status}`);
+                } catch (chunkErr) {
+                    console.warn('[UserNameFetcher] Turso chunk fetch failed:', chunkErr.message);
                 }
-            } catch (chunkErr) {
-                console.warn('[UserNameFetcher] Supabase chunk fetch failed:', chunkErr.message);
             }
+        } catch (err) {
+            console.warn('[UserNameFetcher] Turso connection failed:', err.message);
+        } finally {
+            try { await turso?.close?.(); } catch (_) {}
         }
     } else {
-        console.warn('[UserNameFetcher] Supabase URL or anon key unavailable — names cannot be resolved.');
+        console.warn('[UserNameFetcher] Turso users config unavailable — names cannot be resolved.');
     }
 
     // Persist resolved names + null-markers to local cache
     const toSave = userIds.map(uid => ({
         userId: uid,
         name:   resolved.get(uid) || null,
-        source: 'supabase',
+        source: 'turso_profiles',
     }));
     resourceCache.saveUserNames(toSave);
 

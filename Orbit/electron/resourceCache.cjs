@@ -181,6 +181,8 @@ function getDb() {
     try { _db.exec(`UPDATE resources SET thumbnail_blob = NULL WHERE thumbnail_blob IS NOT NULL`); } catch (_) {}
     // Drop legacy publisher_account_photo table if it exists from an older build
     try { _db.exec(`DROP TABLE IF EXISTS publisher_account_photo`); } catch (_) {}
+    // Clear out bad cached user names (where name is NULL)
+    try { _db.exec(`DELETE FROM user_name_cache WHERE name IS NULL`); } catch (_) {}
 
     console.log('[ResourceCache] Opened:', dbPath);
     return _db;
