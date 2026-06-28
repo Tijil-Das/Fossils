@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { X, Bell, Link2, Edit3, Loader2, Clock } from 'lucide-react';
 import SyllabusEditor from './SyllabusEditor';
 import { getWallClockTime } from '../wallClock.js';
-import { getUserProfile } from '../utils/store';
 
 const computeSyllabusDiff = (oldSyl, newSyl) => {
     let addedSubjects = 0;
@@ -72,7 +71,7 @@ const formatActivity = (act, userNames) => {
     }
 };
 
-const GroupInterface = ({ group, onClose }) => {
+const GroupInterface = ({ group, onClose, authProfile }) => {
     if (!group) return null;
 
     const [localGroup, setLocalGroup] = useState(group);
@@ -90,8 +89,8 @@ const GroupInterface = ({ group, onClose }) => {
     const [showMembersList, setShowMembersList] = useState(false);
     const [memberNames, setMemberNames] = useState({});
     const [memberDps, setMemberDps] = useState({});
+    const [groupDp, setGroupDp] = useState(null);
 
-    const authProfile = getUserProfile();
     const currentUserId = authProfile?.id || authProfile?.short_code || 'unknown';
 
     const loadGroupData = async () => {
@@ -115,6 +114,11 @@ const GroupInterface = ({ group, onClose }) => {
             if (uIds.size > 0) {
                 const names = await window.electron.invoke('fetch-user-names', Array.from(uIds));
                 setUserNames(names || {});
+            }
+
+            const dpRes = await window.electron.invoke('fetch-user-dps', [{ userId: group.groupId, size: 104 }]);
+            if (dpRes && dpRes[group.groupId]) {
+                setGroupDp(dpRes[group.groupId]);
             }
         } catch (e) {
             console.error(e);
@@ -215,12 +219,18 @@ const GroupInterface = ({ group, onClose }) => {
                         <X size={18} />
                     </button>
 
-                    <div className="flex gap-4 items-start">
-                        {/* Group DP */}
-                        <div className="w-[52px] h-[52px] rounded-full bg-[#d1d5db] shrink-0 shadow-md" />
-                        
-                        <div className="flex flex-col gap-1.5 pt-0.5">
-                            <div className="flex items-center gap-3">
+                    <div className="flex flex-col gap-3">
+                        {/* Row 1: DP and Group Info */}
+                        <div className="flex items-center gap-3">
+                            {groupDp ? (
+                                <img src={groupDp} className="w-[52px] h-[52px] rounded-full object-cover shrink-0 shadow-md" />
+                            ) : (
+                                <div className="w-[52px] h-[52px] rounded-full bg-[#d1d5db] shrink-0 shadow-md flex items-center justify-center text-gray-500 font-medium">
+                                    {(localGroup?.name || group.name || 'G').charAt(0).toUpperCase()}
+                                </div>
+                            )}
+                            
+                            <div className="flex items-center gap-2">
                                 <span className="text-white text-[17px] tracking-wide font-normal">
                                     Group: {localGroup?.name || group.name}
                                 </span>
@@ -231,14 +241,15 @@ const GroupInterface = ({ group, onClose }) => {
                                     {localGroup?.members?.length || group.members?.length || 0} members
                                 </button>
                             </div>
-                            
-                            <div className="relative mt-0.5">
-                                <input 
-                                    type="text"
-                                    placeholder="Search the group..."
-                                    className="w-[230px] bg-[#5c5c5c] text-white/90 text-xs placeholder-white/70 py-1.5 px-3 rounded-[10px] outline-none border border-transparent focus:border-white/20 transition-all shadow-inner"
-                                />
-                            </div>
+                        </div>
+                        
+                        {/* Row 2: Search Bar */}
+                        <div className="relative">
+                            <input 
+                                type="text"
+                                placeholder="Search the group..."
+                                className="w-[280px] bg-[#5c5c5c] text-white/90 text-xs placeholder-white/50 text-center py-2 px-4 rounded-full outline-none border border-transparent focus:border-white/20 transition-all shadow-inner"
+                            />
                         </div>
                     </div>
 

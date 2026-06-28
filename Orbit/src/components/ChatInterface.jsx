@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { X, Link2, Loader2, Clock } from 'lucide-react';
 import { getWallClockTime } from '../wallClock.js';
-import { getUserProfile } from '../utils/store';
 
-const ChatInterface = ({ chat, onClose }) => {
+const ChatInterface = ({ chat, onClose, authProfile }) => {
     if (!chat) return null;
 
     const [activities, setActivities] = useState([]);
@@ -33,7 +32,6 @@ const ChatInterface = ({ chat, onClose }) => {
     const [activeAnswerDoubt, setActiveAnswerDoubt] = useState(null);
     const [answerValue, setAnswerValue] = useState('');
 
-    const authProfile = getUserProfile();
     const currentUserId = authProfile?.id || authProfile?.short_code || 'unknown';
 
     const loadChatData = async () => {

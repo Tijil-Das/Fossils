@@ -17,7 +17,7 @@ const { app, BrowserWindow } = require('electron');
 // Utility to get the path where local syllabus should be stored
 function getSyllabusPath(getAccountFn, groupId) {
     const acct = getAccountFn ? getAccountFn() : 'Account 1';
-    const acctPath = vaultManager.getAccountPath(acct);
+    const acctPath = path.join(app.getPath('userData'), 'Data', acct);
     const groupDir = path.join(acctPath, 'Groups', groupId);
     if (!fs.existsSync(groupDir)) {
         fs.mkdirSync(groupDir, { recursive: true });

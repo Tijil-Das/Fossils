@@ -391,7 +391,7 @@ const ProfilePictureCropper = ({ isOpen, onClose, onSave, themeColor = '#000000'
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 backdrop-blur-sm">
             <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-[400px] shadow-2xl">
                 <div className="flex justify-between items-center mb-4">
                     <h3 className="text-lg font-semibold text-white">Profile Picture</h3>

@@ -141,6 +141,7 @@ function _initSchema() {
     addColumnSafely('groups', 'can_oth_join_oth', 'INTEGER');
     addColumnSafely('groups', 'can_oth_rem_oth', 'INTEGER');
     addColumnSafely('groups', 'can_oth_chng_grp_nam_and_dp', 'INTEGER');
+    addColumnSafely('groups', 'res_sharing_location', 'INTEGER');
 
     // Migrations for existing DBs
     try {

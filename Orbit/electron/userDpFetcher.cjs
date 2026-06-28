@@ -305,8 +305,12 @@ async function fetchUserDpBatch(requests) {
 
         const ph   = batchIds.map(() => '?').join(', ');
         const res  = await turso.execute({
-            sql:  `SELECT user_id, image_data FROM profile_pictures WHERE user_id IN (${ph})`,
-            args: batchIds,
+            sql:  `
+                SELECT user_id, image_data FROM profile_pictures WHERE user_id IN (${ph})
+                UNION ALL
+                SELECT group_id AS user_id, image_data FROM group_pictures WHERE group_id IN (${ph})
+            `,
+            args: [...batchIds, ...batchIds],
         });
         for (const row of res.rows) {
             const buf = _blobToBuffer(row.image_data);
@@ -370,8 +374,13 @@ async function _fetchFromTurso(userId) {
         await _ensureTableOnce(turso);
 
         const res = await turso.execute({
-            sql:  `SELECT image_data FROM profile_pictures WHERE user_id = ? LIMIT 1`,
-            args: [userId],
+            sql:  `
+                SELECT image_data FROM profile_pictures WHERE user_id = ?
+                UNION ALL
+                SELECT image_data FROM group_pictures WHERE group_id = ?
+                LIMIT 1
+            `,
+            args: [userId, userId],
         });
 
         if (!res.rows?.length) {

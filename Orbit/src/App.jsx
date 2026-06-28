@@ -1065,7 +1065,7 @@ function MainAppContent() {
             {currentView === 'planner' && <Planner />}
             {currentView === 'library' && <Library onOpenBook={handleOpenBook} />}
             {currentView === 'resource-library' && <ResourceLibrary />}
-            {currentView === 'sharing' && <Sharing />}
+            {currentView === 'sharing' && <Sharing authProfile={authProfile} />}
             {currentView === 'notebook' && <Notebooks />}
             {currentView === 'flashcards' && <FlashcardStudio />}
             {/* Unwind Section Split into Game and Music */}

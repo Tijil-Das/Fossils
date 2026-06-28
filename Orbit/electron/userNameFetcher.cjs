@@ -154,8 +154,14 @@ async function _resolveFromSupabase(userIds) {
         const CHUNK_SIZE = USER_NAME_RESOLVER_CHUNK_SIZE;
         for (let i = 0; i < userIds.length; i += CHUNK_SIZE) {
             const chunk  = userIds.slice(i, i + CHUNK_SIZE);
-            const inList = chunk.join(',');
-            const url    = `${SUPABASE_URL}/rest/v1/users?select=id,name&id=in.(${inList})`;
+            const uuids = chunk.filter(id => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+            const shortCodes = chunk.filter(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+            
+            const orConditions = [];
+            if (uuids.length > 0) orConditions.push(`id.in.(${uuids.join(',')})`);
+            if (shortCodes.length > 0) orConditions.push(`short_code.in.(${shortCodes.join(',')})`);
+            
+            const url = `${SUPABASE_URL}/rest/v1/users?select=id,short_code,name&or=(${orConditions.join(',')})`;
 
             try {
                 const resp = await fetch(url, {
@@ -170,8 +176,9 @@ async function _resolveFromSupabase(userIds) {
                     const rows = await resp.json();
                     if (Array.isArray(rows)) {
                         for (const row of rows) {
-                            if (row.id && row.name) {
-                                resolved.set(String(row.id), String(row.name));
+                            if (row.name) {
+                                if (row.id) resolved.set(String(row.id), String(row.name));
+                                if (row.short_code) resolved.set(String(row.short_code), String(row.name));
                             }
                         }
                     }

@@ -9,7 +9,7 @@ import ProfilePictureCropper from './ProfilePictureCropper';
 import GroupInterface from './GroupInterface';
 import ChatInterface from './ChatInterface';
 
-const Sharing = () => {
+const Sharing = ({ authProfile }) => {
     const [showAddMenu, setShowAddMenu] = useState(false);
     const [showUserFinder, setShowUserFinder] = useState(false);
     const [creationMode, setCreationMode] = useState(null); // 'chat' or 'group'
@@ -36,7 +36,6 @@ const Sharing = () => {
     const [activeGroup, setActiveGroup] = useState(null);
     const [activeChat, setActiveChat] = useState(null);
 
-    const authProfile = getUserProfile();
 
     const loadData = async () => {
         if (!window.electron) return;
@@ -454,12 +453,14 @@ const Sharing = () => {
             <GroupInterface 
                 group={activeGroup} 
                 onClose={() => setActiveGroup(null)} 
+                authProfile={authProfile}
             />
 
             {/* Active Chat Interface */}
             <ChatInterface 
                 chat={activeChat} 
                 onClose={() => setActiveChat(null)} 
+                authProfile={authProfile}
             />
 
             {/* Online Friends / Call Panel */}
