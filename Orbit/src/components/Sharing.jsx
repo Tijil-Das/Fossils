@@ -66,7 +66,7 @@ const Sharing = ({ authProfile }) => {
             // Fetch DPs for chats and groups
             const dpReqs = [];
             (chatData || []).forEach(c => dpReqs.push({ userId: c.userId, size: 64 }));
-            (groupData || []).forEach(g => dpReqs.push({ userId: g.groupId, size: 64 }));
+            (groupData || []).forEach(g => dpReqs.push({ userId: g.groupId, size: 64, isGroup: true, userName: g.name }));
             
             if (dpReqs.length > 0) {
                 const dps = await window.electron.invoke('fetch-user-dps', dpReqs);

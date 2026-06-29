@@ -104,24 +104,30 @@ function _blobToBuffer(rawBlob) {
  * @param {number} size
  * @returns {string}
  */
-function _avatarDataUrl(name, size) {
+function _avatarDataUrl(name, size, isGroup = false) {
     // We replicate the avatarUtils.js logic here for the main process.
     // avatarUtils.js lives in src/ (renderer) and cannot be required from main.
     const safeName = (typeof name === 'string' && name.trim()) ? name.trim() : '';
     let initials = '?';
     if (safeName) {
-        const words = safeName.split(/\s+/);
-        if (words.length === 1) {
-            const chars = Array.from(words[0]);
-            initials = chars[0].toUpperCase() + (chars[1] ? chars[1].toLowerCase() : '');
-        } else {
+        if (isGroup) {
+            const words = safeName.split(/\s+/);
             const firstChar = Array.from(words[0])[0];
-            const secondChar = Array.from(words[1])[0];
-            if (firstChar.toLowerCase() === secondChar.toLowerCase()) {
+            initials = 'G' + firstChar.toLowerCase();
+        } else {
+            const words = safeName.split(/\s+/);
+            if (words.length === 1) {
                 const chars = Array.from(words[0]);
                 initials = chars[0].toUpperCase() + (chars[1] ? chars[1].toLowerCase() : '');
             } else {
-                initials = (firstChar + secondChar).toUpperCase();
+                const firstChar = Array.from(words[0])[0];
+                const secondChar = Array.from(words[1])[0];
+                if (firstChar.toLowerCase() === secondChar.toLowerCase()) {
+                    const chars = Array.from(words[0]);
+                    initials = chars[0].toUpperCase() + (chars[1] ? chars[1].toLowerCase() : '');
+                } else {
+                    initials = (firstChar + secondChar).toUpperCase();
+                }
             }
         }
     }
@@ -156,10 +162,11 @@ function _isStale(fetchedAt) {
  * @param {string} opts.userId    - Required. The user's UUID.
  * @param {number} opts.size      - Required. Desired output size in px (1–USER_DP_MAX_SIZE).
  * @param {string} [opts.userName] - Optional name hint for avatar fallback (avoids extra lookup).
+ * @param {boolean} [opts.isGroup] - Optional flag indicating if the target is a group.
  * @returns {Promise<string>} A data-URL (WebP or SVG). Never throws — falls back to avatar.
  */
-async function fetchUserDp({ userId, size, userName }) {
-    if (!userId) return _avatarDataUrl(userName || null, Math.min(size || 40, USER_DP_MAX_SIZE));
+async function fetchUserDp({ userId, size, userName, isGroup }) {
+    if (!userId) return _avatarDataUrl(userName || null, Math.min(size || 40, USER_DP_MAX_SIZE), isGroup);
 
     const targetSize = Math.min(USER_DP_MAX_SIZE, Math.max(1, Math.round(size ?? USER_DP_MAX_SIZE)));
 
@@ -171,7 +178,7 @@ async function fetchUserDp({ userId, size, userName }) {
             if (cached.is_null) {
                 // Turso confirmed no image — return avatar
                 const name = userName || await fetchUserName(userId);
-                return _avatarDataUrl(name, targetSize);
+                return _avatarDataUrl(name, targetSize, isGroup);
             }
             // Real image — resize and return
             try {
@@ -189,7 +196,7 @@ async function fetchUserDp({ userId, size, userName }) {
     if (_inFlight.has(userId)) {
         // The in-flight promise resolves at full size; we resize afterward
         const fullDataUrl = await _inFlight.get(userId);
-        return _maybeResize(fullDataUrl, targetSize, userName);
+        return _maybeResize(fullDataUrl, targetSize, userName, isGroup);
     }
 
     // 3. Fetch from Turso
@@ -198,15 +205,15 @@ async function fetchUserDp({ userId, size, userName }) {
     fetchPromise.finally(() => _inFlight.delete(userId));
 
     const result = await fetchPromise;
-    return _maybeResize(result, targetSize, userName);
+    return _maybeResize(result, targetSize, userName, isGroup);
 }
 
 /**
  * If the data-URL is a WebP, resize it. SVG data-URLs are returned as-is.
  * @private
  */
-async function _maybeResize(dataUrl, targetSize, userName) {
-    if (!dataUrl) return _avatarDataUrl(userName || null, targetSize);
+async function _maybeResize(dataUrl, targetSize, userName, isGroup) {
+    if (!dataUrl) return _avatarDataUrl(userName || null, targetSize, isGroup);
     if (dataUrl.startsWith('data:image/svg+xml')) return dataUrl;
     // It's a WebP data-URL at USER_DP_MAX_SIZE — extract buffer and resize
     try {
@@ -248,7 +255,7 @@ async function fetchUserDpBatch(requests) {
             // Fresh cache hit
             if (cached.is_null) {
                 const name = req.userName || await fetchUserName(req.userId);
-                result.set(req.userId, _avatarDataUrl(name, targetSize));
+                result.set(req.userId, _avatarDataUrl(name, targetSize, req.isGroup));
             } else {
                 try {
                     const out = await _resizeTo(cached.blob, targetSize);
@@ -279,7 +286,7 @@ async function fetchUserDpBatch(requests) {
     for (const req of waitFor) {
         const fullDataUrl = await _inFlight.get(req.userId);
         const targetSize  = Math.min(USER_DP_MAX_SIZE, Math.max(1, Math.round(req.size ?? USER_DP_MAX_SIZE)));
-        result.set(req.userId, await _maybeResize(fullDataUrl, targetSize, req.userName));
+        result.set(req.userId, await _maybeResize(fullDataUrl, targetSize, req.userName, req.isGroup));
     }
 
     if (newFetch.length === 0) return result;
@@ -349,11 +356,11 @@ async function fetchUserDpBatch(requests) {
 
         // For our own result, apply requested size
         if (fullDataUrl) {
-            const out = await _maybeResize(fullDataUrl, targetSize, req.userName);
+            const out = await _maybeResize(fullDataUrl, targetSize, req.userName, req.isGroup);
             result.set(req.userId, out);
         } else {
             const name = req.userName || await fetchUserName(req.userId);
-            result.set(req.userId, _avatarDataUrl(name, targetSize));
+            result.set(req.userId, _avatarDataUrl(name, targetSize, req.isGroup));
         }
     }
 
