@@ -43,6 +43,7 @@
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ USER NAME CACHE                      │          │                           │
  * │   USER_NAME_CACHE_MAX                │  80 000  │ userNameFetcher.cjs       │
+ * │   USER_NAME_TTL_DAYS                 │  5 days  │ userNameFetcher.cjs       │
  * ├──────────────────────────────────────┼──────────┼───────────────────────────┤
  * │ ACTIVE LEARNER                       │          │                           │
  * │   ACTIVE_LEARNER_MAX_SAMPLES         │    50    │ activeLearner.cjs         │
@@ -218,6 +219,12 @@ const RESOURCES_CACHE_CAP = 30_000;
  * that lets the app serve names for all active platform users without network hits.
  */
 const USER_NAME_CACHE_MAX = 80_000;
+
+/**
+ * Number of days a cached user name (and short code) is considered fresh.
+ * On cache hit: if fetched_at is older than this, a new Turso fetch is triggered.
+ */
+const USER_NAME_TTL_DAYS = 5;
 
 // ── Active Learner (activeLearner.cjs) ───────────────────────────────────────
 
@@ -606,6 +613,7 @@ module.exports = {
     RESOURCES_CACHE_CAP,
     // User name cache
     USER_NAME_CACHE_MAX,
+    USER_NAME_TTL_DAYS,
     // Active learner
     ACTIVE_LEARNER_MAX_SAMPLES,
     ACTIVE_LEARNER_WRITE_DEBOUNCE_MS,

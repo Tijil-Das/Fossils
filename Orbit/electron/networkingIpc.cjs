@@ -7,7 +7,7 @@ const path = require('path');
 const zlib = require('zlib');
 const { createClient: createTursoClient } = require('@libsql/client');
 const networkingDb = require('./networkingDb.cjs');
-const { fetchUserNameBatch } = require('./userNameFetcher.cjs');
+const { fetchUserNameBatch, fetchUserShortCodeBatch } = require('./userNameFetcher.cjs');
 const { fetchUserDpBatch } = require('./userDpFetcher.cjs');
 const { getEnv } = require('./env.cjs');
 const vaultManager = require('./vaultManager.cjs');
@@ -79,6 +79,23 @@ function initNetworkingIpc(getAccountFn) {
             return result;
         } catch (error) {
             console.error('[NetworkingIpc] fetch-user-names error:', error);
+            return {};
+        }
+    });
+
+    ipcMain.handle('fetch-user-short-codes', async (event, userIds) => {
+        try {
+            const shortCodeMap = await fetchUserShortCodeBatch(userIds);
+            // Convert Map to plain object for IPC serialization
+            const result = {};
+            if (shortCodeMap) {
+                for (const [id, shortCode] of shortCodeMap.entries()) {
+                    result[id] = shortCode;
+                }
+            }
+            return result;
+        } catch (error) {
+            console.error('[NetworkingIpc] fetch-user-short-codes error:', error);
             return {};
         }
     });
@@ -1437,6 +1454,310 @@ function initNetworkingIpc(getAccountFn) {
             return { success: true, noticeId };
         } catch (error) {
             console.error('[NetworkingIpc] submit-notice error:', error.message);
+            return { success: false, error: error.message };
+        }
+    });
+
+    // ── Group Settings IPC Handlers ────────────────────────────────────────────
+
+    /**
+     * 'quick-fetch-group-info'
+     * Quick Turso read for latest group permission flags, admin, members, name.
+     * Called before any edit/add/remove action to ensure fresh data.
+     */
+    ipcMain.handle('quick-fetch-group-info', async (event, groupId) => {
+        try {
+            const env = getEnv();
+            const tursoGrpUrl = env.turso_grp_config_URL;
+            const tursoGrpToken = env.turso_grp_config_TOKEN;
+            if (!tursoGrpUrl || !tursoGrpToken) throw new Error('Turso grp-config credentials missing');
+
+            const grpClient = createTursoClient({ url: tursoGrpUrl, authToken: tursoGrpToken });
+            const result = await grpClient.execute({
+                sql: 'SELECT grp_id, grp_name, curr_adm_id, memb_ids, can_oth_join_oth, can_oth_rem_oth, can_oth_chng_grp_nam_and_dp FROM grp_data WHERE grp_id = ?',
+                args: [groupId]
+            });
+
+            if (!result.rows || result.rows.length === 0) {
+                return { success: false, error: 'Group not found in Turso' };
+            }
+
+            const row = result.rows[0];
+            let membIds = [];
+            try { membIds = row.memb_ids ? JSON.parse(row.memb_ids) : []; } catch (_) {}
+
+            // Replenish local DB
+            networkingDb.updateGroupStatus(
+                row.grp_id,
+                row.grp_name,
+                row.curr_adm_id,
+                membIds,
+                row.can_oth_join_oth,
+                row.can_oth_rem_oth,
+                row.can_oth_chng_grp_nam_and_dp
+            );
+
+            return {
+                success: true,
+                groupId: row.grp_id,
+                name: row.grp_name,
+                currAdmId: row.curr_adm_id,
+                members: membIds,
+                canOthJoinOth: !!row.can_oth_join_oth,
+                canOthRemOth: !!row.can_oth_rem_oth,
+                canOthChngGrpNamAndDp: !!row.can_oth_chng_grp_nam_and_dp
+            };
+        } catch (error) {
+            console.error('[NetworkingIpc] quick-fetch-group-info error:', error.message);
+            return { success: false, error: error.message };
+        }
+    });
+
+    /**
+     * 'update-group-profile'
+     * Updates group DP and/or name. Logs activity. Syncs local DB.
+     * Args: { groupId, editorId, newName?, newDpBase64?, oldName, utcTimestamp }
+     */
+    ipcMain.handle('update-group-profile', async (event, { groupId, editorId, newName, newDpBase64, oldName, utcTimestamp }) => {
+        try {
+            const env = getEnv();
+            const tursoGrpUrl = env.turso_grp_config_URL;
+            const tursoGrpToken = env.turso_grp_config_TOKEN;
+            const dpConfig = vaultManager.getTursoConfig('dp');
+            const tursoDpUrl = dpConfig?.url;
+            const tursoDpToken = dpConfig?.token;
+
+            if (!tursoGrpUrl || !tursoGrpToken) throw new Error('Turso grp-config credentials missing');
+
+            const ts = typeof utcTimestamp === 'number' ? utcTimestamp : new Date(utcTimestamp).getTime();
+
+            // Determine what changed
+            const nameChanged = newName && newName !== oldName;
+            const dpChanged = !!newDpBase64;
+
+            // Fetch editor name
+            let editorName = editorId;
+            try {
+                const nameMap = await fetchUserNameBatch([editorId]);
+                if (nameMap && nameMap.has(editorId)) editorName = nameMap.get(editorId);
+            } catch (_) {}
+
+            // Build activity code + human_readable
+            let actCode, humanReadable;
+            if (nameChanged && dpChanged) {
+                actCode = '10.3';
+                humanReadable = `${editorName} changed the group's name from '${oldName}' to '${newName}' and updated the profile picture`;
+            } else if (nameChanged) {
+                actCode = '10.1';
+                humanReadable = `${editorName} changed the group's name from '${oldName}' to '${newName}'`;
+            } else {
+                actCode = '10.2';
+                humanReadable = `${editorName} changed the group's profile picture`;
+            }
+
+            // 1. Update DP in turso_dp_DB if changed
+            if (dpChanged && tursoDpUrl && tursoDpToken) {
+                const dpClient = createTursoClient({ url: tursoDpUrl, authToken: tursoDpToken });
+                const base64Data = newDpBase64.replace(/^data:image\/\w+;base64,/, '');
+                const imageBuffer = Buffer.from(base64Data, 'base64');
+                try {
+                    const existing = await dpClient.execute({
+                        sql: 'SELECT group_id FROM group_pictures WHERE group_id = ?',
+                        args: [groupId]
+                    });
+                    if (existing.rows.length > 0) {
+                        await dpClient.execute({
+                            sql: 'UPDATE group_pictures SET image_data = ? WHERE group_id = ?',
+                            args: [imageBuffer, groupId]
+                        });
+                    } else {
+                        await dpClient.execute({
+                            sql: 'INSERT INTO group_pictures (group_id, image_data) VALUES (?, ?)',
+                            args: [groupId, imageBuffer]
+                        });
+                    }
+                } catch (dpErr) {
+                    console.warn('[update-group-profile] DP update to Turso failed:', dpErr.message);
+                }
+            }
+
+            // 2. Update grp_data (name + recent_activities) in Turso
+            const grpClient = createTursoClient({ url: tursoGrpUrl, authToken: tursoGrpToken });
+            const tx = await grpClient.transaction('write');
+            try {
+                const result = await tx.execute({
+                    sql: 'SELECT recent_activities, memb_ids, curr_adm_id, can_oth_join_oth, can_oth_rem_oth, can_oth_chng_grp_nam_and_dp FROM grp_data WHERE grp_id = ?',
+                    args: [groupId]
+                });
+
+                let activities = [];
+                try { activities = JSON.parse(result.rows[0]?.recent_activities || '[]'); } catch (_) {}
+                if (!Array.isArray(activities)) activities = [];
+
+                activities.push({ [ts]: { code: actCode, user_id: editorId, meta: { old_name: oldName, new_name: newName } } });
+                if (activities.length > 70) {
+                    activities.sort((a, b) => parseInt(Object.keys(a)[0], 10) - parseInt(Object.keys(b)[0], 10));
+                    activities = activities.slice(-70);
+                }
+
+                const row = result.rows[0];
+                if (nameChanged) {
+                    await tx.execute({
+                        sql: 'UPDATE grp_data SET grp_name = ?, recent_activities = ? WHERE grp_id = ?',
+                        args: [newName, JSON.stringify(activities), groupId]
+                    });
+                } else {
+                    await tx.execute({
+                        sql: 'UPDATE grp_data SET recent_activities = ? WHERE grp_id = ?',
+                        args: [JSON.stringify(activities), groupId]
+                    });
+                }
+                await tx.commit();
+
+                // 3. Sync local DB
+                let membIds = [];
+                try { membIds = row?.memb_ids ? JSON.parse(row.memb_ids) : []; } catch (_) {}
+                networkingDb.updateGroupStatus(
+                    groupId,
+                    nameChanged ? newName : oldName,
+                    row?.curr_adm_id,
+                    membIds,
+                    row?.can_oth_join_oth,
+                    row?.can_oth_rem_oth,
+                    row?.can_oth_chng_grp_nam_and_dp
+                );
+                networkingDb.syncGroupActivities(groupId, {
+                    [ts]: { code: actCode, user_id: editorId, meta: { old_name: oldName, new_name: newName }, human_readable: humanReadable }
+                });
+            } catch (e) {
+                await tx.rollback();
+                throw e;
+            }
+
+            return { success: true };
+        } catch (error) {
+            console.error('[NetworkingIpc] update-group-profile error:', error.message);
+            return { success: false, error: error.message };
+        }
+    });
+
+    /**
+     * 'update-group-members'
+     * Adds or removes members. Logs activity. Syncs local DB.
+     * Args: { groupId, actorId, newMemberIds, addedIds?, removedIds?, utcTimestamp }
+     */
+    ipcMain.handle('update-group-members', async (event, { groupId, actorId, newMemberIds, addedIds, removedIds, utcTimestamp }) => {
+        try {
+            const env = getEnv();
+            const tursoGrpUrl = env.turso_grp_config_URL;
+            const tursoGrpToken = env.turso_grp_config_TOKEN;
+            if (!tursoGrpUrl || !tursoGrpToken) throw new Error('Turso grp-config credentials missing');
+
+            const ts = typeof utcTimestamp === 'number' ? utcTimestamp : new Date(utcTimestamp).getTime();
+
+            // Fetch names for actor + affected members
+            const allIds = [actorId, ...(addedIds || []), ...(removedIds || [])];
+            let nameMap = new Map();
+            try { nameMap = await fetchUserNameBatch(allIds) || new Map(); } catch (_) {}
+            const getName = (id) => nameMap.has(id) ? nameMap.get(id) : id;
+
+            const isAdd = addedIds && addedIds.length > 0;
+            const actCode = isAdd ? '10.4' : '10.5';
+            const verb = isAdd ? 'added' : 'removed';
+            const affectedNames = (isAdd ? addedIds : removedIds).map(getName).join(', ');
+            const humanReadable = `${getName(actorId)} ${verb} ${affectedNames}`;
+
+            const grpClient = createTursoClient({ url: tursoGrpUrl, authToken: tursoGrpToken });
+            const tx = await grpClient.transaction('write');
+            try {
+                const result = await tx.execute({
+                    sql: 'SELECT recent_activities, curr_adm_id, can_oth_join_oth, can_oth_rem_oth, can_oth_chng_grp_nam_and_dp, grp_name FROM grp_data WHERE grp_id = ?',
+                    args: [groupId]
+                });
+
+                let activities = [];
+                try { activities = JSON.parse(result.rows[0]?.recent_activities || '[]'); } catch (_) {}
+                if (!Array.isArray(activities)) activities = [];
+
+                activities.push({ [ts]: { code: actCode, user_id: actorId, meta: { ids: isAdd ? addedIds : removedIds } } });
+                if (activities.length > 70) {
+                    activities.sort((a, b) => parseInt(Object.keys(a)[0], 10) - parseInt(Object.keys(b)[0], 10));
+                    activities = activities.slice(-70);
+                }
+
+                await tx.execute({
+                    sql: 'UPDATE grp_data SET memb_ids = ?, recent_activities = ? WHERE grp_id = ?',
+                    args: [JSON.stringify(newMemberIds), JSON.stringify(activities), groupId]
+                });
+                await tx.commit();
+
+                const row = result.rows[0];
+                networkingDb.updateGroupStatus(
+                    groupId,
+                    row?.grp_name,
+                    row?.curr_adm_id,
+                    newMemberIds,
+                    row?.can_oth_join_oth,
+                    row?.can_oth_rem_oth,
+                    row?.can_oth_chng_grp_nam_and_dp
+                );
+                networkingDb.syncGroupActivities(groupId, {
+                    [ts]: { code: actCode, user_id: actorId, meta: { ids: isAdd ? addedIds : removedIds }, human_readable: humanReadable }
+                });
+            } catch (e) {
+                await tx.rollback();
+                throw e;
+            }
+
+            return { success: true };
+        } catch (error) {
+            console.error('[NetworkingIpc] update-group-members error:', error.message);
+            return { success: false, error: error.message };
+        }
+    });
+
+    /**
+     * 'update-group-settings'
+     * Admin-only: updates the 3 permission toggles in Turso and local DB.
+     * Args: { groupId, canJoin, canRem, canChng }
+     */
+    ipcMain.handle('update-group-settings', async (event, { groupId, canJoin, canRem, canChng }) => {
+        try {
+            const env = getEnv();
+            const tursoGrpUrl = env.turso_grp_config_URL;
+            const tursoGrpToken = env.turso_grp_config_TOKEN;
+            if (!tursoGrpUrl || !tursoGrpToken) throw new Error('Turso grp-config credentials missing');
+
+            const grpClient = createTursoClient({ url: tursoGrpUrl, authToken: tursoGrpToken });
+
+            // Read current data first
+            const result = await grpClient.execute({
+                sql: 'SELECT grp_name, curr_adm_id, memb_ids FROM grp_data WHERE grp_id = ?',
+                args: [groupId]
+            });
+            if (!result.rows || result.rows.length === 0) throw new Error('Group not found');
+            const row = result.rows[0];
+            let membIds = [];
+            try { membIds = row.memb_ids ? JSON.parse(row.memb_ids) : []; } catch (_) {}
+
+            await grpClient.execute({
+                sql: 'UPDATE grp_data SET can_oth_join_oth = ?, can_oth_rem_oth = ?, can_oth_chng_grp_nam_and_dp = ? WHERE grp_id = ?',
+                args: [canJoin ? 1 : 0, canRem ? 1 : 0, canChng ? 1 : 0, groupId]
+            });
+
+            networkingDb.updateGroupStatus(
+                groupId,
+                row.grp_name,
+                row.curr_adm_id,
+                membIds,
+                canJoin ? 1 : 0,
+                canRem ? 1 : 0,
+                canChng ? 1 : 0
+            );
+
+            return { success: true };
+        } catch (error) {
+            console.error('[NetworkingIpc] update-group-settings error:', error.message);
             return { success: false, error: error.message };
         }
     });

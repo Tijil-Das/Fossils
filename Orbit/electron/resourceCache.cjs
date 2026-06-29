@@ -15,7 +15,7 @@
  *                         — Hard-capped at THUMB_VAULT_CAP rows via LFU Silent Reaper
  *     user_dp_cache     table: user_id TEXT PK, blob BLOB, fetched_at INTEGER, is_null INTEGER
  *                         — Hard-capped at USER_DP_VAULT_CAP rows via LRU eviction
- *     user_name_cache   table: user_id TEXT PK, name TEXT, source TEXT, fetched_at INTEGER
+ *     user_name_cache   table: user_id TEXT PK, name TEXT, short_code TEXT, source TEXT, fetched_at INTEGER
  *                         — Hard-capped at USER_NAME_CACHE_MAX rows via LRU eviction
  *     downloads         table: download records
  *
@@ -131,6 +131,7 @@ function getDb() {
         CREATE TABLE IF NOT EXISTS user_name_cache (
             user_id      TEXT    PRIMARY KEY,
             name         TEXT,                       -- NULL if unresolvable
+            short_code   TEXT,
             source       TEXT,                       -- 'turso_publishers' | 'turso_profiles' | 'supabase'
             fetched_at   INTEGER NOT NULL
         );
@@ -183,6 +184,7 @@ function getDb() {
     try { _db.exec(`DROP TABLE IF EXISTS publisher_account_photo`); } catch (_) {}
     // Clear out bad cached user names (where name is NULL)
     try { _db.exec(`DELETE FROM user_name_cache WHERE name IS NULL`); } catch (_) {}
+    try { _db.exec(`ALTER TABLE user_name_cache ADD COLUMN short_code TEXT`); } catch (_) {}
 
     console.log('[ResourceCache] Opened:', dbPath);
     return _db;
@@ -640,7 +642,7 @@ function _pruneUserDpCache() {
 function getUserNameRow(userId) {
     if (!userId) return null;
     return getDb().prepare(
-        `SELECT name, source FROM user_name_cache WHERE user_id = ?`
+        `SELECT user_id, name, short_code, source FROM user_name_cache WHERE user_id = ?`
     ).get(userId);
 }
 
@@ -654,7 +656,7 @@ function getUserNameRows(userIds) {
     const db = getDb();
     const ph = userIds.map(() => '?').join(',');
     const rows = db.prepare(
-        `SELECT user_id, name, source FROM user_name_cache WHERE user_id IN (${ph})`
+        `SELECT user_id, name, short_code, source FROM user_name_cache WHERE user_id IN (${ph})`
     ).all(...userIds);
     const map = new Map();
     for (const r of rows) map.set(r.user_id, r);
@@ -667,17 +669,18 @@ function getUserNameRows(userIds) {
  * @param {string|null} name
  * @param {string} source - 'turso_publishers' | 'turso_profiles' | 'supabase'
  */
-function saveUserName(userId, name, source) {
+function saveUserName(userId, name, source, short_code = null) {
     if (!userId) return;
     const now = Math.floor(Date.now() / 1000);
     getDb().prepare(`
-        INSERT INTO user_name_cache (user_id, name, source, fetched_at)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO user_name_cache (user_id, name, short_code, source, fetched_at)
+        VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
             name       = excluded.name,
+            short_code = COALESCE(excluded.short_code, short_code),
             source     = excluded.source,
             fetched_at = excluded.fetched_at
-    `).run(userId, name || null, source || null, now);
+    `).run(userId, name || null, short_code, source || null, now);
     _pruneUserNameCache();
 }
 
@@ -690,17 +693,18 @@ function saveUserNames(entries) {
     const now = Math.floor(Date.now() / 1000);
     const db = getDb();
     const stmt = db.prepare(`
-        INSERT INTO user_name_cache (user_id, name, source, fetched_at)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO user_name_cache (user_id, name, short_code, source, fetched_at)
+        VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
             name       = excluded.name,
+            short_code = COALESCE(excluded.short_code, short_code),
             source     = excluded.source,
             fetched_at = excluded.fetched_at
     `);
     const insertMany = db.transaction(list => {
-        for (const { userId, name, source } of list) {
+        for (const { userId, name, source, shortCode } of list) {
             if (!userId) continue;
-            stmt.run(userId, name || null, source || null, now);
+            stmt.run(userId, name || null, shortCode || null, source || null, now);
         }
     });
     insertMany(entries);

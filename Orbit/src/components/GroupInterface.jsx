@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Bell, Link2, Edit3, Loader2, Clock, ChevronLeft, ChevronRight, FileText, Plus } from 'lucide-react';
+import { X, Bell, Link2, Edit3, Loader2, Clock, ChevronLeft, ChevronRight, FileText, Plus, Shield, Lock, UserPlus, UserMinus, Check, Pencil, Users } from 'lucide-react';
 import SyllabusEditor from './SyllabusEditor';
+import UserFinder from './UserFinder';
+import ProfilePictureCropper from './ProfilePictureCropper';
 import { getWallClockTime } from '../wallClock.js';
 
 const computeSyllabusDiff = (oldSyl, newSyl) => {
@@ -61,6 +63,11 @@ const formatActivity = (act, userNames) => {
     if (act.code == '1') return `${name} created the group.`;
 
     switch(act.code) {
+        case '10.1': return `${name} changed the group name from '${meta.old_name}' to '${meta.new_name}'`;
+        case '10.2': return `${name} changed the group profile picture`;
+        case '10.3': return `${name} changed the group name and profile picture`;
+        case '10.4': return `${name} added member(s) to the group`;
+        case '10.5': return `${name} removed member(s) from the group`;
         case '60.1': return `${name} added ${meta.count} chapters to ${meta.subject}`;
         case '60.2': return `${name} added ${meta.count} chapters to ${meta.subjCount} subjects`;
         case '60.3': return `${name} added a chapter '${meta.chapter}' to ${meta.subject}`;
@@ -95,6 +102,7 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
     // Members list modal state
     const [showMembersList, setShowMembersList] = useState(false);
     const [memberNames, setMemberNames] = useState({});
+    const [memberShortCodes, setMemberShortCodes] = useState({});
     const [memberDps, setMemberDps] = useState({});
     const [groupDp, setGroupDp] = useState(null);
 
@@ -106,6 +114,29 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
     const [selectedChapter, setSelectedChapter] = useState(null);
     const [activeHeaderSection, setActiveHeaderSection] = useState('Syllabus');
     const [showAddDropdown, setShowAddDropdown] = useState(false);
+
+    // Settings page state
+    const [settingsChecking, setSettingsChecking] = useState(false);   // spinner for quick Turso fetch
+    const [settingsFreshInfo, setSettingsFreshInfo] = useState(null);   // fresh data from Turso
+    const [settingsEditMode, setSettingsEditMode] = useState(null);     // null | 'edit-profile' | 'add-member' | 'remove-member'
+    const [settingsPermDenied, setSettingsPermDenied] = useState(null); // null | { action, adminId, adminName }
+    const [showSeeHowBox, setShowSeeHowBox] = useState(false);
+    const [editGroupName, setEditGroupName] = useState('');
+    const [editGroupDp, setEditGroupDp] = useState(null);
+    const [showDpCropper, setShowDpCropper] = useState(false);
+    const [isSavingProfile, setIsSavingProfile] = useState(false);
+    const [removeSelections, setRemoveSelections] = useState(new Set());
+    const [isUpdatingMembers, setIsUpdatingMembers] = useState(false);
+    const [showAddMemberFinder, setShowAddMemberFinder] = useState(false);
+    const [settingsMemberNames, setSettingsMemberNames] = useState({});
+    const [settingsMemberShortCodes, setSettingsMemberShortCodes] = useState({});
+    const [settingsMemberDps, setSettingsMemberDps] = useState({});
+    const [adminToggles, setAdminToggles] = useState({
+        canJoin: !!localGroup?.canOthJoinOth,
+        canRem: !!localGroup?.canOthRemOth,
+        canChng: !!localGroup?.canOthChngGrpNamAndDp
+    });
+    const [isSavingToggles, setIsSavingToggles] = useState(false);
 
     const currentUserId = authProfile?.id || authProfile?.short_code || 'unknown';
 
@@ -307,6 +338,440 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
         window.addEventListener('resize', handleWindowResize);
         return () => window.removeEventListener('resize', handleWindowResize);
     }, []);
+
+    // ── Group Settings View ───────────────────────────────────────────────────
+    const renderSettingsView = () => {
+        const currentInfo = settingsFreshInfo || localGroup;
+        const isAdmin = (currentInfo?.currAdmId || localGroup?.currAdmId) === currentUserId;
+        const adminId = currentInfo?.currAdmId || localGroup?.currAdmId;
+        const currentMembers = currentInfo?.members || localGroup?.members || [];
+        const currentName = currentInfo?.name || localGroup?.name || group.name;
+
+        // Quick-fetch + open a settings action
+        const openAction = async (action) => {
+            setSettingsPermDenied(null);
+            setSettingsChecking(true);
+            let fresh = null;
+            try {
+                if (window.electron) {
+                    const res = await window.electron.invoke('quick-fetch-group-info', group.groupId);
+                    if (res.success) {
+                        fresh = res;
+                        setSettingsFreshInfo(res);
+                        setAdminToggles({
+                            canJoin: !!res.canOthJoinOth,
+                            canRem: !!res.canOthRemOth,
+                            canChng: !!res.canOthChngGrpNamAndDp
+                        });
+                    }
+                }
+            } catch (_) {}
+            setSettingsChecking(false);
+
+            const info = fresh || localGroup;
+            const admId = info?.currAdmId || adminId;
+            const isCurrAdmin = admId === currentUserId;
+
+            if (action === 'edit-profile') {
+                const allowed = isCurrAdmin || !!(info?.canOthChngGrpNamAndDp ?? localGroup?.canOthChngGrpNamAndDp);
+                if (!allowed) {
+                    // Fetch admin name
+                    let admName = admId;
+                    if (window.electron) {
+                        try {
+                            const nm = await window.electron.invoke('fetch-user-names', [admId]);
+                            if (nm && nm[admId]) admName = nm[admId];
+                        } catch (_) {}
+                    }
+                    setSettingsPermDenied({ action, adminId: admId, adminName: admName });
+                    return;
+                }
+                setEditGroupName(currentName);
+                setEditGroupDp(null);
+                setSettingsEditMode('edit-profile');
+            } else if (action === 'add-member') {
+                const allowed = isCurrAdmin || !!(info?.canOthJoinOth ?? localGroup?.canOthJoinOth);
+                if (!allowed) {
+                    let admName = admId;
+                    if (window.electron) {
+                        try {
+                            const nm = await window.electron.invoke('fetch-user-names', [admId]);
+                            if (nm && nm[admId]) admName = nm[admId];
+                        } catch (_) {}
+                    }
+                    setSettingsPermDenied({ action, adminId: admId, adminName: admName });
+                    return;
+                }
+                setShowAddMemberFinder(true);
+            } else if (action === 'remove-member') {
+                const allowed = isCurrAdmin || !!(info?.canOthRemOth ?? localGroup?.canOthRemOth);
+                if (!allowed) {
+                    let admName = admId;
+                    if (window.electron) {
+                        try {
+                            const nm = await window.electron.invoke('fetch-user-names', [admId]);
+                            if (nm && nm[admId]) admName = nm[admId];
+                        } catch (_) {}
+                    }
+                    setSettingsPermDenied({ action, adminId: admId, adminName: admName });
+                    return;
+                }
+                setRemoveSelections(new Set());
+                setSettingsEditMode('remove-member');
+            }
+        };
+
+        const handleSaveProfile = async () => {
+            if (!editGroupName.trim()) return;
+            setIsSavingProfile(true);
+            try {
+                const utcDateStr = await getWallClockTime();
+                const utcTimestamp = new Date(utcDateStr).getTime();
+                const res = await window.electron.invoke('update-group-profile', {
+                    groupId: group.groupId,
+                    editorId: currentUserId,
+                    newName: editGroupName.trim(),
+                    newDpBase64: editGroupDp || undefined,
+                    oldName: currentName,
+                    utcTimestamp
+                });
+                if (!res.success) throw new Error(res.error);
+                setSettingsEditMode(null);
+                await loadGroupData();
+            } catch (e) {
+                alert('Failed to update profile: ' + e.message);
+            } finally {
+                setIsSavingProfile(false);
+            }
+        };
+
+        const handleConfirmRemove = async () => {
+            if (removeSelections.size === 0) return;
+            setIsUpdatingMembers(true);
+            try {
+                const removedIds = Array.from(removeSelections);
+                const newMemberIds = currentMembers.filter(id => !removeSelections.has(id));
+                const utcDateStr = await getWallClockTime();
+                const utcTimestamp = new Date(utcDateStr).getTime();
+                const res = await window.electron.invoke('update-group-members', {
+                    groupId: group.groupId,
+                    actorId: currentUserId,
+                    newMemberIds,
+                    removedIds,
+                    utcTimestamp
+                });
+                if (!res.success) throw new Error(res.error);
+                setSettingsEditMode(null);
+                setRemoveSelections(new Set());
+                await loadGroupData();
+            } catch (e) {
+                alert('Failed to remove members: ' + e.message);
+            } finally {
+                setIsUpdatingMembers(false);
+            }
+        };
+
+        const handleAddMembers = async (selectedUsers) => {
+            setShowAddMemberFinder(false);
+            if (!selectedUsers || selectedUsers.length === 0) return;
+            setIsUpdatingMembers(true);
+            try {
+                const addedIds = selectedUsers.map(u => u.id || u.short_code || u.userId || u);
+                const newMemberIds = [...new Set([...currentMembers, ...addedIds])];
+                const utcDateStr = await getWallClockTime();
+                const utcTimestamp = new Date(utcDateStr).getTime();
+                const res = await window.electron.invoke('update-group-members', {
+                    groupId: group.groupId,
+                    actorId: currentUserId,
+                    newMemberIds,
+                    addedIds,
+                    utcTimestamp
+                });
+                if (!res.success) throw new Error(res.error);
+                await loadGroupData();
+            } catch (e) {
+                alert('Failed to add members: ' + e.message);
+            } finally {
+                setIsUpdatingMembers(false);
+            }
+        };
+
+        const handleToggleSave = async (key, val) => {
+            if (!isAdmin) return;
+            const next = { ...adminToggles, [key]: val };
+            setAdminToggles(next);
+            setIsSavingToggles(true);
+            try {
+                await window.electron.invoke('update-group-settings', {
+                    groupId: group.groupId,
+                    canJoin: next.canJoin,
+                    canRem: next.canRem,
+                    canChng: next.canChng
+                });
+            } catch (e) {
+                console.error('update-group-settings error:', e);
+            } finally {
+                setIsSavingToggles(false);
+            }
+        };
+
+        return (
+            <div className="flex flex-col gap-5 pb-4">
+                {/* ── 1. Profile Block ──────────────────────────────────── */}
+                <div className="bg-[#1a1a1f] border border-white/5 rounded-2xl p-4 flex flex-col gap-4">
+                    <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-white/40 uppercase tracking-wider">Group Profile</span>
+                        <button
+                            onClick={() => openAction('edit-profile')}
+                            disabled={settingsChecking}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/8 text-white/60 hover:text-white transition-all text-xs font-medium disabled:opacity-50"
+                        >
+                            {settingsChecking && settingsEditMode === null && settingsPermDenied === null
+                                ? <><Loader2 size={11} className="animate-spin" /><span>Checking...</span></>
+                                : <><Pencil size={11} /><span>Edit</span></>}
+                        </button>
+                    </div>
+
+                    <div className="flex items-center gap-4">
+                        {editGroupDp || groupDp ? (
+                            <img src={editGroupDp || groupDp} className="w-16 h-16 rounded-full object-cover shrink-0 shadow-md ring-2 ring-white/10" />
+                        ) : (
+                            <div className="w-16 h-16 rounded-full bg-[#2a2a2f] shrink-0 shadow-md ring-2 ring-white/10 flex items-center justify-center text-white/40 font-bold text-xl">
+                                {(currentName || 'G').charAt(0).toUpperCase()}
+                            </div>
+                        )}
+                        <div>
+                            <p className="text-white font-semibold text-base tracking-wide">{currentName}</p>
+                            <p className="text-white/30 text-xs mt-0.5 font-mono">{currentMembers.length} members</p>
+                        </div>
+                    </div>
+
+                    {/* Edit Profile Form */}
+                    {settingsEditMode === 'edit-profile' && (
+                        <div className="flex flex-col gap-3 mt-2 border-t border-white/5 pt-3 animate-in fade-in slide-in-from-top-2 duration-200">
+                            {/* DP Picker */}
+                            <div className="flex items-center gap-3">
+                                <button
+                                    onClick={() => setShowDpCropper(true)}
+                                    className="w-14 h-14 rounded-full bg-[#111113] border-2 border-dashed border-white/20 hover:border-blue-500/60 flex items-center justify-center text-white/40 hover:text-blue-400 transition-all shrink-0 overflow-hidden relative group"
+                                >
+                                    {editGroupDp ? (
+                                        <>
+                                            <img src={editGroupDp} className="w-full h-full object-cover" />
+                                            <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                                <Pencil size={14} className="text-white" />
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <Pencil size={14} />
+                                    )}
+                                </button>
+                                <span className="text-xs text-white/40">Click to change group picture</span>
+                            </div>
+                            {/* Name Input */}
+                            <input
+                                type="text"
+                                value={editGroupName}
+                                onChange={e => setEditGroupName(e.target.value.slice(0, 15))}
+                                maxLength={15}
+                                placeholder="Group name..."
+                                className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500/50 transition-all"
+                                onPointerDown={e => e.stopPropagation()}
+                            />
+                            <div className="flex gap-2">
+                                <button
+                                    onClick={() => { setSettingsEditMode(null); setEditGroupDp(null); }}
+                                    className="flex-1 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-white/60 text-xs font-medium transition-all border border-white/8"
+                                >Cancel</button>
+                                <button
+                                    onClick={handleSaveProfile}
+                                    disabled={isSavingProfile}
+                                    className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-all shadow-lg shadow-blue-500/20 flex items-center justify-center gap-1.5"
+                                >
+                                    {isSavingProfile ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                                    {isSavingProfile ? 'Saving...' : 'Save Changes'}
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Permission Denied Message */}
+                    {settingsPermDenied && (
+                        <div className="mt-2 border-t border-white/5 pt-3 animate-in fade-in slide-in-from-top-2 duration-200">
+                            <p className="text-sm text-white/70 leading-relaxed">
+                                The Admin ({settingsPermDenied.adminName}) has disabled the option to let other members edit group profile picture or group name. You might want to become an administrator{' '}
+                                <button
+                                    onClick={() => setShowSeeHowBox(true)}
+                                    className="text-blue-400 hover:text-blue-300 underline decoration-blue-400/40 transition-colors"
+                                >See how</button>.
+                            </p>
+                            <button
+                                onClick={() => setSettingsPermDenied(null)}
+                                className="mt-2 text-xs text-white/30 hover:text-white/60 transition-colors"
+                            >Dismiss</button>
+                            {/* See How Popover */}
+                            {showSeeHowBox && (
+                                <div className="mt-3 bg-[#111113] border border-blue-500/20 rounded-xl p-4 text-xs text-white/50 leading-relaxed relative">
+                                    <button
+                                        onClick={() => setShowSeeHowBox(false)}
+                                        className="absolute top-2 right-2 text-white/20 hover:text-white/60 transition-colors"
+                                    ><X size={13} /></button>
+                                    <p className="text-white/30 italic">Information coming soon.</p>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+
+                {/* ── 2. Admin Block ───────────────────────────────────── */}
+                <div className="bg-[#1a1a1f] border border-white/5 rounded-2xl px-4 py-3 flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-yellow-500/15 border border-yellow-500/25 flex items-center justify-center shrink-0">
+                        <Shield size={14} className="text-yellow-400" />
+                    </div>
+                    <div>
+                        <p className="text-[10px] font-bold text-white/30 uppercase tracking-wider">Group Admin</p>
+                        <p className="text-white/90 font-semibold text-sm">
+                            {userNames[adminId] || settingsMemberNames[adminId] || adminId || 'Unknown'}
+                        </p>
+                    </div>
+                    {isAdmin && (
+                        <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-yellow-500/10 border border-yellow-500/25 text-yellow-400 font-semibold">You</span>
+                    )}
+                </div>
+
+                {/* ── 3. Members List ─────────────────────────────────── */}
+                <div className="bg-[#1a1a1f] border border-white/5 rounded-2xl p-4 flex flex-col gap-3">
+                    <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-white/40 uppercase tracking-wider flex items-center gap-1.5">
+                            <Users size={12} />Members
+                        </span>
+                        <div className="flex items-center gap-2">
+                            {/* Add Member */}
+                            <button
+                                onClick={() => openAction('add-member')}
+                                disabled={settingsChecking || isUpdatingMembers}
+                                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 text-emerald-400 transition-all text-xs font-medium disabled:opacity-50"
+                            >
+                                <UserPlus size={12} />
+                                {settingsChecking ? '...' : 'Add'}
+                            </button>
+                            {/* Remove Member */}
+                            {settingsEditMode !== 'remove-member' ? (
+                                <button
+                                    onClick={() => openAction('remove-member')}
+                                    disabled={settingsChecking || isUpdatingMembers}
+                                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 transition-all text-xs font-medium disabled:opacity-50"
+                                >
+                                    <UserMinus size={12} />Remove
+                                </button>
+                            ) : (
+                                <button
+                                    onClick={handleConfirmRemove}
+                                    disabled={removeSelections.size === 0 || isUpdatingMembers}
+                                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 border border-red-600 text-white transition-all text-xs font-semibold disabled:opacity-50"
+                                >
+                                    {isUpdatingMembers ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                                    Confirm
+                                </button>
+                            )}
+                            {settingsEditMode === 'remove-member' && (
+                                <button
+                                    onClick={() => { setSettingsEditMode(null); setRemoveSelections(new Set()); }}
+                                    className="px-2.5 py-1.5 rounded-lg bg-white/5 text-white/40 hover:text-white/70 text-xs transition-all"
+                                >Cancel</button>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Scrollable member rows */}
+                    <div className="flex flex-col gap-2 max-h-44 overflow-y-auto pr-1">
+                        {currentMembers.map(id => (
+                            <div
+                                key={id}
+                                onClick={() => {
+                                    if (settingsEditMode === 'remove-member' && id !== currentUserId) {
+                                        setRemoveSelections(prev => {
+                                            const next = new Set(prev);
+                                            if (next.has(id)) next.delete(id); else next.add(id);
+                                            return next;
+                                        });
+                                    }
+                                }}
+                                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all ${
+                                    settingsEditMode === 'remove-member' && id !== currentUserId
+                                        ? removeSelections.has(id)
+                                            ? 'bg-red-500/15 border border-red-500/30 cursor-pointer'
+                                            : 'bg-white/3 border border-white/5 hover:bg-red-500/8 cursor-pointer'
+                                        : 'bg-white/3 border border-white/5'
+                                }`}
+                            >
+                                {settingsEditMode === 'remove-member' && id !== currentUserId && (
+                                    <div className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-all ${
+                                        removeSelections.has(id) ? 'bg-red-500 border-red-500' : 'border-white/20'
+                                    }`}>
+                                        {removeSelections.has(id) && <Check size={10} className="text-white" />}
+                                    </div>
+                                )}
+                                {settingsMemberDps[id] ? (
+                                    <img src={settingsMemberDps[id]} className="w-7 h-7 rounded-full object-cover shrink-0" />
+                                ) : (
+                                    <div className="w-7 h-7 rounded-full bg-[#111113] shrink-0 flex items-center justify-center text-white/30 text-[10px] font-bold">
+                                        {(settingsMemberNames[id] || id || '?').charAt(0).toUpperCase()}
+                                    </div>
+                                )}
+                                <div className="flex flex-col overflow-hidden">
+                                    <span className="text-xs font-semibold text-white/85 truncate">
+                                        {settingsMemberNames[id] || userNames[id] || id}
+                                        {id === currentUserId && <span className="ml-1.5 text-[9px] text-blue-400 font-normal">You</span>}
+                                        {id === adminId && <span className="ml-1.5 text-[9px] text-yellow-400 font-normal">Admin</span>}
+                                    </span>
+                                    <span className="text-[9px] text-white/25 font-mono truncate">{settingsMemberShortCodes[id] || id}</span>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+
+                {/* ── 4. Admin Control Panel ───────────────────────────── */}
+                <div className="bg-[#1a1a1f] border border-white/5 rounded-2xl p-4 flex flex-col gap-4">
+                    <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-white/40 uppercase tracking-wider flex items-center gap-1.5">
+                            <Shield size={12} />Admin Controls
+                        </span>
+                        {!isAdmin && (
+                            <span className="flex items-center gap-1 text-[10px] text-white/25">
+                                <Lock size={10} />Admin only
+                            </span>
+                        )}
+                        {isSavingToggles && <Loader2 size={12} className="text-white/30 animate-spin" />}
+                    </div>
+
+                    {[
+                        { key: 'canChng', label: 'Others can edit name & DP' },
+                        { key: 'canJoin', label: 'Others can add members' },
+                        { key: 'canRem',  label: 'Others can remove members' }
+                    ].map(({ key, label }) => (
+                        <div key={key} className="flex items-center justify-between">
+                            <span className={`text-sm ${isAdmin ? 'text-white/75' : 'text-white/35'}`}>{label}</span>
+                            <button
+                                disabled={!isAdmin || isSavingToggles}
+                                onClick={() => handleToggleSave(key, !adminToggles[key])}
+                                className={`relative w-10 h-5 rounded-full transition-all duration-200 outline-none ${
+                                    adminToggles[key] ? 'bg-blue-500' : 'bg-white/10'
+                                } ${
+                                    !isAdmin ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                                }`}
+                            >
+                                <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-md transition-all duration-200 ${
+                                    adminToggles[key] ? 'left-5' : 'left-0.5'
+                                }`} />
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+    };
 
     const renderResizeHandles = () => {
         const handleClasses = "absolute z-50 opacity-0 transition-opacity hover:opacity-100 hover:bg-blue-500/50";
@@ -555,12 +1020,31 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
         if (showMembersList && localGroup?.members?.length > 0) {
             window.electron.invoke('fetch-user-names', localGroup.members)
                 .then(res => setMemberNames(res || {}));
+            window.electron.invoke('fetch-user-short-codes', localGroup.members)
+                .then(res => setMemberShortCodes(res || {}));
             
             const dpReqs = localGroup.members.map(id => ({ userId: id, size: 64 }));
             window.electron.invoke('fetch-user-dps', dpReqs)
                 .then(res => setMemberDps(res || {}));
         }
     }, [showMembersList, localGroup?.members]);
+
+    // Fetch member names and DPs for the Settings page
+    useEffect(() => {
+        if (activeHeaderSection === 'Settings' && window.electron) {
+            const currentInfo = settingsFreshInfo || localGroup;
+            const members = currentInfo?.members || localGroup?.members || [];
+            if (members.length > 0) {
+                window.electron.invoke('fetch-user-names', members)
+                    .then(res => setSettingsMemberNames(res || {}));
+                window.electron.invoke('fetch-user-short-codes', members)
+                    .then(res => setSettingsMemberShortCodes(res || {}));
+                const dpReqs = members.map(id => ({ userId: id, size: 56 }));
+                window.electron.invoke('fetch-user-dps', dpReqs)
+                    .then(res => setSettingsMemberDps(res || {}));
+            }
+        }
+    }, [activeHeaderSection, localGroup?.members, settingsFreshInfo]);
 
     const handleEditorDone = (newSyl) => {
         const diff = computeSyllabusDiff(syllabus, newSyl);
@@ -750,6 +1234,62 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                 </div>
             )}
 
+            {/* Settings – DP Cropper Overlay */}
+            {showDpCropper && (
+                <ProfilePictureCropper
+                    isOpen={showDpCropper}
+                    onClose={() => setShowDpCropper(false)}
+                    onSave={(b64) => { setEditGroupDp(b64); setShowDpCropper(false); }}
+                    themeColor="#3b82f6"
+                    initialImage={null}
+                />
+            )}
+
+            {/* Settings – Add Member UserFinder Overlay */}
+            {showAddMemberFinder && (
+                <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in">
+                    <div className="relative w-full max-w-sm h-[70vh] min-h-[550px] max-h-[800px]">
+                        <button
+                            onClick={() => setShowAddMemberFinder(false)}
+                            className="absolute -top-12 right-0 p-2 text-white/50 hover:text-white bg-white/5 hover:bg-white/10 rounded-full transition-colors"
+                        >
+                            <X size={20} />
+                        </button>
+                        <UserFinder
+                            authProfile={authProfile}
+                            maxSelection={54}
+                            minSelection={1}
+                            onRecipientsSelected={async (selectedUsers) => {
+                                setShowAddMemberFinder(false);
+                                if (!selectedUsers || selectedUsers.length === 0) return;
+                                setIsUpdatingMembers(true);
+                                try {
+                                    const currentInfo = settingsFreshInfo || localGroup;
+                                    const currentMembers = currentInfo?.members || localGroup?.members || [];
+                                    const addedIds = selectedUsers.map(u => u.id || u.short_code || u.userId || u);
+                                    const newMemberIds = [...new Set([...currentMembers, ...addedIds])];
+                                    const utcDateStr = await getWallClockTime();
+                                    const utcTimestamp = new Date(utcDateStr).getTime();
+                                    const res = await window.electron.invoke('update-group-members', {
+                                        groupId: group.groupId,
+                                        actorId: currentUserId,
+                                        newMemberIds,
+                                        addedIds,
+                                        utcTimestamp
+                                    });
+                                    if (!res.success) throw new Error(res.error);
+                                    await loadGroupData();
+                                } catch (e) {
+                                    alert('Failed to add members: ' + e.message);
+                                } finally {
+                                    setIsUpdatingMembers(false);
+                                }
+                            }}
+                        />
+                    </div>
+                </div>
+            )}
+
             
             {/* Header (Matching Provided UI) */}
             <div 
@@ -844,8 +1384,12 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
 
 
             {/* Scrollable Container (Fills remaining height) */}
-            <div className={`flex-1 overflow-y-auto px-6 pb-6 bg-[#111113] ${showMembersList || showResourcesView ? 'pt-6' : 'pt-4'}`}>
-                {showResourcesView ? (
+            <div className={`flex-1 overflow-y-auto px-6 pb-6 bg-[#111113] ${
+                showMembersList || showResourcesView || activeHeaderSection === 'Settings' ? 'pt-6' : 'pt-4'
+            }`}>
+                {activeHeaderSection === 'Settings' ? (
+                    renderSettingsView()
+                ) : showResourcesView ? (
                     renderResourcesView()
                 ) : showMembersList ? (
                     <div className="flex flex-col gap-4">
@@ -870,7 +1414,7 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                                             {memberNames[id] || id}
                                         </span>
                                         <span className="text-[10px] text-white/30 font-mono truncate">
-                                            ID: {id}
+                                            ID: {memberShortCodes[id] || id}
                                         </span>
                                     </div>
                                 </div>
@@ -1074,7 +1618,7 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
             </div>
 
             {/* Resources and Class Work Buttons */}
-            {!showMembersList && !showResourcesView && (
+            {!showMembersList && !showResourcesView && activeHeaderSection !== 'Settings' && (
                 <div className="bg-[#111113] px-4 pb-2 pt-1 grid grid-cols-2 gap-3 shrink-0">
                     <div 
                         onClick={() => setShowResourcesView(true)}

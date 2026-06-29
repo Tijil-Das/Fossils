@@ -24,8 +24,17 @@ const vaultManager  = require('./vaultManager.cjs');
 const resourceCache = require('./resourceCache.cjs');
 const {
     USER_NAME_RESOLVER_CHUNK_SIZE,
-    USER_NAME_RESOLVER_TIMEOUT_MS
+    USER_NAME_RESOLVER_TIMEOUT_MS,
+    USER_NAME_TTL_DAYS
 } = require('./values.cjs');
+
+const _NAME_TTL_SECONDS = USER_NAME_TTL_DAYS * 24 * 60 * 60;
+
+function _isStale(fetchedAt) {
+    if (!fetchedAt) return true;
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    return (nowSeconds - fetchedAt) > _NAME_TTL_SECONDS;
+}
 
 // ── In-flight dedup map ───────────────────────────────────────────────────────
 // Map<userId, Promise<string|null>>
@@ -43,10 +52,13 @@ const _inFlight = new Map();
 async function fetchUserName(userId) {
     if (!userId) return null;
 
-    // 1. Local cache hit (synchronous — zero network)
+    // 1. Local cache check (synchronous — zero network)
     const cached = resourceCache.getUserNameRow(userId);
     if (cached !== null && cached !== undefined) {
-        return cached.name || null;
+        // If it has a name but no short_code, it's a legacy row. Force re-fetch.
+        if (!_isStale(cached.fetched_at) && !(cached.name && !cached.short_code)) {
+            return cached.name || null;
+        }
     }
 
     // 2. Dedup: if already fetching, share the promise
@@ -77,7 +89,8 @@ async function fetchUserNameBatch(userIds) {
     const cachedRows = resourceCache.getUserNameRows(userIds);
     for (const uid of userIds) {
         const row = cachedRows.get(uid);
-        if (row !== undefined) {
+        // If it has a name but no short_code, it's a legacy row. Force re-fetch.
+        if (row !== undefined && !_isStale(row.fetched_at) && !(row.name && !row.short_code)) {
             result.set(uid, row.name || null);
         } else {
             toFetch.push(uid);
@@ -137,6 +150,7 @@ const { createClient: createTursoClient } = require('@libsql/client');
  */
 async function _resolveFromTurso(userIds) {
     const resolved = new Map(); // userId → name
+    const resolvedShortCodes = new Map(); // userId → shortCode
 
     const cfg = vaultManager.getTursoConfig('users');
     if (cfg && cfg.url) {
@@ -155,8 +169,14 @@ async function _resolveFromTurso(userIds) {
                     const res = await turso.execute({ sql, args });
                     for (const row of res.rows) {
                         if (row.name) {
-                            if (row.id) resolved.set(String(row.id), String(row.name));
-                            if (row.short_code) resolved.set(String(row.short_code), String(row.name));
+                            if (row.id) {
+                                resolved.set(String(row.id), String(row.name));
+                                if (row.short_code) resolvedShortCodes.set(String(row.id), String(row.short_code));
+                            }
+                            if (row.short_code) {
+                                resolved.set(String(row.short_code), String(row.name));
+                                resolvedShortCodes.set(String(row.short_code), String(row.short_code));
+                            }
                         }
                     }
                 } catch (chunkErr) {
@@ -176,6 +196,7 @@ async function _resolveFromTurso(userIds) {
     const toSave = userIds.map(uid => ({
         userId: uid,
         name:   resolved.get(uid) || null,
+        shortCode: resolvedShortCodes.get(uid) || null,
         source: 'turso_profiles',
     }));
     resourceCache.saveUserNames(toSave);
@@ -188,4 +209,36 @@ async function _resolveFromTurso(userIds) {
     return resolved;
 }
 
-module.exports = { fetchUserName, fetchUserNameBatch };
+async function fetchUserShortCodeBatch(userIds) {
+    if (!userIds || userIds.length === 0) return new Map();
+    const result = new Map();
+    const toFetch = [];
+    
+    // 1. Local cache check
+    const cachedRows = resourceCache.getUserNameRows(userIds);
+    for (const uid of userIds) {
+        const row = cachedRows.get(uid);
+        // If it has a name but no short_code, it's a legacy row. Force re-fetch.
+        if (row !== undefined && !_isStale(row.fetched_at) && !(row.name && !row.short_code)) {
+            result.set(uid, row.short_code || null);
+        } else {
+            toFetch.push(uid);
+        }
+    }
+    
+    if (toFetch.length === 0) return result;
+    
+    // 2. Fetch missing (this will populate user_name_cache)
+    await fetchUserNameBatch(toFetch);
+    
+    // 3. Read cache again
+    const newCachedRows = resourceCache.getUserNameRows(toFetch);
+    for (const uid of toFetch) {
+        const row = newCachedRows.get(uid);
+        result.set(uid, row ? (row.short_code || null) : null);
+    }
+    
+    return result;
+}
+
+module.exports = { fetchUserName, fetchUserNameBatch, fetchUserShortCodeBatch };
