@@ -111,6 +111,12 @@ window.electron = {
      * Returns { canceled, files: [{filePath, fileName, fileSize}] }.
      */
     pickMoreFiles: (payload) => ipcRenderer.invoke('dialog:pick-files', payload),
+
+    /**
+     * PdfViewer — reads a local file from disk and returns { success, data: Uint8Array } or { success: false, error }.
+     */
+    readPdfFile: (filePath) => ipcRenderer.invoke('pdf:read-file', filePath),
+
     /**
      * Planner → Android Phone notifications via Cloudflare tunnel + FCM.
      *

@@ -6746,6 +6746,20 @@ ipcMain.handle('dialog:pick-file', async () => {
 });
 
 // ============================================================================
+// PDF VIEWER : Read local file as bytes for PdfViewer component
+// ============================================================================
+
+ipcMain.handle('pdf:read-file', async (event, filePath) => {
+    const fs = require('fs');
+    try {
+        const buffer = await fs.promises.readFile(filePath);
+        return { success: true, data: buffer }; // Electron serializes Buffer → Uint8Array in renderer
+    } catch (err) {
+        return { success: false, error: err.message };
+    }
+});
+
+// ============================================================================
 // FILE SHARING : Drive Upload -> Firestore -> Notify
 // ============================================================================
 

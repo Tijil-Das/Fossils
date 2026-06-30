@@ -506,7 +506,8 @@ function initNetworkingIpc(getAccountFn) {
                                         groupId, payload.id, ts,
                                         payload.creator_id, '', 'file',
                                         null, null, null,
-                                        payload['drive_no.']
+                                        payload['drive_no.'],
+                                        payload.cw || 0
                                     );
                                     if (ts > newestTs) newestTs = ts;
                                 }
@@ -580,7 +581,8 @@ function initNetworkingIpc(getAccountFn) {
                                         `chat:${chatUserId}`, payload.id, ts,
                                         payload.creator_id, '', 'file',
                                         null, null, null,
-                                        payload['drive_no.']
+                                        payload['drive_no.'],
+                                        payload.cw || 0
                                     );
                                     if (ts > newestTs) newestTs = ts;
                                 }

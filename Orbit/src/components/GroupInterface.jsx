@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Bell, Link2, Edit3, Loader2, Clock, ChevronLeft, ChevronRight, FileText, Plus, Shield, Lock, UserPlus, UserMinus, Check, Pencil, Users, Home } from 'lucide-react';
+import { CustomAuth } from '../utils/CustomAuth';
 import SyllabusEditor from './SyllabusEditor';
 import UserFinder from './UserFinder';
 import ProfilePictureCropper from './ProfilePictureCropper';
@@ -9,6 +10,8 @@ const computeSyllabusDiff = (oldSyl, newSyl) => {
     let addedSubjects = 0;
     let addedChaptersToExisting = 0;
     let addedChaptersToNew = 0;
+    let removedSubjects = 0;
+    let removedChapters = 0;
     let lastAddedSubjectName = '';
     let lastAddedChapterName = '';
     let subjectsWithAddedChapters = new Set();
@@ -18,8 +21,10 @@ const computeSyllabusDiff = (oldSyl, newSyl) => {
         oldSyl.subjects.forEach(s => oldSubjMap[s.name] = s.chapters || []);
     }
 
+    const newSubjMap = {};
     if (newSyl && newSyl.subjects) {
         newSyl.subjects.forEach(newSubj => {
+            newSubjMap[newSubj.name] = newSubj.chapters || [];
             if (!oldSubjMap[newSubj.name]) {
                 addedSubjects++;
                 lastAddedSubjectName = newSubj.name;
@@ -44,9 +49,32 @@ const computeSyllabusDiff = (oldSyl, newSyl) => {
         });
     }
 
-    const totalChaptersAdded = addedChaptersToExisting + addedChaptersToNew;
+    if (oldSyl && oldSyl.subjects) {
+        oldSyl.subjects.forEach(oldSubj => {
+            if (!newSubjMap[oldSubj.name]) {
+                removedSubjects++;
+            } else {
+                const newChaps = new Set(newSubjMap[oldSubj.name]);
+                oldSubj.chapters?.forEach(c => {
+                    if (!newChaps.has(c)) {
+                        removedChapters++;
+                    }
+                });
+            }
+        });
+    }
 
-    if (addedSubjects === 0 && totalChaptersAdded === 0) return null;
+    const totalChaptersAdded = addedChaptersToExisting + addedChaptersToNew;
+    const totalChanges = addedSubjects + totalChaptersAdded + removedSubjects + removedChapters;
+
+    if (totalChanges === 0) return null;
+    if (removedSubjects > 0 || removedChapters > 0) {
+        if (addedSubjects === 0 && totalChaptersAdded === 0) {
+            return { code: '60.7', meta: { removedSubj: removedSubjects, removedChap: removedChapters } };
+        }
+        return { code: '60.8', meta: {} }; // complex update
+    }
+
     if (addedSubjects === 0 && totalChaptersAdded === 1) return { code: '60.3', meta: { chapter: lastAddedChapterName, subject: lastAddedSubjectName } };
     if (addedSubjects === 0 && totalChaptersAdded > 1 && subjectsWithAddedChapters.size === 1) return { code: '60.1', meta: { count: totalChaptersAdded, subject: lastAddedSubjectName } };
     if (addedSubjects === 0 && totalChaptersAdded > 1 && subjectsWithAddedChapters.size > 1) return { code: '60.2', meta: { count: totalChaptersAdded, subjCount: subjectsWithAddedChapters.size } };
@@ -75,6 +103,8 @@ const formatActivity = (act, userNames) => {
         case '60.4': return `${name} added ${meta.count} subjects`;
         case '60.5': return `${name} added a subject: ${meta.subject}`;
         case '60.6': return `${name} added ${meta.subjCount} subjects and ${meta.chapCount} chapters`;
+        case '60.7': return `${name} removed items from the syllabus`;
+        case '60.8': return `${name} updated the syllabus`;
         default: return `${name} made an update.`;
     }
 };
@@ -84,6 +114,7 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
 
     const [localGroup, setLocalGroup] = useState(group);
     const [syllabus, setSyllabus] = useState({ subjects: [] });
+    const [selectedSyllabusSubj, setSelectedSyllabusSubj] = useState(null);
     const [activities, setActivities] = useState([]);
     const [notices, setNotices] = useState([]);
     const [currentNoticeIndex, setCurrentNoticeIndex] = useState(0);
@@ -113,8 +144,19 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
     const [resourceViewMode, setResourceViewMode] = useState('Syllabus');
     const [selectedSubject, setSelectedSubject] = useState(null);
     const [selectedChapter, setSelectedChapter] = useState(null);
+    const tabsScrollRef = useRef(null);
     const [activeHeaderSection, setActiveHeaderSection] = useState('Home');
     const [showAddDropdown, setShowAddDropdown] = useState(false);
+
+    // Resources Upload state
+    const [showResourceUpload, setShowResourceUpload] = useState(false);
+    const [uploadResName, setUploadResName] = useState('');
+    const [uploadResType, setUploadResType] = useState('file'); // 'file' | 'link'
+    const [uploadResFile, setUploadResFile] = useState(null);
+    const [uploadResLink, setUploadResLink] = useState('');
+    const [uploadResIsClasswork, setUploadResIsClasswork] = useState(false);
+    const [uploadResChapter, setUploadResChapter] = useState('');
+    const [isUploadingRes, setIsUploadingRes] = useState(false);
 
     // Settings page state
     const [settingsChecking, setSettingsChecking] = useState(false);   // spinner for quick Turso fetch
@@ -783,6 +825,44 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
         );
     };
 
+    const handleUploadResource = async () => {
+        if (!uploadResName.trim()) return alert('Please provide a name');
+        if (uploadResType === 'file' && !uploadResFile) return alert('Please select a file');
+        if (uploadResType === 'link' && !uploadResLink.trim()) return alert('Please provide a link');
+
+        setIsUploadingRes(true);
+        try {
+            const session = await CustomAuth.getValidSession();
+            const res = await window.electron.invoke('submit-group-resource', {
+                groupId: localGroup?.groupId || group?.groupId,
+                userId: currentUserId,
+                accessToken: session?.access_token || '',
+                resourceName: uploadResName,
+                type: uploadResType,
+                filePath: uploadResType === 'file' ? uploadResFile.filePath : null,
+                link: uploadResType === 'link' ? uploadResLink : null,
+                chapterId: uploadResChapter || null,
+                utcTimestamp: Date.now(),
+                isClasswork: uploadResIsClasswork
+            });
+            if (res && res.success) {
+                setShowResourceUpload(false);
+                setUploadResName('');
+                setUploadResFile(null);
+                setUploadResLink('');
+                setUploadResChapter('');
+                setUploadResIsClasswork(false);
+                loadGroupData();
+            } else {
+                alert(res?.error || 'Failed to upload resource');
+            }
+        } catch (e) {
+            alert('Error: ' + e.message);
+        } finally {
+            setIsUploadingRes(false);
+        }
+    };
+
     const renderResizeHandles = () => {
         const handleClasses = "absolute z-50 opacity-0 transition-opacity hover:opacity-100 hover:bg-blue-500/50";
         return (
@@ -843,7 +923,14 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                 const sylData = syllabus?.subjects || [];
                 const subjectsWithResources = sylData.map(subj => {
                     const validChapters = (subj.chapters || []).filter(chap => {
-                        return groupResources.some(r => (r.metadata?.subject || r.subject) === subj.name && (r.metadata?.chapter || r.chapter) === chap);
+                        return groupResources.some(r => {
+                            let rSubj = r.metadata?.subject || r.subject;
+                            let rChap = r.metadata?.chapter || r.chapter;
+                            if (!rSubj && r.chapterId) {
+                                try { const parsed = JSON.parse(r.chapterId); rSubj = parsed.subject; rChap = parsed.chapter; } catch (e) {}
+                            }
+                            return rSubj === subj.name && rChap === chap;
+                        });
                     });
                     return { ...subj, validChapters };
                 }).filter(s => s.validChapters.length > 0);
@@ -858,7 +945,14 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                                     <h4 className="text-sm font-bold text-white/90 mb-3 tracking-wide">{subj.name}</h4>
                                     <div className="flex flex-col gap-2">
                                         {subj.validChapters.map(chap => {
-                                            const count = groupResources.filter(r => (r.metadata?.subject || r.subject) === subj.name && (r.metadata?.chapter || r.chapter) === chap).length;
+                                            const count = groupResources.filter(r => {
+                                                let rSubj = r.metadata?.subject || r.subject;
+                                                let rChap = r.metadata?.chapter || r.chapter;
+                                                if (!rSubj && r.chapterId) {
+                                                    try { const parsed = JSON.parse(r.chapterId); rSubj = parsed.subject; rChap = parsed.chapter; } catch (e) {}
+                                                }
+                                                return rSubj === subj.name && rChap === chap;
+                                            }).length;
                                             return (
                                                 <div
                                                     key={chap}
@@ -956,8 +1050,14 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                 </div>
 
                 {groupResources.length === 0 ? (
-                    <div className="border border-white/5 bg-[#1a1a1f] rounded-2xl p-8 text-center mt-4 shadow-sm">
+                    <div className="border border-white/5 bg-[#1a1a1f] rounded-2xl p-8 text-center mt-4 shadow-sm flex flex-col items-center gap-2">
                         <p className="text-sm text-white/40">No resources available for this group.</p>
+                        <button 
+                            onClick={() => setShowResourceUpload(true)}
+                            className="text-blue-500 hover:text-blue-400 cursor-pointer underline text-sm transition-colors mt-2"
+                        >
+                            Add resources
+                        </button>
                     </div>
                 ) : (
                     content
@@ -1014,7 +1114,12 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
             }
 
             const sylRes = await window.electron.invoke('fetch-group-syllabus', group.groupId);
-            if (sylRes.success) setSyllabus(sylRes.syllabus);
+            if (sylRes.success) {
+                setSyllabus(sylRes.syllabus);
+                if (sylRes.syllabus?.subjects?.length > 0 && !selectedSyllabusSubj) {
+                    setSelectedSyllabusSubj(sylRes.syllabus.subjects[0].name);
+                }
+            }
 
             const acts = await window.electron.invoke('get-group-activities', group.groupId);
             setActivities(acts || []);
@@ -1137,6 +1242,11 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
             if (!res.success) throw new Error(res.error);
 
             setSyllabus(pendingSyllabus);
+            if (pendingSyllabus?.subjects?.length > 0 && (!selectedSyllabusSubj || !pendingSyllabus.subjects.find(s => s.name === selectedSyllabusSubj))) {
+                setSelectedSyllabusSubj(pendingSyllabus.subjects[0].name);
+            } else if (!pendingSyllabus?.subjects || pendingSyllabus.subjects.length === 0) {
+                setSelectedSyllabusSubj(null);
+            }
             setPendingSyllabus(null);
             setPendingDiff(null);
             setShowEditor(false);
@@ -1214,6 +1324,115 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
             }}
             className="fixed z-[999] bg-[#18181b] shadow-2xl rounded-[20px] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 border border-white/5"
         >
+            {/* Resource Upload Modal */}
+            {showResourceUpload && (
+                <div className="absolute inset-0 z-[1010] bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 animate-in fade-in">
+                    <div className="bg-[#1a1a1f] p-6 rounded-2xl border border-white/10 shadow-2xl w-full">
+                        <h3 className="text-lg font-bold text-white mb-4">Upload {uploadResIsClasswork ? 'Classwork' : 'Resource'}</h3>
+
+                        <div className="flex flex-col gap-4 mb-6">
+                            <div>
+                                <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">Name</label>
+                                <input
+                                    type="text"
+                                    value={uploadResName}
+                                    onChange={e => setUploadResName(e.target.value)}
+                                    placeholder="Resource Name..."
+                                    className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500/50 transition-colors"
+                                />
+                            </div>
+
+                            <div className="flex items-center gap-4">
+                                <label className="flex items-center gap-2 cursor-pointer text-sm text-white">
+                                    <input type="radio" name="resType" checked={uploadResType === 'file'} onChange={() => setUploadResType('file')} className="accent-blue-500" />
+                                    File
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer text-sm text-white">
+                                    <input type="radio" name="resType" checked={uploadResType === 'link'} onChange={() => setUploadResType('link')} className="accent-blue-500" />
+                                    Link
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer text-sm text-blue-400 ml-auto font-medium">
+                                    <input type="checkbox" checked={uploadResIsClasswork} onChange={e => setUploadResIsClasswork(e.target.checked)} className="accent-blue-500" />
+                                    Is Classwork?
+                                </label>
+                            </div>
+
+                            {syllabus?.subjects?.length > 0 && (
+                                <div>
+                                    <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">Syllabus Mapping (Optional)</label>
+                                    <select
+                                        value={uploadResChapter}
+                                        onChange={e => setUploadResChapter(e.target.value)}
+                                        className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500/50 transition-colors cursor-pointer"
+                                    >
+                                        <option value="">None</option>
+                                        {syllabus.subjects.map(subj => (
+                                            <optgroup key={subj.name} label={subj.name}>
+                                                {(subj.chapters || []).map(chap => (
+                                                    <option key={chap} value={JSON.stringify({ subject: subj.name, chapter: chap })}>
+                                                        {chap}
+                                                    </option>
+                                                ))}
+                                            </optgroup>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
+
+                            {uploadResType === 'file' ? (
+                                <div>
+                                    <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">Select File</label>
+                                    <button
+                                        onClick={async () => {
+                                            if (window.electron?.pickFiles) {
+                                                const { canceled, files } = await window.electron.pickFiles();
+                                                if (!canceled && files && files.length > 0) {
+                                                    setUploadResFile(files[0]);
+                                                    if (!uploadResName) setUploadResName(files[0].fileName.replace(/\.[^/.]+$/, ""));
+                                                }
+                                            } else {
+                                                alert("File picker not available.");
+                                            }
+                                        }}
+                                        className="w-full text-sm text-white/80 py-2.5 px-4 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 transition-all cursor-pointer flex items-center justify-between"
+                                    >
+                                        <span className="truncate">{uploadResFile ? uploadResFile.fileName : 'Choose a file...'}</span>
+                                        {uploadResFile && <span className="text-[10px] text-zinc-500 font-mono ml-2">{(uploadResFile.fileSize / 1024 / 1024).toFixed(2)} MB</span>}
+                                    </button>
+                                </div>
+                            ) : (
+                                <div>
+                                    <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">URL Link</label>
+                                    <input
+                                        type="text"
+                                        value={uploadResLink}
+                                        onChange={e => setUploadResLink(e.target.value)}
+                                        placeholder="https://..."
+                                        className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500/50 transition-colors"
+                                    />
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="flex gap-3 justify-end mt-4">
+                            <button
+                                onClick={() => setShowResourceUpload(false)}
+                                className="px-5 py-2 rounded-xl text-sm font-semibold text-white/70 hover:text-white hover:bg-white/5 transition-colors"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                onClick={handleUploadResource}
+                                disabled={isUploadingRes}
+                                className={`px-5 py-2 rounded-xl text-sm font-bold shadow-md transition-all ${isUploadingRes ? 'bg-blue-500/50 text-white/50 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500 text-white'}`}
+                            >
+                                {isUploadingRes ? 'Uploading...' : 'Submit'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Notice Modal */}
             {showNoticeModal && (
                 <div className="absolute inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 animate-in fade-in">
@@ -1377,8 +1596,8 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
 
                                     {showAddDropdown && (
                                         <div className="absolute top-7 left-0 z-[1001] w-32 bg-[#121214] border border-white/10 rounded-lg shadow-xl py-1 flex flex-col no-drag" onPointerDown={e => e.stopPropagation()}>
-                                            <button onClick={() => setShowAddDropdown(false)} className="px-3 py-1.5 text-center text-xs text-white/80 hover:text-white hover:bg-white/5 transition-all select-none">Add resource</button>
-                                            <button onClick={() => setShowAddDropdown(false)} className="px-3 py-1.5 text-center text-xs text-white/80 hover:text-white hover:bg-white/5 transition-all select-none">Add classwork</button>
+                                            <button onClick={() => { setShowAddDropdown(false); setUploadResIsClasswork(false); setShowResourceUpload(true); }} className="px-3 py-1.5 text-center text-xs text-white/80 hover:text-white hover:bg-white/5 transition-all select-none">Add resource</button>
+                                            <button onClick={() => { setShowAddDropdown(false); setUploadResIsClasswork(true); setShowResourceUpload(true); }} className="px-3 py-1.5 text-center text-xs text-white/80 hover:text-white hover:bg-white/5 transition-all select-none">Add classwork</button>
                                             <button onClick={() => setShowAddDropdown(false)} className="px-3 py-1.5 text-center text-xs text-white/80 hover:text-white hover:bg-white/5 transition-all select-none">Add notice</button>
                                         </div>
                                     )}
@@ -1528,57 +1747,94 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                     <div className="flex flex-col gap-8">
                         {/* Current Syllabus Tracker */}
                         <div className="flex flex-col gap-4">
-                            <div className="flex justify-between items-center">
-                                <h3 className="text-xs font-bold text-white/40 uppercase tracking-wider">
-                                    Current Syllabus
-                                </h3>
-                                <span className="text-[10px] text-emerald-400 font-medium bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                                    Active
-                                </span>
-                            </div>
-
                             {syllabus?.subjects?.length === 0 ? (
-                                <div className="border border-white/5 bg-[#1a1a1f] rounded-2xl p-8 text-center">
+                                <div className="border border-white/5 bg-[#1a1a1f] rounded-2xl p-8 text-center mt-2">
                                     <p className="text-sm text-white/40">No syllabus defined for the group yet. <span onClick={() => setShowEditor(true)} className="text-blue-500 hover:text-blue-400 cursor-pointer underline">Get started</span></p>
                                 </div>
                             ) : (
-                                <div className="flex flex-col gap-4">
-                                    {syllabus.subjects.map((subj) => (
-                                        <div key={subj.name} className="border border-white/5 bg-[#1a1a1f] rounded-2xl p-5 shadow-sm">
-                                            <h4 className="text-sm font-bold text-white/90 mb-3 tracking-wide">
-                                                {subj.name}
-                                            </h4>
+                                <div className="flex flex-col gap-2 mt-2">
+                                    {syllabus.subjects.map((subj, sIdx) => {
+                                        const isExpanded = selectedSyllabusSubj === subj.name || (!selectedSyllabusSubj && sIdx === 0);
+                                        return (
+                                            <div
+                                                key={subj.name}
+                                                className="rounded-xl overflow-hidden"
+                                                style={{
+                                                    background: 'rgba(255,255,255,0.04)',
+                                                    border: '1px solid rgba(255,255,255,0.07)',
+                                                }}
+                                            >
+                                                {/* Subject row */}
+                                                <button
+                                                    className="w-full flex items-center gap-2 px-3 py-2.5 text-left"
+                                                    onClick={() => setSelectedSyllabusSubj(isExpanded ? null : subj.name)}
+                                                >
+                                                    <ChevronRight
+                                                        size={13}
+                                                        className="shrink-0 transition-transform duration-200"
+                                                        style={{
+                                                            color: 'rgba(255,255,255,0.25)',
+                                                            transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)',
+                                                        }}
+                                                    />
+                                                    <span
+                                                        className="flex-1 text-[13px] font-medium truncate"
+                                                        style={{ color: 'rgba(255,255,255,0.85)' }}
+                                                    >
+                                                        {subj.name}
+                                                    </span>
+                                                    <span
+                                                        className="shrink-0 text-[10px] ml-auto"
+                                                        style={{ color: 'rgba(255,255,255,0.25)' }}
+                                                    >
+                                                        {subj.chapters.length} ch
+                                                    </span>
+                                                </button>
 
-                                            {subj.chapters?.length === 0 ? (
-                                                <p className="text-xs text-white/30 italic">No chapters in this subject.</p>
-                                            ) : (
-                                                <div className="flex flex-wrap gap-2">
-                                                    {subj.chapters.map((chap) => (
-                                                        <span key={chap} className="bg-white/5 border border-white/5 text-white/70 px-3 py-1.5 rounded-xl text-xs font-medium tracking-wide">
-                                                            {chap}
-                                                        </span>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-                                    ))}
+                                                {/* Chapters */}
+                                                {isExpanded && (
+                                                    <div
+                                                        className="px-3 pb-2.5 pt-2 flex flex-col gap-1"
+                                                        style={{
+                                                            borderTop: '1px solid rgba(255,255,255,0.05)',
+                                                            background: 'rgba(0,0,0,0.18)',
+                                                        }}
+                                                    >
+                                                        {subj.chapters.length === 0 ? (
+                                                            <p className="text-xs py-1 px-1 italic" style={{ color: 'rgba(255,255,255,0.25)' }}>No chapters yet.</p>
+                                                        ) : (
+                                                            subj.chapters.map((chap, cIdx) => (
+                                                                <div key={cIdx} className="flex items-center gap-2 py-1 px-1">
+                                                                    <span
+                                                                        className="w-1 h-1 rounded-full shrink-0"
+                                                                        style={{ background: 'rgba(255,255,255,0.18)' }}
+                                                                    />
+                                                                    <span
+                                                                        className="flex-1 text-xs"
+                                                                        style={{ color: 'rgba(255,255,255,0.5)' }}
+                                                                    >
+                                                                        {chap}
+                                                                    </span>
+                                                                </div>
+                                                            ))
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             )}
                         </div>
 
                         {/* Editor Trigger Overlay if active */}
                         {showEditor && (
-                            <div className="absolute inset-0 z-[1000] bg-black/80 backdrop-blur-sm p-4 animate-in fade-in flex items-center justify-center">
-                                <div className="relative w-full max-w-sm h-[70vh] min-h-[550px] max-h-[800px]">
-                                    <button
-                                        onClick={() => setShowEditor(false)}
-                                        className="absolute -top-12 right-0 p-2 text-white/50 hover:text-white bg-white/5 hover:bg-white/10 rounded-full transition-colors"
-                                    >
-                                        <X size={20} />
-                                    </button>
+                            <div className="absolute inset-0 z-[1000] bg-black/70 backdrop-blur-sm animate-in fade-in flex items-center justify-center p-4">
+                                <div className="w-full max-w-[395px]" style={{ maxHeight: '530px', height: '100%' }}>
                                     <SyllabusEditor
                                         initialSyllabus={syllabus}
                                         onSave={handleEditorDone}
+                                        onCancel={() => setShowEditor(false)}
                                     />
                                 </div>
                             </div>

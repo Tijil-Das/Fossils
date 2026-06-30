@@ -495,7 +495,11 @@ async function cloudFallbackConversion(inputPath, resolvedOutput, isPptx) {
     // Build the request URL with query parameters
     let targetUrl;
     try {
-        targetUrl = new URL(workerUrl.trim());
+        let urlStr = workerUrl.trim();
+        if (!/^https?:\/\//i.test(urlStr)) {
+            urlStr = 'https://' + urlStr;
+        }
+        targetUrl = new URL(urlStr);
         targetUrl.searchParams.set('filename', path.basename(inputPath));
         if (isPptx) targetUrl.searchParams.set('pptx', 'true');
     } catch (urlErr) {

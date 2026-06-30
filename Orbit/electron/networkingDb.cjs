@@ -138,6 +138,7 @@ function _initSchema() {
         }
     };
     addColumnSafely('groups', 'curr_adm_id', 'TEXT');
+    addColumnSafely('group_resources', 'is_cw', 'INTEGER DEFAULT 0');
     addColumnSafely('groups', 'can_oth_join_oth', 'INTEGER');
     addColumnSafely('groups', 'can_oth_rem_oth', 'INTEGER');
     addColumnSafely('groups', 'can_oth_chng_grp_nam_and_dp', 'INTEGER');
@@ -376,11 +377,11 @@ function getGroupNotices(groupId) {
     }));
 }
 
-function addGroupResource(groupId, resId, timestamp, userId, resName, resType, filePath, link, chapterId, driveNo) {
+function addGroupResource(groupId, resId, timestamp, userId, resName, resType, filePath, link, chapterId, driveNo, isCw = 0) {
     const d = getDb();
     d.prepare(
-        'INSERT OR IGNORE INTO group_resources (res_id, group_id, timestamp, user_id, res_name, res_type, file_path, link, chapter_id, drive_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    ).run(resId, groupId, timestamp, userId, resName, resType, filePath || null, link || null, chapterId || null, driveNo || null);
+        'INSERT OR IGNORE INTO group_resources (res_id, group_id, timestamp, user_id, res_name, res_type, file_path, link, chapter_id, drive_no, is_cw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(resId, groupId, timestamp, userId, resName, resType, filePath || null, link || null, chapterId || null, driveNo || null, isCw);
 }
 
 function getGroupResource(resId) {
@@ -397,7 +398,8 @@ function getGroupResource(resId) {
         filePath: row.file_path,
         link: row.link,
         chapterId: row.chapter_id,
-        driveNo: row.drive_no
+        driveNo: row.drive_no,
+        isCw: row.is_cw === 1
     };
 }
 
@@ -414,7 +416,8 @@ function getGroupResources(groupId) {
         filePath: r.file_path,
         link: r.link,
         chapterId: r.chapter_id,
-        driveNo: r.drive_no
+        driveNo: r.drive_no,
+        isCw: r.is_cw === 1
     }));
 }
 

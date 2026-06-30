@@ -95,7 +95,7 @@ function _migrateLegacyTokens() {
     }
 }
 const env = getEnv();
-const CLIENT_ID = env.SECONDARY_GOOGLE_CLIENT_ID || loadSecret('secondary_google_client_id') || env.PRIMARY_GOOGLE_CLIENT_ID || '';
+const CLIENT_ID = env.PRIMARY_GOOGLE_CLIENT_ID || '';
 
 
 

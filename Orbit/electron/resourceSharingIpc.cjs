@@ -23,6 +23,7 @@ const { ipcMain, dialog } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const { createClient: createTursoClient } = require('@libsql/client');
 const axios = require('axios');
 const { google } = require('googleapis');
@@ -136,24 +137,32 @@ async function insertToSupabaseResourcesSh({ supabaseUrl, supabaseAnonKey, acces
     const cleanUrl = supabaseUrl.replace(/\/$/, '');
     const now = new Date().toISOString();
 
-    await axios.post(
-        `${cleanUrl}/rest/v1/resources_sh`,
-        {
-            id: resId,
-            drive_id: driveId,
-            'drive_no.': driveNo,
-            'currently_present_in_r2?': false,
-            created_at: now
-        },
-        {
-            headers: {
-                'apikey': supabaseAnonKey,
-                'Authorization': `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-                'Prefer': 'return=minimal'
+    try {
+        await axios.post(
+            `${cleanUrl}/rest/v1/resources_sh`,
+            {
+                id: resId,
+                drive_id: driveId,
+                'drive_no.': driveNo,
+                'currently_present_in_r2?': false,
+                created_at: now
+            },
+            {
+                headers: {
+                    'apikey': supabaseAnonKey,
+                    'Authorization': `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json',
+                    'Prefer': 'return=minimal'
+                }
             }
+        );
+    } catch (err) {
+        if (err.response && err.response.data) {
+            console.error('[Supabase REST Error]:', err.response.data);
+            throw new Error(`Supabase Error: ${JSON.stringify(err.response.data)}`);
         }
-    );
+        throw err;
+    }
 }
 
 /**
@@ -351,7 +360,7 @@ function initResourceSharingIpc(getAccountFn) {
     ipcMain.handle('submit-group-resource', async (event, {
         groupId, userId, accessToken,
         resourceName, type, filePath, link,
-        chapterId, utcTimestamp
+        chapterId, utcTimestamp, isClasswork
     }) => {
         let compressedPath = null;
 
@@ -408,7 +417,7 @@ function initResourceSharingIpc(getAccountFn) {
             const driveCredentials = await fetchD1DriveCredentials(a);
 
             // ── Compress file (file type only) ────────────────────────────────
-            const resId = genId(10);
+            const resId = crypto.randomUUID();
             let finalFilePath = null;
 
             if (type === 'file') {
@@ -445,7 +454,8 @@ function initResourceSharingIpc(getAccountFn) {
                 type === 'file' ? filePath : null,
                 type === 'link' ? link : null,
                 chapterId,
-                a  // drive_no — stored locally so future reads know where to fetch
+                a, // drive_no — stored locally so future reads know where to fetch
+                isClasswork ? 1 : 0
             );
 
             // ── Step 2: Fetch username for human readable activity ─────────────
@@ -505,7 +515,8 @@ function initResourceSharingIpc(getAccountFn) {
                     creator_id: userId,
                     drive_id: driveFileId,
                     'drive_no.': a,
-                    id: resId
+                    id: resId,
+                    cw: isClasswork ? 1 : 0
                 }
             };
 
@@ -517,7 +528,7 @@ function initResourceSharingIpc(getAccountFn) {
                 tursoGrpUrl, tursoGrpToken,
                 groupId, ts,
                 CODE_RESOURCE_SHARED, userId,
-                { res_id: resId }
+                { res_id: resId, cw: isClasswork ? 1 : 0 }
             );
 
             return { success: true, resId };
@@ -583,7 +594,7 @@ function initResourceSharingIpc(getAccountFn) {
 
             const driveCredentials = await fetchD1DriveCredentials(a);
 
-            const resId = genId(10);
+            const resId = crypto.randomUUID();
             let finalFilePath = null;
 
             if (type === 'file') {
