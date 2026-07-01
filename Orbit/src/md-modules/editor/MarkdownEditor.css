@@ -99,6 +99,132 @@
   cursor: pointer;
 }
 
+/* Background Color Picker */
+.mde-bg-picker {
+  position: relative;
+  display: inline-flex;
+}
+
+.mde-bg-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: var(--mde-fg);
+  font-size: 13px;
+  cursor: pointer;
+}
+.mde-bg-trigger:hover {
+  background: var(--mde-btn-hover);
+}
+
+.mde-bg-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid var(--mde-border);
+}
+
+.mde-bg-popover {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 6px;
+  width: 240px;
+  background: var(--mde-bg);
+  border: 1px solid var(--mde-border);
+  border-radius: 8px;
+  padding: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mde-bg-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mde-bg-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--mde-muted);
+  letter-spacing: 0.05em;
+}
+
+.mde-bg-grid {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mde-bg-preset {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  border: 1px solid var(--mde-border);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.mde-bg-preset:hover {
+  border-color: var(--mde-muted);
+}
+.mde-bg-preset.active {
+  border: 2px solid var(--mde-accent);
+}
+
+.mde-bg-preset-default {
+  width: 100%;
+  height: 32px;
+  justify-content: flex-start;
+  padding-left: 12px;
+}
+
+.mde-bg-check {
+  font-size: 12px;
+  font-weight: bold;
+  color: inherit;
+  mix-blend-mode: difference;
+}
+
+.mde-bg-custom {
+  display: flex;
+  gap: 6px;
+}
+.mde-bg-custom input {
+  flex: 1;
+  background: var(--mde-toolbar-bg);
+  border: 1px solid var(--mde-border);
+  color: var(--mde-fg);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-family: monospace;
+}
+.mde-bg-custom button {
+  background: var(--mde-toolbar-bg);
+  border: 1px solid var(--mde-border);
+  color: var(--mde-fg);
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.mde-bg-custom button:hover {
+  background: var(--mde-btn-hover);
+}
+
 .mde-divider { width: 1px; height: 22px; background: var(--mde-border); margin: 0 4px; }
 .mde-spacer { flex: 1; }
 

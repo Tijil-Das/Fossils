@@ -27,10 +27,27 @@ const lowlight = createLowlight(common);
 const FONT_FAMILIES = ['Inter', 'Calibri', 'Georgia', 'Times New Roman', 'Arial', 'Courier New'];
 const FONT_SIZES = [12, 13, 14, 16, 18, 20, 24, 28, 32];
 
+const DEFAULT_BG = 'rgb(17, 17, 19)';
+const BG_REGEX = /^<!-- orbit-bg:\s*(rgb\([^)]+\))\s*-->\n*/;
+
+function extractBg(md) {
+  const match = md.match(BG_REGEX);
+  if (match) {
+    return { bg: match[1], content: md.replace(BG_REGEX, '') };
+  }
+  return { bg: DEFAULT_BG, content: md };
+}
+
+function injectBg(md, bg) {
+  const cleanMd = md.replace(BG_REGEX, '');
+  if (bg === DEFAULT_BG) return cleanMd;
+  return `<!-- orbit-bg: ${bg} -->\n${cleanMd}`;
+}
+
 /* ---------------------------------------------------------------------- *
  *  Toolbar
  * ---------------------------------------------------------------------- */
-function Toolbar({ editor, onSave, onExportMd, onExportPdf, onImport, theme, onToggleTheme, pageView, onTogglePageView }) {
+function Toolbar({ editor, onSave, onExportMd, onExportPdf, onImport, theme, onToggleTheme, pageView, onTogglePageView, bgColor, setBgColor }) {
   const fileInputRef = useRef(null);
   if (!editor) return null;
 
@@ -174,9 +191,92 @@ function Toolbar({ editor, onSave, onExportMd, onExportPdf, onImport, theme, onT
         <button onClick={onExportPdf} className="mde-text-btn">🖨 PDF</button>
         <button onClick={onSave} className="mde-text-btn mde-save-btn">💾 Save</button>
         <span className="mde-spacer" />
+        <BgColorPicker bgColor={bgColor} setBgColor={setBgColor} />
+        <div className="mde-divider" />
         <button onClick={onTogglePageView} className="mde-text-btn">{pageView ? 'Full width' : 'Page view'}</button>
         <button onClick={onToggleTheme} className="mde-text-btn">{theme === 'light' ? '🌙' : '☀️'}</button>
       </div>
+    </div>
+  );
+}
+
+function BgColorPicker({ bgColor, setBgColor }) {
+  const [open, setOpen] = useState(false);
+  const [customRgb, setCustomRgb] = useState('rgb(255, 255, 255)');
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const handleClick = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    if (open) document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, [open]);
+
+  const presets = [
+    { label: 'Pitch Black', value: 'rgb(0, 0, 0)' },
+    { label: 'Dark Zinc', value: 'rgb(24, 24, 27)' },
+    { label: 'Slate', value: 'rgb(30, 41, 59)' },
+    { label: 'Paper', value: 'rgb(255, 253, 247)' },
+    { label: 'Sepia', value: 'rgb(243, 232, 213)' },
+  ];
+
+  return (
+    <div className="mde-bg-picker" ref={ref}>
+      <button className="mde-bg-trigger" onClick={() => setOpen(!open)} title="Document Background">
+        <span className="mde-bg-swatch" style={{ backgroundColor: bgColor }} />
+        <span>Background</span>
+      </button>
+      
+      {open && (
+        <div className="mde-bg-popover">
+          <div className="mde-bg-section">
+            <div className="mde-bg-label">Default</div>
+            <button 
+              className={`mde-bg-preset mde-bg-preset-default ${bgColor === DEFAULT_BG ? 'active' : ''}`}
+              onClick={() => { setBgColor(DEFAULT_BG); setOpen(false); }}
+              style={{ backgroundColor: DEFAULT_BG }}
+            >
+              {bgColor === DEFAULT_BG && <span className="mde-bg-check">✓</span>}
+            </button>
+          </div>
+          
+          <div className="mde-bg-section">
+            <div className="mde-bg-label">Presets</div>
+            <div className="mde-bg-grid">
+              {presets.map(p => (
+                <button
+                  key={p.value}
+                  title={p.label}
+                  className={`mde-bg-preset ${bgColor === p.value ? 'active' : ''}`}
+                  onClick={() => { setBgColor(p.value); setOpen(false); }}
+                  style={{ backgroundColor: p.value }}
+                >
+                  {bgColor === p.value && <span className="mde-bg-check">✓</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+          
+          <div className="mde-bg-section">
+            <div className="mde-bg-label">Custom RGB</div>
+            <div className="mde-bg-custom">
+              <input 
+                type="text" 
+                value={customRgb} 
+                onChange={(e) => setCustomRgb(e.target.value)} 
+                placeholder="rgb(x, y, z)" 
+              />
+              <button onClick={() => {
+                if (customRgb.startsWith('rgb')) {
+                  setBgColor(customRgb);
+                  setOpen(false);
+                }
+              }}>Apply</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -229,11 +329,18 @@ export default function MarkdownEditor({
   onSave,
   placeholder = 'Start writing… use "/" for quick formatting, or just type Markdown shortcuts like "# " or "* ".',
 }) {
+  const extracted = extractBg(initialContent || loadDraft(autosaveKey) || '');
   const [theme, setTheme] = useState(themeProp);
   const [pageView, setPageView] = useState(true);
   const [findOpen, setFindOpen] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState(null);
+  const [bgColor, setBgColor] = useState(extracted.bg);
   const changeTimer = useRef(null);
+  const bgColorRef = useRef(extracted.bg);
+
+  useEffect(() => {
+    bgColorRef.current = bgColor;
+  }, [bgColor]);
 
   const editor = useEditor({
     extensions: [
@@ -257,13 +364,14 @@ export default function MarkdownEditor({
       CodeBlockLowlight.configure({ lowlight }),
       Markdown.configure({ html: false, tightLists: true, transformPastedText: true }),
     ],
-    content: initialContent || loadDraft(autosaveKey) || '',
+    content: extracted.content,
     onUpdate: ({ editor: ed }) => {
       if (changeTimer.current) clearTimeout(changeTimer.current);
       changeTimer.current = setTimeout(() => {
         const md = ed.storage.markdown.getMarkdown();
-        if (autosaveKey) saveDraft(autosaveKey, md);
-        onChange?.(md);
+        const fullMd = injectBg(md, bgColorRef.current);
+        if (autosaveKey) saveDraft(autosaveKey, fullMd);
+        onChange?.(fullMd);
       }, 400);
     },
   });
@@ -289,9 +397,10 @@ export default function MarkdownEditor({
   const handleSave = useCallback(() => {
     if (!editor) return;
     const md = editor.storage.markdown.getMarkdown();
-    onSave?.(md);
+    const fullMd = injectBg(md, bgColor);
+    onSave?.(fullMd);
     setLastSavedAt(new Date());
-  }, [editor, onSave]);
+  }, [editor, onSave, bgColor]);
 
   const downloadFile = (filename, content, mime) => {
     const blob = new Blob([content], { type: mime });
@@ -303,7 +412,12 @@ export default function MarkdownEditor({
     URL.revokeObjectURL(url);
   };
 
-  const handleExportMd = () => editor && downloadFile('document.md', editor.storage.markdown.getMarkdown(), 'text/markdown');
+  const handleExportMd = () => {
+    if (!editor) return;
+    const md = editor.storage.markdown.getMarkdown();
+    const fullMd = injectBg(md, bgColor);
+    downloadFile('document.md', fullMd, 'text/markdown');
+  };
   const handleExportPdf = () => window.print();
 
   const handleImport = async (file) => {
@@ -311,7 +425,9 @@ export default function MarkdownEditor({
     const ext = file.name.split('.').pop().toLowerCase();
     if (ext === 'md' || ext === 'markdown') {
       const text = await file.text();
-      editor.commands.setContent(text);
+      const extracted = extractBg(text);
+      setBgColor(extracted.bg);
+      editor.commands.setContent(extracted.content);
     }
   };
 
@@ -319,7 +435,7 @@ export default function MarkdownEditor({
   const wordCount = editor?.storage.characterCount.words() || 0;
 
   return (
-    <div className={`mde-root mde-theme-${theme}`}>
+    <div className={`mde-root mde-theme-${theme}`} style={{ '--mde-bg': bgColor }}>
       <Toolbar
         editor={editor}
         onSave={handleSave}
@@ -330,6 +446,8 @@ export default function MarkdownEditor({
         onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
         pageView={pageView}
         onTogglePageView={() => setPageView((p) => !p)}
+        bgColor={bgColor}
+        setBgColor={setBgColor}
       />
 
       {findOpen && <FindReplaceBar editor={editor} onClose={() => setFindOpen(false)} />}
