@@ -1,0 +1,300 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   GroupResourceViewer.css
+   All classes prefixed with "grv-" to avoid collisions.
+───────────────────────────────────────────────────────────────────────────── */
+
+/* ── Viewer shell ─────────────────────────────────────────────────────────── */
+.grv-root {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    background: #111113;
+    color: #e4e4e7;
+    font-family: inherit;
+    overflow: hidden;
+}
+
+/* ── Header bar ───────────────────────────────────────────────────────────── */
+.grv-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: #18181b;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    flex-shrink: 0;
+    gap: 12px;
+}
+
+.grv-header-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.grv-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    background: rgba(59, 130, 246, 0.15);
+    color: #60a5fa;
+    border: 1px solid rgba(59, 130, 246, 0.25);
+    flex-shrink: 0;
+}
+
+.grv-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #e4e4e7;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.grv-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.04);
+    color: #a1a1aa;
+    font-size: 13px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+
+.grv-close-btn:hover {
+    color: #f87171;
+    border-color: rgba(248, 113, 113, 0.3);
+    background: rgba(248, 113, 113, 0.1);
+}
+
+/* ── Body (scrollable content area) ──────────────────────────────────────── */
+.grv-body {
+    flex: 1;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+}
+
+/* ── Shared loading/error states ─────────────────────────────────────────── */
+.grv-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: #111113;
+}
+
+.grv-spinner {
+    width: 28px;
+    height: 28px;
+    border: 2.5px solid rgba(255, 255, 255, 0.1);
+    border-top-color: #60a5fa;
+    border-radius: 50%;
+    animation: grv-spin 0.7s linear infinite;
+}
+
+@keyframes grv-spin { to { transform: rotate(360deg); } }
+
+.grv-status-msg {
+    font-size: 13px;
+    color: #71717a;
+    margin: 0;
+}
+
+.grv-error-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 24px 32px;
+    background: rgba(239, 68, 68, 0.07);
+    border: 1px solid rgba(239, 68, 68, 0.25);
+    border-radius: 14px;
+    max-width: 380px;
+    text-align: center;
+}
+
+.grv-error-icon { font-size: 28px; color: #f87171; }
+.grv-error-title { font-size: 14px; font-weight: 600; color: #f87171; margin: 0; }
+.grv-error-msg   { font-size: 12px; color: #a1a1aa; margin: 0; line-height: 1.5; word-break: break-word; }
+
+/* ── PDF sub-viewer ──────────────────────────────────────────────────────── */
+.grv-pdf-root {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+.grv-pdf-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px;
+    background: #1a1a1f;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+}
+
+.grv-pdf-bar-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.grv-pdf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 6px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.04);
+    color: #d4d4d8;
+    font-size: 15px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+    user-select: none;
+}
+
+.grv-pdf-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); color: #fff; }
+.grv-pdf-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.grv-pdf-btn-text { font-size: 11px; font-weight: 500; padding: 0 8px; }
+.grv-pdf-btn-active { background: rgba(59, 130, 246, 0.15); border-color: rgba(59, 130, 246, 0.4); color: #60a5fa; }
+
+.grv-pdf-zoom { min-width: 36px; text-align: center; font-size: 11px; font-weight: 600; color: #71717a; font-variant-numeric: tabular-nums; }
+.grv-pdf-pageinfo { display: flex; align-items: center; gap: 4px; }
+.grv-pdf-pageinput {
+    width: 34px; height: 26px; padding: 0 4px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.04);
+    color: #e4e4e7; font-size: 11px; font-weight: 600;
+    text-align: center; outline: none;
+    font-variant-numeric: tabular-nums;
+}
+.grv-pdf-pageinput:focus { border-color: rgba(59, 130, 246, 0.5); }
+.grv-pdf-total { font-size: 11px; color: #52525b; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.grv-pdf-stage {
+    flex: 1;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 12px;
+    position: relative;
+}
+
+.grv-pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.grv-pdf-pages--spread { flex-direction: row; align-items: flex-start; gap: 16px; }
+
+.grv-pdf-pages .react-pdf__Page { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5); border-radius: 2px; overflow: hidden; }
+
+.grv-pdf-placeholder {
+    width: 595px; height: 842px;
+    background: #1c1c1f;
+    border-radius: 2px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+    animation: grv-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes grv-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 0.8; } }
+
+/* ── Markdown sub-viewer ──────────────────────────────────────────────────── */
+.grv-md-root {
+    width: 100%;
+    height: 100%;
+    overflow-y: auto;
+    padding: 32px max(32px, calc(50% - 380px));
+    box-sizing: border-box;
+    color: #e4e4e7;
+    font-size: 14px;
+    line-height: 1.7;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.grv-md-root h1, .grv-md-root h2, .grv-md-root h3,
+.grv-md-root h4, .grv-md-root h5, .grv-md-root h6 {
+    color: #f4f4f5;
+    margin: 1.5em 0 0.6em;
+    line-height: 1.3;
+}
+
+.grv-md-root h1 { font-size: 1.8em; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.3em; }
+.grv-md-root h2 { font-size: 1.4em; border-bottom: 1px solid rgba(255,255,255,0.07); padding-bottom: 0.2em; }
+.grv-md-root p  { margin: 0.8em 0; }
+.grv-md-root a  { color: #60a5fa; text-decoration: underline; text-underline-offset: 2px; }
+
+.grv-md-root code {
+    font-family: 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
+    font-size: 0.88em;
+    background: rgba(255,255,255,0.07);
+    padding: 0.15em 0.4em;
+    border-radius: 4px;
+    color: #f9a8d4;
+}
+
+.grv-md-root pre { margin: 1em 0; border-radius: 8px; overflow: hidden; }
+.grv-md-root pre code { background: none; padding: 0; color: inherit; }
+
+.grv-md-root blockquote {
+    border-left: 3px solid rgba(59, 130, 246, 0.5);
+    margin: 1em 0;
+    padding: 0.6em 1em;
+    background: rgba(59, 130, 246, 0.06);
+    border-radius: 0 6px 6px 0;
+    color: #a1a1aa;
+}
+
+.grv-md-root table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+.grv-md-root th, .grv-md-root td {
+    border: 1px solid rgba(255,255,255,0.1);
+    padding: 8px 12px;
+    text-align: left;
+    font-size: 13px;
+}
+.grv-md-root th { background: rgba(255,255,255,0.06); color: #f4f4f5; font-weight: 600; }
+.grv-md-root tr:nth-child(even) { background: rgba(255,255,255,0.02); }
+
+.grv-md-root img { max-width: 100%; border-radius: 6px; margin: 0.5em 0; }
+.grv-md-root hr  { border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 2em 0; }
+
+.grv-md-root ul, .grv-md-root ol { padding-left: 1.5em; margin: 0.8em 0; }
+.grv-md-root li { margin: 0.3em 0; }
+
+/* ── HTML sub-viewer ──────────────────────────────────────────────────────── */
+.grv-html-root {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #fff; /* HTML files expect a white canvas */
+}
+
+.grv-html-frame {
+    width: 100%;
+    height: 100%;
+    border: none;
+    display: block;
+}

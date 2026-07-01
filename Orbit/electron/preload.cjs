@@ -118,6 +118,18 @@ window.electron = {
     readPdfFile: (filePath) => ipcRenderer.invoke('pdf:read-file', filePath),
 
     /**
+     * GroupResourceViewer — fetches a group resource from Google Drive to a temp file.
+     * Returns { success: true, tempPath, resType } | { success: false, error }
+     */
+    fetchResourceFromDrive: (payload) => ipcRenderer.invoke('fetch-resource-from-drive', payload),
+
+    /**
+     * GroupResourceViewer — reads a local text file (MD, HTML) as a UTF-8 string.
+     * Returns { success: true, content } | { success: false, error }
+     */
+    readTextFile: (filePath) => ipcRenderer.invoke('read-text-file', filePath),
+
+    /**
      * Planner → Android Phone notifications via Cloudflare tunnel + FCM.
      *
      * notifyPlanner({ accountName, title, body })

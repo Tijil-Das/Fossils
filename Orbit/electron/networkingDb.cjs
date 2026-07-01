@@ -104,7 +104,9 @@ function _initSchema() {
             file_path TEXT,
             link TEXT,
             chapter_id TEXT,
-            drive_no INTEGER
+            drive_no INTEGER,
+            drive_id TEXT,
+            is_cw INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS sync_timestamps (
@@ -139,6 +141,7 @@ function _initSchema() {
     };
     addColumnSafely('groups', 'curr_adm_id', 'TEXT');
     addColumnSafely('group_resources', 'is_cw', 'INTEGER DEFAULT 0');
+    addColumnSafely('group_resources', 'drive_id', 'TEXT');
     addColumnSafely('groups', 'can_oth_join_oth', 'INTEGER');
     addColumnSafely('groups', 'can_oth_rem_oth', 'INTEGER');
     addColumnSafely('groups', 'can_oth_chng_grp_nam_and_dp', 'INTEGER');
@@ -377,11 +380,16 @@ function getGroupNotices(groupId) {
     }));
 }
 
-function addGroupResource(groupId, resId, timestamp, userId, resName, resType, filePath, link, chapterId, driveNo, isCw = 0) {
+function addGroupResource(groupId, resId, timestamp, userId, resName, resType, filePath, link, chapterId, driveNo, isCw = 0, driveId = null) {
     const d = getDb();
     d.prepare(
-        'INSERT OR IGNORE INTO group_resources (res_id, group_id, timestamp, user_id, res_name, res_type, file_path, link, chapter_id, drive_no, is_cw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    ).run(resId, groupId, timestamp, userId, resName, resType, filePath || null, link || null, chapterId || null, driveNo || null, isCw);
+        'INSERT OR IGNORE INTO group_resources (res_id, group_id, timestamp, user_id, res_name, res_type, file_path, link, chapter_id, drive_no, is_cw, drive_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(resId, groupId, timestamp, userId, resName, resType, filePath || null, link || null, chapterId || null, driveNo || null, isCw, driveId || null);
+}
+
+function updateGroupResourceDriveId(resId, driveId) {
+    const d = getDb();
+    d.prepare('UPDATE group_resources SET drive_id = ? WHERE res_id = ?').run(driveId, resId);
 }
 
 function getGroupResource(resId) {
@@ -399,6 +407,7 @@ function getGroupResource(resId) {
         link: row.link,
         chapterId: row.chapter_id,
         driveNo: row.drive_no,
+        driveId: row.drive_id || null,
         isCw: row.is_cw === 1
     };
 }
@@ -417,6 +426,7 @@ function getGroupResources(groupId) {
         link: r.link,
         chapterId: r.chapter_id,
         driveNo: r.drive_no,
+        driveId: r.drive_id || null,
         isCw: r.is_cw === 1
     }));
 }
@@ -516,6 +526,7 @@ module.exports = {
     getGroupNotice,
     getGroupNotices,
     addGroupResource,
+    updateGroupResourceDriveId,
     getGroupResource,
     getGroupResources,
     closeDb,

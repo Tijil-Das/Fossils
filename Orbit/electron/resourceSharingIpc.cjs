@@ -35,6 +35,8 @@ const { twoStageCompress } = require('./compressor.cjs');
 const { fetchUserNameBatch } = require('./userNameFetcher.cjs');
 const vaultManager = require('./vaultManager.cjs');
 const networkingDb = require('./networkingDb.cjs');
+const { validateFileType } = require('./file-type-validators/index.js');
+const { convertDocxToPdf, convertPptxToPdf } = require('./officeConverter.cjs');
 
 // Supported file extensions (text-embedded, compresses well)
 const ALLOWED_EXTENSIONS = ['.docx', '.pptx', '.html', '.md'];
@@ -374,11 +376,17 @@ function initResourceSharingIpc(getAccountFn) {
                 if (!filePath) return { success: false, error: 'No file path provided.' };
                 const ext = path.extname(filePath).toLowerCase();
                 if (!ALLOWED_EXTENSIONS.includes(ext)) {
-                    return { success: false, error: `Unsupported file type: ${ext}` };
+                    return { success: false, error: `Unsupported file type: ${ext}. Allowed: .docx, .pptx, .html, .md` };
                 }
                 const stat = fs.statSync(filePath);
                 if (stat.size > MAX_FILE_BYTES) {
                     return { success: false, error: 'File exceeds 1 MB limit.' };
+                }
+                // Content-based validation — checks actual bytes, not just extension
+                const extKey = ext.replace('.', '');
+                const isValidContent = await validateFileType(filePath, extKey);
+                if (!isValidContent) {
+                    return { success: false, error: `File content does not match a valid ${ext.toUpperCase()} document. The file may be corrupted or mislabeled.` };
                 }
             } else if (type === 'link') {
                 if (!link) return { success: false, error: 'No link provided.' };
@@ -416,17 +424,50 @@ function initResourceSharingIpc(getAccountFn) {
             // ── Fetch Drive credentials from D1 ───────────────────────────────
             const driveCredentials = await fetchD1DriveCredentials(a);
 
-            // ── Compress file (file type only) ────────────────────────────────
+            // ── Determine display type and convert Office docs to PDF ─────────
+            // res_type stores the display-side format: 'pdf' | 'md' | 'html' | 'link'
             const resId = crypto.randomUUID();
             let finalFilePath = null;
+            let displayResType = type; // 'link' stays 'link'
+            let convertedPdfPath = null; // PDF path if we converted from docx/pptx
+
 
             if (type === 'file') {
+                const ext = path.extname(filePath).toLowerCase();
+                if (ext === '.docx') {
+                    const pdfOut = path.join(os.tmpdir(), `orbit_res_${resId}.pdf`);
+                    const convResult = await convertDocxToPdf(filePath, pdfOut);
+                    if (!convResult.success) {
+                        return { success: false, error: `Could not convert .docx to PDF: ${convResult.error}` };
+                    }
+                    convertedPdfPath = convResult.outputPath;
+                    displayResType = 'pdf';
+                } else if (ext === '.pptx') {
+                    const pdfOut = path.join(os.tmpdir(), `orbit_res_${resId}.pdf`);
+                    const convResult = await convertPptxToPdf(filePath, pdfOut);
+                    if (!convResult.success) {
+                        return { success: false, error: `Could not convert .pptx to PDF: ${convResult.error}` };
+                    }
+                    convertedPdfPath = convResult.outputPath;
+                    displayResType = 'pdf';
+                } else if (ext === '.md') {
+                    displayResType = 'md';
+                } else if (ext === '.html' || ext === '.htm') {
+                    displayResType = 'html';
+                }
+            }
+
+            // The file to compress and upload: converted PDF (if applicable) or original
+            const uploadFilePath = convertedPdfPath || filePath;
+
+            // ── Compress file (file type only) ────────────────────────────────
+            if (type === 'file') {
                 try {
-                    compressedPath = await twoStageCompress(filePath, resId);
+                    compressedPath = await twoStageCompress(uploadFilePath, resId);
                     finalFilePath = compressedPath;
                 } catch (compErr) {
                     console.warn('[ResourceSharingIpc] Compression failed, using original:', compErr.message);
-                    finalFilePath = filePath;
+                    finalFilePath = uploadFilePath;
                 }
             }
 
@@ -448,14 +489,16 @@ function initResourceSharingIpc(getAccountFn) {
             const ts = typeof utcTimestamp === 'number' ? utcTimestamp : new Date(utcTimestamp).getTime();
 
             // ── Step 1: Save resource locally BEFORE any network writes ───────
+            // NOTE: driveFileId is populated in Step 4. We update the local row after upload.
             networkingDb.addGroupResource(
                 groupId, resId, ts, userId,
-                resourceName, type,
-                type === 'file' ? filePath : null,
+                resourceName, displayResType,
+                type === 'file' ? uploadFilePath : null,
                 type === 'link' ? link : null,
                 chapterId,
-                a, // drive_no — stored locally so future reads know where to fetch
-                isClasswork ? 1 : 0
+                a, // drive_no
+                isClasswork ? 1 : 0,
+                null // driveId — updated after upload in Step 4
             );
 
             // ── Step 2: Fetch username for human readable activity ─────────────
@@ -483,10 +526,17 @@ function initResourceSharingIpc(getAccountFn) {
                 const driveResult = await uploadFileToDrive(oAuth, driveCredentials.folder_id, finalFilePath, resId);
                 driveFileId = driveResult.driveFileId;
 
+                // Update local row with the Drive file ID now that we have it
+                networkingDb.updateGroupResourceDriveId(resId, driveFileId);
+
                 // Clean up compressed temp file
-                if (compressedPath && compressedPath !== filePath && fs.existsSync(compressedPath)) {
+                if (compressedPath && compressedPath !== uploadFilePath && fs.existsSync(compressedPath)) {
                     try { fs.unlinkSync(compressedPath); } catch (_) {}
                     compressedPath = null;
+                }
+                // Clean up converted PDF temp file
+                if (convertedPdfPath && fs.existsSync(convertedPdfPath)) {
+                    try { fs.unlinkSync(convertedPdfPath); } catch (_) {}
                 }
             }
 
@@ -596,16 +646,6 @@ function initResourceSharingIpc(getAccountFn) {
 
             const resId = crypto.randomUUID();
             let finalFilePath = null;
-
-            if (type === 'file') {
-                try {
-                    compressedPath = await twoStageCompress(filePath, resId);
-                    finalFilePath = compressedPath;
-                } catch (compErr) {
-                    console.warn('[ResourceSharingIpc] Compression failed, using original:', compErr.message);
-                    finalFilePath = filePath;
-                }
-            }
 
             const oAuth = new google.auth.OAuth2(googleClientId);
             oAuth.setCredentials({
@@ -821,6 +861,60 @@ function initResourceSharingIpc(getAccountFn) {
         } catch (error) {
             console.error('[ResourceSharingIpc] get-group-resources error:', error);
             return [];
+        }
+    });
+
+    /**
+     * 'fetch-resource-from-drive'
+     * Downloads a group resource file from Google Drive to a local temp file.
+     *
+     * Input: { driveNo, driveFileId, resType, resId }
+     * Returns: { success: true, tempPath, resType } | { success: false, error }
+     *
+     * The caller is responsible for reading the temp file; it will persist until
+     * the OS cleans it up (or the app deletes it).
+     */
+    ipcMain.handle('fetch-resource-from-drive', async (event, { driveNo, driveFileId, resType, resId }) => {
+        try {
+            if (!driveFileId) return { success: false, error: 'No Drive file ID for this resource.' };
+
+            const env = getEnv();
+            const googleClientId = env.PRIMARY_GOOGLE_CLIENT_ID;
+            if (!googleClientId) return { success: false, error: 'Missing PRIMARY_GOOGLE_CLIENT_ID.' };
+
+            const driveCredentials = await fetchD1DriveCredentials(driveNo);
+            const oAuth = new google.auth.OAuth2(googleClientId);
+            oAuth.setCredentials({
+                access_token: driveCredentials.access_token,
+                refresh_token: driveCredentials.refresh_token
+            });
+
+            // Refresh token silently
+            try {
+                const tokenRes = await oAuth.getAccessToken();
+                if (tokenRes?.token) driveCredentials.access_token = tokenRes.token;
+            } catch (_) {}
+
+            // Determine file extension from resType
+            const extMap = { pdf: '.pdf', md: '.md', html: '.html', file: '.pdf' };
+            const ext = extMap[resType] || '.pdf';
+            const tmpFileName = `orbit_res_view_${resId || Date.now()}${ext}`;
+            const tempPath = path.join(os.tmpdir(), tmpFileName);
+
+            // Download from Drive using media download
+            const drive = google.drive({ version: 'v3', auth: oAuth });
+            const response = await drive.files.get(
+                { fileId: driveFileId, alt: 'media' },
+                { responseType: 'arraybuffer' }
+            );
+
+            fs.writeFileSync(tempPath, Buffer.from(response.data));
+
+            return { success: true, tempPath, resType: resType || 'pdf' };
+
+        } catch (error) {
+            console.error('[ResourceSharingIpc] fetch-resource-from-drive error:', error.message);
+            return { success: false, error: error.message };
         }
     });
 

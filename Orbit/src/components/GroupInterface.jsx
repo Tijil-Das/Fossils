@@ -4,6 +4,7 @@ import { CustomAuth } from '../utils/CustomAuth';
 import SyllabusEditor from './SyllabusEditor';
 import UserFinder from './UserFinder';
 import ProfilePictureCropper from './ProfilePictureCropper';
+import GroupResourceViewer from './GroupResourceViewer';
 import { getWallClockTime } from '../wallClock.js';
 
 const computeSyllabusDiff = (oldSyl, newSyl) => {
@@ -180,6 +181,9 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
         canChng: !!localGroup?.canOthChngGrpNamAndDp
     });
     const [isSavingToggles, setIsSavingToggles] = useState(false);
+
+    // Resource viewer state
+    const [viewingResource, setViewingResource] = useState(null);
 
     const currentUserId = authProfile?.id || authProfile?.short_code || 'unknown';
 
@@ -880,17 +884,24 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
     };
 
     const renderResourceCard = (res) => (
-        <div key={res.id || res.created_at || Math.random()} className="bg-[#1a1a1f] border border-white/5 rounded-xl p-3 flex flex-col gap-2 hover:bg-white/5 transition-all cursor-pointer">
+        <div
+            key={res.resId || res.id || res.created_at || Math.random()}
+            className="bg-[#1a1a1f] border border-white/5 rounded-xl p-3 flex flex-col gap-2 hover:bg-white/5 transition-all cursor-pointer"
+            onClick={() => setViewingResource(res)}
+        >
             <div className="flex items-start justify-between">
                 <FileText size={20} className="text-blue-400 opacity-80" />
                 <span className="text-[9px] text-white/30 font-mono">
-                    {new Date(res.created_at || Date.now()).toLocaleDateString()}
+                    {new Date(res.timestamp || res.created_at || Date.now()).toLocaleDateString()}
                 </span>
             </div>
             <div>
-                <h5 className="text-xs font-semibold text-white/90 leading-snug line-clamp-2">{res.title || res.name || 'Untitled'}</h5>
+                <h5 className="text-xs font-semibold text-white/90 leading-snug line-clamp-2">{res.resName || res.title || res.name || 'Untitled'}</h5>
                 {resourceViewMode !== 'Creator' && (
                     <p className="text-[10px] text-white/40 mt-1 truncate">By {userNames[res.userId || res.publisher_id] || res.userId || 'Unknown'}</p>
+                )}
+                {res.resType && res.resType !== 'link' && (
+                    <span className="text-[9px] text-white/25 uppercase font-mono">{res.resType}</span>
                 )}
             </div>
         </div>
@@ -1916,6 +1927,19 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                     />
                 </div>
             </div>
+
+            {/* Resource Viewer overlay — shown when a resource card is clicked */}
+            {viewingResource && (
+                <div
+                    className="absolute inset-0 z-[200] overflow-hidden rounded-2xl"
+                    style={{ background: '#111113' }}
+                >
+                    <GroupResourceViewer
+                        res={viewingResource}
+                        onClose={() => setViewingResource(null)}
+                    />
+                </div>
+            )}
 
             {renderResizeHandles()}
         </div>

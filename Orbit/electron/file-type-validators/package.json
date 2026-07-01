@@ -1,0 +1,13 @@
+{
+  "name": "file-type-validators",
+  "version": "1.0.0",
+  "description": "Content-based file type validators for docx, pptx, html, and md — no extension trusting.",
+  "main": "index.js",
+  "scripts": {
+    "test": "node test/smoke-test.js"
+  },
+  "engines": {
+    "node": ">=14"
+  },
+  "dependencies": {}
+}

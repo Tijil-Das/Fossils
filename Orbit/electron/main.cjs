@@ -6759,6 +6759,17 @@ ipcMain.handle('pdf:read-file', async (event, filePath) => {
     }
 });
 
+// Read a local text file as a UTF-8 string (used by ResourceMdViewer and ResourceHtmlViewer)
+ipcMain.handle('read-text-file', async (event, filePath) => {
+    const fs = require('fs');
+    try {
+        const content = await fs.promises.readFile(filePath, 'utf-8');
+        return { success: true, content };
+    } catch (err) {
+        return { success: false, error: err.message };
+    }
+});
+
 // ============================================================================
 // FILE SHARING : Drive Upload -> Firestore -> Notify
 // ============================================================================
