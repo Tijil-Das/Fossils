@@ -4,7 +4,6 @@ import { CustomAuth } from '../utils/CustomAuth';
 import SyllabusEditor from './SyllabusEditor';
 import UserFinder from './UserFinder';
 import ProfilePictureCropper from './ProfilePictureCropper';
-import GroupResourceViewer from './GroupResourceViewer';
 import { getWallClockTime } from '../wallClock.js';
 
 const computeSyllabusDiff = (oldSyl, newSyl) => {
@@ -181,9 +180,6 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
         canChng: !!localGroup?.canOthChngGrpNamAndDp
     });
     const [isSavingToggles, setIsSavingToggles] = useState(false);
-
-    // Resource viewer state
-    const [viewingResource, setViewingResource] = useState(null);
 
     const currentUserId = authProfile?.id || authProfile?.short_code || 'unknown';
 
@@ -887,7 +883,13 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
         <div
             key={res.resId || res.id || res.created_at || Math.random()}
             className="bg-[#1a1a1f] border border-white/5 rounded-xl p-3 flex flex-col gap-2 hover:bg-white/5 transition-all cursor-pointer"
-            onClick={() => setViewingResource(res)}
+            onClick={() => {
+                if (res.resType === 'link') {
+                    if (res.link) window.electron.openExternal(res.link);
+                } else {
+                    window.dispatchEvent(new CustomEvent('orbit-open-resource-viewer', { detail: res }));
+                }
+            }}
         >
             <div className="flex items-start justify-between">
                 <FileText size={20} className="text-blue-400 opacity-80" />
@@ -1927,19 +1929,6 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                     />
                 </div>
             </div>
-
-            {/* Resource Viewer overlay — shown when a resource card is clicked */}
-            {viewingResource && (
-                <div
-                    className="absolute inset-0 z-[200] overflow-hidden rounded-2xl"
-                    style={{ background: '#111113' }}
-                >
-                    <GroupResourceViewer
-                        res={viewingResource}
-                        onClose={() => setViewingResource(null)}
-                    />
-                </div>
-            )}
 
             {renderResizeHandles()}
         </div>

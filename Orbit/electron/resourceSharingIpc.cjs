@@ -37,6 +37,7 @@ const vaultManager = require('./vaultManager.cjs');
 const networkingDb = require('./networkingDb.cjs');
 const { validateFileType } = require('./file-type-validators/index.js');
 const { convertDocxToPdf, convertPptxToPdf } = require('./officeConverter.cjs');
+const { silentRefresh } = require('./orbitAuth.cjs');
 
 // Supported file extensions (text-embedded, compresses well)
 const ALLOWED_EXTENSIONS = ['.docx', '.pptx', '.html', '.md'];
@@ -135,9 +136,11 @@ async function uploadFileToDrive(oAuth, folderId, filePath, resourceId) {
 /**
  * Insert resource record into Supabase `resources_sh`.
  */
-async function insertToSupabaseResourcesSh({ supabaseUrl, supabaseAnonKey, accessToken, resId, driveId, driveNo }) {
+async function insertToSupabaseResourcesSh({ supabaseUrl, supabaseAnonKey, resId, driveId, driveNo }) {
     const cleanUrl = supabaseUrl.replace(/\/$/, '');
     const now = new Date().toISOString();
+    const accessToken = vaultManager.getJWT();
+    if (!accessToken) throw new Error('No JWT found in vault for Supabase request.');
 
     try {
         await axios.post(
@@ -161,6 +164,9 @@ async function insertToSupabaseResourcesSh({ supabaseUrl, supabaseAnonKey, acces
     } catch (err) {
         if (err.response && err.response.data) {
             console.error('[Supabase REST Error]:', err.response.data);
+            if (err.response.data.code === 'PGRST303') {
+                throw { credentialError: true, originalMessage: 'JWT expired' };
+            }
             throw new Error(`Supabase Error: ${JSON.stringify(err.response.data)}`);
         }
         throw err;
@@ -460,8 +466,12 @@ function initResourceSharingIpc(getAccountFn) {
             // The file to compress and upload: converted PDF (if applicable) or original
             const uploadFilePath = convertedPdfPath || filePath;
 
-            // ── Compress file (file type only) ────────────────────────────────
-            if (type === 'file') {
+            // ── Compress file (PDF only; md/html must remain plain text for viewer) ──
+            // .md and .html files are stored raw on Drive so readTextFile() can
+            // read them back as UTF-8 without a decompression step.
+            // PDFs (converted from docx/pptx) get compressed since there's no
+            // text-layer equivalent issue.
+            if (type === 'file' && displayResType === 'pdf') {
                 try {
                     compressedPath = await twoStageCompress(uploadFilePath, resId);
                     finalFilePath = compressedPath;
@@ -469,6 +479,8 @@ function initResourceSharingIpc(getAccountFn) {
                     console.warn('[ResourceSharingIpc] Compression failed, using original:', compErr.message);
                     finalFilePath = uploadFilePath;
                 }
+            } else {
+                finalFilePath = uploadFilePath;
             }
 
             // ── Setup Drive oAuth client ──────────────────────────────────────
@@ -541,14 +553,29 @@ function initResourceSharingIpc(getAccountFn) {
             }
 
             // ── Step 5: Register in Supabase `resources_sh` ───────────────────
-            await insertToSupabaseResourcesSh({
-                supabaseUrl,
-                supabaseAnonKey,
-                accessToken,
-                resId,
-                driveId: driveFileId,
-                driveNo: a
-            });
+            try {
+                await insertToSupabaseResourcesSh({
+                    supabaseUrl,
+                    supabaseAnonKey,
+                    resId,
+                    driveId: driveFileId,
+                    driveNo: a
+                });
+            } catch (err) {
+                if (err.credentialError) {
+                    // JWT expired — locally re-sign and retry once
+                    await silentRefresh();
+                    await insertToSupabaseResourcesSh({
+                        supabaseUrl,
+                        supabaseAnonKey,
+                        resId,
+                        driveId: driveFileId,
+                        driveNo: a
+                    });
+                } else {
+                    throw err;
+                }
+            }
 
             // ── Step 6: Upload resource payload to resource-sharing-{b} Turso ─
             const sharingDbUrlKey = `resource_sharing_${b}_URL`;
@@ -909,6 +936,22 @@ function initResourceSharingIpc(getAccountFn) {
             );
 
             fs.writeFileSync(tempPath, Buffer.from(response.data));
+
+            // ── Decompress if needed (md/html) ──────────────────────────────
+            // Resources uploaded before the "skip compression for md/html" fix
+            // were gzip-compressed on Drive.  Try to gunzip transparently;
+            // if the file isn't compressed (new uploads), the gunzip will fail
+            // and we simply keep the raw bytes as-is.
+            if (resType === 'md' || resType === 'html') {
+                try {
+                    const zlib = require('zlib');
+                    const compressed = fs.readFileSync(tempPath);
+                    const decompressed = zlib.gunzipSync(compressed);
+                    fs.writeFileSync(tempPath, decompressed);
+                } catch (_) {
+                    // Not gzip-compressed (new upload) — raw file is already correct
+                }
+            }
 
             return { success: true, tempPath, resType: resType || 'pdf' };
 

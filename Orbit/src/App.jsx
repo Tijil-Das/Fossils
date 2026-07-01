@@ -78,6 +78,8 @@ const EagleGame = lazy(() => import('./components/EagleGame'));
 const GameSection = lazy(() => import('./components/GameSection'));
 const TicTacToe = lazy(() => import('./components/TicTacToe'));
 const ChessGame = lazy(() => import('./components/ChessGame'));
+const GroupResourceViewer = lazy(() => import('./components/GroupResourceViewer'));
+
 const LudoGame = lazy(() => import('./components/LudoGame'));
 const YTPlayer = lazy(() => import('./components/YTPlayer'));
 const DocumentEditor = lazy(() => import('./components/DocumentEditor/DocumentEditor').then(m => ({ default: m.DocumentEditor })));
@@ -283,6 +285,21 @@ function MainAppContent() {
   const [authStatus, setAuthStatus] = useState('idle');
   const [forceLogoutReason, setForceLogoutReason] = useState(null);
   const realtimeChannelRef = useRef(null);
+
+  // --- Resource Viewer Global Overlay State ---
+  const [globalViewingResource, setGlobalViewingResource] = useState(null);
+
+  useEffect(() => {
+    const handleOpen = (e) => setGlobalViewingResource(e.detail);
+    const handleClose = () => setGlobalViewingResource(null);
+    window.addEventListener('orbit-open-resource-viewer', handleOpen);
+    window.addEventListener('orbit-close-resource-viewer', handleClose);
+    return () => {
+      window.removeEventListener('orbit-open-resource-viewer', handleOpen);
+      window.removeEventListener('orbit-close-resource-viewer', handleClose);
+    };
+  }, []);
+
 
   // --- Device Conflict State (managed globally to intercept any auth path) ---
   const [pendingSession, setPendingSession] = useState(null);
@@ -1260,6 +1277,20 @@ function MainAppContent() {
             </div>
         )}
       </div>
+
+      {/* Global Resource Viewer Overlay */}
+      {globalViewingResource && (
+        <div className="fixed inset-0 z-[99999] bg-black/80 backdrop-blur-md flex items-center justify-center animate-in fade-in zoom-in-95 duration-200">
+          <div className="w-[95%] h-[95%] max-w-7xl relative bg-[#111113] rounded-2xl shadow-2xl border border-white/10 overflow-hidden flex flex-col">
+            <Suspense fallback={<LoadingSpinner />}>
+              <GroupResourceViewer
+                res={globalViewingResource}
+                onClose={() => setGlobalViewingResource(null)}
+              />
+            </Suspense>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
