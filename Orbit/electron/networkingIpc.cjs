@@ -836,7 +836,7 @@ function initNetworkingIpc(getAccountFn) {
         }
     });
 
-    ipcMain.handle('submit-doubt', async (event, { groupId, resourceId, userId, dbtValue, utcTimestamp }) => {
+    ipcMain.handle('submit-doubt', async (event, { groupId, resourceId, userId, dbtValue, citation, utcTimestamp }) => {
         try {
             const env = getEnv();
             const tursoGrpUrl = env.turso_grp_config_URL;
@@ -861,12 +861,13 @@ function initNetworkingIpc(getAccountFn) {
                     res_id: resourceId,
                     user_id: userId,
                     dbt_id: dbtId,
-                    dbt_value: dbtValue
+                    dbt_value: dbtValue,
+                    ...(citation ? { cit: citation } : {})
                 }
             };
 
             // --- Step 1: Save doubt to local DB ---
-            networkingDb.addGroupDoubt(groupId, dbtId, ts, resourceId, userId, dbtValue);
+            networkingDb.addGroupDoubt(groupId, dbtId, ts, resourceId, userId, dbtValue, citation || null);
 
             // --- Step 2: Get human readable name for recent activity ---
             let userName = userId;
@@ -1125,7 +1126,7 @@ function initNetworkingIpc(getAccountFn) {
     /**
      * 'submit-chat-doubt'
      */
-    ipcMain.handle('submit-chat-doubt', async (event, { chatUserId, resourceId, userId, dbtValue, utcTimestamp }) => {
+    ipcMain.handle('submit-chat-doubt', async (event, { chatUserId, resourceId, userId, dbtValue, citation, utcTimestamp }) => {
         try {
             const env = getEnv();
             const tursoDbtsUrl = env.orbit_dbts_ans_URL;
@@ -1140,7 +1141,7 @@ function initNetworkingIpc(getAccountFn) {
             const ts = typeof utcTimestamp === 'number' ? utcTimestamp : new Date(utcTimestamp).getTime();
 
             // 1: Save locally
-            networkingDb.addGroupDoubt(chatUserId, dbtId, ts, resourceId, userId, dbtValue);
+            networkingDb.addGroupDoubt(chatUserId, dbtId, ts, resourceId, userId, dbtValue, citation || null);
 
             // 2: Sync local activity
             networkingDb.syncGroupActivities(chatUserId, {
@@ -1159,7 +1160,8 @@ function initNetworkingIpc(getAccountFn) {
                     type: 'dbt',
                     res_id: resourceId,
                     dbt_id: dbtId,
-                    dbt_value: dbtValue
+                    dbt_value: dbtValue,
+                    ...(citation ? { cit: citation } : {})
                 }
             };
             const activityPayload = {

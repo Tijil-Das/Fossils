@@ -146,6 +146,7 @@ function _initSchema() {
     addColumnSafely('groups', 'can_oth_rem_oth', 'INTEGER');
     addColumnSafely('groups', 'can_oth_chng_grp_nam_and_dp', 'INTEGER');
     addColumnSafely('groups', 'res_sharing_location', 'INTEGER');
+    addColumnSafely('group_doubts', 'citation', 'TEXT');
 
     // Migrations for existing DBs
     try {
@@ -267,11 +268,11 @@ function getGroupActivities(groupId) {
     }));
 }
 
-function addGroupDoubt(groupId, dbtId, timestamp, resourceId, userId, dbtValue) {
+function addGroupDoubt(groupId, dbtId, timestamp, resourceId, userId, dbtValue, citation = null) {
     const d = getDb();
     d.prepare(
-        'INSERT OR IGNORE INTO group_doubts (dbt_id, group_id, timestamp, resource_id, user_id, dbt_value) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(dbtId, groupId, timestamp, resourceId, userId, dbtValue);
+        'INSERT OR IGNORE INTO group_doubts (dbt_id, group_id, timestamp, resource_id, user_id, dbt_value, citation) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(dbtId, groupId, timestamp, resourceId, userId, dbtValue, citation || null);
 }
 
 function getGroupDoubt(dbtId) {
@@ -284,7 +285,8 @@ function getGroupDoubt(dbtId) {
         timestamp: row.timestamp,
         resourceId: row.resource_id,
         userId: row.user_id,
-        dbtValue: row.dbt_value
+        dbtValue: row.dbt_value,
+        citation: row.citation || null
     };
 }
 
@@ -297,7 +299,8 @@ function getGroupDoubts(groupId) {
         timestamp: r.timestamp,
         resourceId: r.resource_id,
         userId: r.user_id,
-        dbtValue: r.dbt_value
+        dbtValue: r.dbt_value,
+        citation: r.citation || null
     }));
 }
 

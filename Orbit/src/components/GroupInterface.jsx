@@ -887,7 +887,8 @@ const GroupInterface = ({ group, onClose, authProfile }) => {
                 if (res.resType === 'link') {
                     if (res.link) window.electron.openExternal(res.link);
                 } else {
-                    window.dispatchEvent(new CustomEvent('orbit-open-resource-viewer', { detail: res }));
+                    window.dispatchEvent(new CustomEvent('orbit-open-resource-viewer', { detail: { ...res, _groupId: group.groupId, _currentUserId: currentUserId, _isChannel: false } }));
+
                 }
             }}
         >

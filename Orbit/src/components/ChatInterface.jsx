@@ -589,7 +589,11 @@ const ChatInterface = ({ chat, onClose, authProfile }) => {
                                 {resources.map((res) => (
                                     <div key={res.resId} className="bg-white/5 border border-white/10 rounded-xl p-4 flex flex-col gap-3">
                                         <div className="flex items-start justify-between">
-                                            <div>
+                                            <div className="cursor-pointer flex-1" onClick={() => {
+                                                if (res.resType !== 'link') {
+                                                    window.dispatchEvent(new CustomEvent('orbit-open-resource-viewer', { detail: { ...res, _groupId: chat.userId, _currentUserId: currentUserId, _isChannel: true } }));
+                                                }
+                                            }}>
                                                 <h4 className="text-sm font-bold text-white mb-1">{res.resName}</h4>
                                                 <p className="text-[10px] text-zinc-500">Shared by {userNames[res.userId] || res.userId}</p>
                                             </div>

@@ -9,7 +9,7 @@
  * No changes are made to the original PdfViewer module.
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useImperativeHandle, forwardRef } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/TextLayer.css';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
@@ -50,7 +50,7 @@ function ErrCard({ message }) {
     );
 }
 
-export default function ResourcePdfViewer({ filePath }) {
+const ResourcePdfViewer = forwardRef(function ResourcePdfViewer({ filePath, onAskDoubtFromSelection }, ref) {
     const [fileData, setFileData] = useState(null);
     const [loadingFile, setLoadingFile] = useState(false);
     const [fileError, setFileError] = useState(null);
@@ -61,6 +61,8 @@ export default function ResourcePdfViewer({ filePath }) {
     const [isSpread, setIsSpread] = useState(false);
     const [pageInput, setPageInput] = useState('1');
     const pageInputRef = useRef(null);
+    const stageRef = useRef(null);
+    const [tooltip, setTooltip] = useState(null); // { x, y, citation }
 
     useEffect(() => {
         if (!filePath) return;
@@ -100,10 +102,55 @@ export default function ResourcePdfViewer({ filePath }) {
         else setPageInput(String(currentPage));
     }, [pageInput, numPages, currentPage]);
 
+    // Text-selection citation for PDFs — captures page + excerpt
+    useEffect(() => {
+        if (!onAskDoubtFromSelection) return;
+        const stage = stageRef.current;
+        if (!stage) return;
+        const handleMouseUp = (e) => {
+            if (e.target.closest?.('.grv-ask-tooltip')) return;
+            const sel = window.getSelection();
+            if (!sel || sel.isCollapsed) { setTooltip(null); return; }
+            const selText = sel.toString().trim();
+            if (!selText || selText.length < 3) { setTooltip(null); return; }
+            if (!sel.rangeCount) return;
+            const range = sel.getRangeAt(0);
+            if (!stage.contains(range.commonAncestorContainer)) { setTooltip(null); return; }
+            // Citation: "p{page}:{excerpt80}"
+            const excerpt = selText.slice(0, 80);
+            const citation = `p${currentPage}:${excerpt}`;
+            const rect = range.getBoundingClientRect();
+            const containerRect = stage.getBoundingClientRect();
+            setTooltip({
+                x: rect.left - containerRect.left + rect.width / 2,
+                y: rect.top  - containerRect.top  - 8,
+                citation
+            });
+        };
+        stage.addEventListener('mouseup', handleMouseUp);
+        return () => stage.removeEventListener('mouseup', handleMouseUp);
+    }, [onAskDoubtFromSelection, currentPage]);
+
+    // Expose navigateToCitation: jumps to the stored page number
+    useImperativeHandle(ref, () => ({
+        navigateToCitation(citation) {
+            if (!citation) return;
+            if (citation.startsWith('p') && citation.includes(':')) {
+                const pg = parseInt(citation.slice(1, citation.indexOf(':')), 10);
+                if (!isNaN(pg) && numPages && pg >= 1 && pg <= numPages) {
+                    setCurrentPage(pg);
+                    setPageInput(String(pg));
+                    // Scroll stage to top
+                    stageRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+            }
+        }
+    }), [numPages]);
+
     const spreadPageB = isSpread && numPages && currentPage < numPages ? currentPage + 1 : null;
 
     return (
-        <div className="grv-pdf-root">
+        <div className="grv-pdf-root" style={{ position: 'relative' }}>
             {/* Toolbar */}
             <div className="grv-pdf-bar">
                 <div className="grv-pdf-bar-group">
@@ -135,7 +182,21 @@ export default function ResourcePdfViewer({ filePath }) {
             </div>
 
             {/* Stage */}
-            <div className="grv-pdf-stage">
+            <div className="grv-pdf-stage" ref={stageRef}>
+                {tooltip && onAskDoubtFromSelection && (
+                    <button
+                        className="grv-ask-tooltip"
+                        style={{ left: tooltip.x, top: tooltip.y }}
+                        onMouseDown={e => {
+                            e.preventDefault();
+                            onAskDoubtFromSelection(tooltip.citation);
+                            setTooltip(null);
+                            window.getSelection()?.removeAllRanges();
+                        }}
+                    >
+                        Ask a Doubt
+                    </button>
+                )}
                 {loadingFile && <Spinner message="Reading file…" />}
                 {!loadingFile && fileError && <ErrCard message={fileError} />}
                 {!loadingFile && !fileError && fileData && (
@@ -150,7 +211,7 @@ export default function ResourcePdfViewer({ filePath }) {
                             <Page
                                 pageNumber={currentPage}
                                 scale={scale}
-                                renderTextLayer={false}
+                                renderTextLayer={true}
                                 renderAnnotationLayer={false}
                                 loading={<div className="grv-pdf-placeholder" />}
                             />
@@ -158,7 +219,7 @@ export default function ResourcePdfViewer({ filePath }) {
                                 <Page
                                     pageNumber={spreadPageB}
                                     scale={scale}
-                                    renderTextLayer={false}
+                                    renderTextLayer={true}
                                     renderAnnotationLayer={false}
                                     loading={<div className="grv-pdf-placeholder" />}
                                 />
@@ -169,4 +230,6 @@ export default function ResourcePdfViewer({ filePath }) {
             </div>
         </div>
     );
-}
+});
+
+export default ResourcePdfViewer;
