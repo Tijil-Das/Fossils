@@ -91,6 +91,7 @@
     "lowlight": "^3.3.0",
     "lucide-react": "^0.555.0",
     "luxon": "^3.7.2",
+    "monaco-editor": "^0.55.1",
     "music-metadata": "^11.10.3",
     "network": "^0.7.0",
     "node-datachannel": "^0.32.3",

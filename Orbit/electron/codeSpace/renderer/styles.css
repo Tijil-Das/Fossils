@@ -1,0 +1,456 @@
+/* ============================================================
+   Code Space — styles.css
+   VS Code Dark+ inspired theme for the standalone editor UI.
+   ============================================================ */
+
+/* ── Fonts ──────────────────────────────────────────────────── */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+/* ── CSS Custom Properties (Design Tokens) ──────────────────── */
+:root {
+    /* Backgrounds */
+    --cs-bg-base:        #1e1e1e;   /* editor background */
+    --cs-bg-sidebar:     #252526;   /* file tree sidebar */
+    --cs-bg-tab-bar:     #2d2d2d;   /* tab strip */
+    --cs-bg-tab-active:  #1e1e1e;
+    --cs-bg-tab-hover:   #2a2d2e;
+    --cs-bg-status:      #007acc;   /* VS Code blue status bar */
+    --cs-bg-input:       #3c3c3c;
+    --cs-bg-dropdown:    #252526;
+    --cs-bg-hover:       #2a2d2e;
+    --cs-bg-selected:    #094771;
+    --cs-bg-highlight:   rgba(255, 215, 0, 0.2);   /* ai-highlight */
+    --cs-bg-suggestion:  rgba(0, 120, 215, 0.2);   /* ai-suggestion */
+    --cs-bg-error-dec:   rgba(220, 80, 80, 0.2);   /* ai-error */
+    --cs-bg-success-dec: rgba(72, 184, 105, 0.2);  /* ai-success */
+
+    /* Text */
+    --cs-text-primary:   #cccccc;
+    --cs-text-secondary: #9d9d9d;
+    --cs-text-muted:     #6c6c6c;
+    --cs-text-accent:    #4ec9b0;   /* teal — VS Code variable color */
+    --cs-text-link:      #9cdcfe;
+
+    /* Borders */
+    --cs-border:         #3c3c3c;
+    --cs-border-focus:   #007acc;
+
+    /* Sidebar tree */
+    --cs-tree-indent:    16px;
+    --cs-tree-icon-w:    20px;
+
+    /* Tabs */
+    --cs-tab-height:     35px;
+    --cs-tab-border-top: 1px solid transparent;
+
+    /* Status bar */
+    --cs-status-height:  22px;
+
+    /* Scrollbar */
+    --cs-scroll-track:   #1e1e1e;
+    --cs-scroll-thumb:   #424242;
+    --cs-scroll-hover:   #555;
+
+    /* Typography */
+    --cs-font-ui:    'Inter', system-ui, -apple-system, sans-serif;
+    --cs-font-mono:  'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+    --cs-font-sm:    12px;
+    --cs-font-base:  13px;
+}
+
+/* ── Reset ──────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: var(--cs-bg-base);
+    color: var(--cs-text-primary);
+    font-family: var(--cs-font-ui);
+    font-size: var(--cs-font-base);
+    -webkit-font-smoothing: antialiased;
+}
+
+/* ── Scrollbars ─────────────────────────────────────────────── */
+::-webkit-scrollbar             { width: 8px; height: 8px; }
+::-webkit-scrollbar-track       { background: var(--cs-scroll-track); }
+::-webkit-scrollbar-thumb       { background: var(--cs-scroll-thumb); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--cs-scroll-hover); }
+::-webkit-scrollbar-corner      { background: var(--cs-scroll-track); }
+
+/* ── App Shell ──────────────────────────────────────────────── */
+#app {
+    display: flex;
+    flex-direction: column;
+    width: 100vw;
+    height: 100vh;
+}
+
+/* ── Titlebar ───────────────────────────────────────────────── */
+#titlebar {
+    display: flex;
+    align-items: center;
+    height: 30px;
+    background: #323233;
+    padding: 0 12px;
+    gap: 8px;
+    -webkit-app-region: drag;
+    user-select: none;
+    border-bottom: 1px solid var(--cs-border);
+    flex-shrink: 0;
+}
+#titlebar .title-icon {
+    font-size: 14px;
+    -webkit-app-region: no-drag;
+}
+#titlebar .title-text {
+    font-size: 12px;
+    color: var(--cs-text-secondary);
+    flex: 1;
+}
+#titlebar-actions {
+    display: flex;
+    gap: 6px;
+    -webkit-app-region: no-drag;
+}
+#titlebar-actions button {
+    background: none;
+    border: 1px solid transparent;
+    color: var(--cs-text-secondary);
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 3px;
+    cursor: pointer;
+    font-family: var(--cs-font-ui);
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+#titlebar-actions button:hover {
+    background: var(--cs-bg-hover);
+    color: var(--cs-text-primary);
+    border-color: var(--cs-border);
+}
+#titlebar-actions button.active {
+    background: var(--cs-bg-selected);
+    color: #fff;
+    border-color: var(--cs-border-focus);
+}
+#autosave-toggle { font-size: 10px; }
+
+/* ── Main Workspace ─────────────────────────────────────────── */
+#workspace {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+}
+
+/* ── Sidebar / File Tree ────────────────────────────────────── */
+#sidebar {
+    width: 240px;
+    min-width: 120px;
+    max-width: 480px;
+    background: var(--cs-bg-sidebar);
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--cs-border);
+    flex-shrink: 0;
+    position: relative;
+    user-select: none;
+}
+#sidebar.collapsed { width: 0 !important; overflow: hidden; }
+
+#sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--cs-text-secondary);
+    border-bottom: 1px solid var(--cs-border);
+    flex-shrink: 0;
+}
+#sidebar-header-actions { display: flex; gap: 4px; }
+#sidebar-header-actions button {
+    background: none; border: none; padding: 2px 4px;
+    color: var(--cs-text-muted); cursor: pointer; border-radius: 2px;
+    font-size: 14px; line-height: 1; transition: color 0.15s, background 0.15s;
+}
+#sidebar-header-actions button:hover { color: var(--cs-text-primary); background: var(--cs-bg-hover); }
+
+#sidebar-workspace-name {
+    font-size: 11px;
+    color: var(--cs-text-accent);
+    padding: 4px 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border-bottom: 1px solid var(--cs-border);
+    flex-shrink: 0;
+}
+
+#file-tree {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 4px 0;
+}
+
+/* Tree items */
+.tree-item {
+    display: flex;
+    align-items: center;
+    height: 22px;
+    padding-right: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--cs-font-sm);
+    color: var(--cs-text-primary);
+    border: 1px solid transparent;
+    transition: background 0.08s;
+}
+.tree-item:hover              { background: var(--cs-bg-hover); }
+.tree-item.selected           { background: var(--cs-bg-selected); }
+.tree-item.selected:hover     { background: #0e5a8a; }
+.tree-item .tree-toggle       { width: 16px; flex-shrink: 0; text-align: center; font-size: 10px; color: var(--cs-text-muted); }
+.tree-item .tree-icon         { width: 16px; flex-shrink: 0; text-align: center; font-size: 13px; margin-right: 4px; }
+.tree-item .tree-name         { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.tree-item.dir .tree-name     { color: var(--cs-text-primary); }
+.tree-item.file .tree-name    { color: var(--cs-text-primary); font-family: var(--cs-font-mono); font-size: 11.5px; }
+.tree-item.dirty .tree-name::after { content: '●'; margin-left: 4px; color: #e2c08d; font-size: 8px; vertical-align: middle; }
+
+/* ── Sidebar resize handle ──────────────────────────────────── */
+#sidebar-resize {
+    position: absolute; right: -3px; top: 0; bottom: 0;
+    width: 6px; cursor: col-resize; z-index: 10;
+}
+#sidebar-resize:hover, #sidebar-resize.dragging { background: var(--cs-border-focus); }
+
+/* ── Editor Pane ────────────────────────────────────────────── */
+#editor-pane {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--cs-bg-base);
+}
+
+/* ── Tab Bar ────────────────────────────────────────────────── */
+#tab-bar {
+    display: flex;
+    align-items: stretch;
+    background: var(--cs-bg-tab-bar);
+    border-bottom: 1px solid var(--cs-border);
+    overflow-x: auto;
+    overflow-y: hidden;
+    flex-shrink: 0;
+    height: var(--cs-tab-height);
+    scrollbar-width: thin;
+}
+#tab-bar::-webkit-scrollbar { height: 3px; }
+
+.tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    min-width: 100px;
+    max-width: 200px;
+    border-right: 1px solid var(--cs-border);
+    cursor: pointer;
+    position: relative;
+    border-top: 2px solid transparent;
+    transition: background 0.1s, border-top-color 0.1s;
+    user-select: none;
+    flex-shrink: 0;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.tab:hover { background: var(--cs-bg-tab-hover); }
+.tab.active {
+    background: var(--cs-bg-tab-active);
+    border-top-color: var(--cs-border-focus);
+}
+.tab-icon   { font-size: 13px; flex-shrink: 0; }
+.tab-name   { flex: 1; font-size: var(--cs-font-sm); font-family: var(--cs-font-mono); overflow: hidden; text-overflow: ellipsis; }
+.tab.dirty .tab-name::after { content: ' ●'; color: #e2c08d; }
+.tab-close  {
+    flex-shrink: 0; width: 16px; height: 16px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 3px; font-size: 12px; color: var(--cs-text-muted);
+    transition: background 0.1s, color 0.1s; line-height: 1;
+}
+.tab-close:hover { background: #6b6b6b; color: #fff; }
+
+/* "empty" state when no tabs open */
+#no-tabs-placeholder {
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    flex: 1; color: var(--cs-text-muted);
+    gap: 12px; text-align: center; padding: 40px;
+}
+#no-tabs-placeholder .placeholder-icon { font-size: 48px; opacity: 0.3; }
+#no-tabs-placeholder p { font-size: 13px; line-height: 1.6; }
+#no-tabs-placeholder kbd {
+    background: var(--cs-bg-input); border: 1px solid var(--cs-border);
+    border-radius: 3px; padding: 1px 5px; font-family: var(--cs-font-mono);
+    font-size: 11px;
+}
+
+/* ── Editor / Diff container ────────────────────────────────── */
+#editor-container {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+}
+#monaco-editor-root,
+#monaco-diff-root {
+    position: absolute;
+    inset: 0;
+}
+#monaco-diff-root { display: none; }
+
+/* Diff mode banner */
+#diff-banner {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 14px;
+    background: #1a2636;
+    border-bottom: 1px solid var(--cs-border);
+    font-size: var(--cs-font-sm);
+    color: var(--cs-text-secondary);
+    flex-shrink: 0;
+}
+#diff-banner.visible { display: flex; }
+#diff-banner button {
+    background: var(--cs-bg-selected); border: none; color: #fff;
+    padding: 2px 10px; border-radius: 3px; cursor: pointer;
+    font-size: 11px; font-family: var(--cs-font-ui);
+    transition: opacity 0.15s;
+}
+#diff-banner button:hover { opacity: 0.85; }
+#diff-banner button.accept { background: #22863a; }
+#diff-banner button.reject { background: #b31d28; }
+
+/* ── Status Bar ─────────────────────────────────────────────── */
+#status-bar {
+    display: flex;
+    align-items: center;
+    height: var(--cs-status-height);
+    background: var(--cs-bg-status);
+    padding: 0 12px;
+    gap: 16px;
+    flex-shrink: 0;
+    font-size: 11px;
+    color: rgba(255,255,255,0.9);
+    user-select: none;
+}
+.status-item        { display: flex; align-items: center; gap: 4px; cursor: default; }
+.status-item.right  { margin-left: auto; }
+.status-item:hover  { opacity: 0.8; }
+#status-language    { cursor: pointer; padding: 0 4px; border-radius: 2px; transition: background 0.15s; }
+#status-language:hover { background: rgba(255,255,255,0.15); }
+
+/* ── Context Menu ───────────────────────────────────────────── */
+#context-menu {
+    position: fixed;
+    background: var(--cs-bg-dropdown);
+    border: 1px solid var(--cs-border);
+    border-radius: 4px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+    padding: 4px 0;
+    min-width: 160px;
+    z-index: 9999;
+    display: none;
+    font-size: var(--cs-font-sm);
+}
+#context-menu.visible { display: block; }
+.ctx-item {
+    padding: 5px 16px;
+    cursor: pointer;
+    color: var(--cs-text-primary);
+    transition: background 0.08s;
+}
+.ctx-item:hover   { background: var(--cs-bg-selected); }
+.ctx-separator    { height: 1px; background: var(--cs-border); margin: 4px 0; }
+.ctx-item.danger  { color: #f48771; }
+.ctx-item.danger:hover { background: #5a1d1d; }
+
+/* ── Rename Input (inline in tree) ─────────────────────────── */
+.tree-rename-input {
+    background: var(--cs-bg-input);
+    border: 1px solid var(--cs-border-focus);
+    color: var(--cs-text-primary);
+    font-family: var(--cs-font-mono);
+    font-size: 11.5px;
+    padding: 1px 4px;
+    border-radius: 2px;
+    outline: none;
+    width: calc(100% - 40px);
+}
+
+/* ── Notifications / Toast ──────────────────────────────────── */
+#toast-container {
+    position: fixed;
+    bottom: 30px;
+    right: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 99999;
+    pointer-events: none;
+}
+.toast {
+    background: #3c3c3c;
+    border: 1px solid var(--cs-border);
+    border-left: 3px solid var(--cs-border-focus);
+    border-radius: 4px;
+    padding: 8px 14px;
+    font-size: var(--cs-font-sm);
+    color: var(--cs-text-primary);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    animation: toastIn 0.2s ease;
+    max-width: 320px;
+}
+.toast.success { border-left-color: #22863a; }
+.toast.error   { border-left-color: #f48771; }
+.toast.warning { border-left-color: #cca700; }
+@keyframes toastIn {
+    from { transform: translateX(20px); opacity: 0; }
+    to   { transform: translateX(0);    opacity: 1; }
+}
+
+/* ── Monaco Editor AI Decoration Overrides ──────────────────── */
+/* Applied via Monaco's deltaDecorations — color classes injected into editor DOM */
+.ai-highlight-line   { background: var(--cs-bg-highlight);   }
+.ai-suggestion-line  { background: var(--cs-bg-suggestion);  }
+.ai-error-line       { background: var(--cs-bg-error-dec);   }
+.ai-success-line     { background: var(--cs-bg-success-dec); }
+
+.ai-highlight-glyph  { background: #ffd700; width: 3px !important; margin-left: 3px; }
+.ai-suggestion-glyph { background: #007acc; width: 3px !important; margin-left: 3px; }
+.ai-error-glyph      { background: #dc5050; width: 3px !important; margin-left: 3px; }
+.ai-success-glyph    { background: #48b869; width: 3px !important; margin-left: 3px; }
+
+/* ── Loading overlay ────────────────────────────────────────── */
+#loading-overlay {
+    position: fixed; inset: 0;
+    background: var(--cs-bg-base);
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 16px; z-index: 100000;
+    transition: opacity 0.3s;
+}
+#loading-overlay.hidden { opacity: 0; pointer-events: none; }
+.loading-spinner {
+    width: 32px; height: 32px;
+    border: 3px solid var(--cs-border);
+    border-top-color: var(--cs-border-focus);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+#loading-overlay p { color: var(--cs-text-muted); font-size: var(--cs-font-sm); }

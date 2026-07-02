@@ -201,6 +201,7 @@ const { fetchUserName, fetchUserNameBatch } = require('./userNameFetcher.cjs');
 const { initNetworkingIpc } = require('./networkingIpc.cjs');
 const { initResourceSharingIpc } = require('./resourceSharingIpc.cjs');
 const { registerOfficeConverterIpc } = require('./officeConverter.cjs');
+const { registerCodeSpaceIpc } = require('./codeSpace/codeSpaceIpc.cjs');
 
 // Feed Engine will be initialized after app is ready
 
@@ -7549,6 +7550,9 @@ import('../src/data_exchange/index.js').then(({ startReceiver, onData, sendData,
 
     // ── Office Converter: .docx/.pptx → PDF via silent COM automation ──────────
     registerOfficeConverterIpc(ipcMain);
+
+    // ── Code Space: AI-powered Monaco editor (standalone BrowserWindow) ──────────
+    registerCodeSpaceIpc(ipcMain);
 
     ipcMain.on('get-supabase-url', (event) => {
         event.returnValue = vaultManager.getSupabaseUrl();
