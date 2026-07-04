@@ -35,6 +35,10 @@ class AppSettings:
     recording_format: str = "AAC(Stereo)"         # From RECORDING_FORMATS
     bitrate_kbps: int = 128
 
+    # Transcription
+    auto_transcribe: bool = True
+    whisper_model: str = "small"
+
     def save(self) -> None:
         try:
             with open(_SETTINGS_FILE, "w", encoding="utf-8") as f:
