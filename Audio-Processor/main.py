@@ -2,8 +2,9 @@
 Audio Processor - Main Entry Point
 """
 
-from app.dashboard import AudioProcessorApp
+import flet as ft
+from app.dashboard import dashboard_main
 
 if __name__ == "__main__":
-    app = AudioProcessorApp()
-    app.mainloop()
+    # Start the Flet application (ft.run is the modern equivalent of ft.app)
+    ft.app(target=dashboard_main)
