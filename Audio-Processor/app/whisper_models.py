@@ -14,6 +14,10 @@ Real measured values replace these once the benchmark runs on actual hardware.
 from __future__ import annotations
 
 import os
+
+# Suppress the HuggingFace hub symlinks warning on Windows
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
 from dataclasses import dataclass, field
 from typing import Optional
 

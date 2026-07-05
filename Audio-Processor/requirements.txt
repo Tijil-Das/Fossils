@@ -17,3 +17,4 @@ pyrnnoise
 
 # Audio format conversion (optional; required for AAC/MP3 output)
 # pydub                   # also requires ffmpeg on PATH
+pydub

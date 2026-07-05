@@ -1,16 +1,17 @@
 """
 app/transcriber.py
 
-Real-time transcription engine using faster-whisper.
+Near-real-time transcription using faster-whisper.
 
 Pipeline:
-  - Accumulates denoised audio chunks in a float32 buffer (in RAM, but small:
-    only the last CHUNK_SECONDS of audio while waiting to transcribe)
-  - Every CHUNK_SECONDS seconds of audio, runs faster-whisper transcription
-  - Emits (start_time, end_time, text) segments via callback
-  - Writes segments to a .data JSON file alongside the recording
+  - Audio chunks are fed in from the recorder callback
+  - Every CHUNK_SECONDS, the accumulated chunk is transcribed
+  - faster-whisper receives a numpy array directly (no temp files needed)
+  - Previous confirmed text is passed as initial_prompt for context continuity
+  - Segments emitted via callback and written to .data JSON file
 
-Buffer memory: CHUNK_SECONDS * sample_rate * 4 bytes ≈ 5 × 44100 × 4 ≈ 882 KB max
+Latency:   ~CHUNK_SECONDS (1.5 s default) from speech to text appearing
+RAM usage: CHUNK_SECONDS × sample_rate × 4B ≈ 265 KB max buffer
 """
 
 from __future__ import annotations
@@ -19,27 +20,31 @@ import json
 import os
 import threading
 import time
-import wave
-import tempfile
 from typing import Callable, Optional, NamedTuple
 
 import numpy as np
 
-CHUNK_SECONDS: float = 6.0      # Transcribe every N seconds of accumulated audio
-_WHISPER_SR: int = 16_000       # Whisper expects 16 kHz
+CHUNK_SECONDS: float = 1.5     # transcribe every N seconds — lower = more real-time
+_WHISPER_SR:   int   = 16_000  # Whisper expects 16 kHz mono
 
 
 class TranscriptSegment(NamedTuple):
-    start: float        # seconds from recording start
-    end: float
-    text: str
+    start: float   # seconds from recording start
+    end:   float
+    text:  str
 
 
 class Transcriber:
     """
-    Runs faster-whisper on accumulated audio chunks in a background thread.
+    Near-real-time faster-whisper transcription in a background thread.
+
+    Audio is fed in float32 chunks; every CHUNK_SECONDS the accumulated audio
+    is resampled to 16 kHz and passed directly to the WhisperModel as a numpy
+    array (no temp files). Previous confirmed text is fed as ``initial_prompt``
+    so context is preserved across chunk boundaries.
 
     Usage::
+
         t = Transcriber("small", on_segment=callback, data_path="rec.data")
         t.start(sample_rate=44100)
         t.feed(audio_chunk)   # called from recorder audio callback
@@ -50,42 +55,44 @@ class Transcriber:
         self,
         model_name: str,
         on_segment: Optional[Callable[[TranscriptSegment], None]] = None,
-        data_path: Optional[str] = None,
+        data_path:  Optional[str] = None,
     ) -> None:
-        self._model_name = model_name
-        self._on_segment = on_segment
-        self._data_path = data_path
+        self._model_name  = model_name
+        self._on_segment  = on_segment
+        self._data_path   = data_path
 
         self._model = None
-        self._sample_rate: int = 44100
-        self._recording_start: float = 0.0
-        self._elapsed_audio: float = 0.0   # seconds of audio processed so far
+        self._sample_rate:     int   = 44100
+        self._elapsed_audio:   float = 0.0    # total seconds processed
 
-        self._buffer: list[np.ndarray] = []
+        # Rolling chunk buffer (cleared after each transcription)
+        self._buffer:          list[np.ndarray] = []
         self._buffer_duration: float = 0.0
-        self._lock = threading.Lock()
-        self._queue_event = threading.Event()
-        self._stop_event = threading.Event()
-        self._worker: Optional[threading.Thread] = None
 
-        # Initialise .data file
+        # Accumulated confirmed text — used as initial_prompt for context
+        self._confirmed_text: str = ""
+
+        self._lock        = threading.Lock()
+        self._queue_event = threading.Event()
+        self._stop_event  = threading.Event()
+        self._worker:     Optional[threading.Thread] = None
+
         if data_path:
             _init_data_file(data_path, model_name)
 
-    # ── Public ────────────────────────────────────────────────────────────────
+    # ── Public API ────────────────────────────────────────────────────────────
 
     def start(self, sample_rate: int, model_name: Optional[str] = None) -> None:
         if model_name:
             self._model_name = model_name
-        self._sample_rate = sample_rate
-        self._recording_start = time.time()
-        self._elapsed_audio = 0.0
-        self._buffer = []
+        self._sample_rate    = sample_rate
+        self._elapsed_audio  = 0.0
+        self._confirmed_text = ""
+        self._buffer         = []
         self._buffer_duration = 0.0
         self._stop_event.clear()
         self._queue_event.clear()
 
-        # Load model in background (non-blocking)
         self._worker = threading.Thread(
             target=self._worker_loop, daemon=True, name="TranscriberWorker"
         )
@@ -94,7 +101,7 @@ class Transcriber:
     def feed(self, audio: np.ndarray) -> None:
         """
         Feed a chunk of mono float32 audio at self._sample_rate.
-        Called from the recorder's audio callback.
+        Called from the recorder's audio callback thread.
         """
         chunk_dur = len(audio) / self._sample_rate
         with self._lock:
@@ -104,8 +111,8 @@ class Transcriber:
                 self._queue_event.set()
 
     def stop(self) -> None:
-        """Stop transcription. Flush any remaining buffered audio."""
-        self._queue_event.set()   # trigger final flush
+        """Stop — flush any remaining audio before returning."""
+        self._queue_event.set()
         self._stop_event.set()
         if self._worker:
             self._worker.join(timeout=30.0)
@@ -113,7 +120,6 @@ class Transcriber:
     # ── Worker ────────────────────────────────────────────────────────────────
 
     def _worker_loop(self) -> None:
-        # Load model once
         try:
             from .whisper_models import load_model
             self._model = load_model(self._model_name)
@@ -135,45 +141,47 @@ class Transcriber:
         with self._lock:
             if not self._buffer:
                 return
-            chunks = list(self._buffer)
-            chunk_dur = self._buffer_duration
-            self._buffer = []
+            chunks     = list(self._buffer)
+            chunk_dur  = self._buffer_duration
+            self._buffer          = []
             self._buffer_duration = 0.0
 
-        audio = np.concatenate(chunks)
-        chunk_start = self._elapsed_audio
+        audio        = np.concatenate(chunks)
+        chunk_start  = self._elapsed_audio
         self._elapsed_audio += chunk_dur
 
-        # Resample to 16 kHz (Whisper requirement)
-        audio_16k = self._resample(audio, self._sample_rate, _WHISPER_SR)
+        # Resample to 16 kHz for Whisper
+        audio_16k = _resample(audio, self._sample_rate, _WHISPER_SR)
 
-        # Write to temp WAV for faster-whisper
-        tmp_path = _write_temp_wav(audio_16k, _WHISPER_SR)
-        if not tmp_path:
-            return
+        # Build initial_prompt from tail of confirmed text (max 200 chars)
+        prompt = self._confirmed_text[-200:].strip() if self._confirmed_text else None
 
         try:
+            # Pass numpy array DIRECTLY — no temp file needed with faster-whisper
             segments, _ = self._model.transcribe(
-                tmp_path,
+                audio_16k,
                 beam_size=3,
                 vad_filter=True,
+                vad_parameters={"min_silence_duration_ms": 300},
                 language=None,
+                initial_prompt=prompt,
+                condition_on_previous_text=bool(prompt),
             )
             for seg in segments:
+                text = seg.text.strip()
+                if not text:
+                    continue
                 ts = TranscriptSegment(
                     start=round(chunk_start + seg.start, 3),
                     end=round(chunk_start + seg.end, 3),
-                    text=seg.text.strip(),
+                    text=text,
                 )
-                if ts.text:
-                    self._emit(ts)
+                # Accumulate for next prompt
+                self._confirmed_text += (" " if self._confirmed_text else "") + text
+                self._emit(ts)
+
         except Exception as e:
             print(f"[Transcriber] Transcription error: {e}")
-        finally:
-            try:
-                os.remove(tmp_path)
-            except Exception:
-                pass
 
     def _emit(self, seg: TranscriptSegment) -> None:
         if self._data_path:
@@ -184,36 +192,32 @@ class Transcriber:
             except Exception as e:
                 print(f"[Transcriber] Callback error: {e}")
 
-    @staticmethod
-    def _resample(audio: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
-        if src_sr == dst_sr:
-            return audio
-        n_out = int(len(audio) * dst_sr / src_sr)
-        x_in = np.linspace(0, 1, len(audio))
-        x_out = np.linspace(0, 1, n_out)
-        return np.interp(x_out, x_in, audio).astype(np.float32)
+
+# ── Audio helpers ─────────────────────────────────────────────────────────────
+
+def _resample(audio: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
+    """Linear-interpolation resample (lightweight, no scipy dependency)."""
+    if src_sr == dst_sr:
+        return audio
+    n_out = int(len(audio) * dst_sr / src_sr)
+    x_in  = np.linspace(0, 1, len(audio))
+    x_out = np.linspace(0, 1, n_out)
+    return np.interp(x_out, x_in, audio).astype(np.float32)
 
 
 # ── .data file helpers ────────────────────────────────────────────────────────
 
 def _init_data_file(path: str, model_name: str) -> None:
-    """Create a fresh .data file for a new recording."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    data = {"model": model_name, "segments": []}
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+        json.dump({"model": model_name, "segments": []}, f, indent=2)
 
 
 def _append_segment(path: str, seg: TranscriptSegment) -> None:
-    """Append a transcript segment to an existing .data file."""
     try:
         with open(path, "r+", encoding="utf-8") as f:
             data = json.load(f)
-            data["segments"].append({
-                "start": seg.start,
-                "end": seg.end,
-                "text": seg.text,
-            })
+            data["segments"].append({"start": seg.start, "end": seg.end, "text": seg.text})
             f.seek(0)
             json.dump(data, f, indent=2)
             f.truncate()
@@ -222,30 +226,10 @@ def _append_segment(path: str, seg: TranscriptSegment) -> None:
 
 
 def load_transcript(data_path: str) -> list[TranscriptSegment]:
-    """Load all transcript segments from a .data file."""
     try:
         with open(data_path, encoding="utf-8") as f:
             data = json.load(f)
-        return [
-            TranscriptSegment(s["start"], s["end"], s["text"])
-            for s in data.get("segments", [])
-        ]
+        return [TranscriptSegment(s["start"], s["end"], s["text"])
+                for s in data.get("segments", [])]
     except Exception:
         return []
-
-
-def _write_temp_wav(audio: np.ndarray, sr: int) -> Optional[str]:
-    """Write float32 mono audio to a temp WAV file. Returns path or None."""
-    try:
-        fd, path = tempfile.mkstemp(suffix=".wav", prefix="ap_trans_")
-        os.close(fd)
-        pcm = (audio * 32767).astype(np.int16)
-        with wave.open(path, "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(sr)
-            wf.writeframes(pcm.tobytes())
-        return path
-    except Exception as e:
-        print(f"[Transcriber] Temp WAV write error: {e}")
-        return None

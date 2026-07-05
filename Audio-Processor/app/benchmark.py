@@ -94,20 +94,21 @@ def store_result(result: BenchmarkResult) -> None:
 # ── Benchmark runner ──────────────────────────────────────────────────────────
 
 def _find_test_file(audio_format: str) -> Optional[str]:
-    """Find a matching test audio file for the given recording format string."""
-    # audio_format examples: "WAV(Stereo)", "MP3(Mono)", "AAC(Stereo)"
-    ext_map = {"WAV": ".wav", "MP3": ".mp3", "AAC": ".aac"}
-    prefix = audio_format.split("(")[0]  # "WAV", "MP3", "AAC"
-    ext = ext_map.get(prefix, ".wav")
-
-    for fname in os.listdir(_TEST_AUDIO_DIR):
-        if fname.lower().endswith(ext):
-            return os.path.join(_TEST_AUDIO_DIR, fname)
-    # fallback: any wav
+    """
+    Return a soundfile-compatible test file.
+    soundfile only reads PCM formats (WAV, FLAC, OGG …); AAC/MP3 are NOT supported.
+    Transcription speed is independent of the recording container format, so we
+    always benchmark against the WAV test file.
+    """
     for fname in os.listdir(_TEST_AUDIO_DIR):
         if fname.lower().endswith(".wav"):
             return os.path.join(_TEST_AUDIO_DIR, fname)
+    # Fallback: FLAC or OGG
+    for fname in os.listdir(_TEST_AUDIO_DIR):
+        if fname.lower().endswith((".flac", ".ogg")):
+            return os.path.join(_TEST_AUDIO_DIR, fname)
     return None
+
 
 
 def run_benchmark(

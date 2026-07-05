@@ -23,6 +23,7 @@ import signal
 import asyncio
 import subprocess
 import threading
+import psutil
 
 import pystray
 from PIL import Image as PILImage
@@ -77,7 +78,15 @@ def _show_window(icon=None, item=None):
 
 
 def _quit_app(icon=None, item=None):
-    """'Close': exit immediately."""
+    """'Close': terminate all child processes and exit."""
+    if icon:
+        icon.stop()
+    try:
+        parent = psutil.Process(os.getpid())
+        for child in parent.children(recursive=True):
+            child.kill()
+    except Exception:
+        pass
     os._exit(0)
 
 

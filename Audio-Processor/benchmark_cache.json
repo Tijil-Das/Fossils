@@ -1,0 +1,12 @@
+{
+  "05292dd8ab055b11__small__AACStereo": {
+    "realtime_x": 0.22,
+    "ram_mb": 53,
+    "cpu_pct": 253.7,
+    "measured": true,
+    "hw_hash": "05292dd8ab055b11",
+    "model": "small",
+    "audio_format": "AAC(Stereo)",
+    "timestamp": "2026-07-05T03:52:49"
+  }
+}
