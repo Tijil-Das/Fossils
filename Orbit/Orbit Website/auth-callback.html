@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Authentication Callback - Orbit</title>
+    <!-- Modern typography to match Orbit's premium aesthetics -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #09090b;
+            --surface-color: #18181b;
+            --text-primary: #ffffff;
+            --text-secondary: #a1a1aa;
+            --accent-color: #3b82f6;
+            --error-color: #ef4444;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background-color: var(--bg-color);
+            font-family: 'Inter', sans-serif;
+            color: var(--text-primary);
+        }
+
+        .container {
+            background-color: var(--surface-color);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+            padding: 40px;
+            max-width: 400px;
+            width: 90%;
+            text-align: center;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+            animation: slideUp 0.5s ease-out;
+        }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .icon-container {
+            width: 80px;
+            height: 80px;
+            background-color: rgba(59, 130, 246, 0.1);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 24px;
+            transition: background-color 0.3s ease;
+        }
+
+        .icon {
+            width: 40px;
+            height: 40px;
+            stroke: var(--accent-color);
+            stroke-width: 2.5;
+            fill: none;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            transition: stroke 0.3s ease;
+        }
+
+        h1 {
+            margin: 0 0 12px;
+            font-size: 24px;
+            font-weight: 600;
+        }
+
+        p {
+            margin: 0 0 24px;
+            color: var(--text-secondary);
+            font-size: 15px;
+            line-height: 1.5;
+        }
+
+        .loader {
+            width: 24px;
+            height: 24px;
+            border: 3px solid rgba(255, 255, 255, 0.1);
+            border-radius: 50%;
+            border-top-color: var(--text-primary);
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .fallback-msg {
+            margin-top: 24px;
+            padding-top: 24px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 14px;
+            color: var(--text-secondary);
+            display: none;
+            animation: fadeIn 0.5s ease-in;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="icon-container" id="icon-bg">
+            <svg class="icon" id="status-icon" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="16" x2="12" y2="12"></line>
+                <line x1="12" y1="8" x2="12.01" y2="8"></line>
+            </svg>
+        </div>
+        <h1 id="status-title">Authenticating</h1>
+        <p id="status-text">Returning you to Orbit...</p>
+        
+        <div class="loader" id="loader"></div>
+        
+        <div class="fallback-msg" id="fallback-msg">
+            If Orbit didn't open automatically, please relaunch the app and try signing in again.
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Function to safely extract tokens from both search query or hash fragment
+            function extractAuthPayload() {
+                const searchParams = new URLSearchParams(window.location.search);
+                const hashParams = window.location.hash ? new URLSearchParams(window.location.hash.substring(1)) : new URLSearchParams();
+
+                // Look for code or token (or access_token) across both payload types
+                const payload = searchParams.get('code') || searchParams.get('token') || searchParams.get('access_token') || 
+                                hashParams.get('code') || hashParams.get('token') || hashParams.get('access_token');
+                
+                return payload;
+            }
+
+            function triggerError(msg) {
+                document.getElementById('loader').style.display = 'none';
+                document.getElementById('status-title').textContent = "Authentication Error";
+                document.getElementById('status-text').textContent = msg;
+                document.getElementById('icon-bg').style.backgroundColor = 'rgba(239, 68, 68, 0.1)';
+                document.getElementById('status-icon').style.stroke = 'var(--error-color)';
+                document.getElementById('status-icon').innerHTML = '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>';
+            }
+
+            const token = extractAuthPayload();
+
+            if (token) {
+                // Construct the kernel deep link (Specifically auth-success based on main.cjs architecture)
+                const deepLinkUrl = `orbit://auth-success?token=${encodeURIComponent(token)}`;
+                
+                // Immediately attempt to fire the protocol into the OS
+                window.location.assign(deepLinkUrl);
+
+                // Show fallback message after 3 seconds if the OS doesn't successfully seize focus from the browser
+                setTimeout(() => {
+                    document.getElementById('loader').style.display = 'none';
+                    document.getElementById('fallback-msg').style.display = 'block';
+                }, 3000);
+
+            } else {
+                // If the OAuth provider redirected here completely empty
+                triggerError("No authentication payload found. Please return to Orbit and try again.");
+            }
+        });
+    </script>
+</body>
+</html>
