@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Signed in - Orbit</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #09090b;
+            --surface-color: #18181b;
+            --text-primary: #ffffff;
+            --text-secondary: #a1a1aa;
+            --success-color: #10b981;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: var(--bg-color);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            color: var(--text-primary);
+        }
+        .card {
+            background: var(--surface-color);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            padding: 52px 48px;
+            text-align: center;
+            max-width: 420px;
+            width: 90%;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+            animation: slideUp 0.5s ease-out;
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .icon { stroke: var(--success-color); width: 64px; height: 64px; margin-bottom: 24px; stroke-width: 2.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+        h2 { font-size: 24px; font-weight: 600; margin-bottom: 12px; }
+        p { color: var(--text-secondary); font-size: 15px; line-height: 1.6; }
+        .dot { display: inline-block; width: 8px; height: 8px; background: var(--success-color); border-radius: 50%; margin-right: 8px; box-shadow: 0 0 8px var(--success-color); }
+    </style>
+    <script>
+        // Auto-close this tab after 2.5 seconds
+        setTimeout(() => window.close(), 2500);
+    </script>
+</head>
+<body>
+    <div class="card">
+        <svg class="icon" viewBox="0 0 24 24">
+            <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+        <h2>You're signed in</h2>
+        <p><span class="dot"></span>Authentication successful.<br>You can close this window and return to Orbit.</p>
+    </div>
+</body>
+</html>

@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Orbit Batch Scanner</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --bg: #09090b;
+            --surface: #18181b;
+            --border: rgba(255,255,255,0.08);
+            --primary: #8b5cf6;
+            --success: #10b981;
+            --danger: #ef4444;
+            --text: #ffffff;
+            --muted: #a1a1aa;
+        }
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+        }
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 24px;
+            padding: 40px 32px;
+            max-width: 440px;
+            width: 100%;
+            text-align: center;
+            box-shadow: 0 32px 64px rgba(0,0,0,0.5);
+            animation: slideUp 0.4s ease-out;
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(24px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .orbit-logo {
+            width: 52px;
+            height: 52px;
+            background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+            border-radius: 14px;
+            margin: 0 auto 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            box-shadow: 0 8px 24px rgba(59,130,246,0.3);
+        }
+        h1 { font-size: 22px; font-weight: 700; margin-bottom: 8px; }
+        .subtitle { color: var(--muted); font-size: 14px; line-height: 1.6; margin-bottom: 24px; }
+        
+        .camera-container {
+            position: relative;
+            width: 100%;
+            max-height: 60vh;
+            border-radius: 14px;
+            overflow: hidden;
+            background: #000;
+            margin-bottom: 20px;
+            border: 1px solid var(--border);
+        }
+        #videoElement {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        #flashOverlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: white;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.1s;
+        }
+
+        .info-pill {
+            display: inline-block;
+            background: rgba(139, 92, 246, 0.2);
+            color: #d8b4fe;
+            padding: 6px 16px;
+            border-radius: 999px;
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 20px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            width: 100%;
+            padding: 16px 24px;
+            border: none;
+            border-radius: 14px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            letter-spacing: -0.01em;
+            margin-bottom: 12px;
+        }
+        .btn:active { transform: scale(0.97); }
+        .btn-primary { background: var(--primary); color: white; box-shadow: 0 4px 16px rgba(139,92,246,0.3); }
+        .btn-primary:hover { background: #7c3aed; }
+        .btn-secondary { background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--border); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+        /* Progress section */
+        .progress-section { display: none; margin-top: 24px; }
+        .progress-label { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+        .progress-bar-wrap {
+            background: rgba(255,255,255,0.05);
+            border-radius: 100px;
+            height: 8px;
+            overflow: hidden;
+        }
+        .progress-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+            border-radius: 100px;
+            transition: width 0.1s ease;
+            width: 0%;
+        }
+        .progress-pct { font-size: 20px; font-weight: 700; margin-top: 10px; }
+
+        /* Status section */
+        .status-section { display: none; text-align: center; }
+        .status-icon {
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 30px;
+            margin: 0 auto 16px;
+        }
+        .status-icon.success { background: rgba(16,185,129,0.15); }
+        .status-icon.error { background: rgba(239,68,68,0.15); }
+        .status-title { font-size: 20px; font-weight: 700; margin-bottom: 8px; }
+        .status-body { color: var(--muted); font-size: 14px; line-height: 1.5; }
+    </style>
+</head>
+<body>
+    <div class="card" id="mainCard">
+        <div id="setupSection">
+            <div class="orbit-logo">📄</div>
+            <h1>Orbit Scanner</h1>
+            <p class="subtitle" id="setupSubtitle">Loading task list...</p>
+            <button class="btn btn-primary" id="startCameraBtn" style="display:none;">Start Scanning</button>
+        </div>
+
+        <div id="scannerSection" style="display:none;">
+            <div class="info-pill" id="currentPdfInfo">Scanning: ... (0 pages)</div>
+            <div class="camera-container">
+                <video id="videoElement" autoplay playsinline></video>
+                <div id="flashOverlay"></div>
+            </div>
+            <button class="btn btn-primary" id="captureBtn">
+                📸 Capture Page
+            </button>
+            <button class="btn btn-secondary" id="nextPdfBtn">
+                ✅ Done with PDF
+            </button>
+        </div>
+
+        <div class="progress-section" id="progressSection">
+            <p class="progress-label" id="progressLabel">Connecting to Orbit...</p>
+            <div class="progress-bar-wrap">
+                <div class="progress-bar-fill" id="progressBar"></div>
+            </div>
+            <p class="progress-pct" id="progressPct">0%</p>
+        </div>
+
+        <div class="status-section" id="statusSection">
+            <div class="status-icon" id="statusIcon"></div>
+            <p class="status-title" id="statusTitle"></p>
+            <p class="status-body" id="statusBody"></p>
+        </div>
+    </div>
+
+    <script>
+        const params = new URLSearchParams(window.location.search);
+        const SESSION_ID = params.get('session');
+        const CALLBACK = params.get('callback');
+        let pdfsList = [];
+        try {
+            if (params.get('pdfs')) {
+                pdfsList = JSON.parse(decodeURIComponent(params.get('pdfs')));
+            }
+        } catch (e) {
+            console.error("Failed to parse PDFs list", e);
+        }
+
+        if (!SESSION_ID || !CALLBACK) {
+            showStatus('error', '❌', 'Missing Parameters', 'This link is invalid. Please re-scan from Orbit.');
+        } else if (pdfsList.length === 0) {
+            showStatus('error', '❌', 'No Tasks', 'No PDFs were specified for scanning.');
+        } else {
+            document.getElementById('setupSubtitle').textContent = `You have ${pdfsList.length} PDF(s) to scan.`;
+            const startBtn = document.getElementById('startCameraBtn');
+            startBtn.style.display = 'inline-flex';
+            startBtn.addEventListener('click', startScanner);
+        }
+
+        let currentPdfIndex = 0;
+        let currentCapturedPages = [];
+        let generatedPdfBlobs = []; // Array of { name, blob }
+
+        const videoElement = document.getElementById('videoElement');
+        const currentPdfInfo = document.getElementById('currentPdfInfo');
+
+        async function startScanner() {
+            document.getElementById('setupSection').style.display = 'none';
+            document.getElementById('scannerSection').style.display = 'block';
+            updateScannerUI();
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'environment' }
+                });
+                videoElement.srcObject = stream;
+            } catch (err) {
+                console.error("Camera error:", err);
+                showStatus('error', '❌', 'Camera Error', 'Could not access the camera. Please ensure you granted permissions.');
+                document.getElementById('scannerSection').style.display = 'none';
+            }
+        }
+
+        function updateScannerUI() {
+            currentPdfInfo.textContent = `Scanning: ${pdfsList[currentPdfIndex]} (${currentCapturedPages.length} pages)`;
+            document.getElementById('nextPdfBtn').textContent = (currentPdfIndex < pdfsList.length - 1) 
+                ? `✅ Done with ${pdfsList[currentPdfIndex]}` 
+                : `🚀 Finish & Send All`;
+            
+            document.getElementById('nextPdfBtn').disabled = currentCapturedPages.length === 0;
+        }
+
+        document.getElementById('captureBtn').addEventListener('click', () => {
+            // Flash effect
+            const flash = document.getElementById('flashOverlay');
+            flash.style.opacity = '1';
+            setTimeout(() => flash.style.opacity = '0', 100);
+
+            const canvas = document.createElement('canvas');
+            canvas.width = videoElement.videoWidth;
+            canvas.height = videoElement.videoHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+            
+            currentCapturedPages.push({
+                dataUrl: canvas.toDataURL('image/jpeg', 0.8),
+                width: canvas.width,
+                height: canvas.height
+            });
+            updateScannerUI();
+        });
+
+        document.getElementById('nextPdfBtn').addEventListener('click', async () => {
+            if (currentCapturedPages.length === 0) return;
+
+            document.getElementById('scannerSection').style.display = 'none';
+            document.getElementById('progressSection').style.display = 'block';
+            setProgress(100, `Converting ${pdfsList[currentPdfIndex]} to PDF...`);
+
+            // Generate PDF
+            const { jsPDF } = window.jspdf;
+            let pdf = null;
+            for (let i = 0; i < currentCapturedPages.length; i++) {
+                const page = currentCapturedPages[i];
+                if (i === 0) {
+                    pdf = new jsPDF({ orientation: page.width > page.height ? "landscape" : "portrait", unit: "px", format: [page.width, page.height] });
+                } else {
+                    pdf.addPage([page.width, page.height], page.width > page.height ? "landscape" : "portrait");
+                    pdf.setPage(i + 1);
+                }
+                pdf.addImage(page.dataUrl, 'JPEG', 0, 0, page.width, page.height);
+            }
+            
+            const blob = pdf.output('blob');
+            generatedPdfBlobs.push({
+                name: pdfsList[currentPdfIndex],
+                blob: blob
+            });
+
+            currentCapturedPages = [];
+            currentPdfIndex++;
+
+            if (currentPdfIndex < pdfsList.length) {
+                document.getElementById('progressSection').style.display = 'none';
+                document.getElementById('scannerSection').style.display = 'block';
+                updateScannerUI();
+            } else {
+                // Done with all PDFs, stop camera and start transfer
+                if (videoElement.srcObject) {
+                    videoElement.srcObject.getTracks().forEach(track => track.stop());
+                }
+                startTransfer();
+            }
+        });
+
+        async function startTransfer() {
+            setProgress(0, 'Fetching WebRTC offer from Orbit...');
+
+            try {
+                const offerRes = await fetch(`${CALLBACK}/webrtc/offer`, { method: 'GET' });
+                if (!offerRes.ok) throw new Error('Desktop did not return an offer. Make sure Orbit is running.');
+                const { sdp: offerSdp } = await offerRes.json();
+
+                setProgress(10, 'Establishing P2P connection...');
+
+                const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+                const iceCandidates = [];
+                const iceGatheringDone = new Promise(res => {
+                    pc.onicecandidate = (e) => {
+                        if (e.candidate) iceCandidates.push(e.candidate.toJSON());
+                        else res();
+                    };
+                });
+
+                await pc.setRemoteDescription({ type: 'offer', sdp: offerSdp });
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+
+                setProgress(20, 'Exchanging connection details...');
+                await iceGatheringDone;
+                const answerRes = await fetch(`${CALLBACK}/webrtc/answer`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sdp: pc.localDescription.sdp, candidates: iceCandidates })
+                });
+                if (!answerRes.ok) throw new Error('Failed to send answer to desktop.');
+
+                setProgress(30, 'Waiting for data channel...');
+                const dataChannel = await new Promise((resolve, reject) => {
+                    const timeout = setTimeout(() => reject(new Error('Connection timed out.')), 20000);
+                    pc.ondatachannel = (e) => {
+                        clearTimeout(timeout);
+                        resolve(e.channel);
+                    };
+                });
+
+                await new Promise((resolve, reject) => {
+                    dataChannel.onopen = resolve;
+                    dataChannel.onerror = reject;
+                    if (dataChannel.readyState === 'open') resolve();
+                });
+
+                setProgress(40, 'Sending PDFs...');
+
+                for (let i = 0; i < generatedPdfBlobs.length; i++) {
+                    const pdfItem = generatedPdfBlobs[i];
+                    const arrayBuffer = await pdfItem.blob.arrayBuffer();
+                    const totalBytes = arrayBuffer.byteLength;
+                    const CHUNK_SIZE = 16384;
+                    
+                    let filename = pdfItem.name;
+                    if (!filename.toLowerCase().endsWith('.pdf')) filename += '.pdf';
+
+                    dataChannel.send(`file:${filename}:${totalBytes}`);
+
+                    let offset = 0;
+                    while (offset < totalBytes) {
+                        while (dataChannel.bufferedAmount > 1024 * 1024) await sleep(10);
+                        const chunk = arrayBuffer.slice(offset, offset + CHUNK_SIZE);
+                        dataChannel.send(chunk);
+                        offset += chunk.byteLength;
+                        
+                        const fileProgress = offset / totalBytes;
+                        const overallProgress = (i + fileProgress) / generatedPdfBlobs.length;
+                        const pct = 40 + Math.round(overallProgress * 50); // 40 to 90
+                        setProgress(Math.min(pct, 99), `Sending ${pdfItem.name}...`);
+                    }
+
+                    // Wait for ACK for this file
+                    setProgress(95, `Waiting for Orbit to save ${pdfItem.name}...`);
+                    await new Promise((resolve, reject) => {
+                        const timeout = setTimeout(() => reject(new Error(`Orbit took too long to acknowledge ${pdfItem.name}.`)), 30000);
+                        dataChannel.onmessage = (e) => {
+                            if (e.data === 'ok') {
+                                clearTimeout(timeout);
+                                resolve();
+                            }
+                        };
+                    });
+                }
+
+                // Send done signal
+                dataChannel.send('done');
+
+                setProgress(100, 'All done!');
+                showStatus('success', '✅', 'PDFs Sent!', 'All PDFs have been successfully sent to Orbit. You can close this tab.');
+
+                setTimeout(() => {
+                    dataChannel.close();
+                    pc.close();
+                }, 1000);
+
+            } catch (err) {
+                console.error('[Orbit Camera]', err);
+                showStatus('error', '❌', 'Transfer Failed', err.message || 'An unknown error occurred. Please try again.');
+            }
+        }
+
+        function setProgress(pct, label) {
+            document.getElementById('progressBar').style.width = pct + '%';
+            document.getElementById('progressPct').textContent = pct + '%';
+            document.getElementById('progressLabel').textContent = label;
+        }
+
+        function showStatus(type, icon, title, body) {
+            document.getElementById('setupSection').style.display = 'none';
+            document.getElementById('scannerSection').style.display = 'none';
+            document.getElementById('progressSection').style.display = 'none';
+
+            const statusSection = document.getElementById('statusSection');
+            statusSection.style.display = 'block';
+
+            const iconEl = document.getElementById('statusIcon');
+            iconEl.textContent = icon;
+            iconEl.className = `status-icon ${type}`;
+            document.getElementById('statusTitle').textContent = title;
+            document.getElementById('statusBody').textContent = body;
+        }
+
+        function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+    </script>
+</body>
+</html>
