@@ -1,5 +1,6 @@
 const fs = require('fs');
-let code = fs.readFileSync('C:/Users/tijil/.gemini/antigravity-ide/scratch/Orbit/electron/mindmap.html', 'utf8');
+const path = require('path');
+let code = fs.readFileSync(path.join(__dirname, 'mindmap.html'), 'utf8');
 
 // 1. Remove incorrectly inserted block from the beginning/middle
 code = code.replace(/const COVERAGE_MODES = \{\s*micro:[\s\S]*?standard:.*\}\n\};\n?/g, '');
@@ -13,5 +14,5 @@ code = code.replace(/const COVERAGE_MODES = \{\s*quick:[\s\S]*?exhaustive:.*\}\n
   standard:   { max_tokens: 1800, instruction: "Cover all major aspects with 2-3 levels of detail each." }
 };`);
 
-fs.writeFileSync('C:/Users/tijil/.gemini/antigravity-ide/scratch/Orbit/electron/mindmap.html', code);
+fs.writeFileSync(path.join(__dirname, 'mindmap.html'), code);
 console.log('Fixed COVERAGE_MODES perfectly!');

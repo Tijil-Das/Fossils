@@ -1,6 +1,6 @@
 const fs = require('fs');
 
-const path = 'C:/Users/tijil/.gemini/antigravity-ide/scratch/Orbit/electron/mindmap.html';
+const path = require('path').join(__dirname, 'mindmap.html');
 let html = fs.readFileSync(path, 'utf8');
 
 // 1. Remove UI for style select

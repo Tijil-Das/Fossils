@@ -1,0 +1,20 @@
+﻿# pnpm 12 reads these settings from pnpm-workspace.yaml; the project .npmrc keys were NOT honoured.
+# Flat node_modules for Electron packaging tools; pnpm still hard-links every file from the T: store.
+nodeLinker: hoisted
+# Orbit's lockfile tree pulls @electron/node-gyp from a git URL, which pnpm blocks by default.
+blockExoticSubdeps: false
+allowBuilds:
+  '@firebase/util': false
+  '@google/genai': false
+  '@swc/core': true
+  better-sqlite3: true
+  canvas: true
+  cloudflared: true
+  electron: true
+  electron-winstaller: true
+  esbuild: true
+  keytar: true
+  node-datachannel: true
+  protobufjs: false
+  sharp: true
+  supabase: true
