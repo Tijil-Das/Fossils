@@ -1,0 +1,5 @@
+requires these: 
+
+$env:ORBIT_WORKER_SECRET='orbit_sec_9f8c3b2e5a1d4f7c9e8d2b1a3c5f4e6d'                                                        
+$env:SUPABASE_JWT_SECRET='fQeOL9RAXNRlJEiME4e9QHQXnEW0jSU58hJtOaxjTW3F4TdHsnj9YLX/skIJcK3ADKelPa2/6A9zgIHZZtep3Q=='
+npx electron electron/setupSecrets.cjs
