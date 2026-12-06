@@ -1,0 +1,15 @@
+{
+  "model": "small",
+  "segments": [
+    {
+      "start": 12.37,
+      "end": 13.21,
+      "text": "I'm speaking."
+    },
+    {
+      "start": 13.2,
+      "end": 15.2,
+      "text": "c'est tout le monde, c'est tout le monde, c'est tout le monde."
+    }
+  ]
+}

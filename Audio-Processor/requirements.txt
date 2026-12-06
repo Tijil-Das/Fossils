@@ -1,0 +1,20 @@
+flet==0.23.2
+pystray>=0.19.0
+Pillow>=10.0.0
+numpy
+scipy
+librosa
+sounddevice
+soundfile
+matplotlib
+
+# AI transcription
+faster-whisper>=1.0.0
+psutil                    # for benchmark RAM/CPU measurement
+
+# Audio noise reduction
+pyrnnoise
+
+# Audio format conversion (optional; required for AAC/MP3 output)
+# pydub                   # also requires ffmpeg on PATH
+pydub

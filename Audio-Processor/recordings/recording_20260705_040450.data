@@ -1,0 +1,15 @@
+{
+  "model": "small",
+  "segments": [
+    {
+      "start": 2.83,
+      "end": 5.83,
+      "text": "Hey there, what's up? I'm speaking now, I'm teaching..."
+    },
+    {
+      "start": 5.8,
+      "end": 7.8,
+      "text": "...and thus..."
+    }
+  ]
+}
