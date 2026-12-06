@@ -335,33 +335,138 @@ class Handler(BaseHTTPRequestHandler):
         created = int(time.time())
         prompt_tokens = _estimate_tokens(prompt)
 
-        if stream and not tools:
+        if stream:
             self.send_response(200)
             self._cors()
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
+            t_chars, c_chars = 0, 0
+            buf = ""
+            in_tool = False
+            tool_buf = ""
             try:
                 for kind, delta in client.chat_completion_events(
                     prompt, thinking, search, ref_file_ids, chat_id, parent_message_id
                 ):
-                    delta_obj = {"reasoning_content": delta} if kind == "thinking" else {"content": delta}
+                    if kind == "thinking":
+                        t_chars += len(delta)
+                        chunk = {
+                            "id": cid,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model,
+                            "choices": [{"index": 0, "delta": {"reasoning_content": delta}, "finish_reason": None}],
+                        }
+                        self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                        continue
+
+                    if not tools:
+                        c_chars += len(delta)
+                        chunk = {
+                            "id": cid,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model,
+                            "choices": [{"index": 0, "delta": {"content": delta}, "finish_reason": None}],
+                        }
+                        self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                        continue
+
+                    if in_tool:
+                        tool_buf += delta
+                        continue
+
+                    buf += delta
+                    idx_tc = buf.find("<tool_call>")
+                    idx_ds = buf.find("<｜DSML")
+                    if idx_ds == -1:
+                        idx_ds = buf.find("<|DSML")
+                    cut = min([i for i in (idx_tc, idx_ds) if i != -1], default=-1)
+                    if cut != -1:
+                        emit = buf[:cut]
+                        tool_buf = buf[cut:]
+                        buf = ""
+                        in_tool = True
+                        if emit:
+                            c_chars += len(emit)
+                            chunk = {
+                                "id": cid,
+                                "object": "chat.completion.chunk",
+                                "created": created,
+                                "model": model,
+                                "choices": [{"index": 0, "delta": {"content": emit}, "finish_reason": None}],
+                            }
+                            self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
+                            self.wfile.flush()
+                    elif "<" not in buf[-16:]:
+                        c_chars += len(buf)
+                        chunk = {
+                            "id": cid,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model,
+                            "choices": [{"index": 0, "delta": {"content": buf}, "finish_reason": None}],
+                        }
+                        self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                        buf = ""
+
+                if buf:
+                    c_chars += len(buf)
                     chunk = {
                         "id": cid,
                         "object": "chat.completion.chunk",
                         "created": created,
                         "model": model,
-                        "choices": [{"index": 0, "delta": delta_obj, "finish_reason": None}],
+                        "choices": [{"index": 0, "delta": {"content": buf}, "finish_reason": None}],
                     }
                     self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
                     self.wfile.flush()
+
+                finish_reason = "stop"
+                if tool_buf:
+                    rem, tool_calls = _parse_tool_calls(tool_buf)
+                    if rem:
+                        c_chars += len(rem)
+                        chunk = {
+                            "id": cid,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model,
+                            "choices": [{"index": 0, "delta": {"content": rem}, "finish_reason": None}],
+                        }
+                        self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                    if tool_calls:
+                        finish_reason = "tool_calls"
+                        tc_deltas = [{"index": i, **tc} for i, tc in enumerate(tool_calls)]
+                        chunk = {
+                            "id": cid,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model,
+                            "choices": [{"index": 0, "delta": {"tool_calls": tc_deltas}, "finish_reason": None}],
+                        }
+                        self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+
                 done = {
                     "id": cid,
                     "object": "chat.completion.chunk",
                     "created": created,
                     "model": model,
-                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": finish_reason}],
                 }
+                if include_usage:
+                    ctok = max(1, (t_chars + c_chars) // 4)
+                    done["usage"] = {
+                        "prompt_tokens": prompt_tokens,
+                        "completion_tokens": ctok,
+                        "total_tokens": prompt_tokens + ctok,
+                    }
                 self.wfile.write(f"data: {json.dumps(done)}\n\ndata: [DONE]\n\n".encode("utf-8"))
                 self.wfile.flush()
             except TokenExpiredError as e:
