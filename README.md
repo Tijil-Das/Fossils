@@ -13,16 +13,6 @@ This repo is a quiet museum for projects I once built but no longer maintain. So
 
 > Each folder was merged in with its original commits preserved, so `git log -- <folder>` shows its real story, not a single "added project" commit.
 
-## How to explore
-
-```bash
-# See the full history of one project
-git log --oneline -- Orbit/
-
-# See who changed what, and when
-git log --stat -- DeepSeek-API/
-```
-
 ## Ground rules
 
 - **No maintenance.** Nothing here is actively developed. Expect outdated dependencies and rough edges.
