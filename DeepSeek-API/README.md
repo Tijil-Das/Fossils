@@ -39,3 +39,8 @@ If `user_token` is missing or revoked (`40003` / `401`), endpoints return HTTP `
 ```json
 {"error": {"message": "User_Token expired! Login again and retry.", "code": "token_expired"}}
 ```
+
+## Variants
+
+- **`DeepSeek API - General`**: Clean general-purpose inference API (DeepThink, Search, Files, Chat management, Auth).
+- **`DeepSeek API - Coding Harnesses`**: Adds OpenAI `tools` / `tool_calls` (including `<｜DSML｜...>` parsing), `usage` reporting, and `reasoning_effort` for OpenCode, Cline, Roo Code, etc.
