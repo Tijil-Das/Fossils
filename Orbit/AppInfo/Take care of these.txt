@@ -1,0 +1,10 @@
+build the mode where the secondard google account credentials aren't returned or stored by the app
+
+the supabase JWT is kept by the app so that it can be used to authenticate and renew expired tokens
+
+google drive credentials aren't stored in encrypted manner in the google-auth.json in Data/Account!!!!
+
+the app should retry on erroring on the credentials returned by the sign-in worker
+
+
+react bits website

@@ -1,0 +1,76 @@
+to be kept in turso: syllabus
+
+
+
+GROUP DESCRIPTION:
+
+resource types: yt url, cw, normal resource
+
+resource's data: id(10 character UUID), drive address(40 charactered string), metadata(name(70 characters), type(octal number), created at timestamp, creator's user_id, size in bytes).
+
+admin: highest overall score(average of on help score, study hrs, doubts resolved). if data of none is present, the creator is the admin. if anyone is sharing their data, then the others who don't share won't be admin, even if the are the creators.
+
+admin power: delete any content, can decide if others can add or remove members to group or not
+
+
+
+
+will show these: 
+members(as a ranked leaderboard)
+notices
+live rooms(if any)
+each member's today's plan what they achieved last
+syllabus
+resources
+tagged to each resource their doubts asked and their answers
+recent activities
+
+------------------------------------------------------------------------------
+
+THINGS USED:
+A: 1 Turso DB #Group data: syllabus, admin, settings
+
+
+B: 3 sharded Turso DBs #group & personal rows
+
+
+C: 1 Turso DB #User sharing datas: store overall score(average of help score, study hrs, doubts resolved)
+
+D: any desired DB for accepting new channel or group requests with this own guy
+------------------------------------------------------------------------------
+
+WORKING:
+A local DB for Networking:
+Table: current_channels, current_groups
+stores infos about groups and channels
+
+
+on app start, check for these:
+D: new requesters...retrieve the list of all requesters and group joining requests. check against the current local db if the channels or groups are already present. if yes, don't re-add them. if not, add them. if joining the group, write to memb_ids in A. 
+poll every 45 mins: 
+A: memb_ids: if found any changes, update to app
+
+#give the option in a group to make someone, except the admin, to join someone else(after live fetching the permission to that group) 
+
+#whenever the plan for today is created or edited, or achieved today, write to the user's own row in DB B
+
+
+------------------------------------------------------------------------------
+
+DBs:
+
+A: 
+Table Name: grp_data
+Columns:   grp_id  | grp _name |  syllabus  |  curr_adm_id  |  memb_ids  |  can_oth_join_oth  |  can_oth_rem_oth  |
+
+
+
+
+B:
+Table Name: 
+
+
+
+D:
+Table Name: new_channel_reqest
+Columns:   user_id  |  requester_id  |  group_joining_reqs(with the requester_id after, comma separated)

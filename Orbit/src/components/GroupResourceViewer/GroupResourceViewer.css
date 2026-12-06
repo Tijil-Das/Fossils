@@ -1,0 +1,735 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   GroupResourceViewer.css
+   All classes prefixed with "grv-" to avoid collisions.
+───────────────────────────────────────────────────────────────────────────── */
+
+/* ── Viewer shell ─────────────────────────────────────────────────────────── */
+.grv-root {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    background: #111113;
+    color: #e4e4e7;
+    font-family: inherit;
+    overflow: hidden;
+}
+
+/* Split mode — resource + doubts panel side-by-side */
+.grv-root--split {
+    min-width: 920px;
+}
+
+/* Content row (body + optional doubts column) */
+.grv-content-row {
+    flex: 1;
+    display: flex;
+    flex-direction: row;
+    overflow: hidden;
+    min-height: 0;
+}
+
+/* The actual scrollable content area lives inside grv-content-row */
+.grv-content-row > .grv-body {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+}
+
+/* ── Header bar ───────────────────────────────────────────────────────────── */
+.grv-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: #18181b;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    flex-shrink: 0;
+    gap: 12px;
+}
+
+.grv-header-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.grv-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    background: rgba(59, 130, 246, 0.15);
+    color: #60a5fa;
+    border: 1px solid rgba(59, 130, 246, 0.25);
+    flex-shrink: 0;
+}
+
+.grv-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #e4e4e7;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.grv-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.04);
+    color: #a1a1aa;
+    font-size: 13px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+
+.grv-close-btn:hover {
+    color: #f87171;
+    border-color: rgba(248, 113, 113, 0.3);
+    background: rgba(248, 113, 113, 0.1);
+}
+
+.grv-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+/* Doubts toggle button in header */
+.grv-doubts-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.04);
+    color: #a1a1aa;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.grv-doubts-toggle-btn:hover {
+    color: #e4e4e7;
+    background: rgba(255, 255, 255, 0.08);
+}
+.grv-doubts-toggle-btn.active {
+    background: rgba(99, 102, 241, 0.15);
+    border-color: rgba(99, 102, 241, 0.35);
+    color: #a5b4fc;
+}
+
+/* ── Body (scrollable content area) ──────────────────────────────────────── */
+/* grv-body inside grv-content-row overrides this via the rule above */
+.grv-body {
+    flex: 1;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+}
+
+/* ── Shared loading/error states ─────────────────────────────────────────── */
+.grv-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: #111113;
+}
+
+.grv-spinner {
+    width: 28px;
+    height: 28px;
+    border: 2.5px solid rgba(255, 255, 255, 0.1);
+    border-top-color: #60a5fa;
+    border-radius: 50%;
+    animation: grv-spin 0.7s linear infinite;
+}
+
+@keyframes grv-spin { to { transform: rotate(360deg); } }
+
+.grv-status-msg {
+    font-size: 13px;
+    color: #71717a;
+    margin: 0;
+}
+
+.grv-error-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 24px 32px;
+    background: rgba(239, 68, 68, 0.07);
+    border: 1px solid rgba(239, 68, 68, 0.25);
+    border-radius: 14px;
+    max-width: 380px;
+    text-align: center;
+}
+
+.grv-error-icon { font-size: 28px; color: #f87171; }
+.grv-error-title { font-size: 14px; font-weight: 600; color: #f87171; margin: 0; }
+.grv-error-msg   { font-size: 12px; color: #a1a1aa; margin: 0; line-height: 1.5; word-break: break-word; }
+
+/* ── PDF sub-viewer ──────────────────────────────────────────────────────── */
+.grv-pdf-root {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+.grv-pdf-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px;
+    background: #1a1a1f;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+}
+
+.grv-pdf-bar-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.grv-pdf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 6px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.04);
+    color: #d4d4d8;
+    font-size: 15px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+    user-select: none;
+}
+
+.grv-pdf-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); color: #fff; }
+.grv-pdf-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.grv-pdf-btn-text { font-size: 11px; font-weight: 500; padding: 0 8px; }
+.grv-pdf-btn-active { background: rgba(59, 130, 246, 0.15); border-color: rgba(59, 130, 246, 0.4); color: #60a5fa; }
+
+.grv-pdf-zoom { min-width: 36px; text-align: center; font-size: 11px; font-weight: 600; color: #71717a; font-variant-numeric: tabular-nums; }
+.grv-pdf-pageinfo { display: flex; align-items: center; gap: 4px; }
+.grv-pdf-pageinput {
+    width: 34px; height: 26px; padding: 0 4px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.04);
+    color: #e4e4e7; font-size: 11px; font-weight: 600;
+    text-align: center; outline: none;
+    font-variant-numeric: tabular-nums;
+}
+.grv-pdf-pageinput:focus { border-color: rgba(59, 130, 246, 0.5); }
+.grv-pdf-total { font-size: 11px; color: #52525b; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.grv-pdf-stage {
+    flex: 1;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 12px;
+    position: relative;
+}
+
+.grv-pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.grv-pdf-pages--spread { flex-direction: row; align-items: flex-start; gap: 16px; }
+
+.grv-pdf-pages .react-pdf__Page { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5); border-radius: 2px; overflow: hidden; }
+
+.grv-pdf-placeholder {
+    width: 595px; height: 842px;
+    background: #1c1c1f;
+    border-radius: 2px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+    animation: grv-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes grv-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 0.8; } }
+
+/* ── Markdown sub-viewer ──────────────────────────────────────────────────── */
+.grv-md-root {
+    width: 100%;
+    height: 100%;
+    overflow-y: auto;
+    padding: 32px max(32px, calc(50% - 380px));
+    box-sizing: border-box;
+    font-size: 14px;
+    line-height: 1.7;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    transition: background 0.2s, color 0.2s;
+}
+
+.grv-md-root h1, .grv-md-root h2, .grv-md-root h3,
+.grv-md-root h4, .grv-md-root h5, .grv-md-root h6 {
+    color: var(--grv-md-heading-color, #f4f4f5);
+    margin: 1.5em 0 0.6em;
+    line-height: 1.3;
+}
+
+.grv-md-root h1 { font-size: 1.8em; border-bottom: 1px solid var(--grv-md-border, rgba(255,255,255,0.1)); padding-bottom: 0.3em; }
+.grv-md-root h2 { font-size: 1.4em; border-bottom: 1px solid var(--grv-md-border, rgba(255,255,255,0.07)); padding-bottom: 0.2em; }
+.grv-md-root p  { margin: 0.8em 0; }
+.grv-md-root a  { color: var(--grv-md-link-color, #60a5fa); text-decoration: underline; text-underline-offset: 2px; }
+
+.grv-md-root code {
+    font-family: 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
+    font-size: 0.88em;
+    background: var(--grv-md-code-bg, rgba(255,255,255,0.07));
+    padding: 0.15em 0.4em;
+    border-radius: 4px;
+    color: var(--grv-md-code-color, #f9a8d4);
+}
+
+.grv-md-root pre { margin: 1em 0; border-radius: 8px; overflow: hidden; }
+.grv-md-root pre code { background: none; padding: 0; color: inherit; }
+
+.grv-md-root blockquote {
+    border-left: 3px solid rgba(59, 130, 246, 0.5);
+    margin: 1em 0;
+    padding: 0.6em 1em;
+    background: var(--grv-md-quote-bg, rgba(59, 130, 246, 0.06));
+    border-radius: 0 6px 6px 0;
+    color: inherit;
+    opacity: 0.8;
+}
+
+.grv-md-root table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+.grv-md-root th, .grv-md-root td {
+    border: 1px solid var(--grv-md-border, rgba(255,255,255,0.1));
+    padding: 8px 12px;
+    text-align: left;
+    font-size: 13px;
+}
+.grv-md-root th { background: rgba(128,128,128,0.08); color: var(--grv-md-heading-color, #f4f4f5); font-weight: 600; }
+.grv-md-root tr:nth-child(even) { background: rgba(128,128,128,0.03); }
+
+.grv-md-root img { max-width: 100%; border-radius: 6px; margin: 0.5em 0; }
+.grv-md-root hr  { border: none; border-top: 1px solid var(--grv-md-border, rgba(255,255,255,0.1)); margin: 2em 0; }
+
+.grv-md-root ul, .grv-md-root ol { padding-left: 1.5em; margin: 0.8em 0; }
+.grv-md-root li { margin: 0.3em 0; }
+
+.grv-html-root {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #fff; /* HTML files expect a white canvas */
+}
+
+.grv-html-frame {
+    width: 100%;
+    height: 100%;
+    border: none;
+    display: block;
+}
+
+/* ── "Ask a Doubt" floating tooltip on text selection ────────────────────── */
+.grv-ask-tooltip {
+    position: absolute;
+    transform: translateX(-50%) translateY(-100%);
+    z-index: 50;
+    padding: 5px 10px;
+    background: #3730a3;
+    color: #e0e7ff;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid rgba(165, 180, 252, 0.25);
+    border-radius: 7px;
+    cursor: pointer;
+    white-space: nowrap;
+    pointer-events: auto;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+    transition: background 0.15s;
+    /* Subtle entry animation */
+    animation: grv-tooltip-in 0.12s ease-out;
+}
+.grv-ask-tooltip:hover { background: #4338ca; }
+
+@keyframes grv-tooltip-in {
+    from { opacity: 0; transform: translateX(-50%) translateY(calc(-100% - 4px)); }
+    to   { opacity: 1; transform: translateX(-50%) translateY(-100%); }
+}
+
+/* ── GroupDoubtsPanel (gdp-*) ─────────────────────────────────────────────── */
+
+.gdp-root {
+    display: flex;
+    flex-direction: column;
+    width: 400px;
+    min-width: 350px;
+    flex-shrink: 0;
+    height: 100%;
+    background: #15151a;
+    border-left: 1px solid rgba(255, 255, 255, 0.07);
+    overflow: hidden;
+}
+
+/* Panel header */
+.gdp-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    background: #1a1a22;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    flex-shrink: 0;
+}
+
+.gdp-header-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #e4e4e7;
+}
+
+.gdp-header-icon { font-size: 14px; }
+
+.gdp-doubt-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: rgba(99, 102, 241, 0.2);
+    color: #a5b4fc;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.gdp-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px; height: 24px;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 6px;
+    background: transparent;
+    color: #71717a;
+    font-size: 12px;
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s;
+}
+.gdp-close-btn:hover { color: #f87171; background: rgba(248,113,113,0.08); }
+
+/* Scrollable doubts list */
+.gdp-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 12px 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+}
+
+.gdp-list::-webkit-scrollbar { width: 4px; }
+.gdp-list::-webkit-scrollbar-track { background: transparent; }
+.gdp-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+
+/* Empty state */
+.gdp-empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 24px;
+    text-align: center;
+    color: #52525b;
+    font-size: 12px;
+}
+.gdp-empty-icon { font-size: 28px; }
+.gdp-empty-sub { font-size: 11px; color: #3f3f46; }
+
+/* Doubt card */
+.gdp-doubt-card {
+    background: #1c1c25;
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.gdp-doubt-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.gdp-doubt-author {
+    font-size: 11px;
+    font-weight: 600;
+    color: #a5b4fc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gdp-doubt-time {
+    font-size: 10px;
+    color: #3f3f46;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.gdp-doubt-text {
+    font-size: 12.5px;
+    color: #d4d4d8;
+    line-height: 1.55;
+    margin: 0;
+    word-break: break-word;
+}
+
+.gdp-doubt-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+.gdp-toggle-answers {
+    font-size: 11px;
+    color: #71717a;
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+    transition: color 0.15s;
+}
+.gdp-toggle-answers:hover { color: #a1a1aa; }
+
+.gdp-answer-btn {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: #a5b4fc;
+    background: rgba(99,102,241,0.1);
+    border: 1px solid rgba(99,102,241,0.2);
+    border-radius: 5px;
+    padding: 2px 8px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+.gdp-answer-btn:hover { background: rgba(99,102,241,0.2); border-color: rgba(99,102,241,0.35); }
+
+/* Citation chip */
+.gdp-citation-chip {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 5px;
+    background: rgba(251,191,36,0.08);
+    border: 1px solid rgba(251,191,36,0.2);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11px;
+    color: #fbbf24;
+    cursor: pointer;
+    text-align: left;
+    line-height: 1.4;
+    transition: background 0.15s;
+    max-width: 100%;
+    word-break: break-word;
+}
+.gdp-citation-chip:hover { background: rgba(251,191,36,0.15); }
+.gdp-citation-icon { font-style: italic; font-weight: 700; flex-shrink: 0; font-size: 13px; }
+.gdp-citation-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+
+/* Answers sub-list */
+.gdp-answers-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255,255,255,0.05);
+}
+
+.gdp-answer {
+    background: rgba(255,255,255,0.03);
+    border-radius: 7px;
+    padding: 7px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    border-left: 2px solid rgba(99,102,241,0.25);
+}
+
+.gdp-answer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.gdp-answer-author { font-size: 10px; font-weight: 600; color: #818cf8; }
+.gdp-answer-time   { font-size: 10px; color: #3f3f46; flex-shrink: 0; }
+.gdp-answer-text   { font-size: 12px; color: #a1a1aa; margin: 0; line-height: 1.5; word-break: break-word; }
+
+/* Answer composer (shown when replying) */
+.gdp-answer-composer {
+    flex-shrink: 0;
+    padding: 8px 12px;
+    border-top: 1px solid rgba(255,255,255,0.06);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: #1a1a22;
+}
+
+.gdp-answer-composer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #71717a;
+}
+.gdp-answer-composer-header em { color: #a1a1aa; font-style: normal; }
+
+.gdp-cancel-btn {
+    background: none;
+    border: none;
+    color: #52525b;
+    font-size: 12px;
+    cursor: pointer;
+    padding: 0 2px;
+    transition: color 0.15s;
+}
+.gdp-cancel-btn:hover { color: #f87171; }
+
+/* Input area (bottom) */
+.gdp-input-area {
+    flex-shrink: 0;
+    padding: 10px 12px 12px;
+    border-top: 1px solid rgba(255,255,255,0.07);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: #1a1a22;
+}
+
+.gdp-cite-hint {
+    font-size: 10.5px;
+    color: #52525b;
+    line-height: 1.5;
+    margin: 0;
+}
+.gdp-cite-hint strong { color: #71717a; }
+
+/* Pending citation preview */
+.gdp-pending-citation {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.gdp-remove-citation {
+    background: none;
+    border: none;
+    color: #52525b;
+    font-size: 11px;
+    cursor: pointer;
+    padding: 2px;
+    transition: color 0.15s;
+    flex-shrink: 0;
+}
+.gdp-remove-citation:hover { color: #f87171; }
+
+/* Input row: textarea + post button side by side */
+.gdp-input-row {
+    display: flex;
+    gap: 6px;
+    align-items: flex-end;
+}
+
+.gdp-textarea {
+    flex: 1;
+    min-height: 52px;
+    resize: none;
+    background: #111113;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px;
+    color: #e4e4e7;
+    font-size: 12px;
+    font-family: inherit;
+    padding: 8px 10px;
+    line-height: 1.5;
+    outline: none;
+    transition: border-color 0.15s;
+}
+.gdp-textarea:focus { border-color: rgba(99,102,241,0.4); }
+.gdp-textarea::placeholder { color: #3f3f46; }
+
+.gdp-post-btn {
+    flex-shrink: 0;
+    height: 34px;
+    padding: 0 12px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px;
+    color: #a1a1aa;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+    white-space: nowrap;
+}
+.gdp-post-btn:hover:not(:disabled) { background: rgba(255,255,255,0.1); color: #e4e4e7; }
+.gdp-post-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.gdp-post-btn--primary {
+    background: rgba(99,102,241,0.18);
+    border-color: rgba(99,102,241,0.3);
+    color: #a5b4fc;
+}
+.gdp-post-btn--primary:hover:not(:disabled) { background: rgba(99,102,241,0.28); color: #c7d2fe; }
+
+.gdp-input-hint {
+    font-size: 10px;
+    color: #3f3f46;
+    margin: 0;
+    text-align: right;
+}

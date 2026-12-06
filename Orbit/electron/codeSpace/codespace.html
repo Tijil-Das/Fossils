@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:;
+                   script-src 'self' 'unsafe-inline' 'unsafe-eval';
+                   style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+                   font-src 'self' https://fonts.gstatic.com data:;">
+    <title>Code Space — Orbit</title>
+    <link rel="stylesheet" href="renderer/styles.css">
+</head>
+<body>
+
+<!-- ── Loading Overlay ────────────────────────────────────────── -->
+<div id="loading-overlay">
+    <div class="loading-spinner"></div>
+    <p>Loading Code Space…</p>
+</div>
+
+<!-- ── App Shell ──────────────────────────────────────────────── -->
+<div id="app">
+
+    <!-- Title Bar -->
+    <div id="titlebar">
+        <span class="title-icon">⬡</span>
+        <span class="title-text">Code Space</span>
+        <div id="titlebar-actions">
+            <button id="btn-open-folder" title="Open Folder (Ctrl+K Ctrl+O)">📁 Open Folder</button>
+            <button id="btn-save"        title="Save (Ctrl+S)">💾 Save</button>
+            <button id="btn-save-as"     title="Save As…">Save As…</button>
+            <button id="autosave-toggle" title="Toggle Auto-Save" class="">Auto-Save: Off</button>
+            <button id="btn-toggle-sidebar" title="Toggle Sidebar (Ctrl+B)">⬛ Sidebar</button>
+        </div>
+    </div>
+
+    <!-- Workspace -->
+    <div id="workspace">
+
+        <!-- Sidebar -->
+        <div id="sidebar">
+            <div id="sidebar-header">
+                <span>Explorer</span>
+                <div id="sidebar-header-actions">
+                    <button id="btn-new-file"   title="New File">+</button>
+                    <button id="btn-new-folder" title="New Folder">📁</button>
+                    <button id="btn-refresh-tree" title="Refresh">↺</button>
+                </div>
+            </div>
+            <div id="sidebar-workspace-name">No folder opened</div>
+            <div id="file-tree"></div>
+            <div id="sidebar-resize"></div>
+        </div>
+
+        <!-- Editor Pane -->
+        <div id="editor-pane">
+
+            <!-- Diff Banner (shown when diff view is active) -->
+            <div id="diff-banner">
+                <span>📊 Diff View</span>
+                <span id="diff-file-label" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+                <button class="accept" id="btn-diff-accept">Accept</button>
+                <button class="reject" id="btn-diff-reject">Reject</button>
+                <button id="btn-diff-close" style="background:#555">Close Diff</button>
+            </div>
+
+            <!-- Tab Bar -->
+            <div id="tab-bar"></div>
+
+            <!-- Editor Container -->
+            <div id="editor-container">
+                <div id="monaco-editor-root"></div>
+                <div id="monaco-diff-root"></div>
+
+                <!-- Shown when no tabs are open -->
+                <div id="no-tabs-placeholder">
+                    <div class="placeholder-icon">⬡</div>
+                    <p>
+                        Open a folder to get started<br>
+                        <kbd>Ctrl+K Ctrl+O</kbd> to open a folder<br>
+                        <kbd>Ctrl+S</kbd> to save &nbsp;•&nbsp; <kbd>Ctrl+F</kbd> to find
+                    </p>
+                </div>
+            </div>
+
+            <!-- Status Bar -->
+            <div id="status-bar">
+                <span class="status-item" id="status-branch">⎇ Code Space</span>
+                <span class="status-item" id="status-errors">✓</span>
+                <span class="status-item right" id="status-cursor">Ln 1, Col 1</span>
+                <span class="status-item" id="status-selection"></span>
+                <span class="status-item" id="status-encoding">UTF-8</span>
+                <span class="status-item" id="status-eol">LF</span>
+                <span class="status-item" id="status-language">Plain Text</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Context Menu (shared, positioned via JS) -->
+<div id="context-menu"></div>
+
+<!-- Toast Notifications -->
+<div id="toast-container"></div>
+
+<!--
+    Monaco Editor AMD Loader
+    Loaded from node_modules via the file:// protocol.
+    __dirname is the electron/codeSpace/ directory from the preload's perspective;
+    the actual path is resolved dynamically in app.js using the preload's pathSep.
+-->
+<script>
+    // Resolve the monaco-editor path relative to this HTML file.
+    // This file lives at: electron/codeSpace/codespace.html
+    // monaco-editor lives at: node_modules/monaco-editor/
+    // Relative path from HTML: ../../node_modules/monaco-editor/min/vs
+    //
+    // We use document.currentScript and URL resolution to get an absolute path
+    // that works for the AMD loader regardless of cwd.
+    (function () {
+        const htmlDir = window.location.pathname
+            .replace(/\\/g, '/')         // normalise Windows separators
+            .replace(/\/[^/]+$/, '');    // strip filename → directory
+        // Two levels up from electron/codeSpace/ → project root
+        const root = htmlDir + '/../../node_modules/monaco-editor/min/vs';
+
+        window.__MONACO_VS_PATH__ = root;
+
+        const script = document.createElement('script');
+        // loader.js path must be a valid file URL
+        script.src = 'file://' + root + '/loader.js';
+        script.onload  = () => window.__monacoLoaderReady = true;
+        script.onerror = () => console.error('[CodeSpace] Failed to load Monaco loader from:', script.src);
+        document.head.appendChild(script);
+    })();
+</script>
+
+<!-- Renderer modules — loaded after Monaco loader script tag -->
+<script src="renderer/editorManager.js" defer></script>
+<script src="renderer/tabManager.js"    defer></script>
+<script src="renderer/fileTree.js"      defer></script>
+<script src="renderer/findReplace.js"   defer></script>
+<script src="renderer/app.js"           defer></script>
+
+</body>
+</html>

@@ -1,0 +1,313 @@
+{
+  "Mathematics": {
+    "Arithmetic": [
+      "Addition & Subtraction",
+      "Multiplication & Division",
+      "Fractions & Decimals",
+      "Percentages & Ratios",
+      "Number Systems"
+    ],
+    "Algebra": [
+      "Linear Equations",
+      "Quadratic Equations",
+      "Polynomials",
+      "Inequalities",
+      "Functions & Graphs"
+    ],
+    "Geometry": [
+      "Shapes & Properties",
+      "Angles & Lines",
+      "Area & Volume",
+      "Coordinate Geometry",
+      "Transformations"
+    ],
+    "Trigonometry": [
+      "Trigonometric Ratios",
+      "Identities & Equations",
+      "Applications"
+    ],
+    "Calculus": [
+      "Limits & Continuity",
+      "Differentiation",
+      "Integration",
+      "Differential Equations"
+    ],
+    "Statistics & Probability": [
+      "Data Representation",
+      "Measures of Central Tendency",
+      "Probability Theory",
+      "Distributions",
+      "Hypothesis Testing"
+    ],
+    "Discrete Mathematics": [
+      "Sets & Logic",
+      "Combinatorics",
+      "Graph Theory"
+    ]
+  },
+  "Science": {
+    "Physics": [
+      "Motion & Forces",
+      "Energy & Work",
+      "Waves & Optics",
+      "Electricity & Magnetism",
+      "Thermodynamics",
+      "Modern Physics",
+      "Quantum Mechanics"
+    ],
+    "Chemistry": [
+      "Atomic Structure",
+      "Periodic Table",
+      "Chemical Bonding",
+      "Reactions & Equations",
+      "Acids, Bases & Salts",
+      "Organic Chemistry",
+      "Electrochemistry"
+    ],
+    "Biology": [
+      "Cell Biology",
+      "Genetics & Evolution",
+      "Human Physiology",
+      "Plant Biology",
+      "Ecology & Environment",
+      "Microbiology",
+      "Biotechnology"
+    ],
+    "Earth Science": [
+      "Geology & Landforms",
+      "Atmosphere & Weather",
+      "Oceanography",
+      "Space & Astronomy"
+    ],
+    "Environmental Science": [
+      "Climate Change",
+      "Ecosystems",
+      "Conservation",
+      "Pollution & Sustainability"
+    ]
+  },
+  "Computer Science": {
+    "Programming Fundamentals": [
+      "Variables & Data Types",
+      "Loops & Conditions",
+      "Functions & Recursion",
+      "Object Oriented Programming",
+      "Debugging & Testing"
+    ],
+    "Data Structures & Algorithms": [
+      "Arrays & Linked Lists",
+      "Stacks & Queues",
+      "Trees & Graphs",
+      "Sorting & Searching",
+      "Complexity Analysis"
+    ],
+    "Web Development": [
+      "HTML & CSS",
+      "JavaScript",
+      "Frontend Frameworks",
+      "Backend Development",
+      "APIs & Databases"
+    ],
+    "Artificial Intelligence": [
+      "Machine Learning Basics",
+      "Neural Networks",
+      "Natural Language Processing",
+      "Computer Vision"
+    ],
+    "Cybersecurity": [
+      "Network Security",
+      "Cryptography",
+      "Ethical Hacking"
+    ],
+    "Database Systems": [
+      "SQL",
+      "NoSQL",
+      "Database Design"
+    ],
+    "Operating Systems": [
+      "Process Management",
+      "Memory Management",
+      "File Systems"
+    ]
+  },
+  "Languages & Literature": {
+    "English": [
+      "Grammar & Vocabulary",
+      "Reading Comprehension",
+      "Essay Writing",
+      "Literature Analysis",
+      "Poetry"
+    ],
+    "Hindi": [
+      "व्याकरण",
+      "पठन",
+      "लेखन",
+      "साहित्य"
+    ],
+    "Regional Languages": [
+      "Bengali",
+      "Tamil",
+      "Telugu",
+      "Marathi",
+      "Kannada"
+    ],
+    "Foreign Languages": [
+      "French",
+      "German",
+      "Spanish",
+      "Japanese",
+      "Mandarin"
+    ],
+    "Creative Writing": [
+      "Fiction & Storytelling",
+      "Scriptwriting",
+      "Journalism"
+    ]
+  },
+  "Social Studies": {
+    "History": [
+      "Ancient History",
+      "Medieval History",
+      "Modern History",
+      "World Wars",
+      "Indian Independence"
+    ],
+    "Geography": [
+      "Physical Geography",
+      "Human Geography",
+      "Maps & Cartography",
+      "Indian Geography",
+      "World Geography"
+    ],
+    "Political Science": [
+      "Democracy & Governance",
+      "Indian Constitution",
+      "International Relations",
+      "Public Policy"
+    ],
+    "Economics": [
+      "Micro Economics",
+      "Macro Economics",
+      "Indian Economy",
+      "Development Economics",
+      "Personal Finance"
+    ],
+    "Sociology": [
+      "Society & Culture",
+      "Social Institutions",
+      "Social Issues",
+      "Urbanisation"
+    ]
+  },
+  "Commerce & Business": {
+    "Accounting": [
+      "Basic Accounting",
+      "Financial Statements",
+      "Cost Accounting",
+      "Taxation"
+    ],
+    "Business Studies": [
+      "Business Organisation",
+      "Management Principles",
+      "Marketing",
+      "Entrepreneurship"
+    ],
+    "Finance": [
+      "Investment Basics",
+      "Banking & Insurance",
+      "Financial Markets",
+      "Corporate Finance"
+    ]
+  },
+  "Arts & Humanities": {
+    "Visual Arts": [
+      "Drawing & Sketching",
+      "Painting",
+      "Digital Art",
+      "Art History"
+    ],
+    "Music": [
+      "Music Theory",
+      "Instruments",
+      "Composition",
+      "Music History"
+    ],
+    "Philosophy": [
+      "Logic & Reasoning",
+      "Ethics",
+      "Metaphysics",
+      "Indian Philosophy"
+    ],
+    "Psychology": [
+      "Cognitive Psychology",
+      "Developmental Psychology",
+      "Social Psychology",
+      "Mental Health & Wellbeing"
+    ]
+  },
+  "Health & Physical Education": {
+    "Human Health": [
+      "Nutrition & Diet",
+      "Disease & Prevention",
+      "First Aid",
+      "Mental Health"
+    ],
+    "Physical Education": [
+      "Sports & Games",
+      "Fitness & Exercise",
+      "Yoga & Meditation"
+    ],
+    "Sex Education": [
+      "Reproductive Health",
+      "Relationships & Consent"
+    ]
+  },
+  "Vocational & Life Skills": {
+    "Financial Literacy": [
+      "Budgeting",
+      "Savings & Investment",
+      "Tax Basics"
+    ],
+    "Communication Skills": [
+      "Public Speaking",
+      "Presentation Skills",
+      "Interpersonal Skills"
+    ],
+    "Career Guidance": [
+      "Resume & Interview",
+      "Career Exploration",
+      "Higher Education Pathways"
+    ],
+    "Digital Literacy": [
+      "Internet Safety",
+      "Productivity Tools",
+      "Social Media Literacy"
+    ]
+  },
+  "Competitive Exams": {
+    "JEE & Engineering": [
+      "JEE Mains",
+      "JEE Advanced",
+      "BITSAT"
+    ],
+    "NEET & Medical": [
+      "NEET Biology",
+      "NEET Chemistry",
+      "NEET Physics"
+    ],
+    "UPSC & Civil Services": [
+      "Prelims Preparation",
+      "Mains Preparation",
+      "Current Affairs"
+    ],
+    "State Board Exams": [
+      "Class 10 Boards",
+      "Class 12 Boards"
+    ],
+    "Banking & SSC": [
+      "Quantitative Aptitude",
+      "Reasoning",
+      "General Awareness"
+    ]
+  }
+}

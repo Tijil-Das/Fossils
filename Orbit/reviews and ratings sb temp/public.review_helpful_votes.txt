@@ -1,0 +1,14 @@
+create table public.review_helpful_votes (
+  id uuid not null default gen_random_uuid (),
+  review_id uuid null,
+  user_id uuid null,
+  vote_type text null,
+  created_at timestamp with time zone null default now(),
+  constraint review_helpful_votes_pkey primary key (id),
+  constraint review_helpful_votes_review_id_user_id_key unique (review_id, user_id),
+  constraint review_helpful_votes_review_id_fkey foreign KEY (review_id) references reviews (id) on delete CASCADE,
+  constraint review_helpful_votes_user_id_fkey foreign KEY (user_id) references auth.users (id) on delete CASCADE,
+  constraint review_helpful_votes_vote_type_check check (
+    (vote_type = any (array['yes'::text, 'no'::text]))
+  )
+) TABLESPACE pg_default;

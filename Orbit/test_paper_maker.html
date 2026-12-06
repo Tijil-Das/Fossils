@@ -1,0 +1,2510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test Paper Maker – Orbit Study App</title>
+  <meta name="description" content="Create and take MCQ test papers with a JEE-style exam interface. Build, export, and attempt timed tests with full question palette and scoring." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ===========================================
+       DESIGN TOKENS
+       =========================================== */
+    :root {
+      --bg-0:   #090b10;
+      --bg-1:   #0d1017;
+      --bg-2:   #111520;
+      --bg-3:   #171c2a;
+      --bg-4:   #1d2234;
+      --bg-hover:#202638;
+
+      --bdr:    #222738;
+      --bdr-lt: #2b3148;
+
+      --txt-1:  #eceef5;
+      --txt-2:  #97a0b8;
+      --txt-3:  #555e7a;
+
+      --acc:        #4a9eff;
+      --acc-dim:    #162240;
+      --acc-glow:   rgba(74,158,255,.14);
+      --acc-hover:  #6ab4ff;
+
+      --ok:     #2ecc71;
+      --ok-dim: #142b1e;
+      --err:    #e74c3c;
+      --err-dim:#3a1210;
+      --warn:   #f39c12;
+      --warn-dim:#3a2a08;
+      --pur:    #9b59b6;
+      --pur-dim:#2a1540;
+
+      /* Palette status colours */
+      --qs0: #1d2234;      /* not visited   */
+      --qs1: #e74c3c;      /* not answered  */
+      --qs2: #2ecc71;      /* answered      */
+      --qs3: #9b59b6;      /* marked        */
+      --qs4: #f39c12;      /* ans + marked  */
+
+      --r-xs: 4px;
+      --r-sm: 6px;
+      --r-md: 10px;
+      --r-lg: 14px;
+      --r-xl: 18px;
+
+      --sh-sm: 0 2px 6px rgba(0,0,0,.45);
+      --sh-md: 0 4px 16px rgba(0,0,0,.55);
+      --sh-lg: 0 10px 40px rgba(0,0,0,.65);
+      --sh-acc: 0 0 24px rgba(74,158,255,.22);
+
+      --font: 'Inter', system-ui, -apple-system, sans-serif;
+      --mono: 'JetBrains Mono', 'Courier New', monospace;
+      --ease: .18s ease;
+      --ease-sl: .28s ease;
+    }
+
+    /* ===========================================
+       RESET
+       =========================================== */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 16px; scroll-behavior: smooth; height: 100%; }
+    body {
+      font-family: var(--font);
+      background: var(--bg-0);
+      color: var(--txt-1);
+      line-height: 1.6;
+      height: 100%;
+      overflow: hidden; /* main scroll is inside panels */
+    }
+    a { color: var(--acc); }
+    img { max-width: 100%; display: block; }
+    button { font-family: var(--font); cursor: pointer; border: none; outline: none; }
+    input, textarea, select {
+      font-family: var(--font);
+      background: var(--bg-1);
+      color: var(--txt-1);
+      border: 1px solid var(--bdr);
+      border-radius: var(--r-md);
+      padding: 9px 13px;
+      font-size: 13.5px;
+      width: 100%;
+      outline: none;
+      transition: border-color var(--ease), box-shadow var(--ease);
+      appearance: none;
+    }
+    input:focus, textarea:focus, select:focus {
+      border-color: var(--acc);
+      box-shadow: 0 0 0 3px var(--acc-glow);
+    }
+    input[type="checkbox"], input[type="radio"] { width: auto; cursor: pointer; }
+    select option { background: var(--bg-3); }
+    label { font-size: 12.5px; color: var(--txt-2); font-weight: 500; display: block; margin-bottom: 4px; }
+    h1,h2,h3,h4,h5 { font-weight: 600; line-height: 1.3; }
+    textarea { resize: vertical; }
+
+    /* Scrollbar */
+    * { scrollbar-width: thin; scrollbar-color: var(--bdr-lt) transparent; }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--bdr-lt); border-radius: 3px; }
+
+    /* ===========================================
+       APP SHELL — full-height flex column
+       =========================================== */
+    #app { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    /* ---- NAV BAR ---- */
+    .app-nav {
+      background: var(--bg-2);
+      border-bottom: 1px solid var(--bdr);
+      height: 54px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      z-index: 100;
+    }
+    .nav-logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .nav-logo .orb {
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--acc), #1d4ed8);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 800; color: #fff;
+      box-shadow: var(--sh-acc);
+      flex-shrink: 0;
+    }
+    .nav-logo .module-tag {
+      font-size: 10px; font-weight: 700;
+      background: var(--acc-dim); color: var(--acc);
+      padding: 2px 9px; border-radius: 20px;
+      letter-spacing: .06em; text-transform: uppercase;
+    }
+    .mode-switcher {
+      display: flex; gap: 3px;
+      background: var(--bg-0);
+      border: 1px solid var(--bdr);
+      border-radius: var(--r-md);
+      padding: 3px;
+    }
+    .mode-btn {
+      padding: 5px 14px;
+      border-radius: var(--r-sm);
+      font-size: 12.5px; font-weight: 500;
+      background: transparent; color: var(--txt-2);
+      transition: all var(--ease);
+    }
+    .mode-btn.active { background: var(--acc); color: #fff; box-shadow: var(--sh-acc); }
+    .mode-btn:hover:not(.active) { background: var(--bg-hover); color: var(--txt-1); }
+
+    /* ---- VIEWS ---- */
+    .view { display: none; flex: 1; overflow: hidden; }
+    .view.active { display: flex; flex-direction: column; }
+
+    /* ===========================================
+       BUTTONS
+       =========================================== */
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 16px;
+      border-radius: var(--r-md);
+      font-size: 13px; font-weight: 600;
+      transition: all var(--ease);
+      white-space: nowrap;
+      letter-spacing: .01em;
+    }
+    .btn-primary { background: var(--acc); color: #fff; }
+    .btn-primary:hover { background: var(--acc-hover); transform: translateY(-1px); box-shadow: var(--sh-acc); }
+    .btn-secondary { background: var(--bg-3); color: var(--txt-1); border: 1px solid var(--bdr); }
+    .btn-secondary:hover { background: var(--bg-hover); border-color: var(--bdr-lt); }
+    .btn-danger { background: var(--err-dim); color: var(--err); border: 1px solid rgba(231,76,60,.25); }
+    .btn-danger:hover { background: var(--err); color: #fff; border-color: transparent; }
+    .btn-success { background: var(--ok-dim); color: var(--ok); border: 1px solid rgba(46,204,113,.25); }
+    .btn-success:hover { background: var(--ok); color: #fff; border-color: transparent; }
+    .btn-ghost { background: transparent; color: var(--txt-2); }
+    .btn-ghost:hover { background: var(--bg-hover); color: var(--txt-1); }
+    .btn-sm { padding: 5px 11px; font-size: 12px; }
+    .btn-lg { padding: 13px 30px; font-size: 15px; border-radius: var(--r-lg); }
+    .btn:disabled { opacity: .4; cursor: not-allowed; transform: none !important; box-shadow: none !important; }
+    .btn-icon {
+      width: 32px; height: 32px; padding: 0;
+      border-radius: var(--r-sm);
+      background: var(--bg-3); color: var(--txt-2);
+      border: 1px solid var(--bdr);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px;
+      transition: all var(--ease);
+    }
+    .btn-icon:hover { background: var(--bg-hover); color: var(--txt-1); border-color: var(--bdr-lt); }
+
+    /* ===========================================
+       CARD
+       =========================================== */
+    .card {
+      background: var(--bg-3);
+      border: 1px solid var(--bdr);
+      border-radius: var(--r-lg);
+      padding: 18px;
+    }
+    .card-hd {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 16px; padding-bottom: 12px;
+      border-bottom: 1px solid var(--bdr);
+    }
+    .card-ttl {
+      font-size: 13px; font-weight: 600;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .card-ttl .ico {
+      width: 26px; height: 26px;
+      background: var(--acc-dim); border-radius: var(--r-xs);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px;
+    }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .form-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+    .form-g { display: flex; flex-direction: column; gap: 4px; }
+    .divider { border: none; border-top: 1px solid var(--bdr); margin: 16px 0; }
+
+    /* ===========================================
+       TAG CHIPS
+       =========================================== */
+    .tag {
+      display: inline-flex; align-items: center;
+      padding: 2px 9px; border-radius: 20px;
+      font-size: 10.5px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .04em;
+    }
+    .tag-easy   { background: var(--ok-dim);  color: var(--ok); }
+    .tag-medium { background: var(--warn-dim); color: var(--warn); }
+    .tag-hard   { background: var(--err-dim);  color: var(--err); }
+    .tag-scq    { background: var(--acc-dim);  color: var(--acc); }
+    .tag-mcq    { background: var(--pur-dim);  color: var(--pur); }
+
+    /* ===========================================
+       TOGGLE SWITCH
+       =========================================== */
+    .toggle-wrap { display: flex; align-items: center; gap: 10px; }
+    .toggle { position: relative; display: inline-block; width: 38px; height: 21px; flex-shrink: 0; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .tog-sl {
+      position: absolute; inset: 0;
+      background: var(--bdr-lt); border-radius: 21px;
+      cursor: pointer; transition: var(--ease);
+    }
+    .tog-sl::before {
+      content: ''; position: absolute;
+      width: 15px; height: 15px;
+      left: 3px; bottom: 3px;
+      background: var(--txt-3); border-radius: 50%;
+      transition: var(--ease);
+    }
+    .toggle input:checked + .tog-sl { background: var(--acc); }
+    .toggle input:checked + .tog-sl::before { transform: translateX(17px); background: #fff; }
+
+    /* ===========================================
+       MODAL
+       =========================================== */
+    .modal-overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.72);
+      z-index: 900;
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px;
+      opacity: 0; pointer-events: none;
+      transition: opacity var(--ease-sl);
+    }
+    .modal-overlay.open { opacity: 1; pointer-events: all; }
+    .modal {
+      background: var(--bg-3);
+      border: 1px solid var(--bdr-lt);
+      border-radius: var(--r-xl);
+      padding: 26px;
+      max-width: 700px; width: 100%;
+      max-height: 88vh; overflow-y: auto;
+      box-shadow: var(--sh-lg);
+      transform: translateY(18px) scale(.97);
+      transition: transform var(--ease-sl);
+    }
+    .modal-overlay.open .modal { transform: translateY(0) scale(1); }
+    .modal-title {
+      font-size: 17px; font-weight: 700;
+      margin-bottom: 18px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .modal-close {
+      width: 28px; height: 28px;
+      border-radius: var(--r-xs);
+      background: var(--bg-hover); color: var(--txt-2);
+      border: 1px solid var(--bdr);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px; cursor: pointer;
+      transition: all var(--ease);
+    }
+    .modal-close:hover { background: var(--err-dim); color: var(--err); }
+    .modal-footer {
+      display: flex; gap: 10px; justify-content: flex-end;
+      margin-top: 22px; padding-top: 15px; border-top: 1px solid var(--bdr);
+    }
+
+    /* ===========================================
+       TOAST
+       =========================================== */
+    #toast-root {
+      position: fixed; bottom: 22px; right: 22px;
+      z-index: 9999;
+      display: flex; flex-direction: column; gap: 8px;
+      pointer-events: none;
+    }
+    .toast {
+      background: var(--bg-3);
+      border: 1px solid var(--bdr-lt);
+      border-radius: var(--r-md);
+      padding: 11px 16px;
+      font-size: 13px; font-weight: 500;
+      display: flex; align-items: center; gap: 10px;
+      box-shadow: var(--sh-md);
+      animation: tIn .25s ease, tOut .3s ease 2.65s forwards;
+      max-width: 300px;
+    }
+    .toast.ok  { border-left: 3px solid var(--ok); }
+    .toast.err { border-left: 3px solid var(--err); }
+    .toast.inf { border-left: 3px solid var(--acc); }
+    .toast .ti { font-size: 15px; }
+    @keyframes tIn  { from { opacity:0; transform:translateX(16px); } to { opacity:1; transform:translateX(0); } }
+    @keyframes tOut { to { opacity:0; } }
+
+    /* ===========================================
+       ████ CREATOR VIEW ████
+       =========================================== */
+    #creator-view { flex-direction: row; }
+
+    .creator-sidebar {
+      width: 310px; flex-shrink: 0;
+      background: var(--bg-2);
+      border-right: 1px solid var(--bdr);
+      overflow-y: auto;
+      padding: 18px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .creator-main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 22px;
+      display: flex; flex-direction: column; gap: 18px;
+    }
+
+    /* Section items */
+    .section-item {
+      background: var(--bg-2);
+      border: 1px solid var(--bdr);
+      border-radius: var(--r-md);
+      padding: 10px 12px;
+      display: flex; align-items: center; gap: 9px;
+      transition: border-color var(--ease);
+    }
+    .section-item:hover { border-color: var(--bdr-lt); }
+    .sec-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .sec-name { flex: 1; font-size: 13px; font-weight: 500; }
+    .sec-q-count { font-size: 11px; color: var(--txt-3); }
+    .add-sec-row { display: flex; gap: 7px; }
+    .add-sec-row input { flex: 1; }
+
+    /* Question builder */
+    .qb-area {
+      background: var(--bg-3);
+      border: 1px solid var(--bdr);
+      border-radius: var(--r-lg);
+      padding: 22px;
+    }
+    .qb-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    .qb-header h2 { font-size: 15px; font-weight: 600; }
+    .qb-actions { display: flex; gap: 7px; }
+
+    /* Rich toolbar */
+    .rtoolbar {
+      display: flex; gap: 3px; flex-wrap: wrap;
+      padding: 7px;
+      background: var(--bg-1);
+      border: 1px solid var(--bdr);
+      border-bottom: none;
+      border-radius: var(--r-md) var(--r-md) 0 0;
+    }
+    .rtoolbar button {
+      width: 28px; height: 27px;
+      border-radius: var(--r-xs);
+      background: transparent; color: var(--txt-2);
+      border: 1px solid transparent;
+      font-size: 12px; font-weight: 700;
+      transition: all var(--ease);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .rtoolbar button:hover { background: var(--bg-hover); color: var(--txt-1); border-color: var(--bdr); }
+    .rtoolbar .rt-sep { width: 1px; background: var(--bdr); margin: 2px 3px; }
+    .rtoolbar button[data-active] { background: var(--acc-dim); color: var(--acc); border-color: var(--acc-dim); }
+
+    .rich-editor {
+      background: var(--bg-1);
+      border: 1px solid var(--bdr);
+      border-radius: 0 0 var(--r-md) var(--r-md);
+      padding: 12px 14px;
+      min-height: 96px;
+      color: var(--txt-1);
+      font-size: 14px; line-height: 1.75;
+      outline: none;
+      transition: border-color var(--ease), box-shadow var(--ease);
+    }
+    .rich-editor:focus { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-glow); }
+    .rich-editor:empty::before {
+      content: attr(data-ph);
+      color: var(--txt-3); pointer-events: none;
+    }
+    .rich-editor img { max-width: 380px; border-radius: var(--r-md); margin: 6px 0; border: 1px solid var(--bdr); }
+
+    /* Options in builder */
+    .opts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .opt-item {
+      display: flex; align-items: flex-start; gap: 9px;
+      background: var(--bg-2);
+      border: 1.5px solid var(--bdr);
+      border-radius: var(--r-md);
+      padding: 9px 11px;
+      transition: all var(--ease);
+      position: relative;
+    }
+    .opt-item.correct { border-color: rgba(46,204,113,.55); background: var(--ok-dim); }
+    .opt-bubble {
+      width: 25px; height: 25px;
+      border-radius: 50%;
+      background: var(--bg-3); border: 1.5px solid var(--bdr-lt);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700; color: var(--txt-2);
+      flex-shrink: 0; cursor: pointer;
+      transition: all var(--ease);
+      user-select: none;
+    }
+    .opt-item.correct .opt-bubble { background: var(--ok); border-color: var(--ok); color: #fff; }
+    .opt-input {
+      flex: 1; background: transparent; border: none;
+      color: var(--txt-1); font-size: 13px;
+      padding: 0; min-height: 22px; resize: none; line-height: 1.6;
+    }
+    .opt-input:focus { outline: none; box-shadow: none; border: none; }
+
+    /* Question list */
+    .qlist-area {
+      background: var(--bg-3);
+      border: 1px solid var(--bdr);
+      border-radius: var(--r-lg);
+      overflow: hidden;
+    }
+    .qlist-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--bdr);
+      background: var(--bg-2);
+    }
+    .qlist-header h3 { font-size: 13.5px; font-weight: 600; }
+    .q-row {
+      display: flex; align-items: center; gap: 11px;
+      padding: 11px 18px;
+      border-bottom: 1px solid var(--bdr);
+      transition: background var(--ease);
+    }
+    .q-row:last-child { border-bottom: none; }
+    .q-row:hover { background: var(--bg-hover); }
+    .q-row.drag-over { border-top: 2px solid var(--acc); }
+    .q-row.dragging { opacity: .45; }
+    .qnum {
+      width: 30px; height: 30px;
+      border-radius: var(--r-xs);
+      background: var(--bg-1); border: 1px solid var(--bdr);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11.5px; font-weight: 700; color: var(--txt-3);
+      flex-shrink: 0;
+    }
+    .q-preview {
+      flex: 1; font-size: 13px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      color: var(--txt-2);
+    }
+    .q-meta { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+    .drag-handle { color: var(--txt-3); cursor: grab; font-size: 13px; user-select: none; }
+
+    .empty-state {
+      padding: 44px 20px; text-align: center; color: var(--txt-3);
+    }
+    .empty-state .ei { font-size: 34px; margin-bottom: 10px; opacity: .5; }
+    .empty-state p { font-size: 13px; line-height: 1.6; }
+
+    /* JSON preview */
+    .json-box {
+      background: var(--bg-1); border: 1px solid var(--bdr);
+      border-radius: var(--r-md); padding: 14px;
+      font-family: var(--mono); font-size: 11.5px;
+      color: var(--txt-2); max-height: 380px;
+      overflow-y: auto; white-space: pre; word-break: normal;
+    }
+
+    /* ===========================================
+       ████ PLAYER VIEW ████
+       =========================================== */
+    #player-view { flex-direction: column; }
+
+    /* ----- Pre-test screen ----- */
+    #pre-test-screen {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      padding: 36px 20px;
+      overflow-y: auto;
+    }
+    .pt-card {
+      max-width: 660px; width: 100%;
+      background: var(--bg-3);
+      border: 1px solid var(--bdr);
+      border-radius: var(--r-xl);
+      overflow: hidden;
+      box-shadow: var(--sh-lg);
+    }
+    .pt-banner {
+      background: linear-gradient(140deg, #0a1525 0%, #131e34 55%, #080f1c 100%);
+      border-bottom: 1px solid var(--bdr);
+      padding: 30px;
+      text-align: center;
+    }
+    .pt-badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--acc-dim); color: var(--acc);
+      border: 1px solid rgba(74,158,255,.28);
+      padding: 3px 13px; border-radius: 20px;
+      font-size: 10px; font-weight: 700;
+      letter-spacing: .07em; text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+    .pt-banner h1 { font-size: 24px; margin-bottom: 6px; }
+    .pt-banner p { color: var(--txt-2); font-size: 13.5px; }
+    .pt-meta {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      background: var(--bdr); gap: 1px;
+      border-bottom: 1px solid var(--bdr);
+    }
+    .pt-meta-item {
+      background: var(--bg-3); padding: 14px;
+      text-align: center;
+    }
+    .pt-meta-item .v { font-size: 20px; font-weight: 800; color: var(--acc); display: block; }
+    .pt-meta-item .l { font-size: 10px; color: var(--txt-3); text-transform: uppercase; letter-spacing: .04em; margin-top: 2px; }
+    .pt-body { padding: 26px; }
+    .pt-body h3 {
+      font-size: 11.5px; font-weight: 700; color: var(--txt-3);
+      text-transform: uppercase; letter-spacing: .07em; margin-bottom: 9px;
+    }
+    .instr-box {
+      background: var(--bg-2); border: 1px solid var(--bdr);
+      border-radius: var(--r-md); padding: 13px 15px;
+      font-size: 13px; line-height: 1.8; color: var(--txt-2);
+      max-height: 180px; overflow-y: auto; margin-bottom: 18px;
+      white-space: pre-line;
+    }
+    .ms-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 10px; margin-bottom: 22px;
+    }
+    .ms-item {
+      background: var(--bg-2); border: 1px solid var(--bdr);
+      border-radius: var(--r-md); padding: 11px;
+      text-align: center;
+    }
+    .ms-item .mv { font-size: 19px; font-weight: 800; }
+    .ms-item .ml { font-size: 10px; color: var(--txt-3); margin-top: 2px; }
+    .ms-item.ms-ok  .mv { color: var(--ok); }
+    .ms-item.ms-err .mv { color: var(--err); }
+    .ms-item.ms-na  .mv { color: var(--txt-3); }
+
+    /* ----- Exam screen ----- */
+    #exam-screen { display: none; flex: 1; flex-direction: column; overflow: hidden; }
+    #exam-screen.active { display: flex; }
+
+    .exam-topbar {
+      background: var(--bg-2);
+      border-bottom: 1px solid var(--bdr);
+      height: 50px; padding: 0 18px;
+      display: flex; align-items: center; gap: 14px;
+      flex-shrink: 0;
+    }
+    .exam-title-bar { font-size: 13.5px; font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .exam-timer {
+      display: flex; align-items: center; gap: 7px;
+      background: var(--bg-3); border: 1px solid var(--bdr);
+      border-radius: var(--r-md); padding: 5px 13px;
+      font-family: var(--mono); font-size: 16px; font-weight: 700;
+      color: var(--acc); min-width: 96px; letter-spacing: .03em;
+    }
+    .exam-timer.warn-t { color: var(--warn); border-color: rgba(243,156,18,.35); }
+    .exam-timer.danger-t { color: var(--err); border-color: rgba(231,76,60,.35); animation: blink 1s ease infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.45} }
+
+    .sec-tabs-bar {
+      background: var(--bg-1); border-bottom: 1px solid var(--bdr);
+      display: flex; overflow-x: auto; flex-shrink: 0;
+      padding: 0 18px;
+    }
+    .sec-tab {
+      padding: 9px 16px; font-size: 13px; font-weight: 500;
+      color: var(--txt-2); border-bottom: 2px solid transparent;
+      cursor: pointer; white-space: nowrap; transition: all var(--ease);
+      user-select: none;
+    }
+    .sec-tab.active { color: var(--acc); border-bottom-color: var(--acc); }
+    .sec-tab:hover:not(.active) { color: var(--txt-1); }
+
+    .exam-body { flex: 1; display: flex; overflow: hidden; }
+
+    .exam-q-area {
+      flex: 1; overflow-y: auto; padding: 26px;
+      display: flex; flex-direction: column; gap: 18px;
+    }
+
+    .q-badge-row {
+      display: flex; align-items: center; gap: 9px;
+    }
+    .q-badge-num {
+      background: var(--acc-dim); color: var(--acc);
+      border: 1px solid rgba(74,158,255,.25);
+      border-radius: var(--r-xs); padding: 2px 9px;
+      font-size: 11.5px; font-weight: 700;
+    }
+    .q-type-badge {
+      font-size: 10.5px; font-weight: 700;
+      padding: 2px 8px; border-radius: 20px;
+      text-transform: uppercase; letter-spacing: .04em;
+    }
+    .q-type-badge.scq { background: var(--acc-dim); color: var(--acc); }
+    .q-type-badge.mcq { background: var(--pur-dim); color: var(--pur); }
+
+    .q-text {
+      font-size: 15.5px; line-height: 1.85;
+      color: var(--txt-1);
+    }
+    .q-text img { max-width: 380px; border-radius: var(--r-md); margin: 8px 0; border: 1px solid var(--bdr); }
+
+    .exam-opts { display: flex; flex-direction: column; gap: 9px; }
+    .exam-opt {
+      display: flex; align-items: flex-start; gap: 11px;
+      padding: 13px 15px;
+      background: var(--bg-3); border: 1.5px solid var(--bdr);
+      border-radius: var(--r-md);
+      cursor: pointer; transition: all var(--ease); user-select: none;
+    }
+    .exam-opt:hover { border-color: var(--bdr-lt); background: var(--bg-hover); }
+    .exam-opt.sel {
+      border-color: var(--acc); background: var(--acc-dim);
+      box-shadow: 0 0 0 1px var(--acc);
+    }
+    .exam-opt.ans-ok { border-color: var(--ok); background: var(--ok-dim); }
+    .exam-opt.ans-err { border-color: var(--err); background: var(--err-dim); }
+    .exam-opt .e-bubble {
+      width: 27px; height: 27px;
+      border-radius: 50%;
+      border: 2px solid var(--bdr-lt);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11.5px; font-weight: 700; color: var(--txt-3);
+      flex-shrink: 0; transition: all var(--ease);
+    }
+    .exam-opt.sel   .e-bubble { border-color: var(--acc); background: var(--acc); color: #fff; }
+    .exam-opt.ans-ok  .e-bubble { border-color: var(--ok);  background: var(--ok);  color: #fff; }
+    .exam-opt.ans-err .e-bubble { border-color: var(--err); background: var(--err); color: #fff; }
+    .exam-opt .e-text { font-size: 14px; line-height: 1.65; flex: 1; }
+    .exam-opt.mcq .e-bubble { border-radius: var(--r-xs); }
+
+    .q-controls {
+      display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+      padding-top: 4px;
+    }
+    .mark-rv-btn {
+      display: flex; align-items: center; gap: 7px;
+      padding: 7px 13px;
+      background: var(--bg-3); border: 1.5px solid var(--bdr);
+      border-radius: var(--r-md); cursor: pointer; font-size: 13px;
+      transition: all var(--ease); user-select: none;
+    }
+    .mark-rv-btn:hover { border-color: var(--pur); }
+    .mark-rv-btn.active { background: var(--pur-dim); border-color: var(--pur); color: var(--pur); }
+    .q-nav { display: flex; gap: 8px; margin-left: auto; }
+
+    .expl-box {
+      background: var(--bg-2); border: 1px solid var(--bdr);
+      border-left: 3px solid var(--acc);
+      border-radius: 0 var(--r-md) var(--r-md) 0;
+      padding: 13px 15px;
+    }
+    .expl-box h4 {
+      font-size: 11px; font-weight: 700; color: var(--acc);
+      text-transform: uppercase; letter-spacing: .06em; margin-bottom: 5px;
+    }
+    .expl-box p { font-size: 13px; color: var(--txt-2); line-height: 1.7; }
+
+    /* ----- Sidebar palette ----- */
+    .exam-sidebar {
+      width: 252px; flex-shrink: 0;
+      background: var(--bg-2); border-left: 1px solid var(--bdr);
+      overflow-y: auto;
+      display: flex; flex-direction: column;
+    }
+    .sb-info {
+      padding: 14px 15px; border-bottom: 1px solid var(--bdr);
+    }
+    .sb-testname { font-size: 12.5px; font-weight: 600; margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sb-timer { font-family: var(--mono); font-size: 19px; font-weight: 700; color: var(--acc); }
+
+    .pal-legend {
+      padding: 10px 15px; border-bottom: 1px solid var(--bdr);
+      display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+    }
+    .leg-item { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--txt-3); }
+    .leg-dot { width: 13px; height: 13px; border-radius: 3px; flex-shrink: 0; }
+    .leg-dot.s0 { background: var(--qs0); border: 1px solid var(--bdr-lt); }
+    .leg-dot.s1 { background: var(--qs1); }
+    .leg-dot.s2 { background: var(--qs2); }
+    .leg-dot.s3 { background: var(--qs3); }
+    .leg-dot.s4 { background: var(--qs4); }
+
+    .pal-sec-label {
+      padding: 7px 15px 3px;
+      font-size: 10px; font-weight: 700; color: var(--txt-3);
+      text-transform: uppercase; letter-spacing: .07em;
+    }
+    .pal-grid { padding: 6px 15px; display: grid; grid-template-columns: repeat(5,1fr); gap: 5px; }
+    .pal-btn {
+      width: 34px; height: 34px;
+      border-radius: var(--r-xs); border: 1px solid var(--bdr);
+      font-size: 11px; font-weight: 700; cursor: pointer;
+      transition: transform var(--ease), box-shadow var(--ease);
+      display: flex; align-items: center; justify-content: center;
+      color: var(--txt-3);
+    }
+    .pal-btn:hover { transform: scale(1.12); box-shadow: var(--sh-sm); }
+    .pal-btn.cur { outline: 2px solid var(--acc); outline-offset: 2px; }
+    .pal-btn.s0 { background: var(--qs0); border-color: var(--bdr-lt); color: var(--txt-3); }
+    .pal-btn.s1 { background: var(--qs1); color: #fff; border-color: transparent; }
+    .pal-btn.s2 { background: var(--qs2); color: #fff; border-color: transparent; }
+    .pal-btn.s3 { background: var(--qs3); color: #fff; border-color: transparent; }
+    .pal-btn.s4 { background: var(--qs4); color: #fff; border-color: transparent; }
+
+    .pal-stats {
+      padding: 11px 15px; border-top: 1px solid var(--bdr);
+      margin-top: auto;
+      display: grid; grid-template-columns: 1fr 1fr; gap: 7px;
+    }
+    .pst { text-align: center; }
+    .pst .pv { font-size: 17px; font-weight: 800; }
+    .pst .pl { font-size: 9.5px; color: var(--txt-3); text-transform: uppercase; letter-spacing: .04em; }
+    .pst.ans .pv { color: var(--ok); }
+    .pst.na  .pv { color: var(--err); }
+    .pst.mrk .pv { color: var(--pur); }
+    .pst.nv  .pv { color: var(--txt-3); }
+
+    /* ----- Results screen ----- */
+    #result-screen { display: none; flex: 1; flex-direction: column; overflow-y: auto; }
+    #result-screen.active { display: flex; }
+
+    .res-hero {
+      background: linear-gradient(140deg, #07111f, #0f1c30, #07111f);
+      border-bottom: 1px solid var(--bdr);
+      padding: 36px 24px; text-align: center; flex-shrink: 0;
+    }
+    .res-hero h1 { font-size: 26px; margin-bottom: 5px; }
+    .res-hero p { color: var(--txt-2); font-size: 13.5px; }
+
+    .score-ring {
+      width: 136px; height: 136px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      margin: 22px auto; position: relative;
+    }
+    .score-ring-inner { position: relative; z-index: 1; text-align: center; }
+    .score-ring .big { font-size: 25px; font-weight: 800; color: var(--acc); display: block; }
+    .score-ring .sml { font-size: 10.5px; color: var(--txt-3); }
+
+    .res-stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(110px,1fr));
+      gap: 14px; padding: 22px;
+      max-width: 880px; margin: 0 auto; width: 100%;
+    }
+    .rstat {
+      background: var(--bg-3); border: 1px solid var(--bdr);
+      border-radius: var(--r-lg); padding: 15px; text-align: center;
+    }
+    .rstat .rv { font-size: 26px; font-weight: 800; }
+    .rstat .rl { font-size: 10px; color: var(--txt-3); text-transform: uppercase; margin-top: 3px; }
+    .rstat.sc  .rv { color: var(--acc); }
+    .rstat.ok  .rv { color: var(--ok); }
+    .rstat.err .rv { color: var(--err); }
+    .rstat.na  .rv { color: var(--txt-3); }
+
+    .res-sections {
+      max-width: 880px; margin: 0 auto 20px; width: 100%; padding: 0 22px;
+    }
+    .sec-res-row {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--bg-3); border: 1px solid var(--bdr);
+      border-radius: var(--r-md); padding: 11px 15px; margin-bottom: 7px;
+    }
+    .sec-res-row .sr-name { flex: 1; font-size: 13px; font-weight: 500; }
+    .sec-res-row .sr-data { font-size: 12.5px; color: var(--txt-3); }
+    .sec-res-row .sr-score { font-size: 15px; font-weight: 700; color: var(--acc); }
+
+    .rev-area { max-width: 880px; margin: 0 auto; width: 100%; padding: 0 22px 40px; }
+    .rev-filters { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 14px; }
+    .rev-f-btn {
+      padding: 5px 13px; border-radius: 20px;
+      font-size: 12px; font-weight: 600;
+      background: var(--bg-3); color: var(--txt-2);
+      border: 1px solid var(--bdr);
+      cursor: pointer; transition: all var(--ease);
+    }
+    .rev-f-btn.active { background: var(--acc-dim); color: var(--acc); border-color: var(--acc); }
+    .rev-f-btn:hover:not(.active) { background: var(--bg-hover); }
+
+    .rev-q-card {
+      background: var(--bg-3); border: 1px solid var(--bdr);
+      border-radius: var(--r-lg); padding: 18px; margin-bottom: 12px;
+    }
+    .rev-q-card.rv-ok  { border-color: rgba(46,204,113,.28); }
+    .rev-q-card.rv-err { border-color: rgba(231,76,60,.28); }
+    .rev-q-card.rv-na  { border-color: rgba(85,94,122,.2); }
+    .rev-q-hd { display: flex; align-items: center; gap: 9px; margin-bottom: 11px; flex-wrap: wrap; }
+    .res-badge {
+      padding: 2px 9px; border-radius: 20px;
+      font-size: 10.5px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .04em;
+    }
+    .res-badge.ok  { background: var(--ok-dim);  color: var(--ok); }
+    .res-badge.err { background: var(--err-dim);  color: var(--err); }
+    .res-badge.na  { background: var(--bg-2); color: var(--txt-3); border: 1px solid var(--bdr); }
+    .res-badge.partial { background: var(--warn-dim); color: var(--warn); }
+
+    /* ===========================================
+       RESPONSIVE
+       =========================================== */
+    @media (max-width: 920px) {
+      .creator-sidebar { width: 268px; }
+      .exam-sidebar { width: 220px; }
+    }
+    @media (max-width: 680px) {
+      body { overflow: auto; }
+      #app { height: auto; overflow: visible; }
+      .view { overflow: visible; }
+      #creator-view { flex-direction: column; }
+      .creator-sidebar {
+        width: 100%; border-right: none;
+        border-bottom: 1px solid var(--bdr);
+        max-height: none;
+      }
+      .exam-sidebar {
+        position: fixed; right: -100%; top: 0; bottom: 0;
+        z-index: 800; width: 260px;
+        transition: right var(--ease-sl);
+      }
+      .exam-sidebar.open { right: 0; box-shadow: var(--sh-lg); }
+      #exam-screen { height: 100svh; position: fixed; inset: 0; z-index: 200; }
+      .form-row, .form-row-3, .opts-grid { grid-template-columns: 1fr; }
+      .pt-meta { grid-template-columns: repeat(2,1fr); }
+      #mob-pal-btn { display: flex !important; }
+      .ms-grid { grid-template-columns: repeat(3,1fr); }
+    }
+
+    /* ===========================================
+       MISC
+       =========================================== */
+    .q-enter { animation: qIn .14s ease; }
+    @keyframes qIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+
+    .progress-note { font-size: 12px; color: var(--txt-3); text-align: center; margin-top: 10px; }
+
+    .import-zone {
+      border: 2px dashed var(--bdr-lt);
+      border-radius: var(--r-md);
+      padding: 18px;
+      text-align: center;
+      font-size: 13px; color: var(--txt-3);
+      cursor: pointer; transition: border-color var(--ease);
+      margin-bottom: 12px;
+    }
+    .import-zone:hover { border-color: var(--acc); color: var(--acc); }
+    .import-zone input[type="file"] { display: none; }
+
+    /* Section override accordion */
+    .sec-override-details { margin-top: 8px; }
+    .sec-override-details summary {
+      font-size: 11.5px; color: var(--txt-2);
+      cursor: pointer; user-select: none;
+      padding: 6px 0;
+    }
+    .sec-override-details summary:hover { color: var(--acc); }
+    .sec-override-body { padding: 8px 0; }
+
+    /* Warn banner inside modal */
+    .warn-banner {
+      background: var(--warn-dim); border: 1px solid rgba(243,156,18,.3);
+      border-radius: var(--r-md); padding: 11px 14px;
+      font-size: 13px; color: var(--warn); margin-bottom: 14px;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ============================================
+       TOP NAV
+       ============================================ -->
+  <nav class="app-nav">
+    <div class="nav-logo">
+      <div class="orb">O</div>
+      <span>Orbit</span>
+      <span class="module-tag">Test Paper Maker</span>
+    </div>
+    <div class="mode-switcher">
+      <button class="mode-btn active" id="btn-creator" onclick="switchMode('creator')">✏️ Creator</button>
+      <button class="mode-btn"        id="btn-player"  onclick="switchMode('player')">▶ Player</button>
+    </div>
+  </nav>
+
+  <!-- ============================================
+       CREATOR VIEW
+       ============================================ -->
+  <div id="creator-view" class="view active">
+
+    <!-- LEFT SIDEBAR -->
+    <aside class="creator-sidebar" id="creator-sidebar">
+
+      <!-- Test Config -->
+      <div class="card">
+        <div class="card-hd">
+          <span class="card-ttl"><span class="ico">⚙</span>Test Config</span>
+        </div>
+        <div class="form-g" style="margin-bottom:11px">
+          <label for="cfg-title">Test Title *</label>
+          <input id="cfg-title" type="text" placeholder="e.g. JEE Mock Test 1" />
+        </div>
+        <div class="form-g" style="margin-bottom:11px">
+          <label for="cfg-desc">Description</label>
+          <textarea id="cfg-desc" rows="2" placeholder="Brief description…"></textarea>
+        </div>
+        <div class="form-row" style="margin-bottom:11px">
+          <div class="form-g">
+            <label for="cfg-dur">Duration (min)</label>
+            <input id="cfg-dur" type="number" value="180" min="1" />
+          </div>
+          <div class="form-g">
+            <label>Questions</label>
+            <input id="cfg-total-q" type="text" readonly value="0" style="color:var(--txt-3);cursor:default" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Global Marking -->
+      <div class="card">
+        <div class="card-hd">
+          <span class="card-ttl"><span class="ico">±</span>Global Marks</span>
+        </div>
+        <div class="form-row" style="margin-bottom:10px">
+          <div class="form-g">
+            <label for="cfg-mc">✔ Correct</label>
+            <input id="cfg-mc" type="number" value="4" step="0.5" />
+          </div>
+          <div class="form-g">
+            <label for="cfg-mw">✘ Wrong</label>
+            <input id="cfg-mw" type="number" value="-1" step="0.25" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-g">
+            <label for="cfg-mu">— Unattempted</label>
+            <input id="cfg-mu" type="number" value="0" step="0.25" />
+          </div>
+          <div class="form-g" style="justify-content:flex-end">
+            <label>&nbsp;</label>
+            <div class="toggle-wrap" style="padding-top:6px">
+              <label class="toggle"><input id="cfg-partial" type="checkbox" /><span class="tog-sl"></span></label>
+              <span style="font-size:12px;color:var(--txt-3)">Partial MCQ</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sections -->
+      <div class="card">
+        <div class="card-hd">
+          <span class="card-ttl"><span class="ico">📂</span>Sections</span>
+        </div>
+        <div id="sections-list" style="display:flex;flex-direction:column;gap:7px;margin-bottom:11px">
+          <p style="font-size:12px;color:var(--txt-3);text-align:center;padding:4px 0">No sections yet</p>
+        </div>
+        <div class="add-sec-row">
+          <input id="new-sec-name" type="text" placeholder="Section name…" />
+          <button class="btn btn-primary btn-sm" onclick="addSection()">+</button>
+        </div>
+      </div>
+
+      <!-- Options -->
+      <div class="card">
+        <div class="card-hd">
+          <span class="card-ttl"><span class="ico">⚡</span>Options</span>
+        </div>
+        <div class="toggle-wrap" style="margin-bottom:13px">
+          <label class="toggle"><input id="cfg-shuffle" type="checkbox" /><span class="tog-sl"></span></label>
+          <span style="font-size:13px">Shuffle Questions</span>
+        </div>
+        <div class="form-g">
+          <label for="cfg-instr">Instructions / Rules</label>
+          <textarea id="cfg-instr" rows="5" placeholder="Enter test instructions…">Read all questions carefully before answering.
+All questions are compulsory.
+Do not use any unfair means.
+The timer will auto-submit when it reaches zero.
+No negative marks for unattempted questions.</textarea>
+        </div>
+      </div>
+
+      <!-- Export & Import -->
+      <div class="card">
+        <div class="card-hd">
+          <span class="card-ttl"><span class="ico">↕</span>Export / Import</span>
+        </div>
+        <p style="font-size:11.5px;color:var(--txt-3);margin-bottom:11px">
+          Export compiles everything into a JSON for future publishing.
+          Import loads a previously exported JSON.
+        </p>
+        <button class="btn btn-primary" style="width:100%" onclick="showJsonModal()">{ } Generate Test JSON</button>
+        <div class="divider"></div>
+        <label class="import-zone" for="import-file-input" title="Click to import a test JSON">
+          ⬆ Import Test JSON
+          <input id="import-file-input" type="file" accept=".json,application/json" onchange="importJson(event)" />
+        </label>
+        <button class="btn btn-secondary" style="width:100%" onclick="loadIntoPlayer()">▶ Preview in Player</button>
+      </div>
+
+    </aside>
+
+    <!-- CREATOR MAIN -->
+    <main class="creator-main">
+
+      <!-- Question Builder -->
+      <div class="qb-area">
+        <div class="qb-header">
+          <h2 id="qb-title">✚ New Question</h2>
+          <div class="qb-actions">
+            <button class="btn btn-ghost btn-sm" onclick="previewQuestion()">👁 Preview</button>
+            <button class="btn btn-secondary btn-sm" onclick="cancelEdit()">✕ Cancel</button>
+            <button class="btn btn-primary btn-sm" onclick="saveQuestion()">💾 Save</button>
+          </div>
+        </div>
+
+        <!-- Meta -->
+        <div class="form-row-3" style="margin-bottom:12px">
+          <div class="form-g">
+            <label for="qb-type">Question Type</label>
+            <select id="qb-type" onchange="onQTypeChange()">
+              <option value="scq">Single Correct (SCQ)</option>
+              <option value="mcq">Multiple Correct (MCQ)</option>
+            </select>
+          </div>
+          <div class="form-g">
+            <label for="qb-diff">Difficulty</label>
+            <select id="qb-diff">
+              <option value="easy">Easy</option>
+              <option value="medium" selected>Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+          <div class="form-g">
+            <label for="qb-sec">Section</label>
+            <select id="qb-sec"><option value="">— No Section —</option></select>
+          </div>
+        </div>
+        <div class="form-g" style="margin-bottom:12px">
+          <label for="qb-tags">Tags / Topics (comma-separated)</label>
+          <input id="qb-tags" type="text" placeholder="e.g. Calculus, Limits, JEE 2023" />
+        </div>
+
+        <!-- Rich editor -->
+        <div class="form-g" style="margin-bottom:14px">
+          <label>Question Text *</label>
+          <div class="rtoolbar" id="rtoolbar">
+            <button title="Bold" onclick="rCmd('bold')"><b>B</b></button>
+            <button title="Italic" onclick="rCmd('italic')"><i>I</i></button>
+            <button title="Underline" onclick="rCmd('underline')"><u>U</u></button>
+            <button title="Superscript" onclick="rCmd('superscript')">x²</button>
+            <button title="Subscript" onclick="rCmd('subscript')">x₂</button>
+            <div class="rt-sep"></div>
+            <button title="Bullet list" onclick="rCmd('insertUnorderedList')">≡</button>
+            <button title="Ordered list" onclick="rCmd('insertOrderedList')">⒈</button>
+            <div class="rt-sep"></div>
+            <button title="Insert image URL" onclick="insertImgUrl()">🔗</button>
+            <button title="Upload image" onclick="triggerImgUpload()">🖼</button>
+            <button title="Clear formatting" onclick="rCmd('removeFormat')">T̲</button>
+          </div>
+          <input id="img-upload-hidden" type="file" accept="image/*" style="display:none" onchange="onImgUpload(event)" />
+          <div class="rich-editor" id="qb-text" contenteditable="true"
+               data-ph="Type the question here… supports bold, italic, superscript, images…"
+               spellcheck="false"></div>
+        </div>
+
+        <!-- Options -->
+        <div class="form-g" style="margin-bottom:14px">
+          <label id="opts-label">Options — click the circle/square to mark correct</label>
+          <div class="opts-grid" id="opts-grid"></div>
+        </div>
+
+        <!-- Explanation -->
+        <div class="form-g" style="margin-bottom:14px">
+          <label for="qb-expl">Explanation (shown after submission, optional)</label>
+          <textarea id="qb-expl" rows="3" placeholder="Explain the correct answer…"></textarea>
+        </div>
+
+        <!-- Per-question marks override -->
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <label class="toggle" title="Override global marks for this question">
+            <input id="qb-override" type="checkbox" onchange="toggleMarkOverride()" />
+            <span class="tog-sl"></span>
+          </label>
+          <span style="font-size:12px;color:var(--txt-3)">Override marks for this question</span>
+          <div id="override-row" style="display:none;gap:10px;align-items:flex-end;flex-wrap:wrap">
+            <div class="form-g" style="min-width:90px">
+              <label>✔ Correct</label>
+              <input id="qb-ov-mc" type="number" value="4" step="0.5" style="max-width:85px" />
+            </div>
+            <div class="form-g" style="min-width:90px">
+              <label>✘ Wrong</label>
+              <input id="qb-ov-mw" type="number" value="-1" step="0.25" style="max-width:85px" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Question List -->
+      <div class="qlist-area">
+        <div class="qlist-header">
+          <h3>Questions <span id="q-count" style="color:var(--txt-3);font-weight:400">(0)</span></h3>
+          <button class="btn btn-primary btn-sm" onclick="newQuestion()">+ Add Question</button>
+        </div>
+        <div id="qlist-body">
+          <div class="empty-state">
+            <div class="ei">📋</div>
+            <p>No questions yet.<br>Fill in the builder above and click <strong>Save</strong>, or click <strong>+ Add Question</strong>.</p>
+          </div>
+        </div>
+      </div>
+
+    </main>
+  </div><!-- /#creator-view -->
+
+  <!-- ============================================
+       PLAYER VIEW
+       ============================================ -->
+  <div id="player-view" class="view">
+
+    <!-- Pre-test screen -->
+    <div id="pre-test-screen">
+      <div class="pt-card">
+        <div class="pt-banner">
+          <div class="pt-badge">📝 Exam</div>
+          <h1 id="pt-title">Test Paper</h1>
+          <p id="pt-desc"></p>
+        </div>
+        <div class="pt-meta">
+          <div class="pt-meta-item"><span class="v" id="pt-qs">—</span><span class="l">Questions</span></div>
+          <div class="pt-meta-item"><span class="v" id="pt-dur">—</span><span class="l">Minutes</span></div>
+          <div class="pt-meta-item"><span class="v" id="pt-mc">—</span><span class="l">Correct Marks</span></div>
+          <div class="pt-meta-item"><span class="v" id="pt-mw">—</span><span class="l">Negative Marks</span></div>
+        </div>
+        <div class="pt-body">
+          <h3>Marking Scheme</h3>
+          <div class="ms-grid">
+            <div class="ms-item ms-ok">
+              <div class="mv" id="pt-ms-ok">+4</div>
+              <div class="ml">Correct</div>
+            </div>
+            <div class="ms-item ms-err">
+              <div class="mv" id="pt-ms-err">-1</div>
+              <div class="ml">Wrong</div>
+            </div>
+            <div class="ms-item ms-na">
+              <div class="mv" id="pt-ms-na">0</div>
+              <div class="ml">Unattempted</div>
+            </div>
+          </div>
+          <h3>Instructions</h3>
+          <div class="instr-box" id="pt-instr"></div>
+          <button class="btn btn-primary btn-lg" style="width:100%" onclick="startTest()">▶&nbsp; Start Test</button>
+          <p class="progress-note">Once started, the timer cannot be paused.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Exam screen -->
+    <div id="exam-screen">
+      <div class="exam-topbar">
+        <button class="btn btn-ghost btn-sm" id="mob-pal-btn" onclick="togglePaletteMob()" style="display:none">☰ Palette</button>
+        <span class="exam-title-bar" id="exam-title-bar">Test</span>
+        <div class="exam-timer" id="exam-timer">00:00:00</div>
+        <button class="btn btn-danger btn-sm" onclick="confirmSubmit()">Submit Test</button>
+      </div>
+      <div class="sec-tabs-bar" id="sec-tabs-bar" style="display:none"></div>
+      <div class="exam-body">
+        <div class="exam-q-area" id="exam-q-area"></div>
+        <aside class="exam-sidebar" id="exam-sidebar">
+          <div class="sb-info">
+            <div class="sb-testname" id="sb-testname">Test</div>
+            <div class="sb-timer" id="sb-timer">00:00:00</div>
+          </div>
+          <div class="pal-legend">
+            <div class="leg-item"><div class="leg-dot s0"></div> Not Visited</div>
+            <div class="leg-item"><div class="leg-dot s1"></div> Not Answered</div>
+            <div class="leg-item"><div class="leg-dot s2"></div> Answered</div>
+            <div class="leg-item"><div class="leg-dot s3"></div> Marked</div>
+            <div class="leg-item"><div class="leg-dot s4"></div> Ans + Marked</div>
+          </div>
+          <div id="pal-container"></div>
+          <div class="pal-stats" id="pal-stats"></div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Result screen -->
+    <div id="result-screen">
+      <div class="res-hero">
+        <h1>📊 Test Completed</h1>
+        <p id="res-testname">Result Summary</p>
+        <div class="score-ring" id="score-ring">
+          <div class="score-ring-inner">
+            <span class="big" id="score-pct-txt">0%</span>
+            <span class="sml">Accuracy</span>
+          </div>
+        </div>
+      </div>
+      <div class="res-stats" id="res-stats"></div>
+      <div class="res-sections" id="res-sections" style="display:none">
+        <h3 style="font-size:13px;font-weight:600;color:var(--txt-2);margin-bottom:10px">Section-wise Breakdown</h3>
+        <div id="sec-res-list"></div>
+      </div>
+      <div class="rev-area">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:13px;flex-wrap:wrap;gap:10px">
+          <h3 style="font-size:14px;font-weight:600">Detailed Review</h3>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-secondary btn-sm" onclick="retakeTest()">↺ Retake</button>
+            <button class="btn btn-ghost btn-sm" onclick="switchMode('creator')">✏ Back to Creator</button>
+          </div>
+        </div>
+        <div class="rev-filters" id="rev-filters">
+          <button class="rev-f-btn active" onclick="setRevFilter('all',this)">All</button>
+          <button class="rev-f-btn" onclick="setRevFilter('correct',this)">✔ Correct</button>
+          <button class="rev-f-btn" onclick="setRevFilter('incorrect',this)">✘ Incorrect</button>
+          <button class="rev-f-btn" onclick="setRevFilter('unattempted',this)">— Unattempted</button>
+          <button class="rev-f-btn" onclick="setRevFilter('marked',this)">🏳 Marked</button>
+        </div>
+        <div id="rev-list"></div>
+      </div>
+    </div>
+
+  </div><!-- /#player-view -->
+
+</div><!-- /#app -->
+
+<!-- ============================================
+     MODALS
+     ============================================ -->
+
+<!-- JSON Export -->
+<div class="modal-overlay" id="modal-json">
+  <div class="modal" style="max-width:740px">
+    <div class="modal-title">
+      <span>{ } Generated Test JSON</span>
+      <button class="modal-close" onclick="closeModal('modal-json')">✕</button>
+    </div>
+    <p style="font-size:13px;color:var(--txt-2);margin-bottom:12px">
+      Full test data ready for publishing. Copy or download to use with your backend API later.
+    </p>
+    <div class="json-box" id="json-content"></div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="copyJson()">📋 Copy</button>
+      <button class="btn btn-primary"   onclick="downloadJson()">⬇ Download JSON</button>
+      <button class="btn btn-ghost"     onclick="closeModal('modal-json')">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Preview -->
+<div class="modal-overlay" id="modal-preview">
+  <div class="modal" style="max-width:640px">
+    <div class="modal-title">
+      <span>👁 Question Preview</span>
+      <button class="modal-close" onclick="closeModal('modal-preview')">✕</button>
+    </div>
+    <div id="preview-body" style="background:var(--bg-2);border-radius:var(--r-md);padding:18px"></div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-preview')">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Submit confirm -->
+<div class="modal-overlay" id="modal-submit">
+  <div class="modal" style="max-width:460px">
+    <div class="modal-title">
+      <span>⚠ Confirm Submission</span>
+      <button class="modal-close" onclick="closeModal('modal-submit')">✕</button>
+    </div>
+    <div id="submit-summary"></div>
+    <div class="warn-banner">⚠ Once submitted, you cannot change your answers.</div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('modal-submit')">Cancel</button>
+      <button class="btn btn-danger"    onclick="submitTest()">✓ Submit Test</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast root -->
+<div id="toast-root"></div>
+
+<!-- ============================================
+     JAVASCRIPT
+     ============================================ -->
+<script>
+/* ============================================
+   CONSTANTS & DESIGN
+   ============================================ */
+const SEC_COLORS = ['#4a9eff','#2ecc71','#e67e22','#9b59b6','#e74c3c','#1abc9c','#f39c12','#3498db'];
+const OPT_LABELS = ['A','B','C','D','E','F'];
+const VERSION    = '1.1.0';
+
+/* ============================================
+   CREATOR STATE
+   ============================================ */
+const S = {
+  cfg: {
+    title: 'JEE Mock Test — Demo',
+    description: 'Full syllabus mock covering Physics & Mathematics.',
+    durationMinutes: 180,
+    marksCorrect: 4,
+    marksWrong: -1,
+    marksUnattempted: 0,
+    partialMarking: false,
+    shuffleQuestions: false,
+    instructions: `Read all questions carefully before answering.\nAll questions are compulsory.\nDo not use any unfair means.\nThe timer will auto-submit when it reaches zero.\nNo negative marks for unattempted questions.`,
+    sections: [],
+  },
+  questions: [],
+  editingIdx: null,
+};
+
+// Builder local state
+let bCorrect  = [false, false, false, false]; // which options are correct
+let bOptCount = 4;
+
+/* ============================================
+   PLAYER STATE
+   ============================================ */
+const E = {
+  test: null,
+  questions: [],
+  answers: {},          // { idx: [optionIndices] }
+  status: {},           // { idx: 0-4 }
+  marked: {},           // { idx: bool }
+  currentQ: 0,
+  timerRef: null,
+  timeLeft: 0,
+  submitted: false,
+  revFilter: 'all',
+};
+
+/* ============================================
+   INIT
+   ============================================ */
+document.addEventListener('DOMContentLoaded', () => {
+  seedDemo();
+  renderSections();
+  renderSectionSelect();
+  renderOptionsBuilder();
+  bindCfgInputs();
+  updateQCount();
+
+  // Enter key on section name input
+  document.getElementById('new-sec-name').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); addSection(); }
+  });
+
+  // Click-outside to close modals
+  document.querySelectorAll('.modal-overlay').forEach(o =>
+    o.addEventListener('click', e => { if (e.target === o) o.classList.remove('open'); })
+  );
+
+  // Keyboard shortcuts in exam
+  document.addEventListener('keydown', onKeydown);
+});
+
+/* ============================================
+   KEYBOARD SHORTCUTS (during exam)
+   ============================================ */
+function onKeydown(e) {
+  if (!E.test || E.submitted || document.querySelector('.modal-overlay.open')) return;
+  const examActive = document.getElementById('exam-screen').classList.contains('active');
+  if (!examActive) return;
+
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); saveAndNext(); }
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   { e.preventDefault(); prevQuestion(); }
+  if (e.key >= '1' && e.key <= '6') {
+    const idx = parseInt(e.key) - 1;
+    if (idx < E.questions[E.currentQ]?.options.length) selectOption(idx);
+  }
+}
+
+/* ============================================
+   MODE SWITCH
+   ============================================ */
+function switchMode(mode) {
+  document.getElementById('creator-view').classList.toggle('active', mode === 'creator');
+  document.getElementById('player-view').classList.toggle('active', mode === 'player');
+  document.getElementById('btn-creator').classList.toggle('active', mode === 'creator');
+  document.getElementById('btn-player').classList.toggle('active', mode === 'player');
+  if (mode === 'player' && !E.test) loadIntoPlayer();
+}
+
+/* ============================================
+   CONFIG BINDING
+   ============================================ */
+function bindCfgInputs() {
+  const map = {
+    'cfg-title':   v => S.cfg.title = v,
+    'cfg-desc':    v => S.cfg.description = v,
+    'cfg-dur':     v => S.cfg.durationMinutes = parseFloat(v)||180,
+    'cfg-mc':      v => S.cfg.marksCorrect = parseFloat(v)||4,
+    'cfg-mw':      v => S.cfg.marksWrong = parseFloat(v)||-1,
+    'cfg-mu':      v => S.cfg.marksUnattempted = parseFloat(v)||0,
+    'cfg-instr':   v => S.cfg.instructions = v,
+  };
+  Object.entries(map).forEach(([id, fn]) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', () => fn(el.value));
+  });
+  document.getElementById('cfg-partial').addEventListener('change', e => S.cfg.partialMarking = e.target.checked);
+  document.getElementById('cfg-shuffle').addEventListener('change', e => S.cfg.shuffleQuestions = e.target.checked);
+}
+
+/* ============================================
+   SECTIONS
+   ============================================ */
+function addSection() {
+  const inp = document.getElementById('new-sec-name');
+  const name = inp.value.trim();
+  if (!name) { showToast('Enter a section name', 'err'); return; }
+  if (S.cfg.sections.find(s => s.name.toLowerCase() === name.toLowerCase())) {
+    showToast('A section with that name already exists', 'err'); return;
+  }
+  S.cfg.sections.push({
+    id: 'sec_' + Date.now(),
+    name,
+    color: SEC_COLORS[S.cfg.sections.length % SEC_COLORS.length],
+    durationMinutes: null,
+    marksCorrect: null,
+    marksWrong: null,
+    marksUnattempted: null,
+  });
+  inp.value = '';
+  renderSections();
+  renderSectionSelect();
+}
+
+function removeSection(idx) {
+  const removed = S.cfg.sections.splice(idx, 1)[0];
+  S.questions.forEach(q => { if (q.sectionId === removed.id) q.sectionId = ''; });
+  renderSections();
+  renderSectionSelect();
+  renderQuestionList();
+}
+
+function renderSections() {
+  const el = document.getElementById('sections-list');
+  if (!S.cfg.sections.length) {
+    el.innerHTML = '<p style="font-size:12px;color:var(--txt-3);text-align:center;padding:4px 0">No sections yet</p>';
+    return;
+  }
+  el.innerHTML = S.cfg.sections.map((s, i) => {
+    const cnt = S.questions.filter(q => q.sectionId === s.id).length;
+    return `
+    <div class="section-item">
+      <div class="sec-dot" style="background:${s.color}"></div>
+      <span class="sec-name">${esc(s.name)}</span>
+      <span class="sec-q-count">${cnt}q</span>
+      <button class="btn-icon btn-sm" onclick="removeSection(${i})" title="Remove" style="width:24px;height:24px;font-size:12px">✕</button>
+    </div>`;
+  }).join('');
+}
+
+function renderSectionSelect() {
+  const sel = document.getElementById('qb-sec');
+  const val = sel.value;
+  sel.innerHTML = '<option value="">— No Section —</option>' +
+    S.cfg.sections.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  if (val) sel.value = val;
+}
+
+/* ============================================
+   QUESTION BUILDER
+   ============================================ */
+function newQuestion() {
+  S.editingIdx = null;
+  bCorrect  = [false, false, false, false];
+  bOptCount = 4;
+  document.getElementById('qb-title').textContent = '✚ New Question';
+  document.getElementById('qb-type').value  = 'scq';
+  document.getElementById('qb-diff').value  = 'medium';
+  document.getElementById('qb-sec').value   = '';
+  document.getElementById('qb-tags').value  = '';
+  document.getElementById('qb-text').innerHTML = '';
+  document.getElementById('qb-expl').value  = '';
+  document.getElementById('qb-override').checked = false;
+  document.getElementById('override-row').style.display = 'none';
+  document.getElementById('qb-ov-mc').value = S.cfg.marksCorrect;
+  document.getElementById('qb-ov-mw').value = S.cfg.marksWrong;
+  onQTypeChange();
+  renderOptionsBuilder();
+  document.getElementById('qb-text').focus();
+}
+
+function editQuestion(idx) {
+  const q = S.questions[idx];
+  S.editingIdx = idx;
+  bCorrect  = q.options.map(o => o.isCorrect);
+  bOptCount = q.options.length;
+  document.getElementById('qb-title').textContent = `✏ Editing Q${idx + 1}`;
+  document.getElementById('qb-type').value  = q.type;
+  document.getElementById('qb-diff').value  = q.difficulty;
+  document.getElementById('qb-sec').value   = q.sectionId || '';
+  document.getElementById('qb-tags').value  = (q.tags||[]).join(', ');
+  document.getElementById('qb-text').innerHTML = q.text;
+  document.getElementById('qb-expl').value  = q.explanation || '';
+  const hasOv = q.marksCorrect !== null;
+  document.getElementById('qb-override').checked = hasOv;
+  document.getElementById('override-row').style.display = hasOv ? 'flex' : 'none';
+  document.getElementById('qb-ov-mc').value = q.marksCorrect ?? S.cfg.marksCorrect;
+  document.getElementById('qb-ov-mw').value = q.marksWrong  ?? S.cfg.marksWrong;
+  onQTypeChange();
+  renderOptionsBuilder(q.options.map(o => o.text));
+  document.getElementById('qb-text').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function cancelEdit() { S.editingIdx = null; newQuestion(); }
+
+function saveQuestion() {
+  const text = document.getElementById('qb-text').innerHTML.trim();
+  if (!text || text === '') { showToast('Question text is required', 'err'); return; }
+
+  const type = document.getElementById('qb-type').value;
+  const optTexts = getOptTexts();
+
+  if (optTexts.some(t => !t.trim())) { showToast('Fill in all option fields', 'err'); return; }
+  if (!bCorrect.some(Boolean)) { showToast('Mark at least one correct option', 'err'); return; }
+  if (type === 'scq' && bCorrect.filter(Boolean).length > 1) {
+    showToast('SCQ can only have one correct answer', 'err'); return;
+  }
+
+  const hasOv = document.getElementById('qb-override').checked;
+  const q = {
+    id: S.editingIdx !== null ? S.questions[S.editingIdx].id : 'q_' + Date.now(),
+    type,
+    difficulty: document.getElementById('qb-diff').value,
+    sectionId:  document.getElementById('qb-sec').value || '',
+    tags:       document.getElementById('qb-tags').value.split(',').map(t=>t.trim()).filter(Boolean),
+    text,
+    options:    optTexts.map((t, i) => ({ text: t, isCorrect: bCorrect[i] || false })),
+    explanation: document.getElementById('qb-expl').value.trim(),
+    marksCorrect: hasOv ? parseFloat(document.getElementById('qb-ov-mc').value) : null,
+    marksWrong:   hasOv ? parseFloat(document.getElementById('qb-ov-mw').value) : null,
+  };
+
+  if (S.editingIdx !== null) {
+    S.questions[S.editingIdx] = q;
+    showToast(`Question ${S.editingIdx + 1} updated`, 'ok');
+  } else {
+    S.questions.push(q);
+    showToast('Question added', 'ok');
+  }
+  S.editingIdx = null;
+  renderQuestionList();
+  updateQCount();
+  newQuestion();
+}
+
+function getOptTexts() {
+  return Array.from({ length: bOptCount }, (_, i) => {
+    const el = document.getElementById('opt-inp-' + i);
+    return el ? el.value : '';
+  });
+}
+
+function toggleCorrect(idx) {
+  const type = document.getElementById('qb-type').value;
+  if (type === 'scq') {
+    bCorrect = bCorrect.map((_, i) => i === idx);
+  } else {
+    bCorrect[idx] = !bCorrect[idx];
+  }
+  renderOptionsBuilder(getOptTexts());
+}
+
+function renderOptionsBuilder(texts = null) {
+  const grid  = document.getElementById('opts-grid');
+  const vals  = texts || Array(bOptCount).fill('');
+  grid.innerHTML = vals.map((t, i) => `
+    <div class="opt-item ${bCorrect[i] ? 'correct' : ''}" id="opt-item-${i}">
+      <div class="opt-bubble" onclick="toggleCorrect(${i})" title="Mark as correct">${OPT_LABELS[i]}</div>
+      <textarea class="opt-input" id="opt-inp-${i}" rows="2"
+        placeholder="Option ${OPT_LABELS[i]}…">${esc(t)}</textarea>
+    </div>`).join('');
+}
+
+function onQTypeChange() {
+  const type = document.getElementById('qb-type').value;
+  document.getElementById('opts-label').textContent = type === 'scq'
+    ? 'Options — click circle to mark correct (single correct)'
+    : 'Options — click squares to mark correct (multiple correct allowed)';
+  // Change bubbles to squares for MCQ
+  document.querySelectorAll('.opt-bubble').forEach(b => {
+    b.style.borderRadius = type === 'mcq' ? '4px' : '50%';
+  });
+}
+
+function toggleMarkOverride() {
+  document.getElementById('override-row').style.display =
+    document.getElementById('qb-override').checked ? 'flex' : 'none';
+}
+
+/* ============================================
+   QUESTION LIST (drag-to-reorder)
+   ============================================ */
+let dragSrcIdx = null;
+
+function renderQuestionList() {
+  const body = document.getElementById('qlist-body');
+  if (!S.questions.length) {
+    body.innerHTML = `<div class="empty-state"><div class="ei">📋</div><p>No questions yet.<br>Fill in the builder above and click <strong>Save</strong>.</p></div>`;
+    return;
+  }
+  body.innerHTML = S.questions.map((q, i) => {
+    const sec = S.cfg.sections.find(s => s.id === q.sectionId);
+    const dot = sec ? `<span style="width:8px;height:8px;border-radius:50%;background:${sec.color};display:inline-block;flex-shrink:0"></span>` : '';
+    const prev = stripHtml(q.text).slice(0, 68) + (stripHtml(q.text).length > 68 ? '…' : '');
+    return `
+    <div class="q-row" draggable="true" data-idx="${i}"
+         ondragstart="dStart(event,${i})"
+         ondragover="dOver(event,${i})"
+         ondrop="dDrop(event,${i})"
+         ondragleave="dLeave(event)">
+      <span class="drag-handle" title="Drag to reorder">⠿</span>
+      <div class="qnum">${i+1}</div>
+      <div class="q-preview" title="${esc(stripHtml(q.text))}">${esc(prev)||'<em style="opacity:.5">No text</em>'}</div>
+      <div class="q-meta">
+        ${dot}
+        <span class="tag tag-${q.type}">${q.type.toUpperCase()}</span>
+        <span class="tag tag-${q.difficulty}">${q.difficulty}</span>
+        <button class="btn-icon" onclick="editQuestion(${i})" title="Edit" style="width:28px;height:28px;font-size:13px">✏</button>
+        <button class="btn-icon" onclick="deleteQ(${i})" title="Delete" style="width:28px;height:28px;font-size:13px;color:var(--err)">🗑</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function deleteQ(idx) {
+  if (!confirm(`Delete Question ${idx+1}?`)) return;
+  S.questions.splice(idx, 1);
+  if (S.editingIdx === idx) cancelEdit();
+  renderQuestionList();
+  updateQCount();
+  showToast('Question deleted', 'inf');
+}
+
+function dStart(e, idx) { dragSrcIdx = idx; e.currentTarget.classList.add('dragging'); }
+function dOver(e, idx) {
+  e.preventDefault();
+  document.querySelectorAll('.q-row').forEach(r => r.classList.remove('drag-over'));
+  if (idx !== dragSrcIdx) e.currentTarget.classList.add('drag-over');
+}
+function dLeave(e) { e.currentTarget.classList.remove('drag-over'); }
+function dDrop(e, idx) {
+  e.preventDefault();
+  document.querySelectorAll('.q-row').forEach(r => { r.classList.remove('drag-over','dragging'); });
+  if (dragSrcIdx === null || dragSrcIdx === idx) return;
+  const [moved] = S.questions.splice(dragSrcIdx, 1);
+  S.questions.splice(idx, 0, moved);
+  dragSrcIdx = null;
+  renderQuestionList();
+}
+
+function updateQCount() {
+  document.getElementById('cfg-total-q').value = S.questions.length;
+  document.getElementById('q-count').textContent = `(${S.questions.length})`;
+  renderSections(); // update per-section counts
+}
+
+/* ============================================
+   RICH TEXT EDITOR
+   ============================================ */
+function rCmd(cmd) {
+  document.getElementById('qb-text').focus();
+  document.execCommand(cmd, false, null);
+}
+
+function insertImgUrl() {
+  const url = prompt('Enter image URL:');
+  if (!url) return;
+  document.getElementById('qb-text').focus();
+  document.execCommand('insertHTML', false,
+    `<img src="${url}" alt="question image" />`);
+}
+
+function triggerImgUpload() {
+  document.getElementById('img-upload-hidden').click();
+}
+
+function onImgUpload(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    document.getElementById('qb-text').focus();
+    document.execCommand('insertHTML', false,
+      `<img src="${ev.target.result}" alt="uploaded image" />`);
+  };
+  reader.readAsDataURL(file);
+  e.target.value = ''; // reset
+}
+
+/* ============================================
+   PREVIEW
+   ============================================ */
+function previewQuestion() {
+  const text = document.getElementById('qb-text').innerHTML.trim();
+  const type = document.getElementById('qb-type').value;
+  const opts = getOptTexts();
+  const body = document.getElementById('preview-body');
+  body.innerHTML = `
+    <div style="display:flex;gap:7px;align-items:center;margin-bottom:12px">
+      <span class="q-type-badge ${type}">${type === 'scq' ? 'Single Correct' : 'Multiple Correct'}</span>
+      <span class="tag tag-${document.getElementById('qb-diff').value}">${document.getElementById('qb-diff').value}</span>
+    </div>
+    <div class="q-text" style="margin-bottom:14px">${text || '<em style="opacity:.4">No question text</em>'}</div>
+    <div class="exam-opts">
+      ${opts.map((o, i) => `
+        <div class="exam-opt ${bCorrect[i] ? 'ans-ok' : ''}" style="cursor:default">
+          <div class="e-bubble">${OPT_LABELS[i]}</div>
+          <div class="e-text">${esc(o)||'<em style="opacity:.4">empty</em>'}</div>
+        </div>`).join('')}
+    </div>
+    ${document.getElementById('qb-expl').value ? `
+      <div class="expl-box" style="margin-top:12px">
+        <h4>Explanation</h4>
+        <p>${esc(document.getElementById('qb-expl').value)}</p>
+      </div>` : ''}`;
+  openModal('modal-preview');
+}
+
+/* ============================================
+   COMPILE TEST
+   ============================================ */
+function compileTest() {
+  // Flush input values
+  S.cfg.title            = document.getElementById('cfg-title').value.trim() || 'Untitled Test';
+  S.cfg.description      = document.getElementById('cfg-desc').value.trim();
+  S.cfg.durationMinutes  = parseFloat(document.getElementById('cfg-dur').value)  || 180;
+  S.cfg.marksCorrect     = parseFloat(document.getElementById('cfg-mc').value)   || 4;
+  S.cfg.marksWrong       = parseFloat(document.getElementById('cfg-mw').value)   || -1;
+  S.cfg.marksUnattempted = parseFloat(document.getElementById('cfg-mu').value)   || 0;
+  S.cfg.instructions     = document.getElementById('cfg-instr').value;
+  S.cfg.shuffleQuestions = document.getElementById('cfg-shuffle').checked;
+  S.cfg.partialMarking   = document.getElementById('cfg-partial').checked;
+
+  return {
+    version: VERSION,
+    createdAt: new Date().toISOString(),
+    config: JSON.parse(JSON.stringify(S.cfg)),
+    questions: JSON.parse(JSON.stringify(S.questions)),
+    metadata: {
+      totalQuestions: S.questions.length,
+      bySection: S.cfg.sections.map(s => ({
+        id: s.id, name: s.name,
+        count: S.questions.filter(q => q.sectionId === s.id).length,
+      })),
+      byType: {
+        scq: S.questions.filter(q => q.type === 'scq').length,
+        mcq: S.questions.filter(q => q.type === 'mcq').length,
+      },
+      byDifficulty: {
+        easy:   S.questions.filter(q => q.difficulty === 'easy').length,
+        medium: S.questions.filter(q => q.difficulty === 'medium').length,
+        hard:   S.questions.filter(q => q.difficulty === 'hard').length,
+      },
+    },
+  };
+}
+
+/* ============================================
+   JSON EXPORT / IMPORT
+   ============================================ */
+function showJsonModal() {
+  if (!S.questions.length) { showToast('Add at least one question first', 'err'); return; }
+  document.getElementById('json-content').textContent = JSON.stringify(compileTest(), null, 2);
+  openModal('modal-json');
+}
+
+function copyJson() {
+  navigator.clipboard.writeText(document.getElementById('json-content').textContent)
+    .then(() => showToast('Copied!', 'ok'))
+    .catch(() => showToast('Copy failed — select & copy manually', 'err'));
+}
+
+function downloadJson() {
+  const compiled = compileTest();
+  const slug = (compiled.config.title || 'test').replace(/\s+/g,'_').toLowerCase().replace(/[^a-z0-9_]/g,'');
+  const blob = new Blob([JSON.stringify(compiled, null, 2)], { type: 'application/json' });
+  const a = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(blob),
+    download: `${slug}_${Date.now()}.json`,
+  });
+  a.click();
+  showToast('JSON downloaded!', 'ok');
+}
+
+function importJson(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      if (!data.config || !Array.isArray(data.questions)) throw new Error('Invalid format');
+      // Load into creator state
+      Object.assign(S.cfg, data.config);
+      S.questions = data.questions;
+      // Sync UI fields
+      document.getElementById('cfg-title').value   = S.cfg.title || '';
+      document.getElementById('cfg-desc').value    = S.cfg.description || '';
+      document.getElementById('cfg-dur').value     = S.cfg.durationMinutes || 180;
+      document.getElementById('cfg-mc').value      = S.cfg.marksCorrect ?? 4;
+      document.getElementById('cfg-mw').value      = S.cfg.marksWrong ?? -1;
+      document.getElementById('cfg-mu').value      = S.cfg.marksUnattempted ?? 0;
+      document.getElementById('cfg-instr').value   = S.cfg.instructions || '';
+      document.getElementById('cfg-shuffle').checked = S.cfg.shuffleQuestions || false;
+      document.getElementById('cfg-partial').checked = S.cfg.partialMarking || false;
+      renderSections();
+      renderSectionSelect();
+      renderQuestionList();
+      updateQCount();
+      cancelEdit();
+      showToast(`Imported: "${S.cfg.title}" — ${S.questions.length} questions`, 'ok');
+    } catch (err) {
+      showToast('Invalid JSON file: ' + err.message, 'err');
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+/* ============================================
+   LOAD INTO PLAYER
+   ============================================ */
+function loadIntoPlayer() {
+  if (!S.questions.length) {
+    showToast('Add at least one question before previewing', 'err'); return;
+  }
+  const compiled = compileTest();
+  E.test = compiled;
+
+  let qs = [...compiled.questions];
+  if (compiled.config.shuffleQuestions) {
+    for (let i = qs.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i+1));
+      [qs[i], qs[j]] = [qs[j], qs[i]];
+    }
+  }
+  E.questions  = qs;
+  E.answers    = {};
+  E.status     = {};
+  E.marked     = {};
+  E.currentQ   = 0;
+  E.submitted  = false;
+  E.revFilter  = 'all';
+  if (E.timerRef) clearInterval(E.timerRef);
+
+  populatePreTestScreen(compiled);
+  // Show pre-test screen, hide exam/result
+  document.getElementById('pre-test-screen').style.display = 'flex';
+  document.getElementById('exam-screen').classList.remove('active');
+  document.getElementById('result-screen').classList.remove('active');
+  switchMode('player');
+}
+
+function populatePreTestScreen(compiled) {
+  const cfg = compiled.config;
+  document.getElementById('pt-title').textContent = cfg.title || 'Untitled Test';
+  document.getElementById('pt-desc').textContent  = cfg.description || '';
+  document.getElementById('pt-qs').textContent    = compiled.questions.length;
+  document.getElementById('pt-dur').textContent   = cfg.durationMinutes;
+  document.getElementById('pt-mc').textContent    = '+' + cfg.marksCorrect;
+  document.getElementById('pt-mw').textContent    = cfg.marksWrong;
+  document.getElementById('pt-ms-ok').textContent  = (cfg.marksCorrect > 0 ? '+' : '') + cfg.marksCorrect;
+  document.getElementById('pt-ms-err').textContent = cfg.marksWrong;
+  document.getElementById('pt-ms-na').textContent  = (cfg.marksUnattempted >= 0 ? '' : '') + cfg.marksUnattempted;
+  document.getElementById('pt-instr').textContent  = cfg.instructions || 'No special instructions.';
+}
+
+/* ============================================
+   EXAM START
+   ============================================ */
+function startTest() {
+  if (!E.test) return;
+  document.getElementById('pre-test-screen').style.display = 'none';
+  document.getElementById('exam-screen').classList.add('active');
+  document.getElementById('result-screen').classList.remove('active');
+
+  E.timeLeft = (E.test.config.durationMinutes || 60) * 60;
+
+  const titleBar = document.getElementById('exam-title-bar');
+  titleBar.textContent = E.test.config.title || 'Test';
+  document.getElementById('sb-testname').textContent = E.test.config.title || 'Test';
+
+  buildSectionTabs();
+  startTimer();
+  renderExamQ();
+  renderPalette();
+
+  if (window.innerWidth <= 680) {
+    document.getElementById('mob-pal-btn').style.display = 'flex';
+  }
+}
+
+/* ============================================
+   TIMER
+   ============================================ */
+function startTimer() {
+  renderTimer();
+  E.timerRef = setInterval(() => {
+    E.timeLeft = Math.max(0, E.timeLeft - 1);
+    renderTimer();
+    if (E.timeLeft === 0) {
+      clearInterval(E.timerRef);
+      showToast('⏰ Time\'s up! Auto-submitting…', 'inf');
+      setTimeout(submitTest, 1600);
+    }
+  }, 1000);
+}
+
+function renderTimer() {
+  const s = E.timeLeft;
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sc = s % 60;
+  const str = `${pad(h)}:${pad(m)}:${pad(sc)}`;
+  ['exam-timer','sb-timer'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = str;
+    if (id === 'exam-timer') {
+      el.className = 'exam-timer' + (s < 300 ? ' danger-t' : s < 600 ? ' warn-t' : '');
+    }
+    if (id === 'sb-timer') {
+      el.style.color = s < 300 ? 'var(--err)' : s < 600 ? 'var(--warn)' : 'var(--acc)';
+    }
+  });
+}
+
+function pad(n) { return String(n).padStart(2,'0'); }
+
+/* ============================================
+   SECTION TABS
+   ============================================ */
+function buildSectionTabs() {
+  const bar = document.getElementById('sec-tabs-bar');
+  const secs = E.test.config.sections;
+  if (!secs?.length) { bar.style.display = 'none'; return; }
+  bar.style.display = 'flex';
+  bar.innerHTML = secs.map((s, i) => `
+    <div class="sec-tab ${i===0?'active':''}" id="sectab-${i}" onclick="switchSection(${i})">${esc(s.name)}</div>
+  `).join('');
+}
+
+function switchSection(idx) {
+  document.querySelectorAll('.sec-tab').forEach((t, i) => t.classList.toggle('active', i === idx));
+  const sec = E.test.config.sections[idx];
+  if (sec) {
+    const firstQ = E.questions.findIndex(q => q.sectionId === sec.id);
+    if (firstQ >= 0) goToQ(firstQ);
+  }
+}
+
+/* ============================================
+   QUESTION RENDERING
+   ============================================ */
+function renderExamQ() {
+  const area = document.getElementById('exam-q-area');
+  const q    = E.questions[E.currentQ];
+  if (!q) return;
+
+  // Mark as visited
+  if (!E.status[E.currentQ]) E.status[E.currentQ] = 1; // not answered
+
+  const userAns = E.answers[E.currentQ] || [];
+  const isMarked = E.marked[E.currentQ] || false;
+
+  area.innerHTML = `
+    <div class="q-badge-row q-enter">
+      <span class="q-badge-num">Q ${E.currentQ + 1} / ${E.questions.length}</span>
+      <span class="q-type-badge ${q.type}">${q.type === 'scq' ? 'Single Correct' : 'Multiple Correct'}</span>
+      <span class="tag tag-${q.difficulty}">${q.difficulty}</span>
+    </div>
+    <div class="q-text q-enter">${q.text}</div>
+    <div class="exam-opts q-enter" id="exam-opts">
+      ${q.options.map((opt, i) => `
+        <div class="exam-opt ${q.type === 'mcq' ? 'mcq' : ''} ${userAns.includes(i) ? 'sel' : ''}"
+             onclick="selectOption(${i})" id="eopt-${i}">
+          <div class="e-bubble">${OPT_LABELS[i]}</div>
+          <div class="e-text">${esc(opt.text)}</div>
+        </div>`).join('')}
+    </div>
+    <div class="q-controls q-enter">
+      <div class="mark-rv-btn ${isMarked ? 'active' : ''}" id="mrv-btn" onclick="toggleMark()">
+        🏳 Mark for Review
+      </div>
+      <button class="btn btn-secondary btn-sm" onclick="clearResp()">✕ Clear</button>
+      <div class="q-nav">
+        <button class="btn btn-secondary btn-sm" onclick="prevQuestion()" ${E.currentQ === 0 ? 'disabled' : ''}>← Prev</button>
+        <button class="btn btn-primary btn-sm" onclick="saveAndNext()">Save & Next →</button>
+      </div>
+    </div>`;
+
+  renderPalette();
+}
+
+function selectOption(oi) {
+  if (E.submitted) return;
+  const q = E.questions[E.currentQ];
+  if (!E.answers[E.currentQ]) E.answers[E.currentQ] = [];
+
+  if (q.type === 'scq') {
+    E.answers[E.currentQ] = [oi];
+  } else {
+    const pos = E.answers[E.currentQ].indexOf(oi);
+    if (pos >= 0) E.answers[E.currentQ].splice(pos, 1);
+    else E.answers[E.currentQ].push(oi);
+  }
+
+  // Sync UI
+  document.querySelectorAll('#exam-opts .exam-opt').forEach((el, i) => {
+    el.classList.toggle('sel', E.answers[E.currentQ].includes(i));
+    el.querySelector('.e-bubble').textContent = OPT_LABELS[i];
+    el.querySelector('.e-bubble').style.borderRadius = q.type === 'mcq' ? '4px' : '50%';
+  });
+
+  updateStatus(E.currentQ);
+  renderPalette();
+}
+
+function updateStatus(qi) {
+  const hasAns = E.answers[qi]?.length > 0;
+  const isMrk  = E.marked[qi] || false;
+  if (hasAns && isMrk) E.status[qi] = 4;
+  else if (isMrk)      E.status[qi] = 3;
+  else if (hasAns)     E.status[qi] = 2;
+  else                 E.status[qi] = 1;
+}
+
+function toggleMark() {
+  E.marked[E.currentQ] = !E.marked[E.currentQ];
+  updateStatus(E.currentQ);
+  renderPalette();
+  const btn = document.getElementById('mrv-btn');
+  if (btn) btn.classList.toggle('active', E.marked[E.currentQ]);
+}
+
+function clearResp() {
+  E.answers[E.currentQ] = [];
+  updateStatus(E.currentQ);
+  renderExamQ();
+}
+
+function saveAndNext() {
+  updateStatus(E.currentQ);
+  if (E.currentQ < E.questions.length - 1) goToQ(E.currentQ + 1);
+  else showToast('Last question!', 'inf');
+}
+
+function prevQuestion() {
+  if (E.currentQ > 0) goToQ(E.currentQ - 1);
+}
+
+function goToQ(idx) {
+  E.currentQ = idx;
+  renderExamQ();
+}
+
+/* ============================================
+   PALETTE
+   ============================================ */
+function renderPalette() {
+  const cont = document.getElementById('pal-container');
+  const secs = E.test.config.sections;
+  let html = '';
+
+  const palBtn = (i) => {
+    const st  = E.status[i] || 0;
+    const cur = i === E.currentQ;
+    return `<button class="pal-btn s${st} ${cur?'cur':''}" onclick="goToQ(${i})" title="Q${i+1}">${i+1}</button>`;
+  };
+
+  if (secs?.length) {
+    secs.forEach(sec => {
+      const sq = E.questions.map((q,i)=>({q,i})).filter(({q})=>q.sectionId===sec.id);
+      if (!sq.length) return;
+      html += `<div class="pal-sec-label" style="color:${sec.color}">${esc(sec.name)}</div>`;
+      html += `<div class="pal-grid">${sq.map(({i})=>palBtn(i)).join('')}</div>`;
+    });
+    const unassigned = E.questions.map((q,i)=>({q,i})).filter(({q})=>!q.sectionId);
+    if (unassigned.length) {
+      html += `<div class="pal-sec-label">General</div><div class="pal-grid">${unassigned.map(({i})=>palBtn(i)).join('')}</div>`;
+    }
+  } else {
+    html = `<div class="pal-grid">${E.questions.map((_,i)=>palBtn(i)).join('')}</div>`;
+  }
+  cont.innerHTML = html;
+
+  // Stats
+  const tot = E.questions.length;
+  const ans = Object.values(E.status).filter(s=>s===2||s===4).length;
+  const na  = Object.values(E.status).filter(s=>s===1).length;
+  const mrk = Object.values(E.status).filter(s=>s===3||s===4).length;
+  const nv  = tot - Object.keys(E.status).length;
+  document.getElementById('pal-stats').innerHTML = `
+    <div class="pst ans"><div class="pv">${ans}</div><div class="pl">Answered</div></div>
+    <div class="pst na"><div class="pv">${na}</div><div class="pl">Not Answered</div></div>
+    <div class="pst mrk"><div class="pv">${mrk}</div><div class="pl">Marked</div></div>
+    <div class="pst nv"><div class="pv">${nv}</div><div class="pl">Not Visited</div></div>`;
+}
+
+function togglePaletteMob() {
+  document.getElementById('exam-sidebar').classList.toggle('open');
+}
+
+/* ============================================
+   SUBMIT
+   ============================================ */
+function confirmSubmit() {
+  const tot = E.questions.length;
+  const ans = Object.values(E.status).filter(s=>s===2||s===4).length;
+  const na  = Object.values(E.status).filter(s=>s===1).length;
+  const mrk = Object.values(E.status).filter(s=>s===3).length;
+  const nv  = tot - Object.keys(E.status).length;
+  document.getElementById('submit-summary').innerHTML = `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:13px">
+      <div class="ms-item ms-ok"><div class="mv" style="font-size:24px">${ans}</div><div class="ml">Answered</div></div>
+      <div class="ms-item ms-err"><div class="mv" style="font-size:24px">${na}</div><div class="ml">Not Answered</div></div>
+      <div class="ms-item" style="border-color:rgba(155,89,182,.3)">
+        <div class="mv" style="font-size:24px;color:var(--pur)">${mrk}</div><div class="ml">Marked for Review</div>
+      </div>
+      <div class="ms-item ms-na"><div class="mv" style="font-size:24px">${nv}</div><div class="ml">Not Visited</div></div>
+    </div>
+    <p style="font-size:12.5px;color:var(--txt-3);text-align:center">Total: ${tot} questions</p>`;
+  openModal('modal-submit');
+}
+
+function submitTest() {
+  clearInterval(E.timerRef);
+  E.submitted = true;
+  closeModal('modal-submit');
+  showResults();
+}
+
+/* ============================================
+   RESULTS
+   ============================================ */
+function showResults() {
+  document.getElementById('exam-screen').classList.remove('active');
+  const resScreen = document.getElementById('result-screen');
+  resScreen.classList.add('active');
+
+  const cfg = E.test.config;
+  let totalMarks = 0, obtained = 0, correct = 0, incorrect = 0, unattempted = 0;
+
+  // Section buckets
+  const secData = {};
+  cfg.sections?.forEach(s => {
+    secData[s.id] = { name: s.name, color: s.color, total:0, obtained:0, correct:0, incorrect:0, unattempted:0 };
+  });
+
+  E.questions.forEach((q, i) => {
+    const mc  = q.marksCorrect  !== null ? q.marksCorrect  : cfg.marksCorrect;
+    const mw  = q.marksWrong    !== null ? q.marksWrong    : cfg.marksWrong;
+    const mu  = cfg.marksUnattempted;
+    totalMarks += mc;
+
+    const userAns   = E.answers[i] || [];
+    const correctIs = q.options.map((o,oi) => o.isCorrect ? oi : -1).filter(x => x>=0);
+    const sd        = secData[q.sectionId];
+    if (sd) sd.total += mc;
+
+    if (userAns.length === 0) {
+      obtained += mu; unattempted++;
+      if (sd) { sd.obtained += mu; sd.unattempted++; }
+    } else if (q.type === 'scq') {
+      const ok = userAns.length === 1 && correctIs.includes(userAns[0]);
+      if (ok) {
+        obtained += mc; correct++;
+        if (sd) { sd.obtained += mc; sd.correct++; }
+      } else {
+        obtained += mw; incorrect++;
+        if (sd) { sd.obtained += mw; sd.incorrect++; }
+      }
+    } else {
+      // MCQ
+      const allRight = correctIs.every(c=>userAns.includes(c)) && userAns.every(u=>correctIs.includes(u));
+      if (allRight) {
+        obtained += mc; correct++;
+        if (sd) { sd.obtained += mc; sd.correct++; }
+      } else if (cfg.partialMarking) {
+        const hits = userAns.filter(u=>correctIs.includes(u)).length;
+        const pm   = correctIs.length ? (mc / correctIs.length) * hits : 0;
+        obtained += pm;
+        if (hits > 0) correct++; else incorrect++;
+        if (sd) { sd.obtained += pm; if (hits>0) sd.correct++; else sd.incorrect++; }
+      } else {
+        obtained += mw; incorrect++;
+        if (sd) { sd.obtained += mw; sd.incorrect++; }
+      }
+    }
+  });
+
+  obtained = Math.round(obtained * 100) / 100;
+  const accuracy  = (correct + incorrect) > 0 ? Math.round(correct / (correct + incorrect) * 100) : 0;
+  const scorePct  = totalMarks > 0 ? Math.max(0, Math.round(Math.max(0, obtained) / totalMarks * 100)) : 0;
+
+  // Score ring
+  const ring = document.getElementById('score-ring');
+  ring.style.background = `conic-gradient(var(--acc) ${scorePct}%, var(--bg-3) 0%)`;
+  ring.style.padding = '12px';
+  ring.style.boxSizing = 'border-box';
+  // Add inner circle
+  ring.innerHTML = `
+    <div style="position:absolute;inset:12px;background:var(--bg-0);border-radius:50%;"></div>
+    <div class="score-ring-inner">
+      <span class="big">${accuracy}%</span>
+      <span class="sml">Accuracy</span>
+    </div>`;
+
+  document.getElementById('score-pct-txt')?.remove();
+  document.getElementById('res-testname').textContent = cfg.title || 'Test';
+  document.getElementById('res-stats').innerHTML = `
+    <div class="rstat sc"><div class="rv">${obtained}</div><div class="rl">Marks Obtained</div></div>
+    <div class="rstat"><div class="rv" style="color:var(--txt-2)">${totalMarks}</div><div class="rl">Total Marks</div></div>
+    <div class="rstat ok"><div class="rv">${correct}</div><div class="rl">Correct</div></div>
+    <div class="rstat err"><div class="rv">${incorrect}</div><div class="rl">Incorrect</div></div>
+    <div class="rstat na"><div class="rv">${unattempted}</div><div class="rl">Unattempted</div></div>
+    <div class="rstat sc"><div class="rv">${accuracy}%</div><div class="rl">Accuracy</div></div>`;
+
+  // Section breakdown
+  const secEntries = Object.values(secData).filter(s => s.total > 0);
+  const secArea = document.getElementById('res-sections');
+  if (secEntries.length) {
+    secArea.style.display = 'block';
+    document.getElementById('sec-res-list').innerHTML = secEntries.map(s => `
+      <div class="sec-res-row">
+        <div style="width:9px;height:9px;border-radius:50%;background:${s.color};flex-shrink:0"></div>
+        <span class="sr-name">${esc(s.name)}</span>
+        <span class="sr-data">${s.correct}✔ ${s.incorrect}✘ ${s.unattempted}—</span>
+        <span class="sr-score">${s.obtained.toFixed(1)} / ${s.total.toFixed(1)}</span>
+      </div>`).join('');
+  } else {
+    secArea.style.display = 'none';
+  }
+
+  renderReview('all');
+}
+
+/* ============================================
+   REVIEW
+   ============================================ */
+function setRevFilter(filter, btn) {
+  E.revFilter = filter;
+  document.querySelectorAll('.rev-f-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderReview(filter);
+}
+
+function renderReview(filter) {
+  const container = document.getElementById('rev-list');
+  const cfg = E.test.config;
+  let html = '';
+
+  E.questions.forEach((q, i) => {
+    const userAns   = E.answers[i] || [];
+    const correctIs = q.options.map((o,oi)=>o.isCorrect?oi:-1).filter(x=>x>=0);
+    const isMarked  = E.marked[i] || false;
+    let result = 'unattempted';
+    if (userAns.length) {
+      if (q.type === 'scq') {
+        result = (userAns.length===1 && correctIs.includes(userAns[0])) ? 'correct' : 'incorrect';
+      } else {
+        const allRight = correctIs.every(c=>userAns.includes(c)) && userAns.every(u=>correctIs.includes(u));
+        result = allRight ? 'correct' : 'incorrect';
+      }
+    }
+
+    if (filter === 'correct'     && result !== 'correct')     return;
+    if (filter === 'incorrect'   && result !== 'incorrect')   return;
+    if (filter === 'unattempted' && result !== 'unattempted') return;
+    if (filter === 'marked'      && !isMarked)                return;
+
+    const mc = q.marksCorrect !== null ? q.marksCorrect : cfg.marksCorrect;
+    const mw = q.marksWrong   !== null ? q.marksWrong   : cfg.marksWrong;
+    const mu = cfg.marksUnattempted;
+    const earned = result === 'correct' ? mc : result === 'incorrect' ? mw : mu;
+    const sec = cfg.sections?.find(s=>s.id===q.sectionId);
+
+    const resClsMap = { correct:'ok', incorrect:'err', unattempted:'na' };
+    const resBadge  = { correct:'✔ Correct', incorrect:'✘ Incorrect', unattempted:'— Unattempted' };
+
+    html += `
+      <div class="rev-q-card rv-${result==='correct'?'ok':result==='incorrect'?'err':'na'}">
+        <div class="rev-q-hd">
+          <div class="qnum" style="width:28px;height:28px;font-size:11px">${i+1}</div>
+          <span class="res-badge ${resClsMap[result]}">${resBadge[result]}</span>
+          ${isMarked ? '<span class="res-badge" style="background:var(--pur-dim);color:var(--pur)">🏳 Marked</span>' : ''}
+          ${sec ? `<span style="font-size:11.5px;color:${sec.color};font-weight:600">● ${esc(sec.name)}</span>` : ''}
+          <span style="margin-left:auto;font-size:13px;font-weight:700;color:${earned>=0?'var(--ok)':'var(--err)'}">${earned>=0?'+':''}${typeof earned==='number'?earned.toFixed(1):earned}</span>
+        </div>
+        <div class="q-text" style="font-size:14px;margin-bottom:11px">${q.text}</div>
+        <div class="exam-opts" style="gap:7px;margin-bottom:${q.explanation?'11px':'0'}">
+          ${q.options.map((opt,oi)=>{
+            const isUser  = userAns.includes(oi);
+            const isRight = opt.isCorrect;
+            let cls = isRight ? 'ans-ok' : (isUser && !isRight ? 'ans-err' : '');
+            return `
+              <div class="exam-opt ${cls}" style="cursor:default;padding:10px 14px">
+                <div class="e-bubble">${OPT_LABELS[oi]}</div>
+                <div class="e-text" style="font-size:13px">${esc(opt.text)}</div>
+                ${isRight && isUser  ? '<span style="margin-left:auto;font-size:11px;color:var(--ok);font-weight:700">✔ Your Answer</span>' : ''}
+                ${isRight && !isUser ? '<span style="margin-left:auto;font-size:11px;color:var(--ok);font-weight:700">✔ Correct</span>' : ''}
+                ${!isRight && isUser ? '<span style="margin-left:auto;font-size:11px;color:var(--err);font-weight:700">✘ Your Answer</span>' : ''}
+              </div>`;
+          }).join('')}
+        </div>
+        ${q.explanation ? `
+          <div class="expl-box">
+            <h4>Explanation</h4>
+            <p>${esc(q.explanation)}</p>
+          </div>` : ''}
+      </div>`;
+  });
+
+  container.innerHTML = html || `<div class="empty-state"><div class="ei">🔍</div><p>No questions match this filter.</p></div>`;
+}
+
+/* ============================================
+   RETAKE
+   ============================================ */
+function retakeTest() {
+  if (!E.test) return;
+  loadIntoPlayer();
+}
+
+/* ============================================
+   MODALS
+   ============================================ */
+function openModal(id)  { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+/* ============================================
+   TOAST
+   ============================================ */
+function showToast(msg, type='inf') {
+  const icons = { ok:'✔', err:'✕', inf:'ℹ' };
+  const el = Object.assign(document.createElement('div'), {
+    className: `toast ${type}`,
+    innerHTML: `<span class="ti">${icons[type]||'•'}</span><span>${msg}</span>`,
+  });
+  document.getElementById('toast-root').appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+/* ============================================
+   UTILITIES
+   ============================================ */
+function esc(s) {
+  return String(s||'')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+function stripHtml(html) {
+  const d = document.createElement('div');
+  d.innerHTML = html;
+  return d.textContent || d.innerText || '';
+}
+
+/* ============================================
+   SEED DEMO DATA
+   ============================================ */
+function seedDemo() {
+  S.cfg.sections = [
+    { id:'sec_phy', name:'Physics',     color:'#4a9eff', durationMinutes:null, marksCorrect:null, marksWrong:null, marksUnattempted:null },
+    { id:'sec_che', name:'Chemistry',   color:'#2ecc71', durationMinutes:null, marksCorrect:null, marksWrong:null, marksUnattempted:null },
+    { id:'sec_mth', name:'Mathematics', color:'#e67e22', durationMinutes:null, marksCorrect:null, marksWrong:null, marksUnattempted:null },
+  ];
+
+  S.questions = [
+    {
+      id:'q_d1', type:'scq', difficulty:'medium', sectionId:'sec_phy',
+      tags:['Mechanics','Newton\'s Laws'],
+      text:'A block of mass <strong>2 kg</strong> is placed on a frictionless surface. A horizontal force of <strong>10 N</strong> is applied to it. What is the acceleration of the block?',
+      options:[
+        {text:'2 m/s²',  isCorrect:false},
+        {text:'5 m/s²',  isCorrect:true},
+        {text:'10 m/s²', isCorrect:false},
+        {text:'20 m/s²', isCorrect:false},
+      ],
+      explanation:'By Newton\'s Second Law: F = ma → a = F/m = 10/2 = <strong>5 m/s²</strong>',
+      marksCorrect:null, marksWrong:null,
+    },
+    {
+      id:'q_d2', type:'scq', difficulty:'easy', sectionId:'sec_phy',
+      tags:['Optics','Lens Maker'],
+      text:'Which of the following is the correct form of the <strong>Lens Maker\'s Equation</strong>?',
+      options:[
+        {text:'1/f = (μ−1)(1/R₁ − 1/R₂)', isCorrect:true},
+        {text:'1/f = μ(1/R₁ + 1/R₂)',       isCorrect:false},
+        {text:'1/f = (μ+1)(1/R₁ − 1/R₂)',   isCorrect:false},
+        {text:'1/f = (μ−1)(1/R₁ + 1/R₂)',   isCorrect:false},
+      ],
+      explanation:'The Lens Maker\'s Equation is <strong>1/f = (μ−1)(1/R₁ − 1/R₂)</strong>.',
+      marksCorrect:null, marksWrong:null,
+    },
+    {
+      id:'q_d3', type:'scq', difficulty:'hard', sectionId:'sec_che',
+      tags:['Electrochemistry','Nernst Equation'],
+      text:'The EMF of a cell is <strong>0.34 V</strong> at standard conditions. What will the EMF be at 25°C when the ion concentration ratio [Cu²⁺]/[Zn²⁺] = 0.1? (log 0.1 = −1)',
+      options:[
+        {text:'0.37 V', isCorrect:false},
+        {text:'0.31 V', isCorrect:true},
+        {text:'0.34 V', isCorrect:false},
+        {text:'0.28 V', isCorrect:false},
+      ],
+      explanation:'Using Nernst: E = E° − (0.0592/n)·logQ = 1.10 − (0.0592/2)·(−1) = 1.10 + 0.0296 ≈ 1.13 V (for a full Daniel cell). The cell EMF shift from standard for just the Cu half-cell: 0.34 − 0.0296 = 0.31 V.',
+      marksCorrect:null, marksWrong:null,
+    },
+    {
+      id:'q_d4', type:'mcq', difficulty:'hard', sectionId:'sec_mth',
+      tags:['Calculus','Limits'],
+      text:'Which of the following standard limits evaluate to <strong>1</strong>? Select <em>all</em> that apply.',
+      options:[
+        {text:'lim(x→0) sin(x) / x',    isCorrect:true},
+        {text:'lim(x→0) (eˣ − 1) / x',  isCorrect:true},
+        {text:'lim(x→∞) x · sin(1/x)',   isCorrect:true},
+        {text:'lim(x→0) tan(2x) / x',    isCorrect:false},
+      ],
+      explanation:'The first three are well-known standard limits equal to 1. However, lim(x→0) tan(2x)/x = <strong>2</strong>.',
+      marksCorrect:null, marksWrong:null,
+    },
+    {
+      id:'q_d5', type:'scq', difficulty:'medium', sectionId:'sec_mth',
+      tags:['Matrices','Determinants'],
+      text:'If A is a 3×3 matrix with det(A) = 5, what is det(3A)?',
+      options:[
+        {text:'15',  isCorrect:false},
+        {text:'45',  isCorrect:false},
+        {text:'135', isCorrect:true},
+        {text:'5',   isCorrect:false},
+      ],
+      explanation:'For an n×n matrix, det(kA) = kⁿ · det(A). Here n=3, k=3: det(3A) = 3³ × 5 = 27 × 5 = <strong>135</strong>.',
+      marksCorrect:null, marksWrong:null,
+    },
+  ];
+
+  // Sync UI
+  document.getElementById('cfg-title').value = S.cfg.title;
+  document.getElementById('cfg-desc').value  = S.cfg.description;
+  document.getElementById('cfg-dur').value   = S.cfg.durationMinutes;
+  document.getElementById('cfg-mc').value    = S.cfg.marksCorrect;
+  document.getElementById('cfg-mw').value    = S.cfg.marksWrong;
+  document.getElementById('cfg-mu').value    = S.cfg.marksUnattempted;
+  document.getElementById('cfg-instr').value = S.cfg.instructions;
+}
+</script>
+</body>
+</html>
