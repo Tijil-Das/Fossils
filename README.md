@@ -10,6 +10,7 @@ This repo is a quiet museum for projects I once built but no longer maintain. So
 |--------|-------------|--------|
 | [`Orbit/`](./Orbit) | Personal study command center | Retired |
 | [`DeepSeek-API/`](./DeepSeek-API) | Convert DeepSeek Web to API | Retired |
+| [`Audio-Processor/`](./Audio-Processor) | Audio processing and real-time transcription tool | Retired |
 
 > Each folder was merged in with its original commits preserved, so `git log -- <folder>` shows its real story, not a single "added project" commit.
 
