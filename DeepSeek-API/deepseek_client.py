@@ -68,6 +68,12 @@ class DeepSeekClient:
             raise RuntimeError(f"DeepSeek {action} failed: {payload}")
         return data["biz_data"]
 
+    def verify_token(self) -> bool:
+        """Return True if current user_token is valid, raise TokenExpiredError if not."""
+        cid = self.create_chat()
+        self.delete_chat(cid)
+        return True
+
     def create_chat(self) -> str:
         state = self._require_state()
         http = self._http(state["user_token"])

@@ -17,7 +17,7 @@ import time
 import uuid
 
 from auth import login_via_real_chrome
-from db import get_state, init_db
+from db import clear_token, get_state, init_db
 from deepseek_client import DeepSeekClient, TokenExpiredError
 
 PORT = int(os.environ.get("PORT", "8082"))
@@ -299,9 +299,27 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?")[0].rstrip("/")
 
+        if path == "/v1/auth/logout":
+            clear_token()
+            self._json({"authenticated": False})
+            return
+
         if path == "/v1/auth/login":
             try:
                 req = self._read_json()
+                state = get_state()
+                if state.get("user_token"):
+                    try:
+                        DeepSeekClient().verify_token()
+                        self._json({
+                            "authenticated": True,
+                            "message": "Already logged in",
+                            "device_id": state["device_id"],
+                            "edit_count": state["edit_count"],
+                        })
+                        return
+                    except TokenExpiredError:
+                        pass
                 state = login_via_real_chrome(timeout_seconds=int(req.get("timeout", 180)))
                 self._json({
                     "authenticated": True,

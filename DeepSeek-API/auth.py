@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 
 from db import set_token
 
-CDP_PORT = 9222
+CDP_PORT = 9229
 DEEPSEEK_URL = "https://chat.deepseek.com"
 
 
@@ -26,15 +26,20 @@ def _find_chrome() -> str:
 
 
 def login_via_real_chrome(timeout_seconds: int = 180) -> dict:
-    """Launch real Chrome with remote debugging, wait for login, extract userToken into SQLite."""
+    """Launch an app-owned, persistent real Chrome profile, wait for login, extract userToken."""
     chrome_path = _find_chrome()
-    user_data_dir = os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\User Data")
+    base_data = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    user_data_dir = os.path.join(base_data, "DeepSeekAPI", "chrome_profile")
+    os.makedirs(user_data_dir, exist_ok=True)
 
     proc = subprocess.Popen(
         [
             chrome_path,
             f"--remote-debugging-port={CDP_PORT}",
             f"--user-data-dir={user_data_dir}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-blink-features=AutomationControlled",
             DEEPSEEK_URL,
         ],
         stdout=subprocess.DEVNULL,
@@ -79,6 +84,13 @@ def login_via_real_chrome(timeout_seconds: int = 180) -> dict:
                 if token:
                     break
                 time.sleep(1.0)
+            try:
+                for ctx in browser.contexts:
+                    for page in ctx.pages:
+                        page.close()
+                browser.close()
+            except Exception:
+                pass
     finally:
         try:
             proc.terminate()

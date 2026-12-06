@@ -69,6 +69,15 @@ def set_token(user_token: str) -> dict:
     return get_state()
 
 
+def clear_token() -> None:
+    init_db()
+    with _LOCK, _connect() as conn:
+        conn.execute(
+            "UPDATE api_state SET user_token = '', current_chat_id = '', edit_count = 0, updated_at = CURRENT_TIMESTAMP WHERE id = 1"
+        )
+        conn.commit()
+
+
 def update_chat_state(current_chat_id: str, edit_count: int) -> None:
     init_db()
     with _LOCK, _connect() as conn:
