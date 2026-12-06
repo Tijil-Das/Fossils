@@ -8,7 +8,7 @@ This repo is a quiet museum for projects I once built but no longer maintain. So
 
 | Folder | What it was | Status |
 |--------|-------------|--------|
-| [`Orbit/`](./Orbit) | Personal study command center (Electron desktop app) | Retired |
+| [`Orbit/`](./Orbit) | Personal study command center | Retired |
 | [`DeepSeek-API/`](./DeepSeek-API) | Convert DeepSeek Web to API | Retired |
 
 > Each folder was merged in with its original commits preserved, so `git log -- <folder>` shows its real story, not a single "added project" commit.
@@ -29,16 +29,6 @@ git log --stat -- DeepSeek-API/
 - **No guarantees.** Code may be broken, incomplete, or just plain bad. That's part of the charm.
 - **Use at your own risk.** Don't run anything here without reading it first.
 - **API keys are not included.** If a project needs credentials, you'll have to supply your own.
-
-## Adding a new fossil
-
-Don't copy files in and commit. Merge the old repo's history instead:
-
-```bash
-git subtree add --prefix=<folder-name> <path-or-url-to-old-repo> <branch>
-```
-
-Never use `--squash`; that's what erases the history.
 
 ## Why keep any of this?
 
