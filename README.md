@@ -8,8 +8,8 @@ This repo is a quiet museum for projects I once built but no longer maintain. So
 
 | Folder | What it was | Status |
 |--------|-------------|--------|
-| [`Orbit/`](./Orbit) | _one line about what Orbit was_ | Retired |
-| [`DeepSeek-API/`](./DeepSeek-API) | _one line about what this project did_ | Retired |
+| [`Orbit/`](./Orbit) | Personal study command center (Electron desktop app) | Retired |
+| [`DeepSeek-API/`](./DeepSeek-API) | Convert DeepSeek Web to API | Retired |
 
 > Each folder was merged in with its original commits preserved, so `git log -- <folder>` shows its real story, not a single "added project" commit.
 
