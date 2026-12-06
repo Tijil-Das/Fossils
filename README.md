@@ -1,6 +1,6 @@
-# 🦴 Fossils
+# Fossils
 
-Code that lived, learned, and retired.
+Code that lived, learned, and retired 🦴
 
 This repo is a quiet museum for projects I once built but no longer maintain. Some were abandoned, some outgrew their purpose, and some simply did their job and were left behind. They're kept here as memory, with their **full commit history intact**.
 
@@ -13,16 +13,6 @@ This repo is a quiet museum for projects I once built but no longer maintain. So
 | [`Audio-Processor/`](./Audio-Processor) | Audio processing and real-time transcription tool | Retired |
 
 > Each folder was merged in with its original commits preserved, so `git log -- <folder>` shows its real story, not a single "added project" commit.
-
-## How to explore
-
-```bash
-# See the full history of one project
-git log --oneline -- Orbit/
-
-# See who changed what, and when
-git log --stat -- DeepSeek-API/
-```
 
 ## Ground rules
 
