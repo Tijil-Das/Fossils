@@ -1,4 +1,4 @@
-# DeepSeek Hardened Inference API
+# DeepSeek Inference API
 
 A clean, OpenAI-compatible HTTP inference API for `chat.deepseek.com` with persistent SQLite state, Chrome TLS impersonation (`curl_cffi`), WASM Proof-of-Work solving, and real-Chrome CDP authentication.
 
