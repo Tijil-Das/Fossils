@@ -1,120 +1,140 @@
-"""Direct curl_cffi client for chat.deepseek.com with Chrome TLS impersonation & session reuse."""
+"""Hardened DeepSeek Web client with curl_cffi, SQLite state, and 20-edit chat rotation."""
 import json
 import mimetypes
 import threading
 from typing import Iterator
 from curl_cffi import CurlMime
 from curl_cffi.requests import Session
+
+from db import get_state, update_chat_state
 from pow import solve_pow
 
 BASE_URL = "https://chat.deepseek.com/api/v0"
-MAX_MSGS_PER_CHAT = 20
+MAX_EDITS_PER_CHAT = 20
 
-_STATE_LOCK = threading.Lock()
-_TOKEN_STATES: dict[str, dict] = {}
+_HTTP_LOCK = threading.Lock()
+_HTTP_SESSIONS: dict[str, Session] = {}
+_CLIENT_LOCK = threading.Lock()
+
+
+class TokenExpiredError(RuntimeError):
+    """Raised when DeepSeek rejects the user_token (40003 / 401)."""
 
 
 class DeepSeekClient:
-    def __init__(self, user_token: str, timeout: int = 120):
-        self.user_token = user_token
+    def __init__(self, timeout: int = 120):
         self.timeout = timeout
-        self.base_headers = {
-            "Authorization": f"Bearer {user_token}",
-            "Content-Type": "application/json",
+
+    def _require_state(self) -> dict:
+        state = get_state()
+        if not state.get("user_token"):
+            raise TokenExpiredError("User_Token expired! Login again and retry.")
+        return state
+
+    def _headers(self, state: dict, include_json: bool = True) -> dict:
+        h = {
+            "Authorization": f"Bearer {state['user_token']}",
             "Origin": "https://chat.deepseek.com",
             "Referer": "https://chat.deepseek.com/",
             "x-app-version": "20241129.1",
             "x-client-locale": "en_US",
             "x-client-platform": "web",
             "x-client-version": "1.6.1",
+            "x-device-id": state["device_id"],
+            "x-device-model": "",
         }
+        if include_json:
+            h["Content-Type"] = "application/json"
+        return h
 
-    def _get_state(self) -> dict:
-        with _STATE_LOCK:
-            state = _TOKEN_STATES.get(self.user_token)
-            if state is None:
-                state = {
-                    "http": Session(impersonate="chrome", timeout=self.timeout),
-                    "session_id": None,
-                    "msg_count": 0,
-                    "lock": threading.Lock(),
-                }
-                _TOKEN_STATES[self.user_token] = state
-            return state
+    def _http(self, token: str) -> Session:
+        with _HTTP_LOCK:
+            sess = _HTTP_SESSIONS.get(token)
+            if sess is None:
+                sess = Session(impersonate="chrome", timeout=self.timeout)
+                _HTTP_SESSIONS[token] = sess
+            return sess
 
-    def create_session(self, http: Session) -> str:
+    def _check_payload(self, resp, action: str) -> dict:
+        if resp.status_code == 401:
+            raise TokenExpiredError("User_Token expired! Login again and retry.")
+        resp.raise_for_status()
+        payload = resp.json()
+        code = payload.get("code", 0)
+        if code == 40003 or payload.get("msg") == "INVALID_TOKEN":
+            raise TokenExpiredError("User_Token expired! Login again and retry.")
+        data = payload.get("data")
+        if not data or "biz_data" not in data:
+            raise RuntimeError(f"DeepSeek {action} failed: {payload}")
+        return data["biz_data"]
+
+    def create_chat(self) -> str:
+        state = self._require_state()
+        http = self._http(state["user_token"])
         r = http.post(
             f"{BASE_URL}/chat_session/create",
             json={"character_id": None},
-            headers=self.base_headers,
+            headers=self._headers(state),
         )
-        r.raise_for_status()
-        payload = r.json()
-        data = payload.get("data")
-        if not data or "biz_data" not in data:
-            raise RuntimeError(f"DeepSeek create_session failed: {payload}")
-        biz = data["biz_data"]
+        biz = self._check_payload(r, "create_chat")
         return biz["chat_session"]["id"] if "chat_session" in biz else biz["id"]
 
-    def delete_session(self, http: Session, session_id: str) -> None:
-        try:
-            http.post(
-                f"{BASE_URL}/chat_session/delete",
-                json={"chat_session_id": session_id},
-                headers=self.base_headers,
-            )
-        except Exception:
-            pass
+    def delete_chat(self, chat_id: str) -> None:
+        if not chat_id:
+            return
+        state = self._require_state()
+        http = self._http(state["user_token"])
+        r = http.post(
+            f"{BASE_URL}/chat_session/delete",
+            json={"chat_session_id": chat_id},
+            headers=self._headers(state),
+        )
+        if r.status_code == 401:
+            raise TokenExpiredError("User_Token expired! Login again and retry.")
 
-    def _acquire_chat_session(self, state: dict) -> str:
-        http: Session = state["http"]
-        if state["session_id"] and state["msg_count"] < MAX_MSGS_PER_CHAT:
-            state["msg_count"] += 1
-            return state["session_id"]
+    def _acquire_chat_for_edit(self, state: dict) -> str:
+        chat_id = state.get("current_chat_id", "")
+        edit_count = int(state.get("edit_count", 0))
 
-        if state["session_id"]:
-            self.delete_session(http, state["session_id"])
+        if chat_id and edit_count < MAX_EDITS_PER_CHAT:
+            update_chat_state(chat_id, edit_count + 1)
+            return chat_id
 
-        new_id = self.create_session(http)
-        state["session_id"] = new_id
-        state["msg_count"] = 1
+        if chat_id:
+            try:
+                self.delete_chat(chat_id)
+            except Exception:
+                pass
+
+        new_id = self.create_chat()
+        update_chat_state(new_id, 1)
         return new_id
 
-    def get_pow_header(self, http: Session, target_path: str = "/api/v0/chat/completion") -> str:
+    def _pow_header(self, state: dict, target_path: str = "/api/v0/chat/completion") -> str:
+        http = self._http(state["user_token"])
         r = http.post(
             f"{BASE_URL}/chat/create_pow_challenge",
             json={"target_path": target_path},
-            headers=self.base_headers,
+            headers=self._headers(state),
         )
-        r.raise_for_status()
-        payload = r.json()
-        data = payload.get("data")
-        if not data or "biz_data" not in data:
-            raise RuntimeError(f"DeepSeek create_pow_challenge failed: {payload}")
-        challenge = data["biz_data"]["challenge"]
-        return solve_pow(challenge)
+        biz = self._check_payload(r, "create_pow_challenge")
+        return solve_pow(biz["challenge"])
 
     def upload_file(self, data: bytes, filename: str, mime_type: str | None = None) -> dict:
-        """Upload a file or image to chat.deepseek.com and return its metadata (including id)."""
+        """Upload PDF, Word, PowerPoint, image, or text file to DeepSeek."""
         if not mime_type:
             mime_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-        state = self._get_state()
-        with state["lock"]:
-            http: Session = state["http"]
-            pow_header = self.get_pow_header(http, "/api/v0/file/upload_file")
-            headers = {k: v for k, v in self.base_headers.items() if k != "Content-Type"}
-            headers["x-ds-pow-response"] = pow_header
+        with _CLIENT_LOCK:
+            state = self._require_state()
+            http = self._http(state["user_token"])
+            headers = self._headers(state, include_json=False)
+            headers["x-ds-pow-response"] = self._pow_header(state, "/api/v0/file/upload_file")
+
             mp = CurlMime()
-            mp.addpart(
-                name="file",
-                content_type=mime_type,
-                filename=filename,
-                data=data,
-            )
+            mp.addpart(name="file", content_type=mime_type, filename=filename, data=data)
             try:
                 r = http.post(f"{BASE_URL}/file/upload_file", multipart=mp, headers=headers)
-                r.raise_for_status()
-                return r.json().get("data", {}).get("biz_data", {})
+                return self._check_payload(r, "upload_file")
             finally:
                 mp.close()
 
@@ -124,33 +144,47 @@ class DeepSeekClient:
         thinking_enabled: bool = False,
         search_enabled: bool = False,
         ref_file_ids: list[str] | None = None,
+        chat_id: str | None = None,
+        parent_message_id: str | None = None,
     ) -> Iterator[tuple[str, str]]:
-        """Yield (kind, text) tuples where kind is 'thinking' or 'content'."""
-        state = self._get_state()
-        with state["lock"]:
-            http: Session = state["http"]
-            session_id = self._acquire_chat_session(state)
-            pow_header = self.get_pow_header(http)
-            headers = dict(self.base_headers)
-            headers["x-ds-pow-response"] = pow_header
+        """Stream (kind, text) events where kind is 'thinking' or 'content'."""
+        with _CLIENT_LOCK:
+            state = self._require_state()
+            http = self._http(state["user_token"])
+            target_chat = chat_id or self._acquire_chat_for_edit(state)
 
-            # parent_message_id=None re-branches from the 1st message of the reused chat
+            headers = self._headers(state)
+            headers["x-ds-pow-response"] = self._pow_header(state, "/api/v0/chat/completion")
+
             body = {
-                "chat_session_id": session_id,
-                "parent_message_id": None,
+                "chat_session_id": target_chat,
+                "parent_message_id": parent_message_id,
                 "prompt": prompt,
                 "ref_file_ids": ref_file_ids or [],
                 "thinking_enabled": thinking_enabled,
                 "search_enabled": search_enabled,
             }
+
             current_kind = "content"
             resp = http.post(f"{BASE_URL}/chat/completion", json=body, headers=headers, stream=True)
             try:
+                if resp.status_code == 401:
+                    raise TokenExpiredError("User_Token expired! Login again and retry.")
                 resp.raise_for_status()
                 for raw_line in resp.iter_lines():
                     line = raw_line.decode("utf-8", errors="replace") if isinstance(raw_line, bytes) else raw_line
                     if not line.startswith("data: "):
+                        if line.strip().startswith("{"):
+                            try:
+                                err = json.loads(line.strip())
+                                if err.get("code") == 40003 or err.get("msg") == "INVALID_TOKEN":
+                                    raise TokenExpiredError("User_Token expired! Login again and retry.")
+                            except TokenExpiredError:
+                                raise
+                            except Exception:
+                                pass
                         continue
+
                     raw = line[6:].strip()
                     if not raw or raw == "[DONE]":
                         continue
@@ -158,6 +192,7 @@ class DeepSeekClient:
                         obj = json.loads(raw)
                     except Exception:
                         continue
+
                     p = obj.get("p", "")
                     if p == "response/status":
                         continue
@@ -192,27 +227,3 @@ class DeepSeekClient:
                                 yield (current_kind, c)
             finally:
                 resp.close()
-
-    def chat_completion_stream(
-        self,
-        prompt: str,
-        thinking_enabled: bool = False,
-        search_enabled: bool = False,
-        ref_file_ids: list[str] | None = None,
-    ) -> Iterator[str]:
-        for kind, text in self.chat_completion_events(
-            prompt, thinking_enabled, search_enabled, ref_file_ids
-        ):
-            if kind == "content":
-                yield text
-
-    def chat_completion(
-        self,
-        prompt: str,
-        thinking_enabled: bool = False,
-        search_enabled: bool = False,
-        ref_file_ids: list[str] | None = None,
-    ) -> str:
-        return "".join(
-            self.chat_completion_stream(prompt, thinking_enabled, search_enabled, ref_file_ids)
-        )
